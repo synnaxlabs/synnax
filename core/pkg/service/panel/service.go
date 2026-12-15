@@ -149,6 +149,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of panels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		indexes: s.indexes,

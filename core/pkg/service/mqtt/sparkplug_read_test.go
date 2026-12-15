@@ -64,7 +64,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
 		factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{

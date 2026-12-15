@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // clockEndHold holds the first Stat in the directory dir once armed, until release
@@ -90,19 +89,11 @@ var _ = Describe("Clock end check", func() {
 		)).To(Succeed())
 		keys = []cesium.ChannelKey{iY, dY, iX, d1}
 	})
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
-	}
 	// openBoth opens the session that writes both clocks, and writes one sample to each
 	// channel of it.
 	openBoth := func(ctx SpecContext) *storageWriter {
 		GinkgoHelper()
-		w := open(ctx, storageConfig{
+		w := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "both", Name: "both"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
@@ -130,7 +121,7 @@ var _ = Describe("Clock end check", func() {
 	It("Should refuse to end the domain of an index while another session controls "+
 		"one of its data channels", func(ctx SpecContext) {
 		both := openBoth(ctx)
-		open(ctx, data())
+		db.mustOpenWriter(ctx, data())
 		Expect(both.EndDomain(ctx, iY, iX)).To(MatchError(control.ErrUnauthorized))
 	})
 
@@ -152,18 +143,18 @@ var _ = Describe("Clock end check", func() {
 				hold.Free()
 				Eventually(done).Should(BeClosed())
 			})
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(ctx, hold.held).Should(BeClosed())
 			opened := make(chan *storageWriter, 1)
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, data()))
 			}()
 			var d *storageWriter
-			Eventually(opened).Should(Receive(&d))
+			Eventually(ctx, opened).Should(Receive(&d))
 			DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
 			Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 			hold.Free()
-			Eventually(done).Should(BeClosed())
+			Eventually(ctx, done).Should(BeClosed())
 			Expect(err).To(
 				MatchError(control.ErrUnauthorized),
 				"ended the domain of an index after another session took a data "+
@@ -180,7 +171,7 @@ var _ = Describe("Clock end check", func() {
 				telem.NewSeriesV(s),
 			})
 		}
-		last := open(ctx, storageConfig{
+		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
 			Channels:       clock,
 			Start:          10 * telem.SecondTS,
@@ -202,7 +193,7 @@ var _ = Describe("Clock end check", func() {
 			hold.Free()
 			Eventually(ended).Should(BeClosed())
 		})
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(ctx, hold.held).Should(BeClosed())
 		var (
 			next    *storageWriter
 			nextErr error
@@ -231,8 +222,8 @@ var _ = Describe("Clock end check", func() {
 		})
 		Consistently(ended).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
-		Eventually(ended).Should(BeClosed())
-		Eventually(wrote).Should(BeClosed())
+		Eventually(ctx, ended).Should(BeClosed())
+		Eventually(ctx, wrote).Should(BeClosed())
 		Expect(nextErr).ToNot(HaveOccurred())
 		Expect(next.Commit(ctx)).To(Equal(11*telem.SecondTS + 1))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, iX, d1))
@@ -252,7 +243,7 @@ var _ = Describe("Clock end check", func() {
 	It("Should refuse to end the domain of an index when another session takes one "+
 		"of its data channels while the call ends it", func(ctx SpecContext) {
 		clock := []cesium.ChannelKey{iX, d1}
-		last := open(ctx, storageConfig{
+		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
 			Channels:       clock,
 			Start:          10 * telem.SecondTS,
@@ -278,7 +269,7 @@ var _ = Describe("Clock end check", func() {
 			hold.Free()
 			Eventually(done).Should(BeClosed())
 		})
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(ctx, hold.held).Should(BeClosed())
 		opened := make(chan *storageWriter, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -294,9 +285,9 @@ var _ = Describe("Clock end check", func() {
 		during := d != nil
 		Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
-		Eventually(done).Should(BeClosed())
+		Eventually(ctx, done).Should(BeClosed())
 		if !during {
-			Eventually(opened).Should(Receive(&d))
+			Eventually(ctx, opened).Should(Receive(&d))
 		}
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
 		if during {

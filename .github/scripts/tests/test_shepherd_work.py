@@ -123,6 +123,8 @@ class Harness:
         run = {"conclusion": conclusion}
         self.gh.serve("api *check_name=CodeQL%20gate", {"check_runs": [run]})
         self.gh.serve("api */code-scanning/analyses*", [{"commit_sha": "merge"}])
+        parents = {"parents": [{"sha": "base"}, {"sha": "head"}]}
+        self.gh.serve("api */git/commits/merge", parents)
         for ref, numbers in (("refs/pull/7/merge", pull), ("refs/heads/main", main)):
             alerts = [gate_alert(n) for n in numbers]
             self.gh.serve(f"api *ref={ref}*tool_name=CodeQL*", [alerts])

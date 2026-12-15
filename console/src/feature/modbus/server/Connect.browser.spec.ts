@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
@@ -248,7 +249,14 @@ describe("Modbus.Server.useConnectModal", () => {
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
-    expect(await result()).toBeDefined();
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.modbus.servers.retrieve({ key });
+    expect(server.rack).toBe(rack.key);
+    expect(server.connection).toMatchObject({
+      transport: "tcp",
+      address: { host: "tested.local", port: 502 },
+    });
   });
 
   it("should not save a server that fails the connection test", async () => {
@@ -280,5 +288,54 @@ describe("Modbus.Server.useConnectModal", () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
     await screen.findByText("Timing");
     expect(screen.queryByText("Diagnostics")).toBeNull();
+  });
+
+  it("should hold a typed port to the TCP port range", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "70000");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({ address: { port: 65535 } });
+  });
+
+  it("should store no port when the port is cleared", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("1502"), "");
+    expect(screen.getByPlaceholderText("502")).toBeTruthy();
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({
+      address: { host: "modbus-existing.local" },
+    });
+    expect(stored.connection).not.toHaveProperty("address.port");
+  });
+
+  it("should make the port field only as wide as the top port", async () => {
+    const { server } = await createServer();
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      {
+        client,
+      },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "65535");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    expectNarrowPort(input);
   });
 });

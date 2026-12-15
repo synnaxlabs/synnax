@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
+import type { Synnax, task } from "@synnaxlabs/client";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import * as z from "zod";
@@ -37,7 +37,11 @@ export const createSchemas = <Type extends string, C extends z.ZodType<Config>>(
   }) as const satisfies task.Schemas;
 
 /** A device that a task form renders against. */
-export type FormDevice = Pick<device.Device, "key" | "name" | "configured">;
+export interface FormDevice {
+  key: string;
+  name: string;
+  configured: boolean;
+}
 
 interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
   device: DeviceModule<D>;
@@ -59,7 +63,7 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
  * channels that configure keeps on it, so the next deploy reuses them.
  */
 export const createForm = <D extends FormDevice, C extends ConfigZ>({
-  device: { channels, use, useConnectModal, useNoneSelected, Select },
+  device: { channels, use, resourceID, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
   configure,
@@ -67,12 +71,12 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
     use,
+    resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
-    // The deploy config requires a device.
     if (config.device == null) throw new Error("Device is required");
     const holder = await channels.retrieve(client, config.device);
     // A deploy that fails partway keeps the channels it made for the next one.

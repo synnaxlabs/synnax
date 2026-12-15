@@ -87,24 +87,7 @@ func unaryMiddlewareSpecs(deps unaryDeps) {
 func passClientParamToUnaryServer(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		var (
-			clientCtx freighter.Context
-			// the client outlives this spec, so the middleware must stop setting
-			setting atomic.Bool
-		)
-		setting.Store(true)
-		ginkgo.DeferCleanup(func() { setting.Store(false) })
-		client.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			next freighter.Next,
-		) (freighter.Context, error) {
-			if !setting.Load() {
-				return next(ctx)
-			}
-			clientCtx = ctx
-			ctx.Set(clientParam, "abc")
-			return next(ctx)
-		}))
+		clientCtx := useClientParam(client)
 		server.BindHandler(
 			func(ctx context.Context, _ Request) (Response, error) {
 				return Response{Message: getParam(freighter.MDFromContext(ctx))}, nil
@@ -112,9 +95,51 @@ func passClientParamToUnaryServer(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 		)
 		gomega.Expect(client.Send(ctx, addr, Request{ID: 1})).
 			To(gomega.Equal(Response{Message: "abc"}))
-		gomega.Expect(clientCtx.Role).To(gomega.Equal(freighter.RoleClient))
-		gomega.Expect(clientCtx.Variant).To(gomega.Equal(freighter.VariantUnary))
+		gomega.Expect(clientCtx().Role).To(gomega.Equal(freighter.RoleClient))
+		gomega.Expect(clientCtx().Variant).To(gomega.Equal(freighter.VariantUnary))
 	}
+}
+
+// useClientParam makes a client middleware set clientParam to "abc" until the spec
+// ends. The returned function returns the context that the middleware last saw.
+func useClientParam(client freighter.Transport) func() freighter.Context {
+	var (
+		clientCtx freighter.Context
+		// the client outlives this spec, so the middleware must stop setting
+		setting atomic.Bool
+	)
+	setting.Store(true)
+	ginkgo.DeferCleanup(func() { setting.Store(false) })
+	client.Use(freighter.MiddlewareFunc(func(
+		ctx freighter.Context,
+		next freighter.Next,
+	) (freighter.Context, error) {
+		if !setting.Load() {
+			return next(ctx)
+		}
+		clientCtx = ctx
+		ctx.Set(clientParam, "abc")
+		return next(ctx)
+	}))
+	return func() freighter.Context { return clientCtx }
+}
+
+// rejectWithZeroContextUntilCleanup makes a server middleware return a zero context and
+// err until the spec ends.
+func rejectWithZeroContextUntilCleanup(server freighter.Transport, err error) {
+	// the server outlives this spec, so the middleware must stop rejecting
+	var rejecting atomic.Bool
+	rejecting.Store(true)
+	ginkgo.DeferCleanup(func() { rejecting.Store(false) })
+	server.Use(freighter.MiddlewareFunc(func(
+		ctx freighter.Context,
+		next freighter.Next,
+	) (freighter.Context, error) {
+		if !rejecting.Load() {
+			return next(ctx)
+		}
+		return freighter.Context{}, err
+	}))
 }
 
 // clientParam is set by a client middleware. A transport may change the case of a param
@@ -191,19 +216,7 @@ func rejectUnaryWithZeroContext(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 				return Response{}, nil
 			},
 		)
-		// the server outlives this spec, so the middleware must stop rejecting
-		var rejecting atomic.Bool
-		rejecting.Store(true)
-		ginkgo.DeferCleanup(func() { rejecting.Store(false) })
-		server.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			next freighter.Next,
-		) (freighter.Context, error) {
-			if !rejecting.Load() {
-				return next(ctx)
-			}
-			return freighter.Context{}, ErrCustom
-		}))
+		rejectWithZeroContextUntilCleanup(server, ErrCustom)
 		gomega.Expect(client.Send(ctx, addr, Request{ID: 1})).Error().
 			To(gomega.MatchError(ErrCustom))
 	}

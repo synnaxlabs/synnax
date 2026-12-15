@@ -56,6 +56,7 @@ describe("isReady", () => {
 });
 
 const OPC = { integration: "opc", name: "OPC UA" };
+const CAN = { integration: "can", name: "CAN" };
 
 describe("getBlockedReason", () => {
   describe("across every rack", () => {
@@ -70,6 +71,38 @@ describe("getBlockedReason", () => {
         message: "No running Driver has OPC UA enabled",
         description: "Start a Driver with OPC UA enabled.",
       });
+    });
+  });
+
+  describe("for an integration that some platforms cannot run", () => {
+    it("should name the platform when no rack runs CAN", () => {
+      const racks = [createRack(1, ["opc"], true)];
+      expect(Rack.getBlockedReason(racks, CAN)).toEqual({
+        message: "No running Driver has CAN enabled",
+        description:
+          "Only a Driver on Linux can run CAN. Start a Driver with CAN enabled.",
+      });
+    });
+
+    it("should name the platform when that rack does not run CAN", () => {
+      const racks = [createRack(1, ["opc"], true)];
+      expect(Rack.getBlockedReason(racks, { ...CAN, rack: 1 })).toEqual({
+        message: "Rack 1 does not have CAN enabled",
+        description:
+          "Only a Driver on Linux can run CAN. If Rack 1 runs on Linux, enable CAN in " +
+          "its Driver config, then restart the Driver.",
+      });
+    });
+
+    it.each([
+      ["ni", "NI", "A Driver on macOS cannot run NI."],
+      ["labjack", "LabJack", "A Driver on NI Linux Real-Time cannot run LabJack."],
+      ["modbus", "Modbus", "A Driver on NI Linux Real-Time cannot run Modbus."],
+    ])("should name the platform that cannot run %s", (integration, name, sentence) => {
+      const racks = [createRack(1, [], true)];
+      expect(Rack.getBlockedReason(racks, { integration, name })?.description).toBe(
+        `${sentence} Start a Driver with ${name} enabled.`,
+      );
     });
   });
 

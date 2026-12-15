@@ -55,6 +55,7 @@
     "@codingame/monaco-vscode-theme-service-override": "catalog:",
     "@juggle/resize-observer": "catalog:",
     "@synnaxlabs/arc": "catalog:",
+    "@synnaxlabs/bench": "catalog:",
     "@synnaxlabs/eslint-config": "catalog:",
     "@synnaxlabs/stylelint-config": "catalog:",
     "@synnaxlabs/tsconfig": "catalog:",

@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
 import {
@@ -2004,6 +2004,119 @@ describe("delete rollback", () => {
   });
 });
 
+describe("set rollback", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  const newTable = (fetch: (keys: string[]) => Promise<Doc[]>) =>
+    new query.Table<string, Doc>({ name: "documents", onError: noopError, fetch });
+
+  it("should keep a stream set that landed after the set", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a stream set that landed after a create", () => {
+    const table = newTable(async () => [doc("c")]);
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a fetched record and fetch its key again", async () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.ingest(doc("c"));
+    rollback();
+    await expect.poll(() => table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should undo a set that a later local set replaced", async () => {
+    const fetch = vi.fn(async () => [doc("d")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.set("k1", doc("c"));
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that no later write replaced", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    table.set("k1", doc("b"))();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should keep a stream set equal to the set", async () => {
+    const fetch = vi.fn(async () => [doc("b")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("b"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("b"));
+    await expect.poll(() => fetch).toHaveBeenCalled();
+  });
+
+  it("should keep a stream set that a later local set replaced", () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    table.set("k1", doc("d"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should keep a stream set between two sets that roll back", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const first = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    const second = table.set("k1", doc("d"));
+    second();
+    first();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should roll back a set after a delete on the key rolls back", () => {
+    const table = newTable(async () => [doc("a")]);
+    table.ingest(doc("a"));
+    const set = table.set("k1", doc("b"));
+    const del = table.delete("k1");
+    del();
+    set();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that the stream deleted", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorDelete(["k1"]);
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.status("k1")).toBe("tombstoned");
+  });
+});
+
 describe("seqOf", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
@@ -2105,6 +2218,519 @@ describe("seqOf", () => {
   });
 });
 
+describe("a fetch against a write during it", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+  type Ingest = (
+    table: query.Table<string, Doc>,
+    value: Doc,
+    opts: query.IngestOptions,
+  ) => void;
+  const forms: Array<[string, Ingest]> = [
+    ["records", (table, value, opts) => table.ingest([value], opts)],
+    ["one key", (table, value, opts) => table.ingest(value.key, value, opts)],
+  ];
+  type Skipped = Mock<(writes: ReadonlyMap<string, query.Stamp>) => void>;
+  // Expects one report of the key, with the stamp of a write after since that a fetch
+  // started now comes after.
+  const expectSkipped = async (
+    table: query.Table<string, Doc>,
+    skipped: Skipped,
+    since: query.Stamp,
+  ) => {
+    const now = await table.track(async (stamp) => await Promise.resolve(stamp));
+    expect(skipped).toHaveBeenCalledOnce();
+    const [writes] = skipped.mock.calls[0];
+    expect([...writes.keys()]).toEqual(["k1"]);
+    expect(writes.get("k1")).toBeGreaterThan(since);
+    expect(writes.get("k1")).toBeLessThanOrEqual(now);
+  };
+
+  describe.each(forms)("ingested by %s", (_, ingest) => {
+    it.each([
+      { read: 6, shown: "read" },
+      { read: 5, shown: "read" },
+      { read: 4, shown: "frame" },
+      { read: 0, shown: "frame" },
+    ])(
+      "should show the $shown when the fetch read seq $read and a frame at seq 5 came",
+      async ({ read, shown }) => {
+        const table = new query.Table<string, Doc>(TABLE_PARAMS);
+        const skipped = vi.fn();
+        table.hold({ held: () => [], skipped });
+        table.ingest([doc("a")], { seq: 3 });
+        await table.track(async (since) => {
+          table.mirrorSet("k1", doc("frame"), 5);
+          ingest(table, doc("read"), { since, seq: read });
+        });
+        expect(table.get("k1")).toEqual(doc(shown));
+        expect(skipped).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should keep the entry of a newer read when an older read lands", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      table.ingest([doc("a")], { seq: 3 });
+      await table.track(async (older) => {
+        await table.track(async (newer) => {
+          ingest(table, doc("newer"), { since: newer, seq: 7 });
+        });
+        ingest(table, doc("older"), { since: older, seq: 6 });
+      });
+      expect(table.get("k1")).toEqual(doc("newer"));
+    });
+
+    it("should skip a read when a write with no seq came before a frame, and tell each holder", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      const skipped: Skipped = vi.fn();
+      table.hold({ held: () => [], skipped });
+      table.ingest([doc("a")], { seq: 3 });
+      let read: query.Stamp = 0;
+      await table.track(async (since) => {
+        read = since;
+        table.set("k1", doc("local"));
+        table.mirrorSet("k1", doc("frame"), 5);
+        ingest(table, doc("read"), { since, seq: 9 });
+      });
+      expect(table.get("k1")).toEqual(doc("frame"));
+      await expectSkipped(table, skipped, read);
+    });
+
+    it("should show a read at seq 1 after a read at seq 0", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (since) => ingest(table, doc("zero"), { since, seq: 0 }));
+      await table.track(async (since) => ingest(table, doc("one"), { since, seq: 1 }));
+      expect(table.get("k1")).toEqual(doc("one"));
+    });
+
+    it("should keep a read at seq 1 when a read at seq 0 lands after it", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (older) => {
+        await table.track(async (newer) => {
+          ingest(table, doc("one"), { since: newer, seq: 1 });
+        });
+        ingest(table, doc("zero"), { since: older, seq: 0 });
+      });
+      expect(table.get("k1")).toEqual(doc("one"));
+    });
+  });
+
+  describe("by a set with a seq", () => {
+    it("should keep the local origin", () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      table.ingest([doc("a")], { seq: 3 });
+      const listener = vi.fn();
+      table.subscribe(listener);
+      table.set("k1", doc("echo"), 5);
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        variant: "set",
+        key: "k1",
+        value: doc("echo"),
+        origin: "local",
+      });
+    });
+
+    it.each([
+      { read: 6, shown: "read" },
+      { read: 5, shown: "read" },
+      { read: 4, shown: "echo" },
+    ])(
+      "should show the $shown when the fetch read seq $read and a set at seq 5 came",
+      async ({ read, shown }) => {
+        const table = new query.Table<string, Doc>(TABLE_PARAMS);
+        const skipped = vi.fn();
+        table.hold({ held: () => [], skipped });
+        table.ingest([doc("a")], { seq: 3 });
+        await table.track(async (since) => {
+          table.set("k1", doc("echo"), 5);
+          table.ingest([doc("read")], { since, seq: read });
+        });
+        expect(table.get("k1")).toEqual(doc(shown));
+        expect(skipped).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("in each order of writes and reads", () => {
+    // A set has no seq, a number is a frame at that seq, and a reopen is the change
+    // stream opening again.
+    type Step = "set" | "reopen" | number;
+    interface Order {
+      name: string;
+      before?: Step[];
+      during?: Step[];
+      read?: number;
+      shown: "entry" | "set" | "frame" | "read";
+      reported: "never" | "refresh" | "reconcile" | "always";
+    }
+    const apply = (table: query.Table<string, Doc>, steps: Step[] = []) =>
+      steps.forEach((step) => {
+        if (step === "set") table.set("k1", doc("set"));
+        else if (step === "reopen") table.streamOpened();
+        else table.mirrorSet("k1", doc("frame"), step);
+      });
+    // The entry holds a read at seq 5.
+    const orders: Order[] = [
+      {
+        name: "no write comes, and the read is below the held seq",
+        read: 4,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is at the held seq",
+        read: 5,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is above the held seq",
+        read: 6,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read has no seq",
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is at seq 0",
+        read: 0,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is below the held seq",
+        before: ["set"],
+        read: 4,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is at the held seq",
+        before: ["set"],
+        read: 5,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is above the held seq",
+        before: ["set"],
+        read: 6,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read has no seq",
+        before: ["set"],
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is at seq 0",
+        before: ["set"],
+        read: 0,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes during the fetch, and the read is below the held seq",
+        during: ["set"],
+        read: 4,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read is at the held seq",
+        during: ["set"],
+        read: 5,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read is above the held seq",
+        during: ["set"],
+        read: 6,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read has no seq",
+        during: ["set"],
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read is at seq 0",
+        during: ["set"],
+        read: 0,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 6",
+        before: [7],
+        read: 6,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 7",
+        before: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read has no seq",
+        before: [7],
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 0",
+        before: [7],
+        read: 0,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 6",
+        during: [7],
+        read: 6,
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 7",
+        during: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read has no seq",
+        during: [7],
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 0",
+        during: [7],
+        read: 0,
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a set, then a frame at seq 7, come before the fetch, and the read is at seq 6",
+        before: ["set", 7],
+        read: 6,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a set, then a frame at seq 7, come before the fetch, and the read is at seq 7",
+        before: ["set", 7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7, then a set, come before the fetch, and the read is at seq 7",
+        before: [7, "set"],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 6",
+        before: ["set"],
+        during: [7],
+        read: 6,
+        shown: "frame",
+        reported: "always",
+      },
+      {
+        name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 7",
+        before: ["set"],
+        during: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set, then a frame at seq 7, come during the fetch, and the read is at seq 9",
+        during: ["set", 7],
+        read: 9,
+        shown: "frame",
+        reported: "always",
+      },
+      {
+        name: "the stream reopens before the fetch, and the read is below the held seq",
+        before: ["reopen"],
+        read: 4,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens before the fetch, and the read is at seq 0",
+        before: ["reopen"],
+        read: 0,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes before the fetch, and the read is at seq 1",
+        before: ["reopen", 2],
+        read: 1,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes before the fetch, and the read is at seq 2",
+        before: ["reopen", 2],
+        read: 2,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a set comes before the fetch, a frame at seq 2 during it, and the read is at seq 1",
+        before: ["reopen", "set"],
+        during: [2],
+        read: 1,
+        shown: "frame",
+        reported: "always",
+      },
+      {
+        name: "the stream reopens during the fetch, and the read is at seq 9",
+        during: ["reopen"],
+        read: 9,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes during the fetch, and the read is at seq 9",
+        during: ["reopen", 2],
+        read: 9,
+        shown: "frame",
+        reported: "reconcile",
+      },
+    ];
+
+    describe.each(["refresh", "reconcile"] as const)("by a %s", (kind) => {
+      it.each(orders)(
+        "should show the $shown when $name",
+        async ({ before, during, read, shown, reported }) => {
+          const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+          const table = new query.Table<string, Doc>({
+            ...TABLE_PARAMS,
+            fetch: async () =>
+              await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+          });
+          const skipped = vi.fn();
+          table.hold({ held: () => [], skipped });
+          table.ingest([doc("entry")], { seq: 5 });
+          apply(table, before);
+          const fetched =
+            kind === "refresh"
+              ? table.retrieve(["k1"], { refresh: true })
+              : table.reconcile();
+          await expect.poll(() => answers.length).toBe(1);
+          apply(table, during);
+          const records = [doc("read")];
+          answers[0](read == null ? { records } : { records, seq: read });
+          await fetched;
+          expect(table.get("k1")).toEqual(doc(shown));
+          const told = reported === "always" || reported === kind;
+          expect(skipped).toHaveBeenCalledTimes(told ? 1 : 0);
+        },
+      );
+    });
+  });
+
+  describe("by a reconcile", () => {
+    const newHeld = () => {
+      const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+      const table = new query.Table<string, Doc>({
+        ...TABLE_PARAMS,
+        fetch: async () =>
+          await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+      });
+      const skipped: Skipped = vi.fn();
+      table.hold({ held: () => [], skipped });
+      table.ingest([doc("a")], { seq: 3 });
+      return { table, answers, skipped };
+    };
+
+    it("should tell each holder of a key that a frame during it kept out", async () => {
+      const { table, answers, skipped } = newHeld();
+      const before = await table.track(async (since) => await Promise.resolve(since));
+      const reconciled = table.reconcile();
+      table.mirrorSet("k1", doc("frame"), 5);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      await reconciled;
+      expect(table.get("k1")).toEqual(doc("frame"));
+      await expectSkipped(table, skipped, before);
+    });
+
+    it.each([
+      {
+        kind: "refresh",
+        start: async (table: query.Table<string, Doc>) =>
+          await table.retrieve(["k1"], { refresh: true }),
+      },
+      {
+        kind: "refetch",
+        start: async (table: query.Table<string, Doc>) => table.refetch(["k1"]),
+      },
+    ])(
+      "should tell each holder of a key that a frame kept out of a fetch again after a $kind spanned it",
+      async ({ start }) => {
+        const { table, answers, skipped } = newHeld();
+        const started = start(table);
+        await expect.poll(() => answers.length).toBe(1);
+        const reconciled = table.reconcile();
+        await expect.poll(() => answers.length).toBe(2);
+        answers[1]({ records: [doc("a")], seq: 3 });
+        await reconciled;
+        answers[0]({ records: [doc("a")], seq: 3 });
+        await started;
+        await expect.poll(() => answers.length).toBe(3);
+        const before = await table.track(async (since) => await Promise.resolve(since));
+        table.mirrorSet("k1", doc("frame"), 5);
+        answers[2]({ records: [doc("read")], seq: 4 });
+        await expect.poll(() => skipped.mock.calls.length).toBe(1);
+        expect(table.get("k1")).toEqual(doc("frame"));
+        await expectSkipped(table, skipped, before);
+      },
+    );
+
+    it("should not tell a holder of a key whose entry holds the read", async () => {
+      const { table, answers, skipped } = newHeld();
+      const reconciled = table.reconcile();
+      answers[0]({ records: [doc("a")], seq: 3 });
+      await reconciled;
+      expect(skipped).not.toHaveBeenCalled();
+    });
+
+    it("should not tell a holder of a key that a newer read during it kept out", async () => {
+      const { table, answers, skipped } = newHeld();
+      const reconciled = table.reconcile();
+      await table.track(async (since) => {
+        table.ingest([doc("newer")], { since, mode: "set", seq: 6 });
+      });
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await reconciled;
+      expect(table.get("k1")).toEqual(doc("newer"));
+      expect(skipped).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("refetch", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
@@ -2165,6 +2791,50 @@ describe("refetch", () => {
         { key: "k1", name: "b" },
         { key: "k2", name: "b" },
       ]);
+  });
+
+  it("should count a record that only the fetch after a reconcile finds as a change", async () => {
+    const answers: Array<(docs: Doc[]) => void> = [];
+    const fetch = vi.fn(
+      async () => await new Promise<Doc[]>((resolve) => answers.push(resolve)),
+    );
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const retrieved = table.retrieve(["k1"]);
+    await expect.poll(() => answers.length).toBe(1);
+    await table.reconcile();
+    answers[0]([]);
+    await retrieved;
+    await expect.poll(() => answers.length).toBe(2);
+    answers[1]([doc("a")]);
+    await expect.poll(() => listener.mock.calls.length).toBe(1);
+    expect(listener).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: doc("a"),
+      origin: "fetch",
+      added: true,
+    });
+  });
+
+  it("should not tell a holder of a key that a frame during it kept out", async () => {
+    const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+    const table = new query.Table<string, Doc>({
+      ...TABLE_PARAMS,
+      fetch: async () =>
+        await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+    });
+    const skipped = vi.fn();
+    table.hold({ held: () => [], skipped });
+    table.ingest([doc("a")], { seq: 3 });
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => answers.length).toBe(1);
+    table.mirrorSet("k1", doc("frame"), 5);
+    answers[0]({ records: [doc("read"), { key: "k2", name: "b" }], seq: 4 });
+    await expect.poll(() => table.get("k2")).toEqual({ key: "k2", name: "b" });
+    expect(table.get("k1")).toEqual(doc("frame"));
+    expect(skipped).not.toHaveBeenCalled();
   });
 });
 
@@ -2951,6 +3621,16 @@ describe("drop", () => {
       table.set({ key: "a", name: "new" });
       table.drop(["a"]);
       table.ingest([{ key: "a", name: "old" }], { since });
+    });
+    expect(table.get("a")).toBeUndefined();
+  });
+
+  it("should not let an older fetch restore a dropped entry that a frame wrote", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.mirrorSet("a", { key: "a", name: "new" }, 5);
+      table.drop(["a"]);
+      table.ingest([{ key: "a", name: "old" }], { since, seq: 4 });
     });
     expect(table.get("a")).toBeUndefined();
   });

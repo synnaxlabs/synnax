@@ -286,7 +286,15 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
-		resource.TypeCANBus:
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+	default:
+		ins.L.Warn(
+			"found a group under a parent of unknown type",
+			zap.Stringer("key", grp.Key),
+			zap.String("type", string(parent.Type)),
+		)
 	}
 }
 

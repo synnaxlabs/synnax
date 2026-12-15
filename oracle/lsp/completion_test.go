@@ -718,4 +718,31 @@ var _ = Describe("Formatting", func() {
 			Expect(edits[0].NewText).To(ContainSubstring("x        int32"))
 		},
 	)
+
+	It("should format while the document changes", func(ctx SpecContext) {
+		const docURI = "file:///changing.oracle"
+		openDoc(ctx, docURI, "User struct {\n  x int32\n  longName string\n}\n")
+		formatted := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(formatted)
+			for range 50 {
+				formatDoc(ctx, docURI)
+			}
+		}()
+		for i := range 50 {
+			Expect(server.DidChange(ctx, &protocol.DidChangeTextDocumentParams{
+				TextDocument: protocol.VersionedTextDocumentIdentifier{
+					URI:     docURI,
+					Version: int32(i + 2),
+				},
+				ContentChanges: []protocol.TextDocumentContentChangeEvent{
+					&protocol.TextDocumentContentChangeWholeDocument{
+						Text: "User struct {\n  x int32\n  y string\n}\n",
+					},
+				},
+			})).To(Succeed())
+		}
+		Eventually(formatted).Should(BeClosed())
+	})
 })

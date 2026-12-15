@@ -47,8 +47,8 @@ Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack 
    <Icon.Add /> (**Connect device**), then select **Kafka cluster**. You can also run
    the "Connect Kafka cluster" command.
 2. Enter a name for the cluster.
-3. In **Brokers**, enter the address and port of a broker, such as `localhost:9092`. To
-   add more brokers, click **Add broker**.
+3. Under **Connection**, enter the **Host** and **Port** of a broker, such as
+   `localhost` and `9092`. To add more brokers, click **Add broker**.
 4. In **Connect from**, keep **Node 1**. The Console selects it for you.
 5. Under **Security**, set the [transport](#tls) and the
    [authentication](#authentication) that the brokers use.
@@ -149,12 +149,12 @@ kafka.cluster.ScramSha512Auth(username="synnax", password=password.key)
 
 ## Connection settings
 
-| Setting                              | Default   | Notes                                                        |
-| ------------------------------------ | --------- | ------------------------------------------------------------ |
-| Brokers <small>`brokers`</small>     |           | At least one host and port. A broker with no port uses 9092. |
-| Connect from <small>`rack`</small>   | Node 1    | The rack of the Core.                                        |
-| Transport <small>`transport`</small> | Plaintext | See [TLS](#tls).                                             |
-| Authentication <small>`auth`</small> | None      | See [authentication](#authentication).                       |
+| Setting                              | Default   | Notes                                                     |
+| ------------------------------------ | --------- | --------------------------------------------------------- |
+| Host, Port <small>`brokers`</small>  |           | One row for each broker. A broker with no port uses 9092. |
+| Connect from <small>`rack`</small>   | Node 1    | The rack of the Core.                                     |
+| Transport <small>`transport`</small> | Plaintext | See [TLS](#tls).                                          |
+| Authentication <small>`auth`</small> | None      | See [authentication](#authentication).                    |
 
 <Divider.Divider x />
 

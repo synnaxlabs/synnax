@@ -10,7 +10,7 @@
 import datetime as dt
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -22,6 +22,11 @@ from mypy_boto3_ce.type_defs import (
     GroupDefinitionTypeDef,
     GroupTypeDef,
     MetricValueTypeDef,
+)
+from mypy_boto3_ec2.literals import InstanceTypeType
+from mypy_boto3_ec2.type_defs import (
+    DescribeSpotPriceHistoryResultTypeDef,
+    ResponseMetadataTypeDef,
 )
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
@@ -129,15 +134,46 @@ class ListPrices:
         return {"PriceList": []}
 
 
+class SpotPrices:
+    """Stands in for the EC2 client: two spot prices for c7a.2xlarge in us-east-2a,
+    and none for anything else."""
+
+    def describe_spot_price_history(
+        self,
+        *,
+        InstanceTypes: Sequence[InstanceTypeType],
+        ProductDescriptions: Sequence[str],
+        AvailabilityZone: str,
+        StartTime: dt.datetime,
+        EndTime: dt.datetime,
+    ) -> DescribeSpotPriceHistoryResultTypeDef:
+        meta: ResponseMetadataTypeDef = {
+            "RequestId": "",
+            "HTTPStatusCode": 200,
+            "HTTPHeaders": {},
+            "RetryAttempts": 0,
+        }
+        if InstanceTypes != ["c7a.2xlarge"] or AvailabilityZone != "a":
+            return {"SpotPriceHistory": [], "ResponseMetadata": meta}
+        return {
+            "SpotPriceHistory": [
+                {"Timestamp": StartTime - dt.timedelta(hours=1), "SpotPrice": "0.2"},
+                {"Timestamp": StartTime, "SpotPrice": "0.16"},
+            ],
+            "ResponseMetadata": meta,
+        }
+
+
 class Account:
     """Stands in for AWS: the given Pricing client, a Cost Explorer whose every call
-    fails, no CloudWatch region, and the given volumes. Without volumes, the volume
-    lookup fails."""
+    fails, no CloudWatch region, spot prices in us-east-2 only, and the given volumes.
+    Without volumes, the volume lookup fails."""
 
     def __init__(
         self, *, pricing: Pricing | None = None, volumes: dict[str, int] | None = None
     ) -> None:
         self.pricing: Pricing = pricing or Unreachable()
+        self.ec2 = {"us-east-2": SpotPrices()}
         self.ce = Unreachable()
         self.cloudwatch: dict[str, Metrics] = {}
         self.attached = volumes
@@ -232,6 +268,24 @@ class TestPriceTable:
             "i-0bbb": {"type": "c7i.4xlarge", "region": "us-east-1", "windows": True},
         }
         assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.5, 0.0)}
+        c.close()
+
+    def test_should_price_a_spot_instance_at_its_latest_spot_price(
+        self, client: Client
+    ) -> None:
+        log = Log(
+            client=client,
+            channels=Channels(client=client, enabled=False),
+            channel="log",
+        )
+        c = Cost(log=log, aws=Account(pricing=ListPrices(), volumes={}))
+        c.known = [RUNNER, OTHER]
+        spot = {"region": "us-east-2", "windows": False, "spot": True, "zone": "a"}
+        instances = {
+            "i-0aaa": spot | {"type": "c7a.2xlarge"},
+            "i-0bbb": spot | {"type": "r7a.xlarge"},
+        }
+        assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.16, 0.0)}
         c.close()
 
 

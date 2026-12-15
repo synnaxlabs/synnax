@@ -70,6 +70,8 @@ var _ = Describe("Pointer log writer check", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
@@ -134,11 +136,11 @@ var _ = Describe("Pointer log writer check", func() {
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		failing.Store(true)
-		Expect(w.Sync()).To(MatchError(syscall.EIO))
+		Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
 		failing.Store(false)
 		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))

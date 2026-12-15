@@ -41,7 +41,7 @@ std::shared_ptr<task::MockContext> scan_context() {
 /// @brief it should successfully test connection to Modbus device.
 TEST(ScanTask, testConnection) {
     x::breaker::Breaker cancel;
-    auto slave = testutil::Slave(testutil::SlaveConfig{.port = 1664});
+    auto slave = testutil::Slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
 
@@ -60,7 +60,7 @@ TEST(ScanTask, testConnection) {
         cfg
     );
 
-    auto conn_cfg = device::ConnectionConfig{"127.0.0.1", 1664};
+    auto conn_cfg = device::ConnectionConfig{"127.0.0.1", slave.port()};
     auto cmd_args = x::json::json{{"connection", conn_cfg.to_json()}};
     auto cmd = synnax::task::Command{
         .task = t.key,
@@ -84,7 +84,7 @@ namespace srv = ::synnax::modbus::server;
 
 /// @brief it should test the stored connection of a typed server.
 TEST(ScanTask, testServerConnection) {
-    testutil::Slave slave(testutil::SlaveConfig{.port = 1681});
+    testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
     synnax::task::Task t;
@@ -99,7 +99,9 @@ TEST(ScanTask, testServerConnection) {
         .args = {
             {"server_connection",
              srv::to_json(
-                 testutil::to_server(device::ConnectionConfig{"127.0.0.1", 1681})
+                 testutil::to_server(
+                     device::ConnectionConfig{"127.0.0.1", slave.port()}
+                 )
              )},
             {"request_policy", policy.to_json()},
         },
@@ -131,13 +133,12 @@ TEST(ScanTask, testInvalidServerConnection) {
     EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
 }
 
-/// @brief it should keep no legacy devices, since it checks the servers on the rack.
-TEST(ScanTask, testConfigKeepsNoDevices) {
+/// @brief it should name its log prefix.
+TEST(ScanTask, testConfigLogPrefix) {
     auto ctx = scan_context();
     synnax::task::Task t;
     const Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     const auto cfg = scanner.config();
-    EXPECT_FALSE(cfg.make.has_value());
     EXPECT_EQ(cfg.log_prefix, "[modbus.scan_task]");
 }
 
@@ -200,10 +201,10 @@ std::unique_ptr<Scanner> local_scanner(
 
 /// @brief it should report a server that answers as connected.
 TEST(ScanTask, testCheckReportsConnectedServer) {
-    testutil::Slave slave(testutil::SlaveConfig{.port = 1665});
+    testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
-    const auto server = local_server(1665);
+    const auto server = local_server(slave.port());
 
     const auto status = check(*scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
@@ -226,11 +227,11 @@ TEST(ScanTask, testCheckReportsUnreachableServer) {
 /// @brief it should keep the connection to a server open between scans.
 TEST(ScanTask, testScanKeepsConnectionOpen) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1660;
+    slave_cfg.port = 0;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
-    const auto server = local_server(1660);
+    const auto server = local_server(slave.port());
 
     for (int i = 0; i < 3; i++)
         EXPECT_EQ(check(*scanner, server).variant, synnax::status::VARIANT_SUCCESS);
@@ -241,11 +242,11 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
 /// @brief it should close the connection of a server that left the rack.
 TEST(ScanTask, testCheckReleasesRemovedServer) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1682;
+    slave_cfg.port = 0;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
-    const auto server = local_server(1682);
+    const auto server = local_server(slave.port());
 
     check(*scanner, server);
     EXPECT_TRUE(scanner->check({}).empty());
@@ -257,13 +258,13 @@ TEST(ScanTask, testCheckReleasesRemovedServer) {
 /// scan.
 TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1661;
+    slave_cfg.port = 0;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     auto devs = std::make_shared<device::Manager>();
     const auto scanner = local_scanner(devs);
-    const auto server = local_server(1661, 2);
-    device::ConnectionConfig task_conn{"127.0.0.1", 1661};
+    const auto server = local_server(slave.port(), 2);
+    device::ConnectionConfig task_conn{"127.0.0.1", slave.port()};
     task_conn.unit_id = 2;
     auto task_dev = ASSERT_NIL_P(devs->acquire(task_conn));
 
@@ -281,13 +282,13 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
 /// the connection.
 TEST(ScanTask, testScanReportsSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1662;
+    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
 
-    const auto status = check(*scanner, local_server(1662, 5, 50));
+    const auto status = check(*scanner, local_server(slave.port(), 5, 50));
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach server");
     EXPECT_EQ(status.description, modbus_strerror(ETIMEDOUT));
@@ -298,11 +299,11 @@ TEST(ScanTask, testScanReportsSilentUnit) {
 /// @brief it should report the request counters of a server in its status.
 TEST(ScanTask, testScanReportsRequestStats) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1678;
+    slave_cfg.port = 0;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
-    const auto server = local_server(1678);
+    const auto server = local_server(slave.port());
 
     check(*scanner, server);
     const auto status = check(*scanner, server);
@@ -349,17 +350,17 @@ protected:
 
 /// @brief it should check each server on the rack and save its status.
 TEST_F(ScanTaskCore, testScanSavesServerStatuses) {
-    testutil::Slave slave(testutil::SlaveConfig{.port = 1683});
+    testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
     Scanner scanner(ctx, task, std::make_shared<device::Manager>());
     const auto live = ASSERT_NIL_P(
-        testutil::create_server(*client, rack.key, local_connection(1683))
+        testutil::create_server(*client, rack.key, local_connection(slave.port()))
     );
     const auto down = ASSERT_NIL_P(
         testutil::create_server(*client, rack.key, local_connection(9998))
     );
 
-    EXPECT_TRUE(ASSERT_NIL_P(scanner.scan({})).empty());
+    ASSERT_NIL(scanner.scan({}));
     const auto connected = stored_status(live);
     EXPECT_EQ(connected.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(connected.message, "Server connected");
@@ -375,15 +376,15 @@ TEST_F(ScanTaskCore, testScanSavesServerStatuses) {
 
 /// @brief it should leave the servers on other racks alone.
 TEST_F(ScanTaskCore, testScanSkipsOtherRacks) {
-    testutil::Slave slave(testutil::SlaveConfig{.port = 1684});
+    testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
     Scanner scanner(ctx, task, std::make_shared<device::Manager>());
     const auto other = ASSERT_NIL_P(client->racks.create("modbus_scan_other_rack"));
     const auto server = ASSERT_NIL_P(
-        testutil::create_server(*client, other.key, local_connection(1684))
+        testutil::create_server(*client, other.key, local_connection(slave.port()))
     );
 
-    ASSERT_NIL_P(scanner.scan({}));
+    ASSERT_NIL(scanner.scan({}));
     EXPECT_EQ(stored_status(server).message, "Waiting for the Driver");
     EXPECT_EQ(slave.connections(), 0);
 }
@@ -391,17 +392,17 @@ TEST_F(ScanTaskCore, testScanSkipsOtherRacks) {
 /// @brief it should test a connection while a scan waits on a silent server.
 TEST(ScanTask, testConnectionDuringSlowScan) {
     testutil::SlaveConfig silent_cfg;
-    silent_cfg.port = 1666;
+    silent_cfg.port = 0;
     silent_cfg.silent_units = {5};
     testutil::Slave silent(silent_cfg);
     ASSERT_NIL(silent.start());
-    testutil::Slave live(testutil::SlaveConfig{.port = 1667});
+    testutil::Slave live(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(live.start());
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    const auto slow = local_server(1666, 5, 2000);
+    const auto slow = local_server(silent.port(), 5, 2000);
     std::thread scanning([&] { check(scanner, slow); });
     x::defer::defer join([&scanning] { scanning.join(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -409,7 +410,7 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test",
-        .args = {{"connection", local_connection(1667).to_json()}},
+        .args = {{"connection", local_connection(live.port()).to_json()}},
     };
 
     const auto start = std::chrono::steady_clock::now();
@@ -423,7 +424,7 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
 /// on the shared connection.
 TEST(ScanTask, testConnectionWaitsRequestDelay) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1680;
+    slave_cfg.port = 0;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
@@ -432,14 +433,14 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     auto devs = std::make_shared<device::Manager>();
     Scanner scanner(ctx, t, devs);
     auto task_dev = ASSERT_NIL_P(
-        devs->acquire(device::ConnectionConfig{"127.0.0.1", 1680})
+        devs->acquire(device::ConnectionConfig{"127.0.0.1", slave.port()})
     );
     synnax::task::Command cmd{
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test",
         .args = {
-            {"connection", local_connection(1680).to_json()},
+            {"connection", local_connection(slave.port()).to_json()},
             {"requests", {{"delay_ms", 300}}},
         },
     };
@@ -456,7 +457,7 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
 /// @brief it should fail a connection test when the unit does not answer.
 TEST(ScanTask, testConnectionFailsForSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1663;
+    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -468,7 +469,7 @@ TEST(ScanTask, testConnectionFailsForSilentUnit) {
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test",
-        .args = {{"connection", local_connection(1663, 5, 50).to_json()}},
+        .args = {{"connection", local_connection(slave.port(), 5, 50).to_json()}},
     };
 
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));

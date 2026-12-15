@@ -9,6 +9,7 @@
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
 
+import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
@@ -42,6 +43,27 @@ const FAMILIES = {
   },
   light: { enumeration: "ed3c515d-10eb-468a-95bf-15b6204bb5f2" },
 } as const satisfies Record<string, Family>;
+
+/**
+ * MUTED maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
+ * theme's line gray, unless its entry has a color of its own.
+ */
+export const MUTED: ReadonlyMap<string, number> = new Map([
+  [FAMILIES.valve.enumeration, 0],
+  [FAMILIES.normallyOpenValve.enumeration, 1],
+  [FAMILIES.pump.enumeration, 0],
+]);
+
+/**
+ * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
+ * state has no source shows no state unless its node sets its default, so it draws
+ * hollow in its color.
+ */
+export const VALVES: ReadonlySet<string> = new Set([
+  FAMILIES.valve.enumeration,
+  FAMILIES.normallyOpenValve.enumeration,
+]);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
@@ -168,6 +190,27 @@ const createBehavior = (key: FamilyKey): Behavior => {
     ],
   };
 };
+
+/** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
+export type Tubes = ReadonlyMap<string, number>;
+
+/** @returns the outer width of the widest pipe in tubes, or undefined for none. */
+export const widest = (tubes?: Tubes): number | undefined =>
+  tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
+
+/**
+ * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
+ * keeps the size the symbol had before, so the positions schematics stored keep their
+ * meaning.
+ */
+export interface Sized {
+  frame: Frame;
+  /**
+   * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
+   * at scale.
+   */
+  draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
+}
 
 export interface BuiltinParams
   extends

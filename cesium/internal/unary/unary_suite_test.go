@@ -12,10 +12,10 @@ package unary_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,8 +23,7 @@ import (
 
 func TestUnary(t *testing.T) {
 	RegisterFailHandler(Fail)
-	// The race build on a loaded CI runner can stall background work past 1 s.
-	SetDefaultEventuallyTimeout(10 * time.Second)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Unary Suite", SuiteConfig())
 }
 

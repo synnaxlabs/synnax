@@ -28,13 +28,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// crashPoint copies the disk at the first write to a log file once it is armed, as a
-// crash just before that write leaves the disk, and keeps the path of the file that was
-// synced last before it.
+// crashPoint copies the disk at the first write to a log file after a segment sync
+// once it is armed, as a crash just before that write leaves the disk, and keeps the
+// path of that segment file. The log owner writes and syncs idle marks in the
+// background, so a log write or sync before the segment sync is not the crash point.
 type crashPoint struct {
 	mu         sync.Mutex
 	root       xfs.FS
 	armed      bool
+	segSynced  bool
 	image      xfs.FS
 	err        error
 	lastSynced string
@@ -50,7 +52,7 @@ func (c *crashPoint) arm() {
 func (c *crashPoint) take() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.armed || c.image != nil {
+	if !c.segSynced || c.image != nil {
 		return
 	}
 	c.image = xfs.NewMem()
@@ -95,9 +97,10 @@ func (f crashPointFile) WriteAt(p []byte, off int64) (int, error) {
 
 func (f crashPointFile) Sync() error {
 	err := f.File.Sync()
-	if err == nil {
+	if err == nil && strings.HasSuffix(f.path, ".seg") {
 		f.c.mu.Lock()
 		f.c.lastSynced = f.path
+		f.c.segSynced = f.c.armed
 		f.c.mu.Unlock()
 	}
 	return err
@@ -144,11 +147,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, clock, data, telem.Int64T)
 		// session writes and commits seconds, and arms c before its writer closes.
 		// The close syncs the segment files, then logs the commit.
 		session := func(arm bool, seconds ...telem.TimeStamp) {
@@ -183,7 +182,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](10),

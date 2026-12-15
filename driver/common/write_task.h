@@ -39,16 +39,6 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief common write task configuration shared across hardware control tasks.
-/// Wraps the schema-generated write config (auto_start, data_saving_disabled,
-/// device) so the field set has a single definition in the Oracle schema.
-struct BaseWriteTaskConfig : ::synnax::task::WriteConfig {
-    explicit BaseWriteTaskConfig(x::json::Parser &cfg):
-        ::synnax::task::WriteConfig(::synnax::task::WriteConfig::parse(cfg)) {
-        if (this->device.empty()) cfg.field_err("device", "this field is required");
-    }
-};
-
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
@@ -242,6 +232,12 @@ public:
     /// warning_changed(), and after each write that reports no warning of its own. The
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
+
+    /// @brief ends the commands that the sink still holds or sends in the background,
+    /// by writing them or dropping them. The task calls it after the last write() and
+    /// before stop().
+    /// @returns the error of the last write to the hardware, if no write() returned it.
+    virtual x::errors::Error flush() { return x::errors::NIL; }
 
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
@@ -500,6 +496,7 @@ class WriteTask final : public driver::task::Task {
     /// wait_mu.
     void show_wait_locked() {
         this->state.set_background_warning(
+            common::Background::CoreWait,
             this->cmd_wait_warning.empty() ? this->state_wait_warning
                                            : this->cmd_wait_warning
         );
@@ -705,8 +702,16 @@ class WriteTask final : public driver::task::Task {
         this->failed = false;
         this->running_without_commands = false;
         const auto stopped = std::exchange(this->sink_started, false);
-        if (stopped)
-            this->state.error(this->sink->internal->stop(), "Failed to stop task");
+        if (stopped) {
+            const auto write_err = this->sink->internal->flush();
+            const auto stop_err = this->sink->internal->stop();
+            if (write_err && stop_err)
+                LOG(ERROR) << this->name() << ": failed to stop task: " << stop_err;
+            if (write_err)
+                this->state.error(write_err, "Failed to write commands");
+            else
+                this->state.error(stop_err, "Failed to stop task");
+        }
         // A start the streamer never answered still needs its reply.
         for (const auto &key: this->pending_starts)
             this->state.ack(key, false);
@@ -771,7 +776,16 @@ public:
             ctx,
             breaker_cfg,
             std::move(sink),
-            bypass::pipeline::create_writer_factory(ctx),
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                task.key,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            ),
             bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
         ) {}
 

@@ -10,6 +10,7 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -51,6 +52,21 @@ describe("Sift environment", async () => {
       });
       const retrieved = await client.sift.environments.retrieve({ key: e.key });
       expect(retrieved).toEqual(e);
+    });
+
+    it("should store an environment with no API key and an error status", async () => {
+      const e = await client.sift.environments.create({
+        rack: rack.key,
+        name: `NoKey-${token()}`,
+        address: { host: "api.siftstack.com" },
+      });
+      const retrieved = await client.sift.environments.retrieve({
+        key: e.key,
+        includeStatus: true,
+      });
+      expect(retrieved.apiKey).toBeUndefined();
+      expect(retrieved.status?.variant).toBe("error");
+      expect(retrieved.status?.message).toBe("API key not set");
     });
 
     it("should create several environments", async () => {
@@ -193,6 +209,24 @@ describe("Sift environment", async () => {
         .toBe("Remote");
     });
 
+    it("should set and clear the API key in another client's cache", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const apiKeyOf = async () =>
+        (await other.sift.environments.retrieve({ key: e.key })).apiKey;
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: null }),
+      );
+      await expect.poll(apiKeyOf).toBeUndefined();
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: apiKey.key }),
+      );
+      await expect.poll(apiKeyOf).toBe(apiKey.key);
+    });
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(
@@ -261,6 +295,29 @@ describe("Sift environment", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${name} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a environment into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = sift.environment.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.sift.environments.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.sift.environments.retrieve({
+        where: { groups: [g.key] },
+      });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.sift.environments.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.sift.environments.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

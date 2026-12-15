@@ -42,6 +42,8 @@ message Server {
   .x.net.pb.Endpoint address = 4;
   // status is the current connection status of the server.
   optional .service.status.pb.Status status = 7;
+  // group is the group the server sits in, if any.
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -70,6 +72,9 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
+message GroupKeyList {
+  repeated string values = 1;
+}
 
 // Where is a filter that selects TCP servers.
 message Where {
@@ -85,4 +90,8 @@ message Where {
   optional .x.filter.pb.String name = 5;
   // rack selects by rack.
   optional RackKeySet rack = 6;
+  // groups matches the servers in any of the given groups.
+  GroupKeyList groups = 7;
+  // grouped matches the servers in a group, or in no group when false.
+  optional bool grouped = 8;
 }

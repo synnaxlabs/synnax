@@ -69,7 +69,7 @@ func BenchmarkCommit(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer func() {
-		if err := w.Close(b.Context()); err != nil {
+		if err := w.Close(); err != nil {
 			b.Error(err)
 		}
 	}()
@@ -80,7 +80,7 @@ func BenchmarkCommit(b *testing.B) {
 			b.Fatal(err)
 		}
 		end += telem.SecondTS
-		if err := w.Commit(b.Context(), end, nil); err != nil {
+		if err := w.CommitPrefix(b.Context(), end, w.Len(), nil); err != nil {
 			b.Fatal(err)
 		}
 	}

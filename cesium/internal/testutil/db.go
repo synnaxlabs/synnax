@@ -31,14 +31,14 @@ func WriteDomain(
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, w.Close(ctx)) }()
+	defer func() { err = errors.Combine(err, w.Close()) }()
 	if err = w.SetStart(tr.Start); err != nil {
 		return err
 	}
 	if _, err = w.Write(data); err != nil {
 		return err
 	}
-	return w.Commit(ctx, tr.End, nil)
+	return w.CommitPrefix(ctx, tr.End, w.Len(), nil)
 }
 
 // ReadDomain returns the data of every domain in db that overlaps tr, in time order.

@@ -44,11 +44,15 @@ func (f panicFS) Open(name string, flag int) (xfs.File, error) {
 
 var errHandleFault = errors.New("handle fault")
 
-// handleFaultFS fails operations on open handles while armed. FaultyFS reaches neither.
+// handleFaultFS fails operations on open handles while armed. FaultyFS reaches none of
+// them. failWrite and failRead fail one Write or ReadAt of a data file. A nil field
+// arms nothing.
 type handleFaultFS struct {
 	xfs.FS
 	failClose *atomic.Bool
 	failStat  *atomic.Bool
+	failWrite *atomic.Bool
+	failRead  *atomic.Bool
 }
 
 func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
@@ -56,19 +60,40 @@ func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &handleFaultFile{File: file, fs: f}, nil
+	data := name != "counter.domain" && name != "index.domain"
+	return &handleFaultFile{File: file, fs: f, data: data}, nil
 }
 
 type handleFaultFile struct {
 	xfs.File
 	fs    handleFaultFS
 	stats int
+	data  bool
+}
+
+// fail disarms armed and returns true when f is a data file and armed was set.
+func (f *handleFaultFile) fail(armed *atomic.Bool) bool {
+	return f.data && armed != nil && armed.CompareAndSwap(true, false)
+}
+
+func (f *handleFaultFile) Write(p []byte) (int, error) {
+	if f.fail(f.fs.failWrite) {
+		return 0, errHandleFault
+	}
+	return f.File.Write(p)
+}
+
+func (f *handleFaultFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fail(f.fs.failRead) {
+		return 0, errHandleFault
+	}
+	return f.File.ReadAt(p, off)
 }
 
 // Stat fails on the second armed call, which is the size lookup that follows the one
 // xio.NewTrackedWriteCloser makes.
 func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
-	if f.fs.failStat.Load() {
+	if f.fs.failStat != nil && f.fs.failStat.Load() {
 		if f.stats++; f.stats == 2 {
 			return nil, errHandleFault
 		}
@@ -79,7 +104,7 @@ func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
 // Close closes the file in both cases, as close(2) does when it reports an error.
 func (f *handleFaultFile) Close() error {
 	err := f.File.Close()
-	if f.fs.failClose.CompareAndSwap(true, false) {
+	if f.fs.failClose != nil && f.fs.failClose.CompareAndSwap(true, false) {
 		return errHandleFault
 	}
 	return err
@@ -129,7 +154,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(fs.Exists("2.domain")).To(BeTrue())
 
 						By("Closing the first writer")
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By("Acquiring a third writer, 1.domain should be acquired")
 						w3 := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
@@ -141,8 +166,8 @@ var _ = Describe("File Controller", Ordered, func() {
 						s := MustSucceed(fs.Stat("1.domain"))
 						Expect(s.Size()).To(Equal(int64(8)))
 
-						Expect(w2.Close(ctx)).To(Succeed())
-						Expect(w3.Close(ctx)).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w3.Close()).To(Succeed())
 					},
 				)
 
@@ -161,7 +186,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					Expect(fs.Exists("1.domain")).To(BeTrue())
 					n := MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}))
 					Expect(n).To(Equal(10))
-					Expect(w1.Close(ctx)).To(Succeed())
+					Expect(w1.Close()).To(Succeed())
 					By(
 						"Acquiring a second writer, this would create a new file 2.domain since 1.domain is full",
 					)
@@ -171,7 +196,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					}))
 					Expect(fs.Exists("2.domain")).To(BeTrue())
 
-					Expect(w2.Close(ctx)).To(Succeed())
+					Expect(w2.Close()).To(Succeed())
 				})
 
 				It("Should persist obey the file size limit", func(ctx SpecContext) {
@@ -188,7 +213,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					Expect(fs.Exists("1.domain")).To(BeTrue())
 					n := MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}))
 					Expect(n).To(Equal(10))
-					Expect(w1.Close(ctx)).To(Succeed())
+					Expect(w1.Close()).To(Succeed())
 
 					By("Closing the db")
 					Expect(db.Close()).To(Succeed())
@@ -209,7 +234,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					}))
 					Expect(fs.Exists("2.domain")).To(BeTrue())
 
-					Expect(w2.Close(ctx)).To(Succeed())
+					Expect(w2.Close()).To(Succeed())
 				})
 
 				It(
@@ -229,7 +254,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(fs.Exists("1.domain")).To(BeTrue())
 						n := MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7}))
 						Expect(n).To(Equal(7))
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By(
 							"Acquiring a second writer, this would not create a new file 2.domain since 1.domain not full",
@@ -240,7 +265,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 						Expect(fs.Exists("2.domain")).To(BeFalse())
 
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 					},
 				)
 
@@ -261,7 +286,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(fs.Exists("1.domain")).To(BeTrue())
 						n := MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7}))
 						Expect(n).To(Equal(7))
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By("Closing the db")
 						Expect(db.Close()).To(Succeed())
@@ -282,7 +307,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 						Expect(fs.Exists("2.domain")).To(BeFalse())
 
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 					},
 				)
 
@@ -315,12 +340,12 @@ var _ = Describe("File Controller", Ordered, func() {
 						}
 						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 						for _, w := range writers {
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(w.Close()).To(Succeed())
 						}
 						for range opens - limit {
 							var w *domain.Writer
 							Eventually(opened).Should(Receive(&w))
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(w.Close()).To(Succeed())
 						}
 						Expect(fs.Exists("5.domain")).To(BeFalse())
 					},
@@ -357,7 +382,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							End:   40 * telem.SecondTS,
 						}))
 						acquired <- struct{}{}
-						Expect(w3.Close(ctx)).To(Succeed())
+						Expect(w3.Close()).To(Succeed())
 					})
 
 					By("Expecting the channel acquisition to fail")
@@ -366,11 +391,11 @@ var _ = Describe("File Controller", Ordered, func() {
 					).WithTimeout(50 * telem.Millisecond.Duration()).
 						ShouldNot(Receive())
 					By("Closing the writer 1")
-					Expect(w1.Close(ctx)).To(Succeed())
+					Expect(w1.Close()).To(Succeed())
 					By("Expecting writer 3 to successfully acquire")
 					Eventually(acquired).Should(Receive())
 					wg.Wait()
-					Expect(w2.Close(ctx)).To(Succeed())
+					Expect(w2.Close()).To(Succeed())
 				})
 
 				It(
@@ -391,8 +416,10 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 10*telem.SecondTS+1, w1.Len(), nil),
+						).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By("Closing the db")
 						Expect(db.Close()).To(Succeed())
@@ -419,10 +446,12 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w2.Write([]byte{15, 16, 17}))
-						Expect(w2.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 17*telem.SecondTS+1, w2.Len(), nil),
+						).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 
-						Expect(w3.Close(ctx)).To(Succeed())
+						Expect(w3.Close()).To(Succeed())
 
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
@@ -454,16 +483,20 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 10*telem.SecondTS+1, w1.Len(), nil),
+						).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By("Acquiring a new writer: this should give us 2.domain")
 						w2 := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start: 11 * telem.SecondTS,
 						}))
 						MustSucceed(w2.Write([]byte{11, 12, 13}))
-						Expect(w2.Commit(ctx, 13*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 13*telem.SecondTS+1, w2.Len(), nil),
+						).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 
 						By("Closing the db")
 						Expect(db.Close()).To(Succeed())
@@ -481,8 +514,10 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w3.Write([]byte{15, 16, 17}))
-						Expect(w3.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w3.Close(ctx)).To(Succeed())
+						Expect(
+							w3.CommitPrefix(ctx, 17*telem.SecondTS+1, w3.Len(), nil),
+						).To(Succeed())
+						Expect(w3.Close()).To(Succeed())
 
 						By("Acquiring a new writer: this should still go to file 2")
 						w4 := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
@@ -490,8 +525,10 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w4.Write([]byte{20, 21, 22, 23}))
-						Expect(w4.Commit(ctx, 23*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(w4.Close(ctx)).To(Succeed())
+						Expect(
+							w4.CommitPrefix(ctx, 23*telem.SecondTS+1, w4.Len(), nil),
+						).To(Succeed())
+						Expect(w4.Close()).To(Succeed())
 
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
@@ -509,7 +546,9 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w5.Write([]byte{30, 31, 32, 33}))
-						Expect(w5.Commit(ctx, 33*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w5.CommitPrefix(ctx, 33*telem.SecondTS+1, w5.Len(), nil),
+						).To(Succeed())
 
 						By("Acquiring a new writer: this should go to file 4")
 						w6 := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
@@ -517,10 +556,12 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w6.Write([]byte{40, 41, 42, 43, 44, 45}))
-						Expect(w6.Commit(ctx, 45*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w6.CommitPrefix(ctx, 45*telem.SecondTS+1, w6.Len(), nil),
+						).To(Succeed())
 
-						Expect(w5.Close(ctx)).To(Succeed())
-						Expect(w6.Close(ctx)).To(Succeed())
+						Expect(w5.Close()).To(Succeed())
+						Expect(w6.Close()).To(Succeed())
 
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
@@ -604,14 +645,16 @@ var _ = Describe("File Controller", Ordered, func() {
 							Start: 1 * telem.SecondTS,
 						}))
 						MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 10*telem.SecondTS+1, w1.Len(), nil),
+						).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
 						Expect(
 							MustSucceed(fs.Stat("2.domain")).Size(),
 						).To(Equal(int64(0)))
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 
 						By("Reopening the db")
 						Expect(db.Close()).To(Succeed())
@@ -627,7 +670,9 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w2.Write([]byte{11, 12, 13, 14}))
-						Expect(w2.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 14*telem.SecondTS+1, w2.Len(), nil),
+						).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -636,7 +681,9 @@ var _ = Describe("File Controller", Ordered, func() {
 						).To(Equal(int64(4)))
 
 						MustSucceed(w2.Write([]byte{15, 16, 17, 18, 19, 20, 21}))
-						Expect(w2.Commit(ctx, 21*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 21*telem.SecondTS+1, w2.Len(), nil),
+						).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -648,7 +695,9 @@ var _ = Describe("File Controller", Ordered, func() {
 						).To(Equal(int64(0)))
 
 						MustSucceed(w2.Write([]byte{22, 23, 24, 25}))
-						Expect(w2.Commit(ctx, 25*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 25*telem.SecondTS+1, w2.Len(), nil),
+						).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -659,7 +708,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							MustSucceed(fs.Stat("3.domain")).Size(),
 						).To(Equal(int64(4)))
 
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 					},
 				)
 			})
@@ -686,7 +735,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					w := openAt(ctx, second)
 					MustSucceed(w.Write([]byte{1, 2, 3}))
 					end := (telem.TimeStamp(second) * telem.SecondTS) + 1
-					Expect(w.Commit(ctx, end, nil)).To(Succeed())
+					Expect(w.CommitPrefix(ctx, end, w.Len(), nil)).To(Succeed())
 					return w
 				}
 				// readAsync closes the returned channel once a read on the first domain
@@ -711,11 +760,11 @@ var _ = Describe("File Controller", Ordered, func() {
 					func(ctx SpecContext) {
 						openDB(fs, 2)
 						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
-						Expect(w1.Close(ctx)).To(Succeed())
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 						By("Reopening the reclaimed file for writing")
-						Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
+						Expect(openAt(ctx, 30).Close()).To(Succeed())
 						Expect(fs.Exists("3.domain")).To(BeFalse())
 					},
 				)
@@ -726,8 +775,8 @@ var _ = Describe("File Controller", Ordered, func() {
 						rec := NewRecorder(fs)
 						openDB(rec, 2)
 						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
-						Expect(w1.Close(ctx)).To(Succeed())
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 						i := db.OpenCursor(
 							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
@@ -736,7 +785,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(MustSucceed(i.OpenReader(ctx)).Close()).To(Succeed())
 						Expect(i.Close()).To(Succeed())
 						rec.Reset()
-						Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
+						Expect(openAt(ctx, 30).Close()).To(Succeed())
 						Expect(rec.Count(MatchOp(OpOpen))).To(BeZero())
 					},
 				)
@@ -754,12 +803,12 @@ var _ = Describe("File Controller", Ordered, func() {
 							opened <- openAt(ctx, 30)
 						}()
 						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 						var w3 *domain.Writer
 						Eventually(opened, watchdog).Should(Receive(&w3))
-						Expect(w3.Close(ctx)).To(Succeed())
+						Expect(w3.Close()).To(Succeed())
 						Eventually(read, watchdog).Should(BeClosed())
-						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
 					},
 				)
 
@@ -781,7 +830,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should close a file whose size lookup fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 2)
-							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
 							Expect(db.Close()).To(Succeed())
 							openDB(faulty, 2)
 							handles := faulty.OpenFiles()
@@ -792,7 +841,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							})).Error().To(MatchError(errHandleFault))
 							failStat.Store(false)
 							Expect(faulty.OpenFiles()).To(Equal(handles))
-							Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
+							Expect(openAt(ctx, 30).Close()).To(Succeed())
 							Expect(fs.Exists("2.domain")).To(BeFalse())
 						},
 					)
@@ -801,7 +850,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should retire a reader whose close fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
-							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
 							Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 							failClose.Store(true)
 							Expect(db.OpenWriter(ctx, domain.WriterConfig{
@@ -816,10 +865,10 @@ var _ = Describe("File Controller", Ordered, func() {
 							}()
 							Consistently(opened, 100*time.Millisecond).
 								ShouldNot(Receive())
-							Expect(held.Close(ctx)).To(Succeed())
+							Expect(held.Close()).To(Succeed())
 							var w *domain.Writer
 							Eventually(opened, watchdog).Should(Receive(&w))
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(w.Close()).To(Succeed())
 						},
 					)
 
@@ -827,7 +876,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should retire a writer whose close fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
-							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
 							i := db.OpenIterator(
 								domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)
@@ -836,7 +885,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							Expect(i.OpenReader(ctx)).Error().
 								To(MatchError(errHandleFault))
 							Expect(i.Close()).To(Succeed())
-							Expect(commitAt(ctx, 20).Close(ctx)).To(Succeed())
+							Expect(commitAt(ctx, 20).Close()).To(Succeed())
 						},
 					)
 				})
@@ -860,7 +909,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}()
 						var w *domain.Writer
 						Eventually(opened, watchdog).Should(Receive(&w))
-						Expect(w.Close(ctx)).To(Succeed())
+						Expect(w.Close()).To(Succeed())
 					},
 				)
 
@@ -883,7 +932,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Consistently(done, 100*time.Millisecond).ShouldNot(BeClosed())
 						cancel()
 						Eventually(done, watchdog).Should(BeClosed())
-						Expect(held.Close(ctx)).To(Succeed())
+						Expect(held.Close()).To(Succeed())
 					},
 				)
 
@@ -910,7 +959,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						cancel()
 						Eventually(done, watchdog).Should(BeClosed())
 						Expect(i.Close()).To(Succeed())
-						Expect(held.Close(ctx)).To(Succeed())
+						Expect(held.Close()).To(Succeed())
 					},
 				)
 			})
@@ -931,8 +980,10 @@ var _ = Describe("File Controller", Ordered, func() {
 							End:   20 * telem.SecondTS,
 						}))
 						MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w1.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
-						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 15*telem.SecondTS, w1.Len(), nil),
+						).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
 						rec.Reset()
 
 						i := db.OpenIterator(
@@ -973,8 +1024,10 @@ var _ = Describe("File Controller", Ordered, func() {
 							End:   20 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
-						Expect(w.Close(ctx)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
+						Expect(w.Close()).To(Succeed())
 
 						// Reset after writes to scope the assertion to reader I/O.
 						rec.Reset()

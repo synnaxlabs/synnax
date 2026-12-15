@@ -56,12 +56,12 @@ var _ = Describe("OnHistoryChange", func() {
 
 	It("Should report a commit to a domain before the last", func(ctx SpecContext) {
 		cfg := domain.WriterConfig{Start: 10 * telem.SecondTS}
-		w := MustOpenContext(db.OpenWriter(ctx, cfg))
+		w := MustOpen(db.OpenWriter(ctx, cfg))
 		MustSucceed(w.Write([]byte{1, 2}))
-		Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil)).To(Succeed())
 		write(ctx, 30, 40)
 		MustSucceed(w.Write([]byte{3, 4}))
-		Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil)).To(Succeed())
 		Expect(changes).To(Equal([]telem.TimeRange{
 			(15 * telem.SecondTS).Range(20 * telem.SecondTS),
 		}))

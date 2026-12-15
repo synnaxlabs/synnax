@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -234,7 +235,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
 		})
 
 		It(
@@ -257,7 +258,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 						live,
 					))),
 				)))
-				Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 				Expect(l.Close()).To(Succeed())
 			},
 		)
@@ -275,6 +276,44 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
+
+var _ = Describe("Service on a skipped directory", func() {
+	var (
+		db  *testDB
+		key cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		key = GenerateChannelKey()
+		fsys := xfs.NewMem()
+		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		db = mustOpenDBOnFS(ctx, fsys)
+	})
+	open := func(ctx SpecContext) (*writer.Writer, error) {
+		return db.svc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           channel.Keys{channel.Key(key)},
+			Start:          10 * telem.SecondTS,
+		})
+	}
+
+	It("Should open a writer on a leased virtual channel", func(ctx SpecContext) {
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			Virtual:  true,
+			DataType: telem.Int64T,
+		})).To(Succeed())
+		Expect(MustSucceed(open(ctx)).Close()).To(Succeed())
+	})
+
+	It("Should refuse a writer on a stored channel that storage skipped", func(
+		ctx SpecContext,
+	) {
+		Expect(open(ctx)).Error().To(SatisfyAll(
+			MatchError(cesium.ErrMetaInvalid),
+			Not(MatchError(cesium.ErrChannelNotFound)),
+		))
+	})
+})
 
 // afterFuncContext is a context that never ends. It counts the functions that derived
 // contexts register with AfterFunc and do not yet stop.

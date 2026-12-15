@@ -1,0 +1,315 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package lsp_test
+
+import (
+	"context"
+	"sync/atomic"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/lsp"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/lsp/testutil"
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
+)
+
+var _ = Describe("NewDocumentRoot", func() {
+	var (
+		programURI = uri.URI("arc://automation/arc:a/1")
+		blockURI   = generateBlockURI("check")
+		sensor     = symbol.Symbol{
+			Name: "sensor",
+			Type: types.Chan(types.F32()),
+			Kind: symbol.KindChannel,
+			ID:   1,
+		}
+		inStand = symbol.Symbol{
+			Name: "stand.sensor",
+			Type: types.Chan(types.F32()),
+			Kind: symbol.KindChannel,
+			ID:   2,
+		}
+		newRoot = func() *symbol.Symbol {
+			return NewRoot(StaticResolver{sensor, inStand})
+		}
+	)
+	// open opens content at docURI on a server whose analyses take the root of newRoot
+	// and check, and returns the server and its client.
+	open := func(
+		ctx context.Context,
+		docURI uri.URI,
+		content string,
+		check lsp.Check,
+	) (*lsp.Server, *MockClient) {
+		GinkgoHelper()
+		server, _, client := SetupTestServerWithClient(lsp.Config{
+			NewRoot: newRoot,
+			NewDocumentRoot: func(
+				context.Context,
+				uri.URI,
+			) (*symbol.Symbol, lsp.Check, error) {
+				return newRoot(), check, nil
+			},
+		})
+		OpenArcDocument(server, ctx, docURI, content)
+		return server, client
+	}
+	// refuse returns a check that refuses each read of sensor at the range that locate
+	// gives it.
+	refuse := func(_ context.Context, locate func(string) []protocol.Range) error {
+		var diag diagnostics.Diagnostics
+		for _, r := range locate("sensor") {
+			diag.Add(diagnostics.Diagnostic{
+				Severity: protocol.DiagnosticSeverityError,
+				Message:  "refused",
+			}.WithRange(r.Start, r.End))
+		}
+		return &diag
+	}
+	// at returns the range of the characters from start to end of line.
+	at := func(line, start, end uint32) protocol.Range {
+		return protocol.Range{
+			Start: protocol.Position{Line: line, Character: start},
+			End:   protocol.Position{Line: line, Character: end},
+		}
+	}
+
+	DescribeTable(
+		"Should build the root of each analysis for the URI of the document",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			var got atomic.Value
+			server, _, _ := SetupTestServerWithClient(lsp.Config{
+				NewRoot: newRoot,
+				NewDocumentRoot: func(
+					_ context.Context,
+					doc uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					got.Store(doc)
+					return newRoot(), nil, nil
+				},
+			})
+			OpenArcDocument(server, ctx, docURI, content)
+			Expect(got.Load()).To(Equal(docURI))
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
+
+	It("Should not build a document root for completion or hover", func(
+		ctx SpecContext,
+	) {
+		var calls atomic.Int32
+		server, _, _ := SetupTestServerWithClient(lsp.Config{
+			NewRoot: newRoot,
+			NewDocumentRoot: func(
+				context.Context,
+				uri.URI,
+			) (*symbol.Symbol, lsp.Check, error) {
+				calls.Add(1)
+				return newRoot(), nil, nil
+			},
+		})
+		OpenArcDocument(server, ctx, programURI, "func f() f32 { return sensor }")
+		Expect(calls.Load()).To(BeEquivalentTo(1))
+		Completion(server, ctx, programURI, 0, 25)
+		Hover(server, ctx, programURI, 0, 25)
+		Expect(calls.Load()).To(BeEquivalentTo(1))
+	})
+
+	DescribeTable(
+		"Should locate each token that reads a channel by its bare name",
+		func(ctx SpecContext, docURI uri.URI, content string, expected []protocol.Range) {
+			var located []protocol.Range
+			open(ctx, docURI, content, func(
+				_ context.Context,
+				locate func(string) []protocol.Range,
+			) error {
+				located = locate("sensor")
+				return nil
+			})
+			Expect(located).To(Equal(expected))
+		},
+		Entry(
+			"in a program",
+			programURI,
+			"func f() f32 {\n    return sensor + sensor\n}",
+			[]protocol.Range{at(1, 11, 17), at(1, 20, 26)},
+		),
+		Entry(
+			"in a function block, by the place in the document",
+			blockURI,
+			"return sensor + sensor",
+			[]protocol.Range{at(0, 7, 13), at(0, 16, 22)},
+		),
+		Entry(
+			"in a placeholder, and not as a segment of a path",
+			programURI,
+			"func f() {\n    s := f\"{sensor} {stand.sensor}\"\n    x := stand.sensor\n}",
+			[]protocol.Range{at(1, 12, 18)},
+		),
+		Entry(
+			"not where a variable takes the name",
+			programURI,
+			"func f() f64 {\n    sensor := 1.0\n    return sensor\n}",
+			nil,
+		),
+	)
+
+	DescribeTable(
+		"Should publish the diagnostics of the check at the ranges that locate gives",
+		func(ctx SpecContext, docURI uri.URI, content string, expected []protocol.Range) {
+			_, client := open(ctx, docURI, content, refuse)
+			Expect(client.Diagnostics()).To(HaveLen(len(expected)))
+			for i, d := range client.Diagnostics() {
+				Expect(DiagnosticMessage(d)).To(Equal("refused"))
+				Expect(d.Range).To(Equal(expected[i]))
+			}
+		},
+		Entry(
+			"a program",
+			programURI,
+			"func f() f32 {\n    return sensor + sensor\n}",
+			[]protocol.Range{at(1, 11, 17), at(1, 20, 26)},
+		),
+		Entry(
+			"a function block",
+			blockURI,
+			"return sensor + sensor",
+			[]protocol.Range{at(0, 7, 13), at(0, 16, 22)},
+		),
+	)
+
+	DescribeTable(
+		"Should publish no check diagnostics when NewDocumentRoot gives no check",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			_, client := open(ctx, docURI, content, nil)
+			Expect(client.Diagnostics()).To(BeEmpty())
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
+
+	It("Should publish one error diagnostic for a check error that holds no "+
+		"diagnostics", func(ctx SpecContext) {
+		_, client := open(
+			ctx,
+			programURI,
+			"func f() f32 { return sensor }",
+			func(context.Context, func(string) []protocol.Range) error {
+				return errors.New("check failed to read")
+			},
+		)
+		Expect(client.Diagnostics()).To(HaveLen(1))
+		Expect(client.Diagnostics()[0].Severity).
+			To(Equal(protocol.DiagnosticSeverityError))
+		Expect(DiagnosticMessage(client.Diagnostics()[0])).
+			To(Equal("check failed to read"))
+	})
+
+	DescribeTable(
+		"Should publish one error diagnostic for an error of NewDocumentRoot",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			server, _, client := SetupTestServerWithClient(lsp.Config{
+				NewRoot: newRoot,
+				NewDocumentRoot: func(
+					context.Context,
+					uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					return nil, nil, errors.New("record read failed")
+				},
+			})
+			OpenArcDocument(server, ctx, docURI, content)
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			Expect(client.Diagnostics()[0].Severity).
+				To(Equal(protocol.DiagnosticSeverityError))
+			Expect(DiagnosticMessage(client.Diagnostics()[0])).
+				To(Equal("record read failed"))
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
+
+	DescribeTable(
+		"Should check the root after the analysis records the channels of the document",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			var resolved atomic.Value
+			server, _, _ := SetupTestServerWithClient(lsp.Config{
+				NewRoot: newRoot,
+				NewDocumentRoot: func(
+					context.Context,
+					uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					root := newRoot()
+					return root, func(
+						context.Context,
+						func(string) []protocol.Range,
+					) error {
+						resolved.Store(root.ResolvedChannels())
+						return nil
+					}, nil
+				},
+			})
+			OpenArcDocument(server, ctx, docURI, content)
+			Expect(resolved.Load()).To(Equal(map[string]uint32{
+				"sensor":       uint32(sensor.ID),
+				"stand.sensor": uint32(inStand.ID),
+			}))
+		},
+		Entry("of a function block", blockURI, "return sensor + stand.sensor"),
+		Entry(
+			"of a program",
+			programURI,
+			"func f() f32 { return sensor + stand.sensor }",
+		),
+	)
+
+	It("Should check an analysis that has only warnings", func(ctx SpecContext) {
+		_, client := open(
+			ctx,
+			programURI,
+			"import math\n\nfunc f() f32 { return sensor }",
+			refuse,
+		)
+		Expect(client.Diagnostics()).To(ConsistOf(
+			WithTransform(DiagnosticCode, Equal("W4000")),
+			WithTransform(DiagnosticMessage, Equal("refused")),
+		))
+	})
+
+	DescribeTable(
+		"Should not check an analysis that has an error",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			var calls atomic.Int32
+			_, client := open(
+				ctx,
+				docURI,
+				content,
+				func(context.Context, func(string) []protocol.Range) error {
+					calls.Add(1)
+					return nil
+				},
+			)
+			Expect(client.Diagnostics()).To(ContainElement(WithTransform(
+				DiagnosticMessage,
+				ContainSubstring("undefined symbol: nope"),
+			)))
+			Expect(calls.Load()).To(BeZero())
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor + nope }"),
+		Entry("a function block", blockURI, "return sensor + nope"),
+	)
+})

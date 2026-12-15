@@ -12,7 +12,6 @@ from synnax.opcua.client import Client
 from synnax.opcua.types import (
     MAKE,
     MODEL,
-    Device,
     ReadTask,
     SecurityMode,
     SecurityPolicy,
@@ -36,7 +35,6 @@ __all__ = [
     "ArraySampling",
     "BaseChannel",
     "Client",
-    "Device",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",

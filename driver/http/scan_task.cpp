@@ -198,22 +198,18 @@ common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &) {
+x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->http.servers.retrieve(
         srv::Where{.rack = this->task.rack}
     );
-    if (err) return {{}, err};
+    if (err) return err;
     auto statuses = check_health(*this->processor, *this->reader, servers);
     if (const auto set_err = this->set_statuses(statuses))
-        return {
-            {},
-            x::errors::Error(
-                common::PARTIAL_SCAN_ERROR,
-                "Failed to set the statuses of the HTTP servers: " + set_err.data()
-            )
-        };
-    return {{}, x::errors::NIL};
+        return x::errors::Error(
+            common::PARTIAL_SCAN_ERROR,
+            "Failed to set the statuses of the HTTP servers: " + set_err.data()
+        );
+    return x::errors::NIL;
 }
 
 x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const {

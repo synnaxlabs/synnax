@@ -10,7 +10,9 @@
 package writer_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,9 +24,20 @@ import (
 func TestWriter(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
+	SetDefaultEventuallyTimeout(30 * time.Second)
+	EnforceDefaultTimeoutsWhenUsingContexts()
 	RunSpecs(t, "Distribution Framer Writer Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// receive waits until ch has a value and returns it, so that the caller can assert on
+// the value and see it in the failure.
+func receive[T any](ctx context.Context, ch <-chan T) T {
+	GinkgoHelper()
+	var v T
+	Eventually(ctx, ch).Should(Receive(&v))
+	return v
+}

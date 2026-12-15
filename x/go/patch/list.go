@@ -51,7 +51,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	list := *dst
 	i := entryAt[T, P](list, key)
 	if i < 0 {
-		return nil
+		return c.missing()
 	}
 	if next.Done() {
 		switch c.kind {
@@ -132,13 +132,9 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	key := keyOf(c.value)
-	if key == "" {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+	key, err := c.entryKey()
+	if err != nil {
+		return err
 	}
 	list := *dst
 	if entryAt[T, P](list, key) >= 0 {
@@ -222,7 +218,7 @@ func Values[T any](dst *[]T, c Cursor) error {
 	i := slices.Index(keys, key)
 	if !c.Next().Done() {
 		if i < 0 {
-			return nil
+			return c.missing()
 		}
 		return notContainer(c.path[:c.depth+1])
 	}
@@ -307,11 +303,7 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
 	if !ok || raw == "" {
-		return keyedValue[T]{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+		return keyedValue[T]{}, noKey(c.path)
 	}
 	var v T
 	if err := decode(&v, c); err != nil {

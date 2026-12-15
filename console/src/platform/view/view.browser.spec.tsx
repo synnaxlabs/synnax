@@ -21,6 +21,7 @@ import { type ReactElement, useState } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Label } from "@/platform/label";
+import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { createTestRange } from "@/platform/range/testutil";
 import { View } from "@/platform/view";
@@ -97,10 +98,11 @@ const selectedViewName = (): string | null =>
  * Creates a range view that is deleted when the test ends. The strip loads a page of
  * views, so views left behind would push new ones off it.
  */
-const createView = async (): Promise<view.View> => {
+const createView = async (where?: ranger.Where): Promise<view.View> => {
   const created = await client.views.create({
     name: uniqueName("view"),
     type: "range",
+    where,
   });
   onTestFinished(async () => await client.views.delete(created.key));
   return created;
@@ -396,6 +398,17 @@ describe("View open in a tab", () => {
     await waitFor(() => expect(selectedViewName()).toBe(saved.name));
   });
 
+  it("shows a filter that another client sets", async () => {
+    const label = await createTestLabel(client);
+    const saved = await createView();
+    await renderHarness(client, showing(saved));
+    await createTestClient().views.dispatch(
+      saved.key,
+      view.set({ path: ["where"], value: { labels: [label.key] } }),
+    );
+    await screen.findByRole("button", { name: "Remove Labels filter" });
+  });
+
   it("stores a view opened from the strip in its tab", async () => {
     const saved = await createView();
     const wrapped = await renderHarness();
@@ -484,6 +497,52 @@ describe("View open in a tab", () => {
       key: wrapped.tabKey,
       type: TAB_TYPE,
     });
+  });
+});
+
+describe("View first edit after it opens", () => {
+  /** Renders a view of the ranges that have a new label, and returns the view. */
+  const renderLabeled = async (): Promise<view.View> => {
+    const label = await createTestLabel(client);
+    const saved = await createView({ labels: [label.key] });
+    await renderHarness(client, showing(saved));
+    await screen.findByText("No ranges found");
+    return saved;
+  };
+
+  const removeFilter = async () =>
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Labels filter" }),
+    );
+
+  it("saves the removal of the filter and lists what it hid", async () => {
+    await createTestRange(client, { name: uniqueName("alpha") });
+    const saved = await renderLabeled();
+    await removeFilter();
+    await waitFor(() => expect(screen.queryByText("No ranges found")).toBeNull());
+    await waitFor(async () => {
+      const stored = await createTestClient().views.retrieve(saved.key);
+      expect(stored.where).toBeUndefined();
+    });
+  });
+
+  it("keeps a name and a layout that another client set since", async () => {
+    const saved = await renderLabeled();
+    const renamed = uniqueName("renamed");
+    await createTestClient().views.dispatch(saved.key, [
+      view.set({ path: ["name"], value: renamed }),
+      view.set({ path: ["layout"], value: "timeline" }),
+    ]);
+    await waitFor(() => expect(selectedViewName()).toBe(renamed));
+    await removeFilter();
+    await waitFor(async () =>
+      expect(await createTestClient().views.retrieve(saved.key)).toEqual({
+        ...saved,
+        name: renamed,
+        layout: "timeline",
+        where: undefined,
+      }),
+    );
   });
 });
 

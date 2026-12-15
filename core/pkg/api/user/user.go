@@ -13,6 +13,7 @@ package user
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -92,6 +93,39 @@ type (
 		Users []user.User `json:"users"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Users, func(e user.User, _ int) resource.ID {
+		return user.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the users of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, user.Key] {
+	return bind.Replay[CreateResponse, user.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []user.Key {
+			return lo.Map(res.Users, func(e user.User, _ int) user.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[user.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(user.MatchKeys(rec.Keys...)).
+				Entries(&res.Users).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates users and returns them. A user with a zero key gets a new one. It
 // returns a validation error for a root user, a missing role, or a key that already

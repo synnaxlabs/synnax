@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device, Flux, Status } from "@synnaxlabs/pluto";
+import { Flux, Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
@@ -23,7 +23,7 @@ import type { SelectListProps } from "@/platform/device/Select";
 /** A record of a typed device table, such as a Modbus server. */
 export interface TypedRecord extends record.Keyed<string> {
   name: string;
-  status?: device.Status;
+  status?: Status.ConnectionStatus;
 }
 
 export interface CreateTypedListArgs<Q, E extends TypedRecord, I> {
@@ -34,7 +34,7 @@ export interface CreateTypedListArgs<Q, E extends TypedRecord, I> {
   /** What the select calls one record, such as "Modbus server". */
   resourceName: string;
   /** Parses a selected record, so the trigger can show its status. */
-  schema: z.ZodType<{ status?: device.Status }>;
+  schema: z.ZodType<{ status?: Status.ConnectionStatus }>;
   /** The CSS block of the list, such as `modbus-server-select`. */
   block: string;
   /** Renders the line under the name of a record. */
@@ -81,7 +81,7 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
   const renderStatus = (entry: unknown): ReactElement | undefined => {
     const parsed = schema.safeParse(entry);
     return parsed.success ? (
-      <Device.StatusBadge status={parsed.data.status} />
+      <Status.ConnectionBadge status={parsed.data.status} />
     ) : undefined;
   };
   const TypedList = ({

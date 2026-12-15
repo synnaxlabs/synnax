@@ -31,6 +31,8 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			idx, num, str  cesium.ChannelKey
 			keys, readKeys []cesium.ChannelKey
 		)
+		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 		// value is the string of sample n with prefix, whose length changes with n.
 		value := func(prefix string, n int) string {
 			return strings.Repeat(prefix, n%7) + strconv.Itoa(n)

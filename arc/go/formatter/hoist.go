@@ -145,7 +145,7 @@ func (c commentLines) leadingLine(line int) int {
 
 // lastLine returns the last line of item and the comments after it.
 func (c commentLines) lastLine(item parser.IBodyItemContext) int {
-	line := item.GetStop().GetLine() - 1
+	line := lastLine(item.GetStop()) - 1
 	for {
 		end, ok := c.trailing[line]
 		if !ok || end == line {

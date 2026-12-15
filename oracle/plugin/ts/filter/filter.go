@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/imports"
 	tspaths "github.com/synnaxlabs/oracle/plugin/ts/internal/paths"
@@ -313,8 +314,10 @@ func (b lineBuilder) addLines(
 			if resolution.IsOperator(field.Type) {
 				ld.Input = b.operatorInput(field.Type)
 			}
-			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
-				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
+			if arrays.IsArray(field.Type, b.table) &&
+				arrays.Size(field.Type, b.table) == nil {
+				elem, _ := arrays.ElementType(field.Type, b.table)
+				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
 			}
 			data.Lines = append(data.Lines, ld)
 			continue
@@ -550,7 +553,7 @@ export const serverComputed = (where?: Where): boolean =>
   matcher.serverComputed({}, where);
 {{- end }}
 
-const inputs = {
+const inputsShape = {
 {{- range .Lines }}
 {{- if .Doc }}
   {{ formatDoc .Name .Doc 2 }}
@@ -558,6 +561,9 @@ const inputs = {
   {{ .Name }}: {{ .Input }}.exactOptional(),
 {{- end }}
 };
+type InputsShape = typeof inputsShape;
+interface Inputs extends InputsShape {}
+const inputs: Inputs = inputsShape;
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
 export type WhereInput = filter.Input<typeof inputs> & {
@@ -571,6 +577,8 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
   () => whereInputZ,
 );
 
+type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
@@ -578,7 +586,11 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
+    .strictObject<TreeInputShape & Inputs & O>({
+      ...filter.treeInputShape(whereInputZ),
+      ...inputs,
+      ...options,
+    })
     .transform((input) =>
       filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
     );
