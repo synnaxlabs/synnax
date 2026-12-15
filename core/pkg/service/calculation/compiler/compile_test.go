@@ -259,7 +259,7 @@ var _ = Describe("Compile", func() {
 			ChannelService: channelSvc,
 			Channel:        calc,
 			Calculation:    c,
-		})).Error().To(ContainSubstring("extraneous input '{'"))
+		})).Error().To(ContainSubstring("space before '{'"))
 	})
 })
 

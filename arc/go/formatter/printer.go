@@ -720,6 +720,10 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 	if ctx == braceContextStructValue {
 		inline := p.structValueFits(idx, tokens)
 		p.inlineStructValues = append(p.inlineStructValues, inline)
+		// A gap before `{` is an error that only the user can resolve, so it is kept.
+		if p.prevToken != nil && !p.tokensAdjacent(p.prevToken, tokens[idx]) {
+			p.writeSpace()
+		}
 		p.emitChar("{")
 		p.needsSpace = false
 		if !inline {

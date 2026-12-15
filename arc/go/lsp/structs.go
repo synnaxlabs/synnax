@@ -159,6 +159,17 @@ func structTypeCompletions(
 	return items
 }
 
+// nameBefore returns the dotted name that ends before the visible token at v.
+func nameBefore(tokens []antlr.Token, visible []int, v int) parser.Name {
+	segments := []string{tokens[visible[v-1]].GetText()}
+	for i := v - 2; i >= 1 &&
+		tokens[visible[i]].GetTokenType() == parser.ArcLexerDOT &&
+		tokens[visible[i-1]].GetTokenType() == parser.ArcLexerIDENTIFIER; i -= 2 {
+		segments = append([]string{tokens[visible[i-1]].GetText()}, segments...)
+	}
+	return parser.Name{Head: segments[0], Tail: strings.Join(segments[1:], ".")}
+}
+
 // structIdents maps the index of each field name in tokens to the struct of its value.
 func structIdents(tokens []antlr.Token) map[int]parser.Name {
 	const (
@@ -192,16 +203,7 @@ func structIdents(tokens []antlr.Token) map[int]parser.Name {
 		case parser.ArcLexerLBRACE:
 			b := brace{kind: other}
 			if marked[idx].GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
-				segments := []string{tokens[visible[v-1]].GetText()}
-				for i := v - 2; typeOf(i) == parser.ArcLexerDOT &&
-					typeOf(i-1) == parser.ArcLexerIDENTIFIER; i -= 2 {
-					segments = append(
-						[]string{tokens[visible[i-1]].GetText()}, segments...,
-					)
-				}
-				b = brace{kind: value, name: parser.Name{
-					Head: segments[0], Tail: strings.Join(segments[1:], "."),
-				}}
+				b = brace{kind: value, name: nameBefore(tokens, visible, v)}
 			} else if typeOf(v-1) == parser.ArcLexerIDENTIFIER &&
 				typeOf(v-2) == parser.ArcLexerSTRUCT {
 				b.kind = declaration

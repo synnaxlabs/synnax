@@ -327,6 +327,9 @@ func expectSameAsExact(e entry, src string) {
 	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
 		return
 	}
+	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
+		return
+	}
 	if diag != nil {
 		Expect(diagnosticStrings(diag)).To(
 			Equal(append([]string{}, wantErrs...)),

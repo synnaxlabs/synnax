@@ -69,6 +69,19 @@ var (
     return text
 }`,
 	}
+	// BraceSpacing is the name of a struct with a space before its brace.
+	BraceSpacing = diagnostics.Kind{
+		Code:     "E1005",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "space before '{'",
+		Problem: "The name of a struct has a space before its `{`. The `{` of a " +
+			"struct value must touch the name of the struct.",
+		Example: `struct tank {
+    pt chan f32,
+}
+
+tank_a := tank {pt = tank_pt}`,
+	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
 	DivisionByZero = diagnostics.Kind{
@@ -823,6 +836,7 @@ var All = []diagnostics.Kind{
 	InvalidStringLiteral,
 	SubtractionSpacing,
 	ParenSpacing,
+	BraceSpacing,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,

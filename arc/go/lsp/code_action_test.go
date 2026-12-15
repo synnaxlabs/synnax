@@ -244,6 +244,31 @@ var _ = Describe("CodeAction", func() {
 		})
 	})
 
+	Describe("Space before a brace quick fix", func() {
+		BeforeEach(func() { server, uri, client = SetupTestServerWithClient() })
+
+		It("should remove the space", func(ctx SpecContext) {
+			content := "struct tank {\n    limit f32,\n}\n\ntank_a := tank {limit = 300}\n"
+			OpenArcDocument(server, ctx, uri, content)
+			actions := asCodeActions(MustSucceed(
+				server.CodeAction(ctx, codeActionParams(client.Diagnostics())),
+			))
+			Expect(actions).To(HaveLen(1))
+			Expect(actions[0].Title).To(Equal("Remove the space before `{`"))
+			edits := actions[0].Edit.Changes[uri]
+			Expect(edits).To(HaveLen(1))
+			Expect(xlsp.ApplyIncrementalChange(
+				content,
+				&protocol.TextDocumentContentChangePartial{
+					Range: edits[0].Range,
+					Text:  edits[0].NewText,
+				},
+			)).To(Equal(
+				"struct tank {\n    limit f32,\n}\n\ntank_a := tank{limit = 300}\n",
+			))
+		})
+	})
+
 	Describe("Numeric condition quick fix", func() {
 		const (
 			transition = "sequence main {\n    stage a { %s => next }\n    stage b {}\n}\n"

@@ -2778,12 +2778,45 @@ stage s { y := tank{limit = 300} }`)
 				Expect(parser.StructValueOf(y.Expression())).NotTo(BeNil())
 			})
 
-			It("Should parse a value with a space before its brace", func() {
+			DescribeTable(
+				"Should reject a space between a struct name and its brace",
+				func(code, position string) {
+					Expect(parser.Parse(code)).Error().To(MatchError(
+						Equal(position + " error [E1005]: space before '{'"),
+					))
+				},
+				Entry("a value of a variable", `tank_a := tank {limit = 300}`, "1:14"),
+				Entry(
+					"a struct of a module",
+					`tank_a := lib.tank {limit = 300}`,
+					"1:18",
+				),
+				Entry("an argument", `a_run := fill(tank {limit = 300})`, "1:18"),
+			)
+
+			It("Should attach a fix that removes the space before the brace", func() {
+				_, diag := parser.Parse(`tank_a := tank  {limit = 300}`)
+				gap := protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 14},
+					End:   protocol.Position{Line: 0, Character: 16},
+				}
+				Expect(*diag).To(HaveLen(1))
+				Expect((*diag)[0].Range).To(Equal(gap))
 				Expect(
-					structValue(`tank_a := tank {limit = 300}`).AllStructFieldValue(),
-				).
-					To(HaveLen(1))
+					(*diag)[0].Fixes[0].Title,
+				).To(Equal("Remove the space before `{`"))
+				Expect((*diag)[0].Fixes[0].Edits).To(Equal(
+					[]protocol.TextEdit{{Range: gap, NewText: ""}},
+				))
 			})
+
+			It(
+				"Should give a space before a paren and before a brace an error each",
+				func() {
+					_, diag := parser.Parse(`a_run := fill (tank {limit = 300})`)
+					Expect(*diag).To(HaveLen(2))
+				},
+			)
 
 			It("Should keep a variable and a routing table below it apart", func() {
 				prog := mustParseProgram("x := tank\n{a: out_a} -> sink")

@@ -29,6 +29,12 @@
     "problem": "A name has a space before its `(`, or a declaration has a new line there. The `(` of a call or of a declaration must touch the name.",
     "example": "func greet (text str) str {\n    return text\n}"
   },
+  "E1005": {
+    "severity": "error",
+    "message": "space before '{'",
+    "problem": "The name of a struct has a space before its `{`. The `{` of a struct value must touch the name of the struct.",
+    "example": "struct tank {\n    pt chan f32,\n}\n\ntank_a := tank {pt = tank_pt}"
+  },
   "E2000": {
     "severity": "error",
     "message": "division by zero",

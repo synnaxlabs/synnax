@@ -780,9 +780,9 @@ start_b => b_run
   struct variable cannot be reassigned.
 - A field has a channel type or a value type, and it has no default. A `chan` field can
   be read and written. A value field can only be read, and its value is a constant.
-- A struct value gives each field one time, by name, and its `{` is on the line of the
-  struct name. It is the whole value of a top-level variable or the argument for a
-  struct parameter.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
 - A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
   `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
   flow.
