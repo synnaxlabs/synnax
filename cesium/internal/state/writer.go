@@ -374,14 +374,14 @@ func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
 	if ch == nil {
 		return nil
 	}
-	if p, ok := ch.overlaps(start, start, false); ok {
+	if r, ok := ch.occupied(start, start); ok {
 		return errors.Wrapf(
 			errConflict,
 			"writer of key %d starts at %d, inside its stored data from %d to %d",
 			key,
 			start,
-			p.First,
-			p.Last,
+			r.Start,
+			r.Pointer.Last,
 		)
 	}
 	return nil
@@ -849,9 +849,10 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				)
 			}
 		}
-		if p, ok := ch.overlaps(first, last, false); ok {
+		if r, ok := ch.occupied(first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
+				"its stored data from %d to %d", seg.key, first, last, r.Start,
+				r.Pointer.Last)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
