@@ -2008,8 +2008,7 @@ func (p *Plugin) generateArrayConversion(
 	typeRef := field.Type
 
 	if arrays.IsNested(typeRef, data.table) {
-		f, b, e := p.generateNestedArrayConversion(typeRef, data, goField, pbField)
-		return f, b, e, e
+		return p.generateNestedArrayConversion(typeRef, data, goField, pbField)
 	}
 
 	elemType, ok := arrays.ElementType(typeRef, data.table)
@@ -2300,12 +2299,12 @@ func (p *Plugin) generateNestedArrayConversion(
 	typeRef resolution.TypeRef,
 	data *templateData,
 	goField, pbField string,
-) (forward, backward string, hasError bool) {
+) (forward, backward string, hasError, hasBackwardError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
 	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
-	// which keep each element's error (e.g., Strata []Members). A [][]primitive has no
-	// such helper and falls back to lo.Map.
+	// which keep each element's error (e.g., Strata []Members). Any other inner array
+	// converts each element as a flat array does.
 	if f, b, ok := p.generateStructNestedArrayConversion(
 		typeRef,
 		data,
@@ -2313,30 +2312,66 @@ func (p *Plugin) generateNestedArrayConversion(
 		pbField,
 		wrapperName,
 	); ok {
-		return f, b, true
+		return f, b, true, true
 	}
 
-	innerGoType := "[]string"
-	if elemType, ok := arrays.ElementType(typeRef, data.table); ok {
-		if t := p.resolveGoTypeLiteral(elemType, data); t != "" {
-			innerGoType = t
-		}
+	elemType, ok := arrays.ElementType(typeRef, data.table)
+	if !ok {
+		return goField, pbField, false, false
 	}
-	data.AddExternal("github.com/samber/lo")
-	forward = fmt.Sprintf(
-		"lo.Map(%s, func(inner %s, _ int) *%s { return &%s{Values: inner} })",
-		goField,
-		innerGoType,
-		wrapperName,
-		wrapperName,
+	innerElem, ok := arrays.ElementType(elemType, data.table)
+	if !ok {
+		return goField, pbField, false, false
+	}
+	goTypeName := func(t resolution.Type) (string, error) {
+		return p.goTypeName(t, data), nil
+	}
+	innerGoType := lo.Must(typemap.GoTypeRefName(elemType, data.table, goTypeName))
+	innerForward, innerBackward, innerErr, innerBackwardErr := p.elementArrayConversion(
+		innerElem,
+		data,
+		"inner",
+		"w.Values",
 	)
-	backward = fmt.Sprintf(
-		"lo.Map(%s, func(w *%s, _ int) %s { return w.Values })",
-		pbField,
-		wrapperName,
-		innerGoType,
-	)
-	return forward, backward, false
+	if innerErr {
+		forward = nestedArrayLoop("[]*"+wrapperName, goField, "inner", fmt.Sprintf(
+			"&%s{Values: vals}", wrapperName,
+		), innerForward)
+	} else {
+		data.AddExternal("github.com/samber/lo")
+		forward = fmt.Sprintf(
+			"lo.Map(%s, func(inner %s, _ int) *%s { return &%s{Values: %s} })",
+			goField, innerGoType, wrapperName, wrapperName, innerForward,
+		)
+	}
+	if innerBackwardErr {
+		outerGoType := lo.Must(typemap.GoTypeRefName(typeRef, data.table, goTypeName))
+		backward = nestedArrayLoop(outerGoType, pbField, "w", "vals", innerBackward)
+	} else {
+		data.AddExternal("github.com/samber/lo")
+		backward = fmt.Sprintf(
+			"lo.Map(%s, func(w *%s, _ int) %s { return %s })",
+			pbField, wrapperName, innerGoType, innerBackward,
+		)
+	}
+	return forward, backward, innerErr, innerBackwardErr
+}
+
+// nestedArrayLoop returns the conversion of the nested array field into outerType.
+// The loop binds each element to elemVar, converts it with inner, which also returns
+// an error, and stores elem, which reads the result as vals.
+func nestedArrayLoop(outerType, field, elemVar, elem, inner string) string {
+	return fmt.Sprintf(`func() (%s, error) {
+		result := make(%s, len(%s))
+		for i, %s := range %s {
+			vals, err := %s
+			if err != nil {
+				return nil, err
+			}
+			result[i] = %s
+		}
+		return result, nil
+	}()`, outerType, outerType, field, elemVar, field, inner, elem)
 }
 
 // generateStructNestedArrayConversion emits the nested-array translation for the common

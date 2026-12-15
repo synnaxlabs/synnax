@@ -1746,6 +1746,94 @@ var _ = Describe("Go PB Plugin", func() {
 					).
 					ToNotContain("[]string")
 			})
+
+			It(
+				"Should narrow each element of a nested array of a narrow integer",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = int16[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"lo.Map(r.Rows, func(inner thing.Row, _ int) *RowWrapper {",
+							"return &RowWrapper{Values: lo.Map(inner, func(v int16, _ int) int32",
+							"func() ([]thing.Row, error) {",
+							"for i, w := range pb.Rows {",
+							"xpb.Narrow[int16](v)",
+						)
+				},
+			)
+
+			It("Should parse each element of a nested array of uuid", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = uuid[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() }",
+						"uuid.Parse(s)",
+						"func() ([]thing.Row, error) {",
+					)
+			})
+
+			It("Should cast each element of a nested array of a distinct type", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Key uint32
+					Row = Key[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"lo.Map(inner, func(v thing.Key, _ int) uint32 { return uint32(v) })",
+						"lo.Map(w.Values, func(v uint32, _ int) thing.Key { return thing.Key(v) })",
+					)
+			})
+
+			It("Should keep the type arguments of a generic inner array", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row<T> = T[]
+
+					Thing struct {
+						key uuid
+						rows Row<string>[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func(inner thing.Row[string], _ int) *",
+						"_ int) thing.Row[string] { return w.Values }",
+					)
+			})
 		})
 
 		Context("generic struct translation", func() {
