@@ -151,7 +151,7 @@ class TestReleaseNotes:
             if line.startswith("* ")
         )
 
-    def test_ends_a_cut_list_with_an_entry(self, tmp_path: Path) -> None:
+    def test_ends_a_cut_list_with_an_entry(self, harness: Harness) -> None:
         changelog = (
             "**Full Changelog**: https://github.com/synnaxlabs/synnax/compare/a...b"
         )
@@ -159,9 +159,8 @@ class TestReleaseNotes:
         for width in range(10, 60):
             category = f"### {'C' * width}\n* Fix a read by @someone in {PULL}/1\n"
             body = f"## What's Changed\n{category * 3000}\n{changelog}\n"
-            path = tmp_path / str(width)
-            path.mkdir()
-            notes = Harness(path=path, body=body).run("driver/v0.1.1", "abc", "c.yml")
+            harness.gh.serve("api */releases/generate-notes", {"body": body})
+            notes = harness.run("driver/v0.1.1", "abc", "c.yml")
             kept = notes.split("\n\n_The list is cut short")[0].splitlines()
             assert kept[-1].startswith("* ")
             endings.add(kept[-2][:3])

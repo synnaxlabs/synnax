@@ -125,9 +125,8 @@ var _ = Describe("Editor guard checks", func() {
 				MustSucceed(calculationSvc.NewWriter(tx).WithAllowed(access).Apply(
 					ctx,
 					calc.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: edited,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: edited,
 					}),
 				))
 				block := "#eyJpc19ibG9jayI6dHJ1ZX0"

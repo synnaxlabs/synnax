@@ -106,13 +106,13 @@ describe("Runtime.useDownload", () => {
             variant: "info",
             name: "data",
             message: "Downloading file",
-            description: "Saving to chosen.csv.",
+            description: "Saving to `chosen.csv`.",
           },
           {
             variant: "success",
             name: "data",
             message: "Downloaded file",
-            description: "Saved to chosen.csv.",
+            description: "Saved to `chosen.csv`.",
           },
         ]),
       );
@@ -203,13 +203,13 @@ describe("Runtime.useDownload", () => {
             variant: "info",
             name: "data",
             message: "Downloading file",
-            description: "Saving to /home/user/data.csv.",
+            description: "Saving to `/home/user/data.csv`.",
           },
           {
             variant: "success",
             name: "data",
             message: "Downloaded file",
-            description: "Saved to /home/user/data.csv.",
+            description: "Saved to `/home/user/data.csv`.",
           },
         ]),
       );

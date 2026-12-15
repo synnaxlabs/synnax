@@ -1781,20 +1781,22 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		It("Should free the data before the switch for a delete after a sync and a "+
-			"hand on in place", func(ctx SpecContext) {
+			"handoff", func(ctx SpecContext) {
 			writeClock(ctx, 10, 11, 12)
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
-			next := MustSucceed(db.Handoff(ctx, w, cesium.WriterConfig{
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{idx, data},
-				Start:    30 * telem.SecondTS,
-				Holder:   "next",
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:      idx,
+				Channels:   []cesium.ChannelKey{idx, data},
+				Start:      30 * telem.SecondTS,
+				Holder:     "next",
+				Inheriting: true,
 			}))
-			Expect(next).To(BeIdenticalTo(w))
+			Expect(db.Handoff(ctx, w, next)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
 				To(Succeed())

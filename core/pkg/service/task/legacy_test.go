@@ -792,7 +792,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:        rackSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
+			r := rack.Rack{
+				Name:         "Kafka",
+				Integrations: []rack.Integration{cluster.Integration},
+			}
 			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}

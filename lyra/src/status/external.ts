@@ -9,6 +9,7 @@
 
 export * from "@/status/colors";
 export * from "@/status/core";
+export * from "@/status/Description";
 export * from "@/status/Icons";
 export * from "@/status/Indicator";
 export * from "@/status/Loading";

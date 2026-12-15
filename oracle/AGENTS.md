@@ -278,10 +278,12 @@ translator, the Go stored codec, and a generated migration from a string list. U
 when a newer writer can add a member that an older reader does not know, such as the
 integrations a newer Driver reports to an older Core. Protobuf holds the values as
 strings, and the shipped check reads a `string` that becomes such an enum as the same
-bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field, and
-as a union discriminator. It also refuses `@validate` rules on such a list, since a
-reader can drop elements after a writer checked them. The domain is version-owned, so
-write it in the version file.
+bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field or as
+the type argument of a filter operator, such as `filter.Contains<Tag>` in a `filter`
+type. An operator holds query values, and a reader matches an unknown value against
+nothing. It refuses the enum as a union discriminator too. It also refuses `@validate`
+rules on such a list, since a reader can drop elements after a writer checked them. The
+domain is version-owned, so write it in the version file.
 
 ## Union bases
 

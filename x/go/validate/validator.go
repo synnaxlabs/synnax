@@ -25,12 +25,12 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-type Validator struct {
-	scope string
-	errs  []error
-}
+// Validator collects validation errors.
+type Validator struct{ errs []error }
 
-func New(scope string) *Validator { return &Validator{scope: scope} }
+// New returns a Validator with no errors. It ignores its arguments, which exist only so
+// that calls with a scope name still build. Call it with no arguments.
+func New(...string) *Validator { return &Validator{} }
 
 // Error returns the accumulated validation errors.
 func (v *Validator) Error() error { return errors.Join(v.errs...) }

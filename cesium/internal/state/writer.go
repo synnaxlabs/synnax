@@ -69,6 +69,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Bounded bool
+	// Inheriting opens the writer with no claim on a key that another writer that is
+	// not bounded holds, so that a handoff can give it the key. Without Inheriting, the
+	// open fails on such a key.
+	//
+	// [OPTIONAL]
+	Inheriting bool
 	// Drops is the value of State.Drops when the caller read the channels of Keys and
 	// Clock. The open fails with a not-found error when a later Drop dropped one of
 	// them.
@@ -148,6 +154,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// unclaimed holds the refusal of a write of each key of w that another writer
+	// claims. The caller reads it between the calls of w.
+	unclaimed map[uint32]error
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
 	// stamps of its earlier commits until Unpin or Close.
 	pin *claim
@@ -188,19 +197,22 @@ func (r *openRequest) run(s *State) {
 // reaches the claim of a delete, it waits until the delete releases it and tries again.
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
-// inside the claim of another writer, or when another writer that is not bounded claims
-// one of its keys. The writer takes over each open segment of its keys that no writer
-// holds, when it has the same clock, type, and version, and every commit of it is
-// durable. The open queues until Run runs it: when ctx ends first, or during a wait,
-// OpenWriter returns the error of ctx, and the writer never opens.
+// inside the claim of another writer, or when the writer is not bounded and another
+// writer that is not bounded holds the key. An inheriting writer gets no claim on such
+// a key instead, and Unclaimed returns the refusal of its writes of that key. The
+// writer takes over each open segment of its claimed keys that no writer holds, when it
+// has the same clock, type, and version, and every commit of it is durable. The open
+// queues until Run runs it: when ctx ends first, or during a wait, OpenWriter returns
+// the error of ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
-		s:      s,
-		cfg:    cfg,
-		done:   make(chan error, 1),
-		claims: map[uint32]*claim{},
-		held:   map[uint32]*segEntry{},
-		types:  map[uint32]uint8{},
+		s:         s,
+		cfg:       cfg,
+		done:      make(chan error, 1),
+		claims:    map[uint32]*claim{},
+		held:      map[uint32]*segEntry{},
+		types:     map[uint32]uint8{},
+		unclaimed: map[uint32]error{},
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
@@ -225,6 +237,7 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
 func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
 	released, err := s.admit(w, start, end)
 	if err != nil || released != nil {
@@ -233,6 +246,9 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
+			continue
+		}
+		if _, ok := w.unclaimed[key]; ok {
 			continue
 		}
 		_, written := w.types[key]
@@ -293,19 +309,58 @@ func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{}
 }
 
 // checkReach returns an error when w, which claims from start to end, starts inside the
-// stored data of one of its keys or reaches the claim of another writer.
+// stored data of one of its keys, or when its claim reaches the claim of another
+// writer. For an inheriting w, each key that another writer that is not bounded holds
+// goes to w.unclaimed with its refusal instead.
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
-		if err := s.checkKeyReach(w, k.Key, start, end); err != nil {
+		held, err := s.checkKeyReach(w, k.Key, start, end)
+		if err != nil {
 			return err
+		}
+		if held != nil && !w.cfg.Inheriting {
+			return held
+		}
+		if held != nil {
+			w.unclaimed[k.Key] = held
 		}
 	}
 	return nil
 }
 
 // checkKeyReach returns an error when w, which claims key from start to end, starts
-// inside the stored data of key or reaches the claim of another writer on it.
-func (s *State) checkKeyReach(w *Writer, key uint32, start, end telem.TimeStamp) error {
+// inside the stored data of key, or when w is bounded and its claim reaches the claim
+// of another writer on it. When w is not bounded and another writer that is not bounded
+// holds key, it returns that writer's refusal of w as held.
+func (s *State) checkKeyReach(
+	w *Writer,
+	key uint32,
+	start, end telem.TimeStamp,
+) (held, err error) {
+	if err = s.checkStored(key, start); err != nil {
+		return nil, err
+	}
+	ch := s.core.channels[key]
+	if ch == nil {
+		return nil, nil
+	}
+	for _, o := range ch.claims {
+		switch {
+		case o.pinned, o.w == nil, o.w == w:
+		case w.cfg.Bounded:
+			if o.reaches(start, start) {
+				return nil, reachError(o, key, start, end)
+			}
+		case !o.bounded:
+			held = reachError(o, key, start, end)
+		}
+	}
+	return held, nil
+}
+
+// checkStored returns an error that wraps validate.ErrValidation when start lies inside
+// the stored data of key.
+func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
 	ch := s.core.channels[key]
 	if ch == nil {
 		return nil
@@ -320,27 +375,19 @@ func (s *State) checkKeyReach(w *Writer, key uint32, start, end telem.TimeStamp)
 			p.Last,
 		)
 	}
-	for _, o := range ch.claims {
-		refused := false
-		switch {
-		case o.pinned, o.w == nil, o.w == w:
-		case w.cfg.Bounded:
-			refused = o.reaches(start, start)
-		default:
-			refused = !o.bounded
-		}
-		if refused {
-			return errors.Wrapf(
-				o.held(key, claimed(start, end), false),
-				"writer of key %d starting at %d reaches the claim of %s from %d",
-				key,
-				start,
-				o.owner(),
-				o.start,
-			)
-		}
-	}
 	return nil
+}
+
+// reachError returns the refusal of a writer of key that claims from start to end by o.
+func reachError(o *claim, key uint32, start, end telem.TimeStamp) error {
+	return errors.Wrapf(
+		o.held(key, claimed(start, end), false),
+		"writer of key %d starting at %d reaches the claim of %s from %d",
+		key,
+		start,
+		o.owner(),
+		o.start,
+	)
 }
 
 // checkDropped returns an error that wraps channel.ErrNotFound for the first of keys
@@ -372,7 +419,9 @@ func (c *core) liveIntent(keys []uint32) error {
 // stretch that the clock keeps, so w can go on with that stretch, or else the first.
 func (s *State) takeOver(w *Writer) {
 	for key, t := range w.types {
-		s.takeOverKey(w, key, t, w.cfg.Start)
+		if _, ok := w.unclaimed[key]; !ok {
+			s.takeOverKey(w, key, t, w.cfg.Start)
+		}
 	}
 }
 
@@ -625,7 +674,7 @@ func (r *refusedRequest) run(s *State) {
 			seg := s.core.segments[rec.Segment]
 			switch {
 			case seg == nil:
-			case seg.unused() && !seg.sealRetried:
+			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
 				seg.sealRetried = true
 				seal := *rec
 				e.AddDeleteSeal(&seal)
@@ -650,6 +699,7 @@ func (r *refusedRequest) run(s *State) {
 // holds and no pointer uses goes back to the log at once, in an entry that may use the
 // delete reserve, since it frees a file. The state logs any other refused Seal again
 // with the delete that empties its segment, or else in the first entry of the next log.
+// A refused Seal of a key with a live delete intent waits for the Drop of the key.
 // Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
@@ -1072,7 +1122,9 @@ type switchRequest struct{ generation uint64 }
 // pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
 // with each Seal that the log refused, and hands the snapshot over. An unheld open
 // segment that no durable Create made has no durable byte, so it leaves the state for
-// the database to unlink.
+// the database to unlink. It logs no Seal of a key with a live delete intent, not even
+// a refused one: the new log can hold the Drop of the key first, and the Drop takes the
+// segments out.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.snapshot()
 	var (
@@ -1083,6 +1135,7 @@ func (r *switchRequest) run(s *State) {
 	now := s.cfg.Now()
 	for _, seg := range s.core.segments {
 		switch {
+		case seg.dur.created && s.core.intents.Contains(seg.key):
 		case seg.sealDue:
 			seg.sealDue = false
 			seals = append(seals, log.Seal{
@@ -1165,8 +1218,9 @@ func (s *State) discard(seg *segEntry) {
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals the open segments that no writer holds and
 // that are at a bound, or past the OpenPointers of s, and appends their Seals to the
-// new log with each Seal that the log refused. Every other open segment stays open for
-// a later writer to take over. Switch returns at once.
+// new log with each Seal that the log refused. It logs no Seal of a key with a live
+// delete intent, whose Drop takes its segments out. Every other open segment stays open
+// for a later writer to take over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
@@ -1348,11 +1402,11 @@ func (r *endedRequest) run(s *State) {
 }
 
 // Ended returns true when no writer of the clock of w can stamp the stretch with
-// alignment number n again, and no open one can stamp a time in gap: no open writer of
-// the clock took n last or claims a time in gap, and the clock keeps no stretch n for
-// its next session. A zero gap holds no time. A writer that ends its stretch counts as
-// a writer of n until it takes another number, so Ended can return false for a stretch
-// that has ended, but never true for one that has not.
+// alignment number n again, and none claims a time in gap: no open writer of the clock
+// took n last, and the clock keeps no stretch n for its next session. A later open or
+// handoff can still claim a time in gap. A zero gap holds no time. A writer that ends
+// its stretch counts as a writer of n until it takes another number, so Ended can
+// return false for a stretch that has ended, but never true for one that has not.
 func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
 	w.ended = endedRequest{w: w, number: n, gap: gap}
 	if err := w.call(&w.ended); err != nil {
@@ -1361,60 +1415,84 @@ func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
 	return w.ended.ended, nil
 }
 
-type handOnRequest struct {
-	w      *Writer
-	start  telem.TimeStamp
-	holder any
+type handToRequest struct {
+	w, to *Writer
 	// released is that of the delete claim that the move waits for, and moved is true
 	// once the claims of w moved. The owner sets both before it answers.
 	released <-chan struct{}
 	moved    bool
 }
 
-func (r *handOnRequest) fail(err error) { r.w.done <- err }
+func (r *handToRequest) fail(err error) { r.w.done <- err }
 
-func (r *handOnRequest) run(s *State) {
+func (r *handToRequest) run(s *State) {
 	var err error
-	r.released, r.moved, err = s.handOn(r.w, r.start, r.holder)
+	r.released, r.moved, err = s.handTo(r.w, r.to)
 	r.w.done <- err
 }
 
-// handOn moves the claims of w to start and names holder as the holder of w, after the
-// checks of an open of w at start. It moves nothing when a segment that w holds does
-// not end before start.
-func (s *State) handOn(
-	w *Writer,
-	start telem.TimeStamp,
-	holder any,
-) (<-chan struct{}, bool, error) {
+// handTo moves every claim of w, and each open segment that w holds, to to, which
+// claims them from its start, after the checks of an open of to. It moves nothing when
+// w holds a pin or is bounded, when to does not write a key of w or claims it, or when
+// a segment of w does not end before the start of to.
+func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
+	// Another writer that is not bounded can claim the keys of a bounded w, and the
+	// move would then give each key two claims that are not bounded.
+	if w.pin != nil || w.cfg.Bounded {
+		return nil, false, nil
+	}
+	if err := s.core.liveIntent(slices.Collect(maps.Keys(w.claims))); err != nil {
+		return nil, false, err
+	}
+	start, end := to.claimFrom(to.cfg.Start)
+	for key := range w.claims {
+		_, writes := to.types[key]
+		if _, claims := to.claims[key]; !writes || claims {
+			return nil, false, nil
+		}
+		if released := s.deleting(key, start, end); released != nil {
+			return released, false, nil
+		}
+		if err := s.checkStored(key, start); err != nil {
+			return nil, false, err
+		}
+	}
 	for _, seg := range w.held {
 		if !endsBefore(seg.vis, start) {
 			return nil, false, nil
 		}
 	}
-	start, end := w.claimFrom(start)
-	released, err := s.admit(w, start, end)
-	if err != nil || released != nil {
-		return released, false, err
+	for key, c := range w.claims {
+		w.unclaimed[key] = heldBy(
+			to,
+			key,
+			claimed(start, end),
+			claimed(c.start, c.end),
+			false,
+		)
+		c.w, c.start, c.end, c.bounded = to, start, end, to.cfg.Bounded
+		to.claims[key] = c
+		delete(to.unclaimed, key)
 	}
-	for _, c := range w.claims {
-		c.start, c.end = start, end
+	clear(w.claims)
+	for key, seg := range w.held {
+		seg.holder = to
+		to.held[key] = seg
 	}
-	w.cfg.Start, w.cfg.Holder = start, holder
+	clear(w.held)
 	return nil, true, nil
 }
 
-// HandOn hands w to holder, the next holder of its clock, which writes the keys of w
-// from start. It checks and waits as an open of w at start does, returns the errors of
-// that open, and then moves the claims of w to start. It returns false, and moves
-// nothing, when a segment that w holds does not end before start.
-func (w *Writer) HandOn(
-	ctx context.Context,
-	start telem.TimeStamp,
-	holder any,
-) (bool, error) {
+// HandTo moves every claim of w, and each open segment that w holds, to to, which
+// writes each key of w and claims it from its start. It checks and waits as an open of
+// to does, and returns the errors of that open. It returns false, and moves nothing,
+// when w holds a pin or is bounded, when to does not write a key of w or claims it, or
+// when a segment of w does not end before the start of to. After a move, Unclaimed
+// returns the refusal of a write of each moved key on w. Neither writer may be in use
+// during HandTo.
+func (w *Writer) HandTo(ctx context.Context, to *Writer) (bool, error) {
 	for {
-		r := &handOnRequest{w: w, start: start, holder: holder}
+		r := &handToRequest{w: w, to: to}
 		if err := waitFor(ctx, w.s, r, w.done); err != nil {
 			return false, err
 		}
@@ -1429,6 +1507,10 @@ func (w *Writer) HandOn(
 		}
 	}
 }
+
+// Unclaimed returns the refusal of a write of key, which another writer claims, or nil
+// when w claims key or does not write it. Call it only between the calls of w.
+func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
 
 type takeClockRequest struct {
 	w        *Writer
@@ -1462,7 +1544,11 @@ func (s *State) takeClock(
 	if released := s.deleting(w.cfg.Clock, start, end); released != nil {
 		return released, nil
 	}
-	if err := s.checkKeyReach(w, w.cfg.Clock, start, end); err != nil {
+	held, err := s.checkKeyReach(w, w.cfg.Clock, start, end)
+	if err == nil {
+		err = held
+	}
+	if err != nil {
 		return nil, err
 	}
 	w.pin = w.claims[w.cfg.Clock]
