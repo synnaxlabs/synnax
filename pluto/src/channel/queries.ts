@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the status schema types of the client.
 import {
   AccessDeniedError,
   actions,
@@ -15,6 +16,7 @@ import {
   DataType,
   group,
   query,
+  type status as _status,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
