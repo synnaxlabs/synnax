@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -684,6 +685,58 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			MustSucceed2(clock.Commit(ctx, nil))
 		}
 	}
+
+	DescribeTable("Should check a data start between two clock segments", func(
+		ctx SpecContext,
+		linked bool,
+	) {
+		stop()
+		Expect(db.Close()).To(Succeed())
+		dir := strconv.FormatUint(uint64(idx), 10)
+		var reads atomic.Int64
+		fs = countFS{FS: fs, counted: dir, reads: &reads}
+		open(ctx, cesium.WithFileSizeCap(16))
+		clock, stamp := liveClock(ctx)
+		stamp(10, 11)
+		if !linked {
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+		}
+		stamp(14, 15)
+		Expect(clock.Close()).To(Succeed())
+		segments := slices.DeleteFunc(entryNames(fs, dir), func(name string) bool {
+			return !strings.HasSuffix(name, ".seg")
+		})
+		Expect(segments).To(HaveLen(2))
+
+		reads.Store(0)
+		w := openData(ctx, 12*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2), nil))
+		end, _, err := w.Commit(ctx, nil)
+		closeErr := w.Close()
+		if linked {
+			Expect(err).To(MatchError(index.ErrDiscontinuous))
+			Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
+		} else {
+			Expect(err).ToNot(HaveOccurred())
+			Expect(end).To(Equal(12 * telem.SecondTS))
+			Expect(closeErr).To(Succeed())
+			Expect(reports).To(Receive(dropped(2)))
+		}
+		Expect(reports).ToNot(Receive())
+		Expect(reads.Load()).To(BeZero())
+		Expect(read(ctx, data)).To(BeEmpty())
+
+		reads.Store(0)
+		w = openData(ctx, 14*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(3, 4), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(15*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		Expect(reads.Load()).To(BeNumerically(">", 0))
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
+	},
+		Entry("in one stretch", true),
+		Entry("in separate stretches", false),
+	)
 
 	It("Should place the samples from a start that the clock does not stamp yet at "+
 		"the next stamp of the writer of the clock, and store them there", func(
