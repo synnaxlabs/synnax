@@ -244,9 +244,9 @@ class ProjectClient(ResourceClient):
         :param name: Name of the project to delete.
         """
         if self.on_splash():
-            # The resources toolbar only exists inside the app. Select the
-            # project to delete so it becomes active and the app loads; the
-            # delete then drops back to the Splash screen.
+            # The resources toolbar only exists inside the app. Select the project to
+            # delete so it becomes active and the app loads; the delete then drops back
+            # to the Splash screen.
             if not self._select_from_splash(name):
                 return
             self._wait_for_app()

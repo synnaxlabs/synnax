@@ -745,9 +745,10 @@ func (r *recovery) frameAcross(
 }
 
 // rewrite makes what recovery read and builds on durable again. It syncs the root, and
-// writes again, with the same bytes, the last valid frame, both header copies of the
-// newest log, and the header sector of the head in use. A failed sync before the stop
-// may have left them only in the page cache.
+// writes again, with the same bytes, the last valid frame and both header copies of the
+// newest log: a failed sync before the stop may have left them only in the page cache.
+// It then syncs the head in use, and writes nothing to it, since a crash can zero a
+// block that a write touches, and the head may have no older copy.
 func (r *recovery) rewrite() error {
 	// A removed next log can come back while its removal is not durable. Its header
 	// links to the last valid frame, so recovery would refuse a live log that went on.
@@ -760,7 +761,7 @@ func (r *recovery) rewrite() error {
 			return err
 		}
 	}
-	return checkpoint.RewriteSector(r.fs, r.head.Generation)
+	return checkpoint.Sync(r.fs, r.head.Generation)
 }
 
 func (r *recovery) rewriteLog() error {

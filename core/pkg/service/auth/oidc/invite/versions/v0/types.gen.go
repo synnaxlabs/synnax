@@ -28,7 +28,7 @@ type Invite struct {
 	Key Key `json:"key" msgpack:"key"`
 	// User is the user a provider account links to when it redeems the invite.
 	User user.Key `json:"user" msgpack:"user"`
-	// Hash is the SHA-256 hash of the secret in the invite's token.
+	// Hash is a tag byte and the SHA-384 hash of the secret in the invite's token.
 	Hash []byte `json:"-" msgpack:"-"`
 	// Expiry is when the invite stops working.
 	Expiry telem.TimeStamp `json:"expiry" msgpack:"expiry"`

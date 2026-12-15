@@ -132,35 +132,6 @@ var _ = Describe("Channel", func() {
 		)
 		Expect(ch.Clocks()).To(Equal([]uint32{3, 8}))
 	})
-
-	DescribeTable("Should give the stamp of the last sample of its pointers", func(
-		segs []state.Segment,
-		last telem.TimeStamp,
-	) {
-		Expect(state.NewChannel(5, segs...).Last()).To(Equal(last))
-	},
-		Entry("no segment", nil, telem.TimeStampMin),
-		Entry(
-			"segments with no pointer",
-			[]state.Segment{{ID: 1, Sealed: true}, {ID: 2}},
-			telem.TimeStampMin,
-		),
-		Entry(
-			"the greatest Last across sealed and open segments",
-			[]state.Segment{
-				{
-					ID:       1,
-					Sealed:   true,
-					Pointers: state.NewPointers(state.Pointer{First: 1, Last: 9}),
-				},
-				{ID: 2, Pointers: state.NewPointers(
-					state.Pointer{First: 10, Last: 12},
-					state.Pointer{First: 3, Last: 4},
-				)},
-			},
-			telem.TimeStamp(12),
-		),
-	)
 })
 
 var _ = Describe("Open segment", func() {

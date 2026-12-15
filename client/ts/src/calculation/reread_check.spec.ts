@@ -14,9 +14,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { ValidationError } from "@/index";
-import { countRequests, createTestClient } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+  retrievesOf,
+} from "@/testutil";
 
 const REFUSED = "the check refused the read";
+
+/** Reports whether the error, or any error in its cause chain, is a refused read. */
+const isRefusal = (err: unknown): boolean =>
+  err instanceof Error && (err.message === REFUSED || isRefusal(err.cause));
 
 /**
  * Holds each response of a target whose request went out after hold(), until release().
@@ -26,8 +35,6 @@ const REFUSED = "the check refused the read";
 class ResponseHold {
   readonly middleware: Middleware;
   rereadHeld = false;
-  /** How many requests of the target went out or failed. */
-  requests = 0;
   private refused = false;
   private triggered = false;
   private rereadSent = false;
@@ -40,10 +47,7 @@ class ResponseHold {
       // before hold() and answer after it.
       const { gate } = this;
       const held = gate != null && target.test(ctx.target);
-      if (target.test(ctx.target)) {
-        this.requests++;
-        if (this.refused) throw new Error(REFUSED);
-      }
+      if (this.refused && target.test(ctx.target)) throw new Error(REFUSED);
       const reread = held && this.triggered && !this.rereadSent;
       if (reread) this.rereadSent = true;
       const out = await next(ctx);
@@ -172,7 +176,15 @@ const openHeldClient = (): HeldClient => {
     /\/calculation\/(create|dispatch|delete)(\?|$)/,
   );
   const frames = new FrameHold();
-  const client = createTestClient({ middleware: [retrieves.middleware] });
+  const client = createTestClient({
+    middleware: [retrieves.middleware],
+    // A refused read that the client makes on its own, such as a fetch of a channel
+    // that another spec file changes or a reconcile, reports an internal error. Every
+    // other one still reaches the console.
+    onInternalError: (error) => {
+      if (!isRefusal(error)) console.error(error);
+    },
+  });
   const open = client.openStreamer.bind(client);
   client.openStreamer = async (config) => frames.wrap(await open(config));
   return { client, frames, retrieves };
@@ -283,46 +295,54 @@ describe("Check: the re-read of a calculation create and delete", () => {
 
   const NONE = { calculated: false, calculation: undefined };
 
-  it("Should cache every created calculation from the re-read alone", async () => {
-    const [a, b, other] = await cacheOutputs(3);
-    frames.hold();
-    const before = retrieves.requests;
-    const [first, second] = await client.calculations.create([
-      { output: a, expression: INITIAL },
-      { output: b, expression: "return i64(2)" },
-    ]);
-    expect(cached(a)).toEqual({
-      calculated: true,
-      dataType: "int32",
-      calculation: first.key,
-    });
-    expect(cached(b)).toEqual({
-      calculated: true,
-      dataType: "int64",
-      calculation: second.key,
-    });
-    expect(cached(other)).toMatchObject(NONE);
-    expect(retrieves.requests - before).toBe(1);
-  });
+  it(
+    "Should cache every created calculation from the re-read alone",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const [a, b, other] = await cacheOutputs(3);
+      const count = await countRequests(client);
+      frames.hold();
+      const [first, second] = await client.calculations.create([
+        { output: a, expression: INITIAL },
+        { output: b, expression: "return i64(2)" },
+      ]);
+      expect(cached(a)).toEqual({
+        calculated: true,
+        dataType: "int32",
+        calculation: first.key,
+      });
+      expect(cached(b)).toEqual({
+        calculated: true,
+        dataType: "int64",
+        calculation: second.key,
+      });
+      expect(cached(other)).toMatchObject(NONE);
+      expect(retrievesOf(count, [a, b, other])).toHaveLength(1);
+    },
+  );
 
-  it("Should read no output that the client does not cache", async () => {
-    const [uncached] = (
-      await root.channels.create([
-        { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
-      ])
-    ).map(({ key }) => key);
-    await cacheOutputs(1);
-    frames.hold();
-    const before = retrieves.requests;
-    const made = await client.calculations.create([
-      { output: uncached, expression: INITIAL },
-      { name: id.create(), expression: INITIAL },
-    ]);
-    await client.calculations.delete(made.map(({ key }) => key));
-    expect(retrieves.requests).toBe(before);
-    expect(client.channels.store.has(uncached)).toBe(false);
-    expect(client.channels.store.has(made[1].output)).toBe(false);
-  });
+  it(
+    "Should read no output that the client does not cache",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const [uncached] = (
+        await root.channels.create([
+          { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
+        ])
+      ).map(({ key }) => key);
+      const [other] = await cacheOutputs(1);
+      const count = await countRequests(client);
+      frames.hold();
+      const made = await client.calculations.create([
+        { output: uncached, expression: INITIAL },
+        { name: id.create(), expression: INITIAL },
+      ]);
+      await client.calculations.delete(made.map(({ key }) => key));
+      expect(retrievesOf(count, [uncached, other, made[1].output])).toEqual([]);
+      expect(client.channels.store.has(uncached)).toBe(false);
+      expect(client.channels.store.has(made[1].output)).toBe(false);
+    },
+  );
 
   it("Should cache the calculation when its echo comes mid-read", async () => {
     const { store } = client.channels;

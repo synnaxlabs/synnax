@@ -715,9 +715,3 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		TailCRC:  seg.TailCRC,
 	}
 }
-
-// storedAfter reports whether readers see a sample of key after stamp.
-func (e *engine) storedAfter(key ChannelKey, stamp telem.TimeStamp) bool {
-	ch := e.state.Channel(key)
-	return ch != nil && ch.Last() > stamp
-}
