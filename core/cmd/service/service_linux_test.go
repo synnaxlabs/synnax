@@ -248,19 +248,22 @@ log-file-max-size: 50
 				})).To(Succeed())
 			})
 
-			It("Should stay root for a directory that root owns, and for one that "+
-				"does not exist", func() {
-				dir := GinkgoT().TempDir()
-				for _, dir := range []string{dir, filepath.Join(dir, "missing")} {
+			DescribeTable(
+				"Should stay root",
+				func(name string) {
+					dir := filepath.Join(GinkgoT().TempDir(), name)
 					Expect(service.AsOwner(dir, func() error {
 						Expect(os.Geteuid()).To(BeZero())
 						return failed
 					})).To(MatchError(failed))
-				}
-			})
+				},
+				Entry("for a directory that root owns", ""),
+				Entry("for a directory that does not exist", "missing"),
+			)
 
-			// home returns a directory that only root can change, and in it a directory
-			// of nobody, as /var/lib holds /var/lib/synnax.
+			// serviceHome returns base, a directory that only root can change, and
+			// home,
+			// a directory of nobody in it, as /var/lib holds /var/lib/synnax.
 			serviceHome := func() (base, home string) {
 				GinkgoHelper()
 				base = GinkgoT().TempDir()
@@ -270,14 +273,17 @@ log-file-max-size: 50
 				Expect(os.Chown(home, nobody, nobody)).To(Succeed())
 				return base, home
 			}
-			// mkdirMode makes the directory path of the user uid, with the mode mode.
-			mkdirMode := func(path string, uid int, mode os.FileMode) {
+			// mkdirMode makes the directory path of the user owner, with the mode mode.
+			mkdirMode := func(path string, owner int, mode os.FileMode) {
 				GinkgoHelper()
 				Expect(os.Mkdir(path, 0o700)).To(Succeed())
-				Expect(os.Chown(path, uid, uid)).To(Succeed())
+				Expect(os.Chown(path, owner, owner)).To(Succeed())
 				Expect(os.Chmod(path, mode)).To(Succeed())
 			}
-			mkdirOf := func(path string, uid int) { mkdirMode(path, uid, 0o700) }
+			mkdirOf := func(path string, owner int) {
+				GinkgoHelper()
+				mkdirMode(path, owner, 0o700)
+			}
 
 			DescribeTable(
 				"Should run the function as the first user other than root on the way "+
@@ -301,14 +307,6 @@ log-file-max-size: 50
 					mkdirOf(disk, 0)
 					Expect(os.Symlink(disk, data)).To(Succeed())
 				}),
-				Entry(
-					"for a link to a directory of another user",
-					func(base, data string) {
-						disk := filepath.Join(base, "disk")
-						mkdirOf(disk, 4242)
-						Expect(os.Symlink("../disk", data)).To(Succeed())
-					},
-				),
 			)
 
 			DescribeTable(
@@ -360,7 +358,81 @@ log-file-max-size: 50
 					},
 					"nobody can change ",
 				),
+				Entry(
+					"in a directory that the users of a group can change",
+					func(base string) string {
+						group := filepath.Join(base, "group")
+						mkdirMode(group, 0, 0o770)
+						Expect(os.Chown(group, 0, nobody)).To(Succeed())
+						data := filepath.Join(group, "data")
+						mkdirOf(data, 0)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"that does not exist, in a directory that any user can add to",
+					func(base string) string {
+						open := filepath.Join(base, "open")
+						mkdirMode(open, 0, 0o777|os.ModeSticky)
+						return filepath.Join(open, "data")
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of one user, in a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirOf(data, 4242)
+						return data
+					},
+					"4242 owns the data directory ",
+				),
+				Entry(
+					"of one user, linked from a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						mkdirOf(filepath.Join(base, "disk"), 4242)
+						data := filepath.Join(home, "data")
+						Expect(os.Symlink("../disk", data)).To(Succeed())
+						return data
+					},
+					"4242 owns the data directory ",
+				),
 			)
+
+			It("Should run no function on a data directory with a link loop", func() {
+				data := filepath.Join(GinkgoT().TempDir(), "data")
+				Expect(os.Symlink("data", data)).To(Succeed())
+				Expect(service.AsOwner(data, func() error {
+					Fail("the function ran")
+					return nil
+				})).To(MatchError(ContainSubstring("passes more than 40 links")))
+			})
+
+			It("Should run the function as the owner of a link in a directory that "+
+				"the users of a group can add to", func() {
+				base := GinkgoT().TempDir()
+				Expect(os.Chmod(base, 0o755)).To(Succeed())
+				open := filepath.Join(base, "open")
+				mkdirOf(open, 0)
+				Expect(os.Chown(open, 0, nobody)).To(Succeed())
+				Expect(os.Chmod(open, 0o770|os.ModeSticky)).To(Succeed())
+				disk := filepath.Join(base, "disk")
+				mkdirOf(disk, 0)
+				data := filepath.Join(open, "data")
+				Expect(os.Symlink(disk, data)).To(Succeed())
+				Expect(os.Lchown(data, nobody, nobody)).To(Succeed())
+				var euid int
+				Expect(service.AsOwner(data, func() error {
+					euid = os.Geteuid()
+					return nil
+				})).To(Succeed())
+				Expect(euid).To(Equal(nobody))
+			})
 
 			It("Should name the command for a data directory below two directories "+
 				"of the owner", func() {

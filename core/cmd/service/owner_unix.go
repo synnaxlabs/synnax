@@ -34,8 +34,9 @@ import (
 // service writes does. AsOwner only runs f when another user runs the command, or when
 // only root can change dir and the directories in it.
 //
-// When root runs the command, AsOwner returns an error and does not run f if any user
-// can change a directory on the way to dir, or if root owns dir and another user can
+// When root runs the command, AsOwner returns an error and does not run f if a user
+// other than root can change a directory of root on the way to dir, if a user other
+// than root and the user of dir owns dir, or if root owns dir and another user can
 // change a directory in it.
 //
 // The whole process is that user until f returns. AsOwner returns an error when the
@@ -58,6 +59,9 @@ func AsOwner(dir string, f func() error) error {
 	if err != nil {
 		return err
 	}
+	if err = o.checkData(dir); err != nil {
+		return err
+	}
 	return o.advise(dir, o.run(f))
 }
 
@@ -67,8 +71,8 @@ const maxLinks = 40
 // changer returns the status of the first directory on the way to dir, or of dir, that
 // a user other than root can change, or nil when only root can change each. A user can
 // change a directory that it owns, and a file that it owns in a directory with the
-// sticky bit. changer follows each link on the way. It returns an error when any user
-// can change a directory on the way.
+// sticky bit. changer follows each link on the way. It returns an error when a user
+// other than root can change a directory of root on the way.
 func changer(dir string) (*syscall.Stat_t, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -201,39 +205,45 @@ func rootOnly(dir string) error {
 				if err != nil {
 					return errors.Skip(err, fs.ErrNotExist)
 				}
-				if entry.Type()&fs.ModeSymlink != 0 {
-					st, err := changer(path)
-					if err != nil || st != nil {
-						return errors.Join(err, errChanger(st, path, dir))
-					}
-					return walk(path)
+				if entry.Type()&fs.ModeSymlink == 0 {
+					return checkEntry(entry, path, dir)
 				}
-				if !entry.IsDir() {
-					return nil
-				}
-				info, err := entry.Info()
+				st, err := changer(path)
 				if err != nil {
-					return errors.Skip(err, fs.ErrNotExist)
+					return err
 				}
-				if st := fileStatus(info); st.Uid != 0 {
+				if st != nil {
 					return errChanger(st, path, dir)
 				}
-				if shared(info) {
-					return errShared(path, dir)
-				}
-				return nil
+				return walk(path)
 			},
 		)
 	}
 	return walk(dir)
 }
 
-// errChanger returns the error for path, in the data directory dir of root, that the
-// user of st can change, or nil when st is nil.
-func errChanger(st *syscall.Stat_t, path, dir string) error {
-	if st == nil {
+// checkEntry returns an error when entry, at path in the data directory dir of root, is
+// a directory that a user other than root can change.
+func checkEntry(entry fs.DirEntry, path, dir string) error {
+	if !entry.IsDir() {
 		return nil
 	}
+	info, err := entry.Info()
+	if err != nil {
+		return errors.Skip(err, fs.ErrNotExist)
+	}
+	if st := fileStatus(info); st.Uid != 0 {
+		return errChanger(st, path, dir)
+	}
+	if shared(info) {
+		return errShared(path, dir)
+	}
+	return nil
+}
+
+// errChanger returns the error for path, in the data directory dir of root, that the
+// user of st can change.
+func errChanger(st *syscall.Stat_t, path, dir string) error {
 	o, err := lookupOwner(st)
 	if err != nil {
 		return err
@@ -244,6 +254,33 @@ func errChanger(st *syscall.Stat_t, path, dir string) error {
 		o.name,
 		path,
 		dir,
+	)
+}
+
+// checkData returns an error when a user other than root and o owns the data directory
+// dir.
+func (o owner) checkData(dir string) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	st := fileStatus(info)
+	if st.Uid == 0 || int(st.Uid) == o.uid {
+		return nil
+	}
+	data, err := lookupOwner(st)
+	if err != nil {
+		return err
+	}
+	return errors.Newf(
+		"%s owns the data directory %s, but %s can change a directory on the way to it. "+
+			"Give all of it to one user, then run this command again",
+		data.name,
+		dir,
+		o.name,
 	)
 }
 
@@ -360,8 +397,9 @@ func (o owner) advise(dir string, err error) error {
 // for a file with several names.
 func (o owner) foreign(dir, path string) (string, bool) {
 	// chown -R follows no link, so the result names the real place of the file.
+	dir, dirErr := filepath.EvalSymlinks(dir)
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	if err = errors.Join(dirErr, err); err != nil {
 		return "", false
 	}
 	top, ok := storeOf(dir, path)
@@ -391,21 +429,15 @@ func (o owner) foreign(dir, path string) (string, bool) {
 		}
 		path, st = parent, in
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
 	plain := plainWord.MatchString(o.name) && plainWord.MatchString(found)
-	return found, err == nil && plain && !strings.HasPrefix(resolved, found+"/")
+	return found, plain && !strings.HasPrefix(dir, found+"/")
 }
 
-// storeOf returns the real path of the data directory dir, or of the target of a link
-// in dir, that holds the real path path. It returns the deepest one, and false when
-// none holds path.
+// storeOf returns dir, a real data directory, or the real target of a link in dir, that
+// holds the real path path. It returns the deepest one, and false when none holds path.
 func storeOf(dir, path string) (string, bool) {
-	resolved, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", false
-	}
-	tops := []string{resolved}
-	entries, err := os.ReadDir(resolved)
+	tops := []string{dir}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false
 	}
@@ -413,7 +445,7 @@ func storeOf(dir, path string) (string, bool) {
 		if entry.Type()&fs.ModeSymlink == 0 {
 			continue
 		}
-		target, err := filepath.EvalSymlinks(filepath.Join(resolved, entry.Name()))
+		target, err := filepath.EvalSymlinks(filepath.Join(dir, entry.Name()))
 		if err == nil {
 			tops = append(tops, target)
 		}
