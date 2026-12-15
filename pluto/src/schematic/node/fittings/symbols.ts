@@ -14,7 +14,6 @@ import { Part } from "@/schematic/node/common/part";
 import { SYMBOL as ISO_CAP } from "@/schematic/node/fittings/ISOCap";
 import { SYMBOL as ISO_FILTER } from "@/schematic/node/fittings/ISOFilter";
 import { SYMBOL as NOZZLE } from "@/schematic/node/fittings/Nozzle";
-import { SYMBOL as THRUSTER } from "@/schematic/node/fittings/Thruster";
 
 /** LINE maps each line part to the kind it draws and its handles. A part keeps the
  * handle keys it had before it was redrawn, so stored pipes stay on their handles. */
@@ -59,7 +58,6 @@ export const BUILTINS = {
   iso_cap: ISO_CAP,
   iso_filter: ISO_FILTER,
   nozzle: NOZZLE,
-  thruster: THRUSTER,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
 /** NAMES maps the name of each built-in fitting symbol to its names. */
@@ -88,6 +86,5 @@ export const NAMES = {
   orifice_plate: { name: "Plate", label: "Orifice plate" },
   strainer: { name: "Strainer", label: "Strainer" },
   strainer_cone: { name: "Cone", label: "Strainer cone" },
-  thruster: { name: "Thruster", label: "Thruster" },
   vent: { name: "Vent", label: "Vent" },
 } as const satisfies Record<keyof typeof BUILTINS, Names>;

@@ -41,7 +41,6 @@ export const GROUP: Group = {
     "orifice_plate",
     "strainer",
     "strainer_cone",
-    "thruster",
     "vent",
   ],
 };

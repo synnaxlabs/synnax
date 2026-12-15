@@ -147,7 +147,7 @@ func NewWriter(h *Handle, cfg Config) (*Writer, error) {
 // validate.ErrValidation when its MaxLength is negative or past 4 GiB less one byte.
 func (c Config) limited() (Config, error) {
 	c.MaxLength = override.Numeric(int64(maxLength), c.MaxLength)
-	v := validate.New("segment.Config")
+	v := validate.New()
 	v.Positive("max_length", c.MaxLength)
 	v.LessThanEq("max_length", c.MaxLength, maxLength)
 	return c, v.Error()

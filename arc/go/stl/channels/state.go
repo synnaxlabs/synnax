@@ -281,7 +281,8 @@ func writeOrder(stamped, body int, positions []position) []int {
 
 // sortByTime reorders the samples of data and times together so that times does not
 // decrease. Samples with equal timestamps keep their place in order, or their place in
-// times when order is nil.
+// times when order is nil. When data and times hold different numbers of samples, it
+// changes neither, and the writer refuses the frame.
 func sortByTime(data, times *telem.Series, order []int) {
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](times.Data)
 	if order == nil {
@@ -296,7 +297,7 @@ func sortByTime(data, times *telem.Series, order []int) {
 	slices.SortStableFunc(order, func(a, b int) int {
 		return cmp.Compare(stamps[a], stamps[b])
 	})
-	if slices.IsSorted(order) {
+	if slices.IsSorted(order) || data.Len() != int64(len(stamps)) {
 		return
 	}
 	sortedStamps := make([]byte, 0, len(times.Data))
@@ -406,12 +407,18 @@ func (ps *ProgramState) activate(key uint32) {
 	}
 }
 
+// appendFixedWriteSample buffers a value that a function body writes to key. A value
+// of another type than the channel's goes through writeValue, which converts it.
 func appendFixedWriteSample[T telem.FixedSample](
 	ps *ProgramState,
 	key uint32,
 	value T,
 ) {
 	dt := telem.InferDataType[T]()
+	if want, ok := ps.dataTypes[key]; ok && want != dt {
+		ps.writeValue(key, telem.NewSeriesV(value))
+		return
+	}
 	buf := ps.bodyWrites(key)
 	acc := buf[key]
 	if len(acc.Data) == 0 {

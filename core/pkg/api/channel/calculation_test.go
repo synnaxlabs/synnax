@@ -384,125 +384,87 @@ var _ = Describe("Calculation records", func() {
 		Expect(recordsOf(ctx, inStand.Key)).To(HaveLen(1))
 	})
 
-	It("Should update the record when a dispatch sets the expression", func(
-		ctx SpecContext,
-	) {
-		input := createChannel(ctx, telem.Float32T)
-		ch := create(ctx, apichannel.CreateRequest{
-			Channels: []apichannel.Channel{calculated(input)},
-		})
-		expression := fmt.Sprintf("return %s * 3", input.Name)
-		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-			Key: ch.Key,
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
-			})},
-		})).Error().To(Succeed())
-		records := recordsOf(ctx, ch.Key)
-		Expect(records).To(HaveLen(1))
-		Expect(records[0].Expression).To(Equal(expression))
-	})
-
-	It("Should set the expression for a subject that can update the calculation but "+
-		"not its channel", func(ctx SpecContext) {
-		input := createChannel(ctx, telem.Float32T)
-		ch := create(ctx, apichannel.CreateRequest{
-			Channels: []apichannel.Channel{calculated(input)},
-		})
-		editor := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "editor-" + uuid.New().String()},
-		))
-		grantOn(
-			ctx,
-			editor.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(ch.Key),
-			channel.ResourceID(input.Key()),
-		)
-		grantOn(
-			ctx,
-			editor.ResourceID(),
-			access.AllActions,
-			resource.ID{Type: resource.TypeCalculation},
-			resource.ID{Type: resource.TypeFramer},
-		)
-		expression := fmt.Sprintf("return %s * 3", input.Name)
-		Expect(dispatch(AuthedCtx(ctx, editor), apichannel.DispatchRequest{
-			Key: ch.Key,
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
-			})},
-		})).Error().To(Succeed())
-		Expect(recordsOf(ctx, ch.Key)[0].Expression).To(Equal(expression))
-	})
-
-	It("Should update the record when a dispatch sets the operations", func(
-		ctx SpecContext,
-	) {
-		input := createChannel(ctx, telem.Float32T)
-		ch := create(ctx, apichannel.CreateRequest{
-			Channels: []apichannel.Channel{calculated(input)},
-		})
-		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-			Key: ch.Key,
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-				Path: []string{"operations"},
-				Value: []channel.Operation{
-					{Type: channel.OperationTypeMax, Duration: telem.Second},
-					{Type: channel.OperationTypeDerivative},
-				},
-			})},
-		})).Error().To(Succeed())
-		Expect(recordsOf(ctx, ch.Key)).To(ConsistOf(HaveField(
-			"Operations",
-			[]calculation.Operation{
-				{Variant: calculation.MaxOperation{
-					Window: calculation.Window{Duration: telem.Second},
-				}},
-				{Variant: calculation.DerivativeOperation{}},
-			},
-		)))
-	})
-
-	It("Should return a set of the data type that a dispatch changes", func(
-		ctx SpecContext,
-	) {
-		input := createChannel(ctx, telem.Float32T)
-		wide := createChannel(ctx, telem.Int64T)
-		ch := create(ctx, apichannel.CreateRequest{
-			Channels: []apichannel.Channel{calculated(input)},
-		})
-		res := MustSucceed(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-			Key: ch.Key,
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-				Path:  []string{"expression"},
-				Value: fmt.Sprintf("return %s * 2", wide.Name),
-			})},
-		}))
-		Expect(res.Actions).To(ConsistOf(channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"data_type"},
-			Value: telem.Int64T,
-		})))
-	})
-
-	It("Should refuse a dispatch of the expression of a plain channel", func(
-		ctx SpecContext,
-	) {
-		plain := createChannel(ctx, telem.Float32T)
-		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-			Key: plain.Key(),
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+	DescribeTable("Should refuse an edit of a calculation field and keep the record",
+		func(ctx SpecContext, path string, act channel.Action) {
+			input := createChannel(ctx, telem.Float32T)
+			ch := create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{calculated(input)},
+			})
+			before := recordsOf(ctx, ch.Key)
+			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+				Key:     ch.Key,
+				Actions: []channel.Action{act},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(path)),
+			))
+			Expect(recordsOf(ctx, ch.Key)).To(Equal(before))
+		},
+		Entry("a set of the expression", "expression",
+			channel.NewSetAction(channel.SetPayload{
 				Path:  []string{"expression"},
 				Value: "return 3",
-			})},
-		})).Error().To(MatchError(validate.ErrValidation))
-	})
+			}),
+		),
+		Entry("a set of the operations", "operations",
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"operations"},
+				Value: []channel.Operation{{Type: channel.OperationTypeDerivative}},
+			}),
+		),
+		Entry("an insert into the operations", "operations",
+			channel.NewInsertAction(channel.InsertPayload{
+				Path:  []string{"operations"},
+				Value: map[string]any{"key": "a", "type": "derivative"},
+			}),
+		),
+		Entry("a remove of the expression", "expression",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "expression"}),
+		),
+		Entry("a move in the operations", "operations",
+			channel.NewMoveAction(
+				channel.MovePayload{Path: []string{"operations"}, Key: "a"},
+			),
+		),
+	)
+
+	DescribeTable("Should refuse a set of the expression from a subject that cannot "+
+		"update the channel, as it refuses a plain channel and a key that names no "+
+		"channel",
+		func(ctx SpecContext, keyOf func(ctx SpecContext) channel.Key) {
+			key := keyOf(ctx)
+			before := recordsOf(ctx, key)
+			limited := MustSucceed(rbactestutil.CreateUser(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				user.User{Name: "limited-" + uuid.New().String()},
+			))
+			Expect(dispatch(AuthedCtx(ctx, limited), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return 3",
+				})},
+			})).Error().To(
+				Denied(limited, access.ActionUpdate, channel.ResourceID(key)),
+			)
+			Expect(recordsOf(ctx, key)).To(Equal(before))
+		},
+		Entry("a calculated channel", func(ctx SpecContext) channel.Key {
+			input := createChannel(ctx, telem.Float32T)
+			return create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{calculated(input)},
+			}).Key
+		}),
+		Entry("a plain channel", func(ctx SpecContext) channel.Key {
+			return createChannel(ctx, telem.Float32T).Key()
+		}),
+		Entry("a key that names no channel", func(SpecContext) channel.Key {
+			return channel.Key(1 << 30)
+		}),
+	)
 
 	Describe("Errors that name channels", func() {
 		var limited user.User
@@ -523,57 +485,6 @@ var _ = Describe("Calculation records", func() {
 				Expression: fmt.Sprintf("return %s * 2", name),
 			}
 		}
-
-		It("Should name no channel of a cycle that an edit makes through a channel "+
-			"that the subject cannot retrieve", func(ctx SpecContext) {
-			o := create(ctx, apichannel.CreateRequest{
-				Channels: []apichannel.Channel{
-					calculated(createChannel(ctx, telem.Float32T)),
-				},
-			})
-			y := create(ctx, apichannel.CreateRequest{
-				Channels: []apichannel.Channel{reads(o.Name)},
-			})
-			x := create(ctx, apichannel.CreateRequest{
-				Channels: []apichannel.Channel{reads(y.Name)},
-			})
-			grantOn(
-				ctx,
-				limited.ResourceID(),
-				access.AllActions,
-				channel.ResourceID(o.Key),
-				channel.ResourceID(x.Key),
-				resource.ID{Type: resource.TypeCalculation},
-				resource.ID{Type: resource.TypeFramer},
-			)
-			edit := apichannel.DispatchRequest{
-				Key: o.Key,
-				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 2", x.Name),
-				})},
-			}
-			Expect(dispatch(AuthedCtx(ctx, limited), edit)).Error().To(SatisfyAll(
-				MatchError(access.ErrDenied),
-				MatchError(ContainSubstring("lead back to its output")),
-				Not(MatchError(ContainSubstring(o.Name))),
-				Not(MatchError(ContainSubstring(x.Name))),
-				Not(MatchError(ContainSubstring(y.Name))),
-				Not(MatchError(ContainSubstring(o.Key.String()))),
-				Not(MatchError(ContainSubstring(x.Key.String()))),
-				Not(MatchError(ContainSubstring(y.Key.String()))),
-			))
-			Expect(dispatch(AuthedCtx(ctx, u), edit)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"%s -> %s -> %s -> %s",
-					o.Name,
-					x.Name,
-					y.Name,
-					o.Name,
-				))),
-			))
-		})
 
 		It("Should suggest no channel that the subject cannot retrieve for a "+
 			"calculated channel that does not compile", func(ctx SpecContext) {

@@ -29,6 +29,7 @@ import { DRAFT } from "@/schematic/edge/common/lines/store";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
+import { Part } from "@/schematic/node/common/part";
 
 /** TINT is the opacity of the medium's color inside a tube. */
 const TINT = 0.28;
@@ -148,6 +149,11 @@ export interface DrawingProps extends LayerProps {
 }
 
 const NONE = new Set<string>();
+
+/** Shaped is a fillet or taper of a line, as a piece that joins with others. */
+type Shaped = Part.Piece<"shape">;
+
+const shaped = (d: string): Shaped => ({ paint: "shape", d, box: Part.bounds(d) });
 
 /** Input is what a line draws from. */
 interface Input {
@@ -280,43 +286,46 @@ export const Drawing = ({
         />,
       );
     }
-    ln.joint?.shapes.forEach((shape, i) => {
-      const k = `${key}:${i}`;
-      const wall = <path key={k} d={shape.wall} style={{ fill: stroke }} />;
-      const bore = (
-        <path key={k} d={shape.bore} className={CSS.BE("lines", "ground")} />
+    // The fillets and tapers of a line join into as few paths as paint the same.
+    const shapes: Record<"jackets" | "linings" | "walls" | "cores", Shaped[]> = {
+      jackets: [],
+      linings: [],
+      walls: [],
+      cores: [],
+    };
+    ln.joint?.shapes.forEach(({ wall, bore, jacket }) => {
+      shapes[jacket ? "jackets" : "walls"].push(shaped(wall));
+      shapes[jacket ? "linings" : "cores"].push(shaped(bore));
+    });
+    const ground = CSS.BE("lines", "ground");
+    for (const pass of ["jackets", "walls"] as const)
+      Part.join(shapes[pass]).forEach(({ d }, i) =>
+        into[pass].push(<path key={`${key}:${i}`} d={d} style={{ fill: stroke }} />),
       );
-      if (shape.jacket) {
-        into.jackets.push(wall);
-        into.linings.push(bore);
-        return;
-      }
-      into.walls.push(wall);
-      into.cores.push(bore);
+    Part.join(shapes.linings).forEach(({ d }, i) =>
+      into.linings.push(<path key={`${key}:${i}`} d={d} className={ground} />),
+    );
+    Part.join(shapes.cores).forEach(({ d }, i) => {
+      into.cores.push(<path key={`${key}:${i}`} d={d} className={ground} />);
       if (fill != null)
-        into.tints.push(<path key={k} d={shape.bore} style={{ fill: stroke }} />);
+        into.tints.push(<path key={`${key}:${i}`} d={d} style={{ fill: stroke }} />);
     });
-    ln.fittings?.forEach((fitting, i) => {
-      if (fitting == null) return;
-      const transform = fittings.frame(ln.points, i === 0, fitting.at);
-      if (transform == null) return;
-      const { walls, over, ground } = fittings.shapes(
-        fitting.look,
-        fitting.half ?? ln.width / 2,
-      );
-      const k = `${key}:fitting:${i}`;
-      if (walls !== "")
-        into.walls.push(
-          <path key={k} d={walls} transform={transform} style={{ fill: stroke }} />,
-        );
-      if (over !== "")
-        into.over.push(
-          <g key={k} transform={transform}>
-            <path d={over} style={{ fill: stroke }} />
-            {ground !== "" && <path d={ground} className={CSS.BE("lines", "ground")} />}
-          </g>,
-        );
-    });
+    if (ln.fittings == null) return;
+    const { walls, over } = fittings.paint(ln.fittings, ln.points, ln.width / 2);
+    walls.forEach((d, i) =>
+      into.walls.push(
+        <path key={`${key}:fitting:${i}`} d={d} style={{ fill: stroke }} />,
+      ),
+    );
+    over.forEach(({ paint, d }, i) =>
+      into.over.push(
+        paint === "color" ? (
+          <path key={`${key}:fitting:${i}`} d={d} style={{ fill: stroke }} />
+        ) : (
+          <path key={`${key}:fitting:${i}`} d={d} className={ground} />
+        ),
+      ),
+    );
   };
   const render = (p: Passes): ReactElement => (
     <>

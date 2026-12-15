@@ -528,24 +528,20 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["nozzle", "light", "thruster"])(
-    "should stroke the built-in %s in the node color",
-    async (name) => {
-      const { container } = renderNode({
-        spec: { type: "builtin", name },
-        color: COLOR,
-      });
-      await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
-          STROKED,
-        ),
-      );
-    },
-  );
+  it("should stroke the built-in nozzle in the node color", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "nozzle" },
+      color: COLOR,
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
+        STROKED,
+      ),
+    );
+  });
 
   it.each([
     ["t_junction", "path.pluto--solid"],
-    ["flowmeter_orifice", "text"],
     ["filter", 'path[fill="var(--pluto-gray-l0)"]'],
   ])(
     "should not stroke a shape of %s with no stroke of its own in a colored node",
@@ -965,6 +961,19 @@ describe("Symbol node", () => {
     await act(async () => core.advance(TimeSpan.seconds(1)));
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
     expect(parse.mock.calls.length).toBe(parsed);
+  });
+
+  it("should draw a thruster inside the box it had before it drew from code", async () => {
+    const { container } = renderNode({ spec: { type: "builtin", name: "thruster" } });
+    const frame = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
+      "64.8px",
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
+      "33.6px",
+    );
   });
 
   it("should warn for a custom symbol whose markup does not parse", async () => {

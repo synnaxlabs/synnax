@@ -10,6 +10,9 @@
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 
 import type { Custom } from "@/schematic/node/common/custom";
+import { Controls } from "@/schematic/node/controls";
+import { Cryogenics } from "@/schematic/node/cryogenics";
+import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
@@ -17,12 +20,16 @@ import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
+import { Stands } from "@/schematic/node/stands";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
+    ...Controls.BUILTINS,
+    ...Cryogenics.BUILTINS,
+    ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
@@ -30,6 +37,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Pumps.BUILTINS,
     ...Safety.BUILTINS,
     ...Sensors.BUILTINS,
+    ...Stands.BUILTINS,
     ...Valves.BUILTINS,
     ...Vessels.BUILTINS,
   }),
@@ -51,19 +59,30 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
   new Map(
     Object.entries({
+      ...Cryogenics.PARTS,
       ...Fittings.PARTS,
       ...Process.PARTS,
       ...Safety.PARTS,
       ...Sensors.PARTS,
+      ...Stands.PARTS,
     }),
   );
 
 /**
- * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
- * inside a box of a fixed size, to how it draws.
+ * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
+ * it draws: each valve, pump, and flowmeter, which draws for the width of its pipe,
+ * and the thruster, the heat exchangers, and the light, whose redrawn drawings differ
+ * from the boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
-  Object.entries({ ...Pumps.SIZED, ...Valves.SIZED }),
+  Object.entries({
+    ...Controls.SIZED,
+    ...Exchangers.SIZED,
+    ...Flowmeters.SIZED,
+    ...Pumps.SIZED,
+    ...Stands.SIZED,
+    ...Valves.SIZED,
+  }),
 );
 
 /**
@@ -76,11 +95,11 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, and an olet or block tee draws a body in their
- * place.
+ * its ends: a line part draws its own, an olet or block tee draws a body in their
+ * place, and a plate exchanger flanges its own ports.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+  PARTS.has(name) || Vessels.TEE_BODIES.has(name) || Exchangers.FIXED_ENDS.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
@@ -131,6 +150,9 @@ export interface Names {
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
+    ...Controls.NAMES,
+    ...Cryogenics.NAMES,
+    ...Exchangers.NAMES,
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,
@@ -138,6 +160,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Pumps.NAMES,
     ...Safety.NAMES,
     ...Sensors.NAMES,
+    ...Stands.NAMES,
     ...Valves.NAMES,
     ...Vessels.NAMES,
   }),

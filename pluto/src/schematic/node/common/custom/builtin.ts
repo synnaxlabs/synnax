@@ -155,18 +155,27 @@ const STATIC: Behavior = {
   interactions: [],
 };
 
+/**
+ * @returns a state that shows the entries of the enumeration of family, reading a
+ * value from 0.9 up to 1.1 as its second entry. A built-in with one state keys it
+ * "active".
+ */
+export const createFamilyState = (
+  family: FamilyKey,
+  key: string = ACTIVE,
+  name: string = "State",
+): schematic.symbol.State => ({
+  type: "enumeration",
+  key,
+  name,
+  enumeration: FAMILIES[family].enumeration,
+  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
+  default: 0,
+});
+
 const createBehavior = (key: FamilyKey): Behavior => {
   const family: Family = FAMILIES[key];
-  const states: schematic.symbol.State[] = [
-    {
-      type: "enumeration",
-      key: ACTIVE,
-      name: "State",
-      enumeration: family.enumeration,
-      match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-      default: 0,
-    },
-  ];
+  const states = [createFamilyState(key)];
   if (family.commands == null)
     return { ...STATIC, states, looks: [NODE_STROKE_LOOK, createFillLook(1)] };
   const [deactivate, activate] = family.commands;
@@ -201,9 +210,9 @@ export const widest = (tubes?: Tubes): number | undefined =>
   tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
 
 /**
- * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
- * keeps the size the symbol had before, so the positions schematics stored keep their
- * meaning.
+ * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
+ * before, so the positions schematics stored keep their meaning. Most draw for the
+ * pipes on their handles.
  */
 export interface Sized {
   frame: Frame;

@@ -145,7 +145,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("server")
+	v := validate.New()
 	v.NotEmptySlice("listeners", c.Listeners)
 	for i, l := range c.Listeners {
 		v.NotEmptyString(fmt.Sprintf("listeners[%d].address", i), l.Address)

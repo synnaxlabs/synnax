@@ -135,10 +135,38 @@ class TestCalculationClient:
         """Should set the expression of a calculation."""
         out = _virtual(client)
         created = client.calculations.create(output=out.key, expression="return 2")
+        client.calculations.set_expression(created.key, "return 4")
+        assert client.calculations.retrieve(key=created.key).expression == "return 4"
+
+    def test_set_expression_infers_data_type(self, client: sy.Synnax) -> None:
+        """Should infer the data type of the output from the new expression."""
+        ch = client.channels.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            data_type=sy.DataType.INT64,
+            expression="return 1 + 1",
+        )
+        calc = client.calculations.retrieve(output=ch.key, one=True)
+        client.calculations.set_expression(calc.key, "return 1.5 * 2.0")
+        res = client.channels.retrieve(ch.key)
+        assert res.expression == "return 1.5 * 2.0"
+        assert res.data_type == sy.DataType.FLOAT64
+
+    def test_set_expression_last_wins(self, client: sy.Synnax) -> None:
+        """Should keep the expression of the last set."""
+        out = _virtual(client)
+        created = client.calculations.create(output=out.key, expression="return 2")
+        client.calculations.set_expression(created.key, "return 4")
+        client.calculations.set_expression(created.key, "return 5")
+        assert client.calculations.retrieve(key=created.key).expression == "return 5"
+
+    def test_set_expression_through_dispatch(self, client: sy.Synnax) -> None:
+        """Should set the expression with a set_expression action in a dispatch."""
+        out = _virtual(client)
+        created = client.calculations.create(output=out.key, expression="return 2")
         client.calculations.dispatch(
             created.key,
-            calculation.set(
-                calculation.SetPayload(path=["expression"], value="return 4")
+            calculation.set_expression(
+                calculation.SetExpressionPayload(expression="return 4")
             ),
         )
         assert client.calculations.retrieve(key=created.key).expression == "return 4"
