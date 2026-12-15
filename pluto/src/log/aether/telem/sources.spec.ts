@@ -974,13 +974,12 @@ describe("StreamMultiChannelLog", () => {
       step: () => void = () => {},
     ): Promise<void> =>
       await new Promise((resolve) => {
-        let stop: (() => void) | undefined;
         const check = (): void => {
           if (!done()) return step();
-          stop?.();
+          stop();
           resolve();
         };
-        stop = log.onChange(check);
+        const stop = log.onChange(check);
         check();
       });
 
@@ -1034,8 +1033,8 @@ describe("StreamMultiChannelLog", () => {
 
     it("should share the larger pages among the channels it reads", async () => {
       const { read } = await readBack(15_000, 4, "ok");
-      // About 20,000 samples are left, and uncapped pages read 30,000.
-      expect(read()).toBeLessThan(25_000);
+      // Shared pages read 20,020 samples, and uncapped pages read 26,024.
+      expect(read()).toBeLessThan(23_000);
     });
 
     it("should read no more samples than a page of many lines keeps", async () => {
