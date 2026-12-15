@@ -1235,8 +1235,6 @@ export class Table<
     this.pendingDeletes.clear();
     this.seqs.clear();
     this.seqsClearedAt = ++this.writeSeq;
-    // Their seqs number the commits of an earlier Core boot.
-    this.gaps.forEach((gap) => (gap.seq = undefined));
   }
 
   private remove(
