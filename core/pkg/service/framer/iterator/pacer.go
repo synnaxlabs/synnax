@@ -125,7 +125,7 @@ type pass struct {
 // end. Each request also goes to the stream of the requested stored channels, when
 // there is one.
 type pacer struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	framer *framer.Service
 	// stored reads the requested stored channels, or is nil when the read requests

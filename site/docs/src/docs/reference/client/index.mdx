@@ -181,8 +181,13 @@ wheels for NumPy and pandas, but Raspberry Pi OS sets pip to also get wheels fro
 [piwheels](https://www.piwheels.org). Piwheels builds wheels only for the Python of each
 Raspberry Pi OS release. On the release based on Debian 13 (Trixie), pip installs the
 client and each of its dependencies from wheels for the system Python 3.13. Use pip in a
-virtual environment, not uv: uv does not read the pip setting that adds piwheels. We do
-not test the client on a 32-bit operating system.
+virtual environment, not uv: uv does not read the pip setting that adds piwheels. If
+`import synnax` fails because `libopenblas.so.0` is missing, run
+`sudo apt install libopenblas0`: the piwheels build of NumPy needs it.
+
+Each night, we install the client from wheels on 32-bit Debian 13 for ARMv7 and run the
+client tests that need no Core. We do not test on Raspberry Pi OS itself, on a Raspberry
+Pi, or on an ARMv6 board, such as the first Raspberry Pi Zero.
 
 The Python client does not support:
 
@@ -201,7 +206,9 @@ The TypeScript client supports:
   that use post-quantum key exchange with the Core. When Node.js ends support for a
   line, the next client release drops it.
 - **TypeScript** -> each version less than two years old. Set `moduleResolution` to
-  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later.
+  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later. Each pull
+  request checks the types of the packed client with the newest patch of each minor
+  version.
 - **Browsers** -> each version that is
   [Baseline Widely available](https://web.dev/baseline), and at least Chrome, Chrome for
   Android, or Edge 122, Firefox 127, or Safari or iOS Safari 17.4.
@@ -233,6 +240,9 @@ column. Only Linux x64 runs the tests that connect to a Core.
 The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Electron
 test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and
 WebKit.
+
+Each pull request also installs the client on Alpine Linux x64 with Node.js 22.20, 24.5,
+and 26, and tests it with no Core.
 
 The TypeScript client does not support:
 

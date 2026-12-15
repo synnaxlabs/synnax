@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, filter } from "@synnaxlabs/x";
+import { array } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -44,6 +44,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/schematic/symbol/where.gen";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
@@ -53,10 +54,7 @@ const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 

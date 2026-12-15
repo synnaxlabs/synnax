@@ -40,6 +40,11 @@ describe("invite links", () => {
     expect(Core.takeBrowserInvite()?.code).toBe(CODE);
   });
 
+  it("should link over HTTP to a Core without TLS", () => {
+    const link = Core.createInviteLink({ ...ADDRESS, insecure: true }, CODE);
+    expect(link).toBe(`http://core.example.com:9090/#invite=${CODE}`);
+  });
+
   it("should put an IPv6 host in brackets", () => {
     const link = Core.createInviteLink({ ...ADDRESS, host: "::1" }, CODE);
     expect(new URL(link).hostname).toBe("[::1]");

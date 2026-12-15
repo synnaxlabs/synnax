@@ -2732,6 +2732,8 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}(BaseModel):
 {{- else if .IsUnion }}
 {{- with .Union }}
 {{- $disc := .DiscName }}
+{{- $discAlias := .DiscAlias }}
+{{- $field := .Field }}
 {{- range .Variants }}
 
 
@@ -2739,7 +2741,10 @@ class {{ .ClassName }}({{ range $i, $p := .Parents }}{{ if $i }}, {{ end }}{{ $p
 {{- if .Doc }}
 {{ formatVariantDocstring . }}
 {{- end }}
-    {{ $disc }}: Literal["{{ .Value }}"] = "{{ .Value }}"
+{{- if .ModelConfig }}
+    model_config = {{ .ModelConfig }}
+{{ end }}
+    {{ $disc }}: Literal["{{ .Value }}"] = {{ if $discAlias }}{{ $field }}(default="{{ .Value }}", alias="{{ $discAlias }}"){{ else }}"{{ .Value }}"{{ end }}
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
 {{- end }}
