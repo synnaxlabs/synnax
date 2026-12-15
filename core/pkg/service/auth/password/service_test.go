@@ -11,6 +11,9 @@ package password_test
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
 	"strings"
@@ -46,6 +49,19 @@ func storedHash(
 	Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
 		Exec(ctx, db)).To(Succeed())
 	return p.Hash
+}
+
+// pbkdf2SHA256 returns the PBKDF2 hash with HMAC-SHA-256 and one iteration that a Core
+// with FIPS stored before HMAC-SHA-512.
+func pbkdf2SHA256(plaintext string) []byte {
+	GinkgoHelper()
+	salt := []byte("0123456789abcdef")
+	key := MustSucceed(pbkdf2.Key(sha256.New, plaintext, salt, 1, sha256.Size))
+	return fmt.Appendf(nil,
+		"$pbkdf2-sha256$i=1$%s$%s",
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	)
 }
 
 // createHash bypasses the writer to plant a hash made by any algorithm.
@@ -217,7 +233,17 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
 			})).To(Succeed())
-			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha256$"))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
+		},
+	)
+	It(
+		"Should check and replace a PBKDF2 hash with HMAC-SHA-256",
+		func(ctx SpecContext) {
+			bob := subject()
+			name := uuid.New().String()
+			createHash(ctx, db, bob, name, pbkdf2SHA256("p"))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
 		},
@@ -346,7 +372,7 @@ var _ = Describe("Hash strength", func() {
 				To(Equal(alice))
 		},
 		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
-		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=600000"),
+		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=210000"),
 		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
 		Entry("weak PBKDF2", true, new(true), "i=1"),
 	)
@@ -387,7 +413,7 @@ var _ = Describe("Weak hashes", func() {
 			Expect(parts[len(parts)-3]).To(Equal(params))
 		},
 		Entry("Argon2id", false, "m=19456,t=2,p=1"),
-		Entry("PBKDF2", true, "i=600000"),
+		Entry("PBKDF2", true, "i=210000"),
 	)
 
 	DescribeTable(
@@ -437,17 +463,47 @@ var _ = Describe("Service with FIPS", func() {
 			WeakHashes: new(true),
 		}))
 	})
-	It("Should hash new passwords with PBKDF2", func(ctx SpecContext) {
+	It("Should hash new passwords with PBKDF2 and HMAC-SHA-512", func(ctx SpecContext) {
 		alice := subject()
 		name := uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "secret"))
 		})).To(Succeed())
-		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha256$"))
+		stored := storedHash(ctx, svc, alice)
+		Expect(stored).To(HavePrefix("$pbkdf2-sha512$"))
+		parts := strings.Split(string(stored), "$")
+		key := MustSucceed(base64.RawStdEncoding.DecodeString(parts[len(parts)-1]))
+		Expect(key).To(HaveLen(sha512.Size))
 		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "secret"))).Subject).
 			To(Equal(alice))
 		Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	Describe("With a PBKDF2 hash with HMAC-SHA-256", func() {
+		var (
+			alice resource.ID
+			name  string
+			old   []byte
+		)
+		BeforeEach(func(ctx SpecContext) {
+			alice = subject()
+			name = uuid.New().String()
+			old = pbkdf2SHA256("secret")
+			createHash(ctx, db, alice, name, old)
+		})
+		It("Should accept the password and store it with HMAC-SHA-512", func(
+			ctx SpecContext,
+		) {
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "secret"))).Subject).
+				To(Equal(alice))
+			Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha512$"))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "secret")))
+		})
+		It("Should reject a wrong password and keep the hash", func(ctx SpecContext) {
+			Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(storedHash(ctx, svc, alice)).To(Equal(old))
+		})
 	})
 	It("Should refuse a bcrypt hash", func(ctx SpecContext) {
 		name := uuid.New().String()
