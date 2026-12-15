@@ -198,8 +198,94 @@ log-file-max-size: 50
 			},
 		)
 
-		It("Should leave a layout name that is a symlink, such as a store on another "+
-			"disk, and its target as they are", func() {
+		It(
+			"Should give the owner of the directory the files that root owns in a store "+
+				"that links to a directory of that owner",
+			func() {
+				if os.Geteuid() != 0 {
+					Skip("only root writes files that another user must get back")
+				}
+				const nobody = 65534
+				dir, disk := GinkgoT().TempDir(), GinkgoT().TempDir()
+				kv := filepath.Join(disk, "kv")
+				Expect(os.Mkdir(kv, 0o700)).To(Succeed())
+				for _, path := range []string{dir, kv} {
+					Expect(os.Chown(path, nobody, nobody)).To(Succeed())
+				}
+				manifest := filepath.Join(kv, "MANIFEST-000001")
+				Expect(os.WriteFile(manifest, nil, 0o600)).To(Succeed())
+				Expect(os.Symlink(kv, filepath.Join(dir, "kv"))).To(Succeed())
+				Expect(
+					os.Symlink(
+						filepath.Join(disk, "gone"),
+						filepath.Join(dir, "cesium"),
+					),
+				).
+					To(Succeed())
+				Expect(service.MatchOwner(dir)).To(Succeed())
+				Expect(uid(manifest)).To(BeEquivalentTo(nobody))
+			},
+		)
+
+		DescribeTable(
+			"Should leave each other file of root in a store as it is",
+			func(linked bool) {
+				if os.Geteuid() != 0 {
+					Skip("only root writes files that another user must get back")
+				}
+				const nobody = 65534
+				dir := GinkgoT().TempDir()
+				kv, ts := filepath.Join(dir, "kv"), filepath.Join(dir, "cesium")
+				if linked {
+					// kv is the top of a disk, and cesium a directory on it.
+					disk := GinkgoT().TempDir()
+					Expect(os.Symlink(disk, kv)).To(Succeed())
+					Expect(os.Mkdir(filepath.Join(disk, "cesium"), 0o700)).To(Succeed())
+					Expect(os.Symlink(filepath.Join(disk, "cesium"), ts)).To(Succeed())
+				} else {
+					Expect(os.Mkdir(kv, 0o700)).To(Succeed())
+					Expect(os.Mkdir(ts, 0o700)).To(Succeed())
+				}
+				for _, path := range []string{dir, kv, ts} {
+					Expect(os.Chown(path, nobody, nobody)).To(Succeed())
+				}
+				write := func(paths ...string) []string {
+					GinkgoHelper()
+					for _, path := range paths {
+						Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
+						Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
+					}
+					return paths
+				}
+				ours := write(
+					filepath.Join(kv, "MANIFEST-000001"),
+					filepath.Join(kv, "synnax-kv.restore", "000001.sst"),
+					filepath.Join(ts, "1", "meta.json"),
+					filepath.Join(ts, "delete-intents"),
+					filepath.Join(ts, "orphaned-1797223944", "2", "meta.json"),
+				)
+				others := write(
+					filepath.Join(kv, "notes.txt"),
+					filepath.Join(kv, "lost+found", "#1234"),
+					filepath.Join(ts, "notes.txt"),
+					filepath.Join(ts, "lost+found", "#1234"),
+				)
+				Expect(service.MatchOwner(dir)).To(Succeed())
+				for _, path := range ours {
+					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
+				}
+				for _, path := range others {
+					Expect(uid(path)).To(BeZero(), path)
+				}
+				Expect(uid(filepath.Join(kv, "lost+found"))).To(BeZero())
+				Expect(uid(filepath.Join(ts, "lost+found"))).To(BeZero())
+			},
+			Entry("that is a directory", false),
+			Entry("that links to the top of a disk", true),
+		)
+
+		It("Should leave a layout name that links to a directory of another user, and "+
+			"its target, as they are", func() {
 			if os.Geteuid() != 0 {
 				Skip("only root walks the directory")
 			}

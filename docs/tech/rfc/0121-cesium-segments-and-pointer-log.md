@@ -44,10 +44,11 @@ names another one or a tag.
 
 ## 2 Vocabulary
 
-- **Clock**: A key whose stored samples are `int64` nanosecond stamps that strictly
-  increase within each segment (RFC 0120). A data sample takes its time by position from
-  its clock. A **clock write** is one write of a clock and the data channels that it
-  timed.
+- **Clock**: A key whose stored samples are `int64` nanosecond stamps that do not fall
+  within each segment (RFC 0120). A new write must rise strictly. Data that
+  `core/v0.62.0` stored can repeat a stamp, and the conversion keeps it (§9 step 3). A
+  data sample takes its time by position from its clock. A **clock write** is one write
+  of a clock and the data channels that it timed.
 - **Group**: The keys of a writer that share one clock in each frame. Cesium picks the
   clock of each group at open (§5.8), and no record outside Cesium holds it.
 - **Segment**: A file of samples of one key, with one data type, one clock key, and one
@@ -353,15 +354,15 @@ a live segment with no file.
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
 
-| Offset | Size | Type     | Meaning                                                                    |
-| ------ | ---- | -------- | -------------------------------------------------------------------------- |
-| 0      | 8    | `uint64` | Database identity, drawn once from the injected random source              |
-| 8      | 8    | `uint64` | File identity: a segment identity, a generation, a part identity, or a key |
-| 16     | 8    | `uint64` | File offset of the first covered byte                                      |
-| 24     | 1    | `uint8`  | Kind: 1 segment, 2 check file, 3 log, 4 head, 5 part, 6 channel file       |
-| 25     | 1    | `uint8`  | Segment kind: its data type code (RFC 0120). Other kinds: zero             |
-| 26     | 2    | `uint16` | Format version of the file                                                 |
-| 28     | 4    | `uint32` | Segment kind: its clock key. Other kinds: zero                             |
+| Offset | Size | Type     | Meaning                                                                         |
+| ------ | ---- | -------- | ------------------------------------------------------------------------------- |
+| 0      | 8    | `uint64` | Database identity, drawn once from the injected random source                   |
+| 8      | 8    | `uint64` | File identity: a segment identity, a generation, a part identity, or a key      |
+| 16     | 8    | `uint64` | File offset of the first covered byte                                           |
+| 24     | 1    | `uint8`  | Kind: 1 segment, 2 check file, 3 log, 4 head, 5 part, 6 channel file, 7 rewrite |
+| 25     | 1    | `uint8`  | Segment kind: its data type code (RFC 0120). Other kinds: zero                  |
+| 26     | 2    | `uint16` | Format version of the file. Kind 7: the log format version                      |
+| 28     | 4    | `uint32` | Segment kind: its clock key. Other kinds: zero                                  |
 
 A block of another database, file, offset, kind, version, type, or clock fails its
 check. The type code and the clock key of a segment are stored only in the Create record
@@ -417,11 +418,13 @@ the block, stored in the log with each commit. A writer continues from that valu
   never waits for a sync. The directory sync of a new segment takes the same lock.
 
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
-clock segment when the result is at most half the size. The file is a version 1 block
-stream that holds a raw area, an entry table, fences, and a footer, in that order. Every
-rewrite, of version 1 or 2, pads its output with zeros to a whole number of blocks, so
-each byte is checked by a trailer and none by a `tail_crc` alone; a version 2 footer
-ends its last block. A repair can then read a rewrite whose Replace record is lost.
+clock segment when the result is at most half the size. The encoding refuses a repeated
+stamp, so a converted clock that repeats one stays at version 1. The file is a version 1
+block stream that holds a raw area, an entry table, fences, and a footer, in that order.
+Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
+blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
+footer ends its last block. A repair can then read a rewrite whose Replace record is
+lost.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -450,19 +453,22 @@ segments from the orphan pass, which reads each record of the state and of the p
 once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
 open. The pass reads each block twice, takes a CRC only from two reads that agree,
 writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
-checks on. In a clock file it also checks that the stamps of each pointer rise inside
-its time range. A run of stamps that do not rise through the end of the file is a crash
-tail: the pass logs a Tombstone whose left cut is the first sample of that run, by
-alignment, for the clock and for each key that it times at or past that position. Any
-other sample whose stamp is not above the last kept stamp is cut alone, for the clock
-and for each key that it times at that position, by a split of the pointer around it. A
-clock that ran back leaves a pointer whose stored last stamp is below an earlier one, at
-any segment version. So the part before a cut ends at its last kept stamp, and the state
-takes a last stamp that rises while it stays below the first stamp of each later pointer
-that the entry leaves. In a file of a variable type, it also walks the length prefixes
-of each pointer, since a damaged old index can give a pointer more samples than its
-bytes hold (§9). Samples past the last whole one are cut, by position, for that key
-only. A warning names the channel and the time range of each cut.
+checks on. In a clock file it also checks the stamps of each pointer. A stamp is bad
+when it lies outside the time range of its pointer, below the last kept stamp, or equal
+to it right after a bad stamp, so the pointers on the two sides of a cut never share a
+stamp. Any other stamp equal to the last kept one stays, since `core/v0.62.0` stored
+such repeats. Bad stamps that go on to the end of the file are a crash tail: the pass
+logs a Tombstone whose left cut is the first sample of that tail, by alignment, for the
+clock and for each key that it times at or past that position. Any other sample with a
+bad stamp is cut alone, for the clock and for each key that it times at that position,
+by a split of the pointer around it. A clock that ran back leaves a pointer whose stored
+last stamp is below an earlier one, at any segment version. So the part before a cut
+ends at its last kept stamp, and the state takes a last stamp that rises while it stays
+below the first stamp of each later pointer that the entry leaves. In a file of a
+variable type, it also walks the length prefixes of each pointer, since a damaged old
+index can give a pointer more samples than its bytes hold (§9). Samples past the last
+whole one are cut, by position, for that key only. A warning names the channel and the
+time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -491,11 +497,11 @@ as a candidate once: they copy its live ranges, checked, to a new segment, and t
 of the old segment go, by the rule above, when their pins drop. The orphan pass names
 the ones that parts hold (§5.5 step 10), and the compactor puts back the record of one
 at a time. The copy always goes in. When the progressions of a clock fail the half rule
-(§5.6), its copy is version 1, with a Kept record for the copy in the same entry. So no
-Kept record names a version 0 segment. A site that runs with `--no-update-backup` has no
-such backup and restores its own snapshot of the whole data directory, so its files are
-rewritable from the first start. A binary refuses to open on a format version it does
-not know.
+(§5.6), or the encoding refuses a repeated stamp, its copy is version 1, with a Kept
+record for the copy in the same entry. So no Kept record names a version 0 segment. A
+site that runs with `--no-update-backup` has no such backup and restores its own
+snapshot of the whole data directory, so its files are rewritable from the first start.
+A binary refuses to open on a format version it does not know.
 
 ### 5.2 Pointer log
 
@@ -657,18 +663,18 @@ only.
 Record order is fixed (keys rising, then identities, then offsets), so the bytes of a
 file depend on the state alone. A count is the index of the next record minus its own.
 
-| Section           | Record size | Fields, in order                                                                                                                                                                                                                                                       |
-| ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Parts (head)    | 48          | Part identity, generation of the switch that wrote it, file length, lowest and highest pointer time (8 bytes each); offset of its bitmap in section 2 or `0xFFFFFFFF`, header CRC of the part (4 each)                                                                 |
-| 2 Dead (head)     | 1           | Bitmap bytes. Bit `i` of the bitmap of a part: segment record `i` of that part is dead                                                                                                                                                                                 |
-| 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                                           |
-| 4 Channels (head) | 32          | Key, index of its first segment record, oldest and newest part that hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts, and a stamp that none of its samples in parts comes after, 0 with no part (8 each) |
-| 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                                        |
-| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2)                      |
-| 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                                              |
-| 7                 | -           | Not used, so sections 8 and 9 keep their numbers                                                                                                                                                                                                                       |
-| 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                                           |
-| 9 Intents (head)  | 4           | The key of each live delete intent (§4.1), in rising order                                                                                                                                                                                                             |
+| Section           | Record size | Fields, in order                                                                                                                                                                                                                                                                   |
+| ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Parts (head)    | 48          | Part identity, generation of the switch that wrote it, file length, lowest and highest pointer time (8 bytes each); offset of its bitmap in section 2 or `0xFFFFFFFF`, header CRC of the part (4 each)                                                                             |
+| 2 Dead (head)     | 1           | Bitmap bytes. Bit `i` of the bitmap of a part: segment record `i` of that part is dead                                                                                                                                                                                             |
+| 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                                                       |
+| 4 Channels (head) | 32          | Key, index of its first segment record, oldest and newest part that hold or can hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts, and a stamp that none of its samples in parts comes after, 0 with no part (8 each) |
+| 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                                                    |
+| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2)                                  |
+| 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                                                          |
+| 7                 | -           | Not used, so sections 8 and 9 keep their numbers                                                                                                                                                                                                                                   |
+| 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                                                       |
+| 9 Intents (head)  | 4           | The key of each live delete intent (§4.1), in rising order                                                                                                                                                                                                                         |
 
 - **Head**: Every open segment, every sealed segment whose live record no part holds,
   and the dead marks that parts still need. Pointers in the head are cut in memory, so
@@ -687,9 +693,12 @@ file depend on the state alone. A count is the index of the next record minus it
   of that key from the part's generation on. They still hide its records at each read
   and outlive a restart, and each later delete or rewrite of such a key adds 24 bytes to
   the head. Each later switch tries that fold again, the Core raises a status that names
-  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1). A
-  delete over old history loads its cut segments' records from their parts, puts them
-  back in the head, and cuts them there; they stay in memory until the next switch.
+  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1).
+  Such a part can also leave the part range of a key in section 4 too wide, never too
+  narrow, and after a restart its size in parts too big, never too small. The next
+  switch that reads the part makes both exact. A delete over old history loads its cut
+  segments' records from their parts, puts them back in the head, and cuts them there;
+  they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache. The state keeps the last stamp of each channel in parts, from its record in
@@ -789,8 +798,11 @@ The steps:
    the pending list and wakes the writer's background `Sync`.
 3. `Sync` takes the committed length and `tail_crc` of each segment that its pending
    list names, and syncs those files through the pool (§8.0). A new segment file also
-   syncs its channel directory, and the root for a new directory, once. After its own
-   sync of a segment returns, `Sync` checks the failed mark of that segment.
+   syncs its channel directory, and the root for a new directory, once. No log entry
+   names a file before its directory entry is durable: a segment is in the pending list
+   from its Create on, so the sync before the entry that holds the Create holds both.
+   After its own sync of a segment returns, `Sync` checks the failed mark of that
+   segment.
 4. The clock write is the unit of failure. When one segment is marked failed, the writer
    sends no Commit: it removes each record of the clock write's segments from its
    pending list and current entry, the visible samples of all its channels, and of each
@@ -888,14 +900,17 @@ to a writer, and the Core and its other writers go on.
    the generation, offset, and sequence. With nothing found, the bytes from `X` on are a
    torn tail: cut them.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
-   last valid frame, both header copies of the newest log, and the header sector of the
-   head in use. A failed sync before the stop can leave them only in the page cache. The
-   bytes are equal, so a torn write of them changes nothing (principle 3). When head 1
-   passes and log 1 never started (step 4), only the header sector of head 1 is there to
-   write again. Open then writes both header copies of log 1 and syncs them before the
-   first frame of that log, as a switch does for each later log. A new root, the first
-   open after a conversion (§9), and a first start that a crash stopped before those
-   headers all take this path.
+   last valid frame when it is in the newest log, both header copies of the newest log,
+   and the header sector of the head in use. A failed sync before the stop can leave
+   them only in the page cache. A frame in an older log is durable, since the headers of
+   the next log were synced after it. The header sector is read again and must pass its
+   check: when a second read fails too, open writes nothing and returns `ErrCorrupt`.
+   The bytes are equal, so a torn write of them changes nothing (principle 3). When head
+   1 passes and log 1 never started (step 4), only the header sector of head 1 is there
+   to write again. Open then writes both header copies of log 1 and syncs them before
+   the first frame of that log, as a switch does for each later log. A new root, the
+   first open after a conversion (§9), and a first start that a crash stopped before
+   those headers all take this path.
 9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
    segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
    When the log is past three quarters and the file of the next log exists at its full
@@ -969,27 +984,32 @@ to a writer, and the Core and its other writers go on.
   range delete logs no Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
-  compactor copies the live ranges to a new segment, syncs the file and its directory,
-  and logs a Create and a Replace in one entry. Time ranges and alignments do not
-  change. Progression encoding is the same copy and Replace. Both skip version 0
-  segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
-  entry is acked, and rewrite one segment to one segment. A version 2 segment is never
-  compacted: it holds at most half the bytes of its stamps, and it is unlinked when
-  nothing in it is live.
+  compactor copies the live ranges to a new segment. After the last byte of the copy it
+  writes the entry of the rewrite (a Create and a Replace), the length of the entry, the
+  log format version, and a CRC32C of them over a place of kind 7: the file identity of
+  the new segment, the file offset of the entry, and the log format version. Then it
+  syncs the file and its directory and logs that entry. The file length is never data
+  (§5.1), so no read sees those bytes, and a repair that lost the entry in the log takes
+  it from the copy (§6.0 step 2). Time ranges and alignments do not change. Progression
+  encoding is the same copy and Replace. Both skip version 0 segments unless
+  `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing entry is acked, and
+  rewrite one segment to one segment. A version 2 segment is never compacted: it holds
+  at most half the bytes of its stamps, and it is unlinked when nothing in it is live.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
-  a Replace, or in a Kept record when the result is more than half the size. The head
-  keeps the mark, so the segment can go to a part and is never tried again. A segment
-  whose live record a part holds is no candidate of any rewrite, also when a later open
-  has other limits or a delete puts the record back uncut. The one exception is a
-  version 0 segment that §5.1 makes rewritable: its copy always goes in, so a Kept names
-  that copy, which is new, and never the old segment. So the head, or the log after it,
-  always holds the segment that a Kept names. A pass does the rewrites that free space
-  first, then one try or one copy of a version 0 segment at a time, and looks for new
-  space to free between two of them. So a delete on a full disk does not wait while the
-  compactor encodes old segments, such as each clock segment that the conversion made.
-  The tries go on after the last segment that the pass before tried, and wrap around, so
-  a clock that deletes keep changing holds up no other.
+  a Replace, or in a Kept record when the result is more than half the size or the
+  encoding refuses the segment, as for a repeated stamp. The head keeps the mark, so the
+  segment can go to a part and is never tried again. A segment whose live record a part
+  holds is no candidate of any rewrite, also when a later open has other limits or a
+  delete puts the record back uncut. The one exception is a version 0 segment that §5.1
+  makes rewritable: its copy always goes in, so a Kept names that copy, which is new,
+  and never the old segment. So the head, or the log after it, always holds the segment
+  that a Kept names. A pass does the rewrites that free space first, then one try or one
+  copy of a version 0 segment at a time, and looks for new space to free between two of
+  them. So a delete on a full disk does not wait while the compactor encodes old
+  segments, such as each clock segment that the conversion made. The tries go on after
+  the last segment that the pass before tried, and wrap around, so a clock that deletes
+  keep changing holds up no other.
 
 ### 5.7 Alignment
 
@@ -1042,8 +1062,11 @@ through the log (`cesium/internal/state/writer.go:554-565`).
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp at its
   start. Each pointer stores the alignment of its first sample, so a live stream and
-  every later read agree. A number is an identity, not an order in time: a backfill
-  takes a higher number than later data (RFC 0120).
+  every later read agree. A read finds the stamps of a data pointer in its clock by this
+  alignment, never by a search for its first stamp, which finds the right sample only
+  while the stamps rise. A search by time is only for a bound that the caller gives. A
+  number is an identity, not an order in time: a backfill takes a higher number than
+  later data (RFC 0120).
 
 Readers treat a break in a clock's alignment as a gap and index 0 as the start of a
 stretch: the frame codec merges series whose alignments touch
@@ -1186,8 +1209,14 @@ the first write takes over only durable commits.
   clock (RFC 0120 §4.11, hard rule 4). These checks run before continuation leases a key
   or makes a file, so a refused open costs neither.
 - **At commit**: Cesium refuses a commit whose time range overlaps any stored pointer or
-  reaches another claim. The commits of one writer only touch. Stamps strictly increase
-  within each segment, so out-of-order writes stay refused.
+  reaches another claim. The commits of one writer only touch. The stamps that a write
+  adds to a segment strictly increase, so out-of-order writes stay refused. Only a
+  converted segment can repeat a stamp (§9 step 3).
+- **Stored time**: On one key, the time between two stored samples whose alignments
+  follow each other counts as stored, also when they lie in two files, as when a stretch
+  goes on in a new clock segment. The open, the commit, and continuation check it. A
+  conversion gives each stretch of an old index its own number (§9 step 4), so a gap
+  between two of them stays free.
 - **Data against stored stamps**: Such a writer also pins the clock over its range. The
   pin keeps the stamps from a delete, and the overlap rules skip it. Its commit checks
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
@@ -1355,7 +1384,22 @@ since a lost record can be all that named it.
    pointers of the clock hold the alignment of the Commit for all its samples. A slot
    left out still moves its open segment to its length and tail checksum, with no
    pointer, so the next Commit takes none of its bytes, and those bytes are listed
-   unplaced. A valid Replace whose old segment has no file takes that segment out of the
+   unplaced. A Commit after the damage shows a lost delete, since the state refuses a
+   Commit that overlaps a live pointer before it is logged: before it applies, the older
+   live pointers of each of its keys lose the samples in its time range, and for a clock
+   each key that it times loses its samples at those alignments. This holds also when
+   the Commit cannot be placed, and a slot of an unknown key cuts nothing. A range that
+   repair rebuilt gives way the same way and gets shorter, with no delete listed. A cut
+   needs the stamps of the older clock segment, so an older sample whose stamp does not
+   read, between the last good stamp before the cut and the first good one after it,
+   leaves with the samples that have no stamp. A Tombstone of a clock after the damage
+   lies on no live sample of data, since a delete of a clock is refused while another
+   key has data there. So each data sample at an alignment that it takes out of the
+   clock leaves before it, judged by alignment, and is listed as deleted. A segment
+   whose file is gone has no stamps to show a cut: it is listed as removed when such a
+   delete takes each sample that the state holds of it, and else as a missing file
+   (below). The copies of lost rewrites are matched first, since a compaction removes a
+   file too. A valid Replace whose old segment has no file takes that segment out of the
    state. Its copy takes the pointers that the Replace states when they pass the checks
    of a Commit's pointers: the blocks pass, the pointers rise inside the copy's length,
    and none overlaps a live pointer of the key. If not, the copy's bytes are listed
@@ -1363,28 +1407,38 @@ since a lost record can be all that named it.
    is listed: the bad frame can hold the records that sealed it and then replaced or
    deleted it. A missing segment file never fails a repair, as it never fails an open
    (§6, row 4). Once each rebuilt range and each copy has its place, a data sample whose
-   alignment no clock pointer holds leaves the state too, and is listed, since nothing
-   can read it. With both heads bad, the records of a log older than a part's switch are
-   skipped for that part's segments, which already hold them. A part's live segments
-   were live at its switch, and a commit never overlaps a live pointer (§5.8). So when a
-   pointer of one overlaps a pointer of an older segment of its key in time, the older
-   segment had left the state or lost that range. Only pointers count, never the span of
-   a segment, so a backfill into a gap overlaps nothing. When the older segment holds
-   each sample of the newer one at the same alignment, the newer one is a rewrite, and
-   the older one leaves the state, as it does when its file is gone. When the newer one
-   lacks some of those samples, nothing shows if a delete took them, so the older
-   segment is set aside. Else the record of a delete is lost, and repair makes that
-   delete again: the older segments of the key lose their samples in the time range of
-   the newer pointer, and each key that a clock times loses its samples at the same
-   alignments. For a clock, no overlap is needed to show such a delete: when an older
-   part holds a sample that the newer records of the clock lack, each key that the clock
-   times loses its sample at that alignment, since a delete of a clock is refused while
-   another key has data there. An orphan segment whose samples a live segment of its key
-   already holds (equal bytes in version 1, equal stamps in version 2) is the output of
-   a lost rewrite: it is set aside, not placed. When the state holds the old segment of
-   a lost rewrite but its file is gone, the orphan takes the old segment's pointers,
-   with their alignments and time ranges, on an exact fit only. When two orphans fit one
-   segment, neither takes it.
+   alignment no clock pointer holds leaves the state too, since nothing can read it. It
+   is listed with the samples that have no stamp, never as a delete, and its file is set
+   aside when none of its samples keeps a place. With both heads bad, the records of a
+   log older than a part's switch are skipped for that part's segments, which already
+   hold them. A part's live segments were live at its switch, and a commit never
+   overlaps a live pointer (§5.8). So when a pointer of one overlaps a pointer of an
+   older segment of its key in time, the older segment had left the state or lost that
+   range. Only pointers count, never the span of a segment, so a backfill into a gap
+   overlaps nothing. When the older segment holds each sample of the newer one at the
+   same alignment, the newer one is a rewrite, and the older one leaves the state, as it
+   does when its file is gone. When the newer one lacks some of those samples, nothing
+   shows if a delete took them, so the older segment is set aside. Else the record of a
+   delete is lost, and repair makes that delete again: the older segments of the key
+   lose their samples in the time range of the newer pointer, and each key that a clock
+   times loses its samples at the same alignments. For a clock, no overlap is needed to
+   show such a delete: when an older part holds a sample that the newer records of the
+   clock lack, each key that the clock times loses its sample at that alignment, since a
+   delete of a clock is refused while another key has data there. An orphan whose
+   rewrite entry passes (§5.6) is the copy of a rewrite, and the entry names its old
+   segment. When the state holds that segment and its file is gone, repair makes the
+   rewrite again, by the rule of a valid Replace whose old file is gone (above). A copy
+   with fewer samples than the old segment shows that a delete before the rewrite was
+   lost too, and the pointers of the copy stand. When the file of the old segment is
+   there, the copy is set aside as the output of a lost rewrite. When the state does not
+   hold the old segment, as after two rewrites of one segment in the lost frames, the
+   old one is the segment of the same key and clock whose file is gone and that holds
+   each alignment of the copy. A copy that names its old segment goes first, and of two
+   copies that match one segment by alignment only, the one with the higher identity
+   wins, since it is the later view. Every other copy is set aside and listed with the
+   time range of its entry. An open that passes cuts each file to its committed length,
+   which removes the entry. So a frame that goes bad after such an open leaves a copy
+   with no entry, and it is set aside.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one range, from the full blocks that pass
@@ -1399,9 +1453,32 @@ since a lost record can be all that named it.
    first later Commit that names its segment lies as many samples past the last sample
    of the key before the gap as the range holds, in one stretch. When that stretch
    started in the gap, the distance counts from its first sample. A data range takes the
-   stamps of the clock range only when both are proven, both hold the same alignments,
-   each is the only range of its key, and no segment file of the clock stays unplaced.
-   Every other data range is not placed and is listed.
+   stamps of the clock range only when both are proven, each is the only range of its
+   key, no segment file of the clock stays unplaced, and the clock has or had no other
+   stamp for it. Such a stamp lies after the last sample of the data's segment before
+   the gap and before the first stamp of the next Commit of that segment, since stamps
+   rise in a segment. It is a free clock sample, one that the clock held before the gap
+   at an alignment with no sample of the key, or a stamp that the clock can have lost:
+   in an earlier gap that repair did not place, in a skipped Commit, or in a segment
+   whose file is gone or that repair cannot see. A later delete of the data or of its
+   clock holds the range back too when it can have taken samples of it: when its range
+   holds a time that no known clock pointer covers, after that last sample and before
+   the first lost stamp of the clock, or before its own end when the log holds it before
+   the next Commit of the segment. Such an earlier delete that reaches past the first
+   stamp of that Commit holds the range back in any case. The log keeps the range of a
+   delete and not what it took, so such a delete can also hold back data that was right
+   to place. Every other data range is not placed and is listed. In three cases of two
+   faults at once, repair can place data at wrong stamps, and the list does not show it:
+   - A bad frame lost a delete of the data, and the clock then went on without that
+     channel by the same count. A read then returns the data at a wrong stamp, and
+     nothing on disk shows it.
+   - A bad frame lost a delete of the data alone, the data lay on stamps after the next
+     Commit of its segment, and a later delete of the clock alone took those stamps out.
+   - A bad frame lost every record of a clock segment whose file is then cut to zero
+     bytes. An empty file that no record names is a spare (step 2, §5.8), so repair
+     lists nothing for it, and when the clock lost as many stamps in another segment,
+     the data goes on those stamps. A fix would hold back the data of each clock that
+     has a spare.
 4. List, with key, segment, bytes, and the time range where it is known:
    - each rebuilt range, which takes its own stretch;
    - each rebuilt clock range past the last pointer of a segment, which may hold samples
@@ -1420,12 +1497,13 @@ since a lost record can be all that named it.
      keeps no pointer is set aside;
    - each range of a lost delete that repair makes again (step 2);
    - the records of the bad frame that touch no sample: a lost Tombstone brings deleted
-     data back, a lost Replace keeps the old segment, a lost Drop or Intent leaves the
-     key to the start check of §4.1, and a lost Check makes the check pass run again.
-     Both heads bad: nothing shows the dead marks, kills, and cut segments of the lost
-     heads, so deleted samples can come back. Repair lists each key with a segment from
-     a part whose switch is older than the oldest log, with the count and the time range
-     of those segments.
+     data back, unless a later Commit or clock Tombstone shows it (step 2), a lost
+     Replace keeps the old segment, a lost Drop or Intent leaves the key to the start
+     check of §4.1, and a lost Check makes the check pass run again. Both heads bad:
+     nothing shows the dead marks, kills, and cut segments of the lost heads, so deleted
+     samples can come back. Repair lists each key with a segment from a part whose
+     switch is older than the oldest log, with the count and the time range of those
+     segments.
 5. Ask, through the `confirm` call of `cesium.Repair`; nothing is written before it.
    `synnax repair` first names each segment file that is gone, then the data that leaves
    with it, and says to put the files back and run it again, or to go on without that
@@ -1600,15 +1678,23 @@ update backup of RFC 0102.
      the end of an index record. A data record with an end of 1 ns is one sample, at the
      first stamp at or after its start, when the index lacks no stamp before that one.
      0.63 places such records at its open by the same rule, and keeps each that it
-     cannot place, so the conversion can meet both kinds.
+     cannot place, so the conversion can meet both kinds. Such a delete can also store a
+     bound one stamp off. A data record with one stamp more than samples, its first
+     stamp at its start, its last 1 ns before its end, and no stamp lacking between
+     them, starts one stamp later.
    - A crossing record of a clock cut in its start has its place, size, and end from one
      write, so it keeps every stamp there that is before its end. Any other keeps the
      stamps that lie in its time range.
    - A whole data record with fewer stamps than samples takes them from its start, as
      `core/v0.62.0` reads it, when the index lacks no stamp from that start to its first
      stamp, else from its end when its last stamp is 1 ns before its end. Else it goes.
-     It stops at a gap between index records, where a delete took stamps of the clock
-     and not yet the samples.
+     When it takes them from its start with one sample more than stamps, that sample
+     takes the next stamp of the index when the index lacks no stamp up to it and no
+     other record holds it. Else that sample goes. It stops at a gap between index
+     records, where a delete took stamps of the clock and not yet the samples. This rule
+     and the one-stamp rule above move values that `core/v0.62.0` and 0.63 show one
+     stamp early, or not at all, to their true times. The release notes name that
+     change.
    - A crossing record of a data channel keeps only samples that no whole record holds,
      by where the sector edge cuts it. Cut inside its start: its end, offset, and size
      come from one write, so its last sample takes the last stamp before its end. With
@@ -1651,9 +1737,10 @@ update backup of RFC 0102.
    each index pointer and of each data piece) is compared with its index pointer's time
    range. A last stamp that does not fit cuts that pointer back, by a binary search, to
    the last good stamp in its range. A search steps over lost stamps to the next good
-   one. The check pass (§5.1) finds stamps that do not rise inside a pointer later, and
-   lists each cut. An index pointer whose first stamp does not fit has one of three
-   outcomes, by where that stamp lies, and none drops samples with no warning:
+   one. The check pass (§5.1) later finds the bad stamps inside a pointer, those that
+   fall or that repeat right after a bad one, and lists each cut. An index pointer whose
+   first stamp does not fit has one of three outcomes, by where that stamp lies, and
+   none drops samples with no warning:
    - In the range of the pointer before it, as when a write after a roll repeats the
      last committed stamp: the conversion cuts exactly the repeated samples, of the
      clock and of each key that it times, and keeps the earlier ones. A warning names
@@ -1666,6 +1753,19 @@ update backup of RFC 0102.
    - At or past the end of its own range: the pointer becomes empty, with the data that
      it times, and `DB.Identity` returns the file and the time range for the Core's
      status. So does a pointer whose own range starts at or below the stamps before it.
+
+   Equal stamps inside an index pointer stay, with every sample of each key that they
+   time: `core/v0.62.0` stored them, and only a new write must rise strictly. Two
+   pointers of one clock never share a stamp, so the repeats of the last stamp of a full
+   clock file at the front of the next one go, by the first case above: `core/v0.62.0`
+   starts the time range of the next pointer 1 ns after that stamp, so its first stamp
+   lies in the range of the pointer before it. Only a range that starts at or below that
+   stamp makes the pointer empty, by the third case. That is at most one commit for each
+   full clock file, since `core/v0.62.0` refuses the next commit that ends on that
+   stamp. A data file can end inside a group of equal stamps at another place than its
+   clock file. Its next data pointer then takes the position right after the last sample
+   of the pointer before it, not the first stamp of the group, so no data sample goes
+   and each keeps its stamp.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data
@@ -1719,34 +1819,35 @@ RFC 0102 §3.1 says that telemetry written to known channels after the backup st
 After this conversion it does not. Either binary can run the undo: the new Core when the
 update fails at start (`core/pkg/storage/update.go:55`), or `synnax update undo` of the
 old binary. The undo restores the metadata store and each `meta.json`, and moves each
-channel directory that the backup does not hold to `backups/orphaned-<t>`
-(`cesium/backup.go:69-124`, `core/pkg/storage/restore.go:223-250`), so a channel made
-after the conversion leaves with its segments. From 0.63, `RestoreMeta` first renames
-the files of the new layout to `.undone` names, as `--convert` does below, so the guard
-of the old layout passes (`cesium/open.go:58-67`), and the next start of the new binary
-finds no head and converts again from step 1 of §9. The guard and the rename ship in the
-same release (§12). An undo to 0.63 can meet the files of any later release. So 0.63
-renames by the name rule of §5.0, not by a list of kinds, which includes the parts, and
-it passes over a head of a format that it does not know and takes the identity from a
-log, or uses 0. The guard looks for a head or a log only: a part that no head names
-holds nothing that the old layout could hide. The undo of `core/v0.62.0` has neither and
-touches no other file. 0.63 then refuses the root, and it renames nothing by itself: it
-cannot tell this root from one that no undo touched, where a rename would hide acked
-samples. Its error says that a newer version wrote the data, and to start that version.
-The check runs before 0.63 backs up or marks an update, so the refusal changes no file.
-The other way on is to run `synnax repair --convert` of the newer version and then start
-0.63. Neither loses a file. Because of that undo, the new layout is also tied to a mark
-that every undo rolls back: the Core keeps the database identity in the metadata store,
-writes it in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A
-root that holds a head refuses the open when the caller holds no identity
-(`WithIdentity(0)`) or another one, so a lost record or a restored metadata backup never
-hides acked samples. The error names two ways on, each run with the Core stopped:
-`synnax repair --convert` after a real undo, and `synnax repair --adopt` after a lost or
-restored record. A converting update is one whose From version is older than the first
-release that writes segments. While one has not committed, the Core runs `--convert`
-itself and raises a warning status, since it served nothing from the new layout, so
-`--convert` loses nothing. A crash before the update commits needs no `--convert`: the
-next start undoes the update, and the start after `synnax update retry` converts again
+channel directory that the backup does not hold to `cesium/orphaned-<t>`, or to
+`backups/orphaned-<t>` before 0.63 (`RestoreMeta` in `cesium/backup.go`, `restoreTS` in
+`core/pkg/storage/restore.go`), so a channel made after the conversion leaves with its
+segments. From 0.63, `RestoreMeta` first renames the files of the new layout to
+`.undone` names, as `--convert` does below, so the guard of the old layout passes
+(`cesium/open.go:58-67`), and the next start of the new binary finds no head and
+converts again from step 1 of §9. The guard and the rename ship in the same release
+(§12). An undo to 0.63 can meet the files of any later release. So 0.63 renames by the
+name rule of §5.0, not by a list of kinds, which includes the parts, and it passes over
+a head of a format that it does not know and takes the identity from a log, or uses 0.
+The guard looks for a head or a log only: a part that no head names holds nothing that
+the old layout could hide. The undo of `core/v0.62.0` has neither and touches no other
+file. 0.63 then refuses the root, and it renames nothing by itself: it cannot tell this
+root from one that no undo touched, where a rename would hide acked samples. Its error
+says that a newer version wrote the data, and to start that version. The check runs
+before 0.63 backs up or marks an update, so the refusal changes no file. The other way
+on is to run `synnax repair --convert` of the newer version and then start 0.63. Neither
+loses a file. Because of that undo, the new layout is also tied to a mark that every
+undo rolls back: the Core keeps the database identity in the metadata store, writes it
+in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A root that
+holds a head refuses the open when the caller holds no identity (`WithIdentity(0)`) or
+another one, so a lost record or a restored metadata backup never hides acked samples.
+The error names two ways on, each run with the Core stopped: `synnax repair --convert`
+after a real undo, and `synnax repair --adopt` after a lost or restored record. A
+converting update is one whose From version is older than the first release that writes
+segments. While one has not committed, the Core runs `--convert` itself and raises a
+warning status, since it served nothing from the new layout, so `--convert` loses
+nothing. A crash before the update commits needs no `--convert`: the next start undoes
+the update, and the start after `synnax update retry` converts again
 (`core/pkg/storage/update.go:126-150`). Each way on says what the other would keep and
 asks, and `--yes` skips the question. `--adopt` writes the newest head's identity to the
 metadata store. `--convert` renames the files of the new layout in each channel

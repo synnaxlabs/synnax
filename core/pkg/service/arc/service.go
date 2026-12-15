@@ -51,6 +51,7 @@ import (
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -60,6 +61,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.lsp.dev/uri"
+	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // ServiceConfig is the configuration for opening a Arc service.
@@ -210,6 +213,7 @@ type Service struct {
 	// params returns the channel params of each standard flow function.
 	params func() channelParams
 	closer xio.MultiCloser
+	guard  lifetime.Guard
 	cfg    ServiceConfig
 	// directories stores the directories below root.
 	directories *directory.Table
@@ -591,7 +595,29 @@ func (a *readAccess) allows(ctx context.Context, id resource.ID) (bool, error) {
 	return allowed(id), nil
 }
 
-func (s *Service) Close() error { return s.closer.Close() }
+// Run resyncs the Arcs that commits change until ctx ends. A resync scheduled before
+// Run starts runs when Run starts, and one scheduled after Run returns is dropped. A
+// second Run, or a Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return s.taskSync.Run(ctx) })
+	g.Go(func() error { return s.importerSync.Run(ctx) })
+	g.Go(func() error { return s.pathSync.Run(ctx) })
+	return g.Wait()
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 // NewDirectoryRetrieve opens a query for Arc directories.
 func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
@@ -1101,8 +1127,7 @@ func OpenService(
 	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	// ctx can end before the service closes.
-	if err = s.openSyncs(context.WithoutCancel(ctx), ok); !ok(err, nil) {
+	if err = s.openSyncs(); !ok(err, nil) {
 		return nil, err
 	}
 	ok(nil, xio.NoFailCloserFunc(cfg.DB.Observe().OnChange(s.followCommit)))
@@ -1146,27 +1171,30 @@ func newService(cfg ServiceConfig) *Service {
 // stop.
 type opener = func(err error, c io.Closer) bool
 
-// openSyncs opens the debouncers that resync Arcs. It returns nil when ok rejects a
-// resource only because the open context ended, so the caller must check ok again.
-func (s *Service) openSyncs(ctx context.Context, ok opener) (err error) {
+// openSyncs creates the debouncers that resync Arcs. Run runs them.
+func (s *Service) openSyncs() (err error) {
 	if s.taskSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resync),
-	); !ok(err, s.taskSync) {
+	); err != nil {
 		return err
 	}
 	if s.importerSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resyncImporters),
-	); !ok(err, s.importerSync) {
+	); err != nil {
 		return err
 	}
 	s.pathSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resyncImporting),
 	)
-	ok(err, s.pathSync)
 	return err
+}
+
+// trigger schedules key on k. A trigger after Run returns is dropped with the rest of
+// the work of Run.
+func trigger[K comparable](l *alamos.Logger, k *debounce.Keyed[K], key K) {
+	if err := errors.Skip(k.Trigger(key), debounce.ErrStopped); err != nil {
+		l.Error("failed to schedule arc resync", zap.Error(err))
+	}
 }
 
 func syncConfig[K comparable](

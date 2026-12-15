@@ -25,6 +25,10 @@
     height: 1lh;
 }
 
+.console-connection__proxy-reason {
+    text-align: center;
+}
+
 .console-connection__actions > * {
     flex-basis: 0;
 }

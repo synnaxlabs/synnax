@@ -174,11 +174,11 @@ func arcparserParserInit() {
 		54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88,
 		90, 92, 94, 96, 98, 100, 102, 104, 106, 108, 110, 112, 114, 116, 118, 120,
 		122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 142, 144, 146, 148, 150,
-		152, 154, 0, 15, 2, 0, 15, 15, 69, 69, 1, 0, 11, 12, 2, 0, 31, 31, 34,
-		34, 2, 0, 29, 30, 69, 69, 1, 0, 36, 40, 1, 0, 16, 23, 1, 0, 24, 25, 1,
-		0, 47, 48, 1, 0, 49, 52, 1, 0, 41, 42, 1, 0, 43, 45, 2, 0, 60, 60, 74,
-		74, 2, 0, 56, 56, 73, 73, 1, 0, 65, 66, 1, 0, 29, 30, 856, 0, 159, 1, 0,
-		0, 0, 2, 184, 1, 0, 0, 0, 4, 197, 1, 0, 0, 0, 6, 199, 1, 0, 0, 0, 8, 204,
+		152, 154, 0, 15, 2, 0, 15, 15, 69, 69, 2, 0, 56, 56, 73, 73, 1, 0, 11,
+		12, 2, 0, 31, 31, 34, 34, 2, 0, 29, 30, 69, 69, 1, 0, 36, 40, 1, 0, 16,
+		23, 1, 0, 24, 25, 1, 0, 47, 48, 1, 0, 49, 52, 1, 0, 41, 42, 1, 0, 43, 45,
+		2, 0, 60, 60, 74, 74, 1, 0, 65, 66, 1, 0, 29, 30, 856, 0, 159, 1, 0, 0,
+		0, 2, 184, 1, 0, 0, 0, 4, 197, 1, 0, 0, 0, 6, 199, 1, 0, 0, 0, 8, 204,
 		1, 0, 0, 0, 10, 212, 1, 0, 0, 0, 12, 225, 1, 0, 0, 0, 14, 233, 1, 0, 0,
 		0, 16, 235, 1, 0, 0, 0, 18, 254, 1, 0, 0, 0, 20, 265, 1, 0, 0, 0, 22, 275,
 		1, 0, 0, 0, 24, 277, 1, 0, 0, 0, 26, 291, 1, 0, 0, 0, 28, 294, 1, 0, 0,
@@ -247,7 +247,7 @@ func arcparserParserInit() {
 		0, 270, 21, 1, 0, 0, 0, 271, 276, 3, 102, 51, 0, 272, 273, 5, 69, 0, 0,
 		273, 276, 3, 102, 51, 0, 274, 276, 3, 24, 12, 0, 275, 271, 1, 0, 0, 0,
 		275, 272, 1, 0, 0, 0, 275, 274, 1, 0, 0, 0, 276, 23, 1, 0, 0, 0, 277, 278,
-		5, 56, 0, 0, 278, 283, 3, 26, 13, 0, 279, 280, 5, 62, 0, 0, 280, 282, 3,
+		7, 1, 0, 0, 278, 283, 3, 26, 13, 0, 279, 280, 5, 62, 0, 0, 280, 282, 3,
 		26, 13, 0, 281, 279, 1, 0, 0, 0, 282, 285, 1, 0, 0, 0, 283, 281, 1, 0,
 		0, 0, 283, 284, 1, 0, 0, 0, 284, 287, 1, 0, 0, 0, 285, 283, 1, 0, 0, 0,
 		286, 288, 5, 62, 0, 0, 287, 286, 1, 0, 0, 0, 287, 288, 1, 0, 0, 0, 288,
@@ -260,7 +260,7 @@ func arcparserParserInit() {
 		69, 0, 0, 306, 309, 3, 102, 51, 0, 307, 309, 3, 32, 16, 0, 308, 306, 1,
 		0, 0, 0, 308, 307, 1, 0, 0, 0, 309, 312, 1, 0, 0, 0, 310, 311, 5, 35, 0,
 		0, 311, 313, 3, 146, 73, 0, 312, 310, 1, 0, 0, 0, 312, 313, 1, 0, 0, 0,
-		313, 31, 1, 0, 0, 0, 314, 315, 7, 1, 0, 0, 315, 33, 1, 0, 0, 0, 316, 318,
+		313, 31, 1, 0, 0, 0, 314, 315, 7, 2, 0, 0, 315, 33, 1, 0, 0, 0, 316, 318,
 		5, 11, 0, 0, 317, 319, 5, 69, 0, 0, 318, 317, 1, 0, 0, 0, 318, 319, 1,
 		0, 0, 0, 319, 325, 1, 0, 0, 0, 320, 322, 5, 56, 0, 0, 321, 323, 3, 28,
 		14, 0, 322, 321, 1, 0, 0, 0, 322, 323, 1, 0, 0, 0, 323, 324, 1, 0, 0, 0,
@@ -288,7 +288,7 @@ func arcparserParserInit() {
 		23, 0, 377, 380, 3, 48, 24, 0, 378, 380, 3, 54, 27, 0, 379, 377, 1, 0,
 		0, 0, 379, 378, 1, 0, 0, 0, 380, 382, 1, 0, 0, 0, 381, 376, 1, 0, 0, 0,
 		382, 383, 1, 0, 0, 0, 383, 381, 1, 0, 0, 0, 383, 384, 1, 0, 0, 0, 384,
-		45, 1, 0, 0, 0, 385, 386, 7, 2, 0, 0, 386, 47, 1, 0, 0, 0, 387, 388, 5,
+		45, 1, 0, 0, 0, 385, 386, 7, 3, 0, 0, 386, 47, 1, 0, 0, 0, 387, 388, 5,
 		58, 0, 0, 388, 393, 3, 50, 25, 0, 389, 390, 5, 62, 0, 0, 390, 392, 3, 50,
 		25, 0, 391, 389, 1, 0, 0, 0, 392, 395, 1, 0, 0, 0, 393, 391, 1, 0, 0, 0,
 		393, 394, 1, 0, 0, 0, 394, 397, 1, 0, 0, 0, 395, 393, 1, 0, 0, 0, 396,
@@ -299,7 +299,7 @@ func arcparserParserInit() {
 		0, 408, 411, 1, 0, 0, 0, 409, 407, 1, 0, 0, 0, 409, 410, 1, 0, 0, 0, 410,
 		414, 1, 0, 0, 0, 411, 409, 1, 0, 0, 0, 412, 413, 5, 63, 0, 0, 413, 415,
 		5, 69, 0, 0, 414, 412, 1, 0, 0, 0, 414, 415, 1, 0, 0, 0, 415, 51, 1, 0,
-		0, 0, 416, 417, 7, 3, 0, 0, 417, 53, 1, 0, 0, 0, 418, 419, 4, 27, 0, 0,
+		0, 0, 416, 417, 7, 4, 0, 0, 417, 53, 1, 0, 0, 0, 418, 419, 4, 27, 0, 0,
 		419, 426, 3, 56, 28, 0, 420, 426, 3, 58, 29, 0, 421, 426, 3, 118, 59, 0,
 		422, 426, 3, 36, 18, 0, 423, 426, 3, 34, 17, 0, 424, 426, 5, 13, 0, 0,
 		425, 418, 1, 0, 0, 0, 425, 420, 1, 0, 0, 0, 425, 421, 1, 0, 0, 0, 425,
@@ -314,9 +314,9 @@ func arcparserParserInit() {
 		454, 1, 0, 0, 0, 447, 448, 5, 69, 0, 0, 448, 449, 5, 64, 0, 0, 449, 454,
 		5, 5, 0, 0, 450, 451, 5, 15, 0, 0, 451, 452, 5, 64, 0, 0, 452, 454, 5,
 		69, 0, 0, 453, 440, 1, 0, 0, 0, 453, 447, 1, 0, 0, 0, 453, 450, 1, 0, 0,
-		0, 454, 61, 1, 0, 0, 0, 455, 456, 5, 56, 0, 0, 456, 466, 5, 57, 0, 0, 457,
-		458, 5, 56, 0, 0, 458, 459, 3, 64, 32, 0, 459, 460, 5, 57, 0, 0, 460, 466,
-		1, 0, 0, 0, 461, 462, 5, 56, 0, 0, 462, 463, 3, 68, 34, 0, 463, 464, 5,
+		0, 454, 61, 1, 0, 0, 0, 455, 456, 5, 73, 0, 0, 456, 466, 5, 57, 0, 0, 457,
+		458, 5, 73, 0, 0, 458, 459, 3, 64, 32, 0, 459, 460, 5, 57, 0, 0, 460, 466,
+		1, 0, 0, 0, 461, 462, 5, 73, 0, 0, 462, 463, 3, 68, 34, 0, 463, 464, 5,
 		57, 0, 0, 464, 466, 1, 0, 0, 0, 465, 455, 1, 0, 0, 0, 465, 457, 1, 0, 0,
 		0, 465, 461, 1, 0, 0, 0, 466, 63, 1, 0, 0, 0, 467, 472, 3, 66, 33, 0, 468,
 		469, 5, 62, 0, 0, 469, 471, 3, 66, 33, 0, 470, 468, 1, 0, 0, 0, 471, 474,
@@ -359,7 +359,7 @@ func arcparserParserInit() {
 		3, 60, 30, 0, 569, 570, 3, 84, 42, 0, 570, 571, 3, 118, 59, 0, 571, 573,
 		1, 0, 0, 0, 572, 547, 1, 0, 0, 0, 572, 550, 1, 0, 0, 0, 572, 555, 1, 0,
 		0, 0, 572, 559, 1, 0, 0, 0, 572, 564, 1, 0, 0, 0, 572, 568, 1, 0, 0, 0,
-		573, 83, 1, 0, 0, 0, 574, 575, 7, 4, 0, 0, 575, 85, 1, 0, 0, 0, 576, 577,
+		573, 83, 1, 0, 0, 0, 574, 575, 7, 5, 0, 0, 575, 85, 1, 0, 0, 0, 576, 577,
 		5, 2, 0, 0, 577, 578, 3, 118, 59, 0, 578, 582, 3, 72, 36, 0, 579, 581,
 		3, 88, 44, 0, 580, 579, 1, 0, 0, 0, 581, 584, 1, 0, 0, 0, 582, 580, 1,
 		0, 0, 0, 582, 583, 1, 0, 0, 0, 583, 586, 1, 0, 0, 0, 584, 582, 1, 0, 0,
@@ -383,8 +383,8 @@ func arcparserParserInit() {
 		634, 5, 26, 0, 0, 632, 634, 5, 27, 0, 0, 633, 630, 1, 0, 0, 0, 633, 631,
 		1, 0, 0, 0, 633, 632, 1, 0, 0, 0, 634, 107, 1, 0, 0, 0, 635, 638, 3, 110,
 		55, 0, 636, 638, 3, 112, 56, 0, 637, 635, 1, 0, 0, 0, 637, 636, 1, 0, 0,
-		0, 638, 109, 1, 0, 0, 0, 639, 640, 7, 5, 0, 0, 640, 111, 1, 0, 0, 0, 641,
-		642, 7, 6, 0, 0, 642, 113, 1, 0, 0, 0, 643, 644, 5, 14, 0, 0, 644, 646,
+		0, 638, 109, 1, 0, 0, 0, 639, 640, 7, 6, 0, 0, 640, 111, 1, 0, 0, 0, 641,
+		642, 7, 7, 0, 0, 642, 113, 1, 0, 0, 0, 643, 644, 5, 14, 0, 0, 644, 646,
 		3, 106, 53, 0, 645, 647, 3, 104, 52, 0, 646, 645, 1, 0, 0, 0, 646, 647,
 		1, 0, 0, 0, 647, 651, 1, 0, 0, 0, 648, 649, 5, 14, 0, 0, 649, 651, 3, 116,
 		58, 0, 650, 643, 1, 0, 0, 0, 650, 648, 1, 0, 0, 0, 651, 115, 1, 0, 0, 0,
@@ -396,16 +396,16 @@ func arcparserParserInit() {
 		0, 0, 666, 664, 1, 0, 0, 0, 667, 672, 3, 124, 62, 0, 668, 669, 5, 53, 0,
 		0, 669, 671, 3, 124, 62, 0, 670, 668, 1, 0, 0, 0, 671, 674, 1, 0, 0, 0,
 		672, 670, 1, 0, 0, 0, 672, 673, 1, 0, 0, 0, 673, 123, 1, 0, 0, 0, 674,
-		672, 1, 0, 0, 0, 675, 680, 3, 126, 63, 0, 676, 677, 7, 7, 0, 0, 677, 679,
+		672, 1, 0, 0, 0, 675, 680, 3, 126, 63, 0, 676, 677, 7, 8, 0, 0, 677, 679,
 		3, 126, 63, 0, 678, 676, 1, 0, 0, 0, 679, 682, 1, 0, 0, 0, 680, 678, 1,
 		0, 0, 0, 680, 681, 1, 0, 0, 0, 681, 125, 1, 0, 0, 0, 682, 680, 1, 0, 0,
-		0, 683, 688, 3, 128, 64, 0, 684, 685, 7, 8, 0, 0, 685, 687, 3, 128, 64,
+		0, 683, 688, 3, 128, 64, 0, 684, 685, 7, 9, 0, 0, 685, 687, 3, 128, 64,
 		0, 686, 684, 1, 0, 0, 0, 687, 690, 1, 0, 0, 0, 688, 686, 1, 0, 0, 0, 688,
 		689, 1, 0, 0, 0, 689, 127, 1, 0, 0, 0, 690, 688, 1, 0, 0, 0, 691, 696,
-		3, 130, 65, 0, 692, 693, 7, 9, 0, 0, 693, 695, 3, 130, 65, 0, 694, 692,
+		3, 130, 65, 0, 692, 693, 7, 10, 0, 0, 693, 695, 3, 130, 65, 0, 694, 692,
 		1, 0, 0, 0, 695, 698, 1, 0, 0, 0, 696, 694, 1, 0, 0, 0, 696, 697, 1, 0,
 		0, 0, 697, 129, 1, 0, 0, 0, 698, 696, 1, 0, 0, 0, 699, 704, 3, 132, 66,
-		0, 700, 701, 7, 10, 0, 0, 701, 703, 3, 132, 66, 0, 702, 700, 1, 0, 0, 0,
+		0, 700, 701, 7, 11, 0, 0, 701, 703, 3, 132, 66, 0, 702, 700, 1, 0, 0, 0,
 		703, 706, 1, 0, 0, 0, 704, 702, 1, 0, 0, 0, 704, 705, 1, 0, 0, 0, 705,
 		131, 1, 0, 0, 0, 706, 704, 1, 0, 0, 0, 707, 708, 5, 42, 0, 0, 708, 713,
 		3, 132, 66, 0, 709, 710, 5, 55, 0, 0, 710, 713, 3, 132, 66, 0, 711, 713,
@@ -415,22 +415,22 @@ func arcparserParserInit() {
 		0, 718, 135, 1, 0, 0, 0, 719, 724, 3, 142, 71, 0, 720, 723, 3, 138, 69,
 		0, 721, 723, 3, 140, 70, 0, 722, 720, 1, 0, 0, 0, 722, 721, 1, 0, 0, 0,
 		723, 726, 1, 0, 0, 0, 724, 722, 1, 0, 0, 0, 724, 725, 1, 0, 0, 0, 725,
-		137, 1, 0, 0, 0, 726, 724, 1, 0, 0, 0, 727, 728, 7, 11, 0, 0, 728, 729,
+		137, 1, 0, 0, 0, 726, 724, 1, 0, 0, 0, 727, 728, 7, 12, 0, 0, 728, 729,
 		3, 118, 59, 0, 729, 730, 5, 61, 0, 0, 730, 741, 1, 0, 0, 0, 731, 733, 7,
-		11, 0, 0, 732, 734, 3, 118, 59, 0, 733, 732, 1, 0, 0, 0, 733, 734, 1, 0,
+		12, 0, 0, 732, 734, 3, 118, 59, 0, 733, 732, 1, 0, 0, 0, 733, 734, 1, 0,
 		0, 0, 734, 735, 1, 0, 0, 0, 735, 737, 5, 63, 0, 0, 736, 738, 3, 118, 59,
 		0, 737, 736, 1, 0, 0, 0, 737, 738, 1, 0, 0, 0, 738, 739, 1, 0, 0, 0, 739,
 		741, 5, 61, 0, 0, 740, 727, 1, 0, 0, 0, 740, 731, 1, 0, 0, 0, 741, 139,
-		1, 0, 0, 0, 742, 745, 7, 12, 0, 0, 743, 746, 3, 64, 32, 0, 744, 746, 3,
+		1, 0, 0, 0, 742, 745, 5, 73, 0, 0, 743, 746, 3, 64, 32, 0, 744, 746, 3,
 		70, 35, 0, 745, 743, 1, 0, 0, 0, 745, 744, 1, 0, 0, 0, 745, 746, 1, 0,
 		0, 0, 746, 747, 1, 0, 0, 0, 747, 748, 5, 57, 0, 0, 748, 141, 1, 0, 0, 0,
 		749, 758, 3, 146, 73, 0, 750, 758, 3, 60, 30, 0, 751, 758, 5, 69, 0, 0,
 		752, 753, 5, 56, 0, 0, 753, 754, 3, 118, 59, 0, 754, 755, 5, 57, 0, 0,
 		755, 758, 1, 0, 0, 0, 756, 758, 3, 144, 72, 0, 757, 749, 1, 0, 0, 0, 757,
 		750, 1, 0, 0, 0, 757, 751, 1, 0, 0, 0, 757, 752, 1, 0, 0, 0, 757, 756,
-		1, 0, 0, 0, 758, 143, 1, 0, 0, 0, 759, 760, 3, 102, 51, 0, 760, 761, 5,
-		56, 0, 0, 761, 762, 3, 118, 59, 0, 762, 763, 5, 57, 0, 0, 763, 145, 1,
-		0, 0, 0, 764, 770, 3, 148, 74, 0, 765, 770, 5, 68, 0, 0, 766, 770, 5, 67,
+		1, 0, 0, 0, 758, 143, 1, 0, 0, 0, 759, 760, 3, 102, 51, 0, 760, 761, 7,
+		1, 0, 0, 761, 762, 3, 118, 59, 0, 762, 763, 5, 57, 0, 0, 763, 145, 1, 0,
+		0, 0, 764, 770, 3, 148, 74, 0, 765, 770, 5, 68, 0, 0, 766, 770, 5, 67,
 		0, 0, 767, 770, 3, 150, 75, 0, 768, 770, 3, 152, 76, 0, 769, 764, 1, 0,
 		0, 0, 769, 765, 1, 0, 0, 0, 769, 766, 1, 0, 0, 0, 769, 767, 1, 0, 0, 0,
 		769, 768, 1, 0, 0, 0, 770, 147, 1, 0, 0, 0, 771, 773, 5, 42, 0, 0, 772,
@@ -2537,7 +2537,7 @@ func (p *ArcParser) FunctionDeclaration() (localctx IFunctionDeclarationContext)
 	}
 	_la = p.GetTokenStream().LA(1)
 
-	if (int64((_la-14)) & ^0x3f) == 0 && ((int64(1)<<(_la-14))&36033195065507837) != 0 {
+	if (int64((_la-14)) & ^0x3f) == 0 && ((int64(1)<<(_la-14))&612493947368931325) != 0 {
 		{
 			p.SetState(249)
 			p.OutputType()
@@ -3088,7 +3088,7 @@ func (p *ArcParser) OutputType() (localctx IOutputTypeContext) {
 			p.Type_()
 		}
 
-	case ArcParserLPAREN:
+	case ArcParserLPAREN, ArcParserCALL_LPAREN:
 		p.EnterOuterAlt(localctx, 3)
 		{
 			p.SetState(274)
@@ -3121,10 +3121,11 @@ type IMultiOutputBlockContext interface {
 	GetParser() antlr.Parser
 
 	// Getter signatures
-	LPAREN() antlr.TerminalNode
 	AllNamedOutput() []INamedOutputContext
 	NamedOutput(i int) INamedOutputContext
 	RPAREN() antlr.TerminalNode
+	LPAREN() antlr.TerminalNode
+	CALL_LPAREN() antlr.TerminalNode
 	AllCOMMA() []antlr.TerminalNode
 	COMMA(i int) antlr.TerminalNode
 
@@ -3163,10 +3164,6 @@ func NewMultiOutputBlockContext(parser antlr.Parser, parent antlr.ParserRuleCont
 }
 
 func (s *MultiOutputBlockContext) GetParser() antlr.Parser { return s.parser }
-
-func (s *MultiOutputBlockContext) LPAREN() antlr.TerminalNode {
-	return s.GetToken(ArcParserLPAREN, 0)
-}
 
 func (s *MultiOutputBlockContext) AllNamedOutput() []INamedOutputContext {
 	children := s.GetChildren()
@@ -3211,6 +3208,14 @@ func (s *MultiOutputBlockContext) NamedOutput(i int) INamedOutputContext {
 
 func (s *MultiOutputBlockContext) RPAREN() antlr.TerminalNode {
 	return s.GetToken(ArcParserRPAREN, 0)
+}
+
+func (s *MultiOutputBlockContext) LPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserLPAREN, 0)
+}
+
+func (s *MultiOutputBlockContext) CALL_LPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserCALL_LPAREN, 0)
 }
 
 func (s *MultiOutputBlockContext) AllCOMMA() []antlr.TerminalNode {
@@ -3261,10 +3266,13 @@ func (p *ArcParser) MultiOutputBlock() (localctx IMultiOutputBlockContext) {
 	p.EnterOuterAlt(localctx, 1)
 	{
 		p.SetState(277)
-		p.Match(ArcParserLPAREN)
-		if p.HasError() {
-			// Recognition error - abort rule
-			goto errorExit
+		_la = p.GetTokenStream().LA(1)
+
+		if !(_la == ArcParserLPAREN || _la == ArcParserCALL_LPAREN) {
+			p.GetErrorHandler().RecoverInline(p)
+		} else {
+			p.GetErrorHandler().ReportMatch(p)
+			p.Consume()
 		}
 	}
 	{
@@ -6941,7 +6949,7 @@ type IInputValuesContext interface {
 	GetParser() antlr.Parser
 
 	// Getter signatures
-	LPAREN() antlr.TerminalNode
+	CALL_LPAREN() antlr.TerminalNode
 	RPAREN() antlr.TerminalNode
 	NamedInputValues() INamedInputValuesContext
 	AnonymousInputValues() IAnonymousInputValuesContext
@@ -6982,8 +6990,8 @@ func NewInputValuesContext(parser antlr.Parser, parent antlr.ParserRuleContext, 
 
 func (s *InputValuesContext) GetParser() antlr.Parser { return s.parser }
 
-func (s *InputValuesContext) LPAREN() antlr.TerminalNode {
-	return s.GetToken(ArcParserLPAREN, 0)
+func (s *InputValuesContext) CALL_LPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserCALL_LPAREN, 0)
 }
 
 func (s *InputValuesContext) RPAREN() antlr.TerminalNode {
@@ -7066,7 +7074,7 @@ func (p *ArcParser) InputValues() (localctx IInputValuesContext) {
 		p.EnterOuterAlt(localctx, 1)
 		{
 			p.SetState(455)
-			p.Match(ArcParserLPAREN)
+			p.Match(ArcParserCALL_LPAREN)
 			if p.HasError() {
 				// Recognition error - abort rule
 				goto errorExit
@@ -7085,7 +7093,7 @@ func (p *ArcParser) InputValues() (localctx IInputValuesContext) {
 		p.EnterOuterAlt(localctx, 2)
 		{
 			p.SetState(457)
-			p.Match(ArcParserLPAREN)
+			p.Match(ArcParserCALL_LPAREN)
 			if p.HasError() {
 				// Recognition error - abort rule
 				goto errorExit
@@ -7108,7 +7116,7 @@ func (p *ArcParser) InputValues() (localctx IInputValuesContext) {
 		p.EnterOuterAlt(localctx, 3)
 		{
 			p.SetState(461)
-			p.Match(ArcParserLPAREN)
+			p.Match(ArcParserCALL_LPAREN)
 			if p.HasError() {
 				// Recognition error - abort rule
 				goto errorExit
@@ -13736,7 +13744,7 @@ func (p *ArcParser) PostfixExpression() (localctx IPostfixExpressionContext) {
 					p.IndexOrSlice()
 				}
 
-			case ArcParserLPAREN, ArcParserCALL_LPAREN:
+			case ArcParserCALL_LPAREN:
 				{
 					p.SetState(721)
 					p.FunctionCallSuffix()
@@ -14031,9 +14039,8 @@ type IFunctionCallSuffixContext interface {
 	GetParser() antlr.Parser
 
 	// Getter signatures
-	RPAREN() antlr.TerminalNode
-	LPAREN() antlr.TerminalNode
 	CALL_LPAREN() antlr.TerminalNode
+	RPAREN() antlr.TerminalNode
 	NamedInputValues() INamedInputValuesContext
 	ArgumentList() IArgumentListContext
 
@@ -14073,16 +14080,12 @@ func NewFunctionCallSuffixContext(parser antlr.Parser, parent antlr.ParserRuleCo
 
 func (s *FunctionCallSuffixContext) GetParser() antlr.Parser { return s.parser }
 
-func (s *FunctionCallSuffixContext) RPAREN() antlr.TerminalNode {
-	return s.GetToken(ArcParserRPAREN, 0)
-}
-
-func (s *FunctionCallSuffixContext) LPAREN() antlr.TerminalNode {
-	return s.GetToken(ArcParserLPAREN, 0)
-}
-
 func (s *FunctionCallSuffixContext) CALL_LPAREN() antlr.TerminalNode {
 	return s.GetToken(ArcParserCALL_LPAREN, 0)
+}
+
+func (s *FunctionCallSuffixContext) RPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserRPAREN, 0)
 }
 
 func (s *FunctionCallSuffixContext) NamedInputValues() INamedInputValuesContext {
@@ -14150,18 +14153,13 @@ func (s *FunctionCallSuffixContext) Accept(visitor antlr.ParseTreeVisitor) inter
 func (p *ArcParser) FunctionCallSuffix() (localctx IFunctionCallSuffixContext) {
 	localctx = NewFunctionCallSuffixContext(p, p.GetParserRuleContext(), p.GetState())
 	p.EnterRule(localctx, 140, ArcParserRULE_functionCallSuffix)
-	var _la int
-
 	p.EnterOuterAlt(localctx, 1)
 	{
 		p.SetState(742)
-		_la = p.GetTokenStream().LA(1)
-
-		if !(_la == ArcParserLPAREN || _la == ArcParserCALL_LPAREN) {
-			p.GetErrorHandler().RecoverInline(p)
-		} else {
-			p.GetErrorHandler().ReportMatch(p)
-			p.Consume()
+		p.Match(ArcParserCALL_LPAREN)
+		if p.HasError() {
+			// Recognition error - abort rule
+			goto errorExit
 		}
 	}
 	p.SetState(745)
@@ -14455,9 +14453,10 @@ type ITypeCastContext interface {
 
 	// Getter signatures
 	Type_() ITypeContext
-	LPAREN() antlr.TerminalNode
 	Expression() IExpressionContext
 	RPAREN() antlr.TerminalNode
+	LPAREN() antlr.TerminalNode
+	CALL_LPAREN() antlr.TerminalNode
 
 	// IsTypeCastContext differentiates from other interfaces.
 	IsTypeCastContext()
@@ -14511,10 +14510,6 @@ func (s *TypeCastContext) Type_() ITypeContext {
 	return t.(ITypeContext)
 }
 
-func (s *TypeCastContext) LPAREN() antlr.TerminalNode {
-	return s.GetToken(ArcParserLPAREN, 0)
-}
-
 func (s *TypeCastContext) Expression() IExpressionContext {
 	var t antlr.RuleContext
 	for _, ctx := range s.GetChildren() {
@@ -14533,6 +14528,14 @@ func (s *TypeCastContext) Expression() IExpressionContext {
 
 func (s *TypeCastContext) RPAREN() antlr.TerminalNode {
 	return s.GetToken(ArcParserRPAREN, 0)
+}
+
+func (s *TypeCastContext) LPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserLPAREN, 0)
+}
+
+func (s *TypeCastContext) CALL_LPAREN() antlr.TerminalNode {
+	return s.GetToken(ArcParserCALL_LPAREN, 0)
 }
 
 func (s *TypeCastContext) GetRuleContext() antlr.RuleContext {
@@ -14568,6 +14571,8 @@ func (s *TypeCastContext) Accept(visitor antlr.ParseTreeVisitor) interface{} {
 func (p *ArcParser) TypeCast() (localctx ITypeCastContext) {
 	localctx = NewTypeCastContext(p, p.GetParserRuleContext(), p.GetState())
 	p.EnterRule(localctx, 144, ArcParserRULE_typeCast)
+	var _la int
+
 	p.EnterOuterAlt(localctx, 1)
 	{
 		p.SetState(759)
@@ -14575,10 +14580,13 @@ func (p *ArcParser) TypeCast() (localctx ITypeCastContext) {
 	}
 	{
 		p.SetState(760)
-		p.Match(ArcParserLPAREN)
-		if p.HasError() {
-			// Recognition error - abort rule
-			goto errorExit
+		_la = p.GetTokenStream().LA(1)
+
+		if !(_la == ArcParserLPAREN || _la == ArcParserCALL_LPAREN) {
+			p.GetErrorHandler().RecoverInline(p)
+		} else {
+			p.GetErrorHandler().ReportMatch(p)
+			p.Consume()
 		}
 	}
 	{

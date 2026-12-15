@@ -21,6 +21,8 @@ import type { ReactElement } from "react";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
+import { ProxyReason } from "@/platform/core/ProxyReason";
+import { addressOf } from "@/platform/core/token";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -74,20 +76,50 @@ interface SecurityFieldProps {
   storedCNSA2: boolean;
 }
 
+// The field sits in a row, so its control shows the status and the reason shows on
+// hover.
+const proxyStoppedProps = (
+  reason: Session.Core.TextPart[] | undefined,
+  security: Security | null,
+): Pick<Form.FieldProps<Security>, "status" | "showHelpText"> =>
+  reason == null
+    ? {}
+    : { status: security === "cnsa2" ? "error" : "warning", showHelpText: false };
+
+const triggerPropsOf = (
+  reason: Session.Core.TextPart[] | undefined,
+): Select.SingleTriggerProps =>
+  reason == null
+    ? SECURITY_TRIGGER_PROPS
+    : {
+        ...SECURITY_TRIGGER_PROPS,
+        tooltip: (
+          <Text.Text level="small" color={11} flow style={{ maxWidth: "50rem" }}>
+            <ProxyReason parts={reason} />
+          </Text.Text>
+        ),
+      };
+
 /**
  * Only the proxy of the desktop Console offers the CNSA 2.0 algorithms, so the value
- * shows only while the proxy runs. A Core stored with them keeps the value, so a save
- * does not drop it and the user can pick it again.
+ * shows only while the proxy runs, or with the reason it did not start. A Core stored
+ * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
 const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const cnsa2 = Session.Runtime.TLS_PROXY != null || storedCNSA2;
+  const reason = Session.Core.proxyReasonOf(true);
+  const security = Form.useFieldValue<Security>(path.security);
+  const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
   return (
-    <Form.Field<Security> path={path.security} label="Security">
+    <Form.Field<Security>
+      path={path.security}
+      label="Security"
+      {...proxyStoppedProps(reason, security)}
+    >
       {(p) => (
         <Select.Simple<Security>
           resourceName="security"
           searchHidden
-          triggerProps={SECURITY_TRIGGER_PROPS}
+          triggerProps={triggerPropsOf(reason)}
           dialogProps={SECURITY_DIALOG_PROPS}
           {...p}
         >
@@ -135,17 +167,21 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
       insecure: security === "none",
       cnsa2: security === "cnsa2",
     };
-    if (isEdit && existing != null)
+    if (isEdit && existing != null) {
+      const { username, password, lastLogin, token } = existing;
+      const moved = addressOf(existing) !== addressOf({ ...data, username });
       dispatch(
         Session.Core.set({
           ...data,
           key: coreKey,
-          username: existing.username,
-          password: existing.password,
-          lastLogin: existing.lastLogin,
+          username,
+          password,
+          lastLogin,
+          // a token must never reach an address that did not issue it
+          token: moved ? undefined : token,
         }),
       );
-    else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
+    } else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
     close();
   };
 

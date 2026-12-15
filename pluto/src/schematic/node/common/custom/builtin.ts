@@ -24,6 +24,8 @@ interface Family {
 }
 
 // The enumeration keys are the Core's built-in enumerations, which never change.
+const SWITCH = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+
 const FAMILIES = {
   valve: {
     enumeration: "0fdb5bf9-8929-4839-84f4-5bc0cda63344",
@@ -37,10 +39,10 @@ const FAMILIES = {
     enumeration: "21709d6c-c7a8-41ca-89d0-6e946236491e",
     commands: ["Stop", "Start"],
   },
-  switch: {
-    enumeration: "d396f0f9-46ba-45a3-b9b5-36fc8b610625",
-    commands: ["Turn off", "Turn on"],
-  },
+  switch: { enumeration: SWITCH, commands: ["Turn off", "Turn on"] },
+  /** contact is a switch that reports its contact, such as a pressure switch, and takes
+   * no command. */
+  contact: { enumeration: SWITCH },
   light: { enumeration: "ed3c515d-10eb-468a-95bf-15b6204bb5f2" },
 } as const satisfies Record<string, Family>;
 
@@ -215,14 +217,16 @@ export interface Sized {
 export interface BuiltinParams
   extends
     Pick<schematic.symbol.Spec, "handles">,
-    Partial<Pick<schematic.symbol.Spec, "parts" | "looks" | "interactions">> {
+    Partial<
+      Pick<schematic.symbol.Spec, "parts" | "states" | "looks" | "interactions">
+    > {
   /** svg is the markup of the drawing. */
   svg: string;
   /**
    * family gives the symbol its active state, and the commands and click of a family
    * that clicks. Looks default to a fill of the drawing while active, and a stroke in
-   * the active entry color for a family that clicks, else in the node color. Looks and
-   * interactions in the params replace those of the family.
+   * the active entry color for a family that clicks, else in the node color. States,
+   * looks, and interactions in the params replace those of the family.
    */
   family?: FamilyKey;
   /** scale is the size of the drawing next to the other built-ins. Defaults to 1. */
@@ -231,8 +235,8 @@ export interface BuiltinParams
 
 /**
  * @returns the spec of a built-in symbol, with no states and stroked in the node color
- * unless family says otherwise. Its scale is the shrink Primitive.SVG gives a built-in
- * drawing, times the scale in the params.
+ * unless family or the params say otherwise. Its scale is the shrink Primitive.SVG
+ * gives a built-in drawing, times the scale in the params.
  */
 export const createBuiltin = ({
   svg,

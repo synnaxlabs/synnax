@@ -48,13 +48,13 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
 		"func",
@@ -225,14 +225,14 @@ func parseFunction(
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
 	var externallySatisfied []string
 	if prevNode != nil && funcType.Trigger.Target != "" {
@@ -1198,14 +1198,14 @@ func analyzeRoutingTargetWithParam(
 		if fnType == nil {
 			return
 		}
-		if fnType.Exec == symbol.ExecWASM {
-			analyzeWASMCall(ctx.Child(fn), fnType, fnName)
+		if isExpressionCall(fn, fnType) {
+			analyzeExpressionCall(ctx.Child(fn), fnType, fnName)
 			return
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
 		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
-		AnalyzeComputedArgs(ctx, args)
+		AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {
 			externallySatisfied = append(externallySatisfied, fnType.Trigger.Target)
