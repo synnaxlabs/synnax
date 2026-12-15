@@ -421,7 +421,7 @@ var _ = Describe("Factory", func() {
 			It("Should fail for an environment on another rack", func(ctx SpecContext) {
 				r := rack.Rack{
 					Name:         "Other",
-					Integrations: []string{environment.Integration},
+					Integrations: []rack.Integration{environment.Integration},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rackSvc.NewWriter(tx).Create(ctx, &r)

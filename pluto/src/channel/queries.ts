@@ -9,7 +9,9 @@
 
 // Declarations of the exports below name the status schema types of the client.
 import {
+  AccessDeniedError,
   actions,
+  calculation,
   channel,
   DataType,
   query,
@@ -195,6 +197,41 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
 
+type FormValues = z.infer<typeof formSchema | typeof calculatedFormSchema>;
+
+/**
+ * @returns the actions that save the expression and the operations of values to the
+ * calculation that writes the channel.
+ */
+const calculationEdits = (
+  stored: FormValues | undefined,
+  values: FormValues,
+): calculation.Action[] => {
+  const edits: calculation.Action[] = [];
+  if (stored?.expression !== values.expression)
+    edits.push(calculation.setExpression({ expression: values.expression }));
+  if (!deep.equal(stored?.operations, values.operations))
+    edits.push(
+      calculation.set({
+        path: ["operations"],
+        value: calculation.fromChannelOperations(values.operations),
+      }),
+    );
+  return edits;
+};
+
+/**
+ * @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
+ * cannot retrieve the calculation.
+ */
+const calculationOf = (values: FormValues): calculation.Key => {
+  if (values.calculation == null)
+    throw new AccessDeniedError(
+      "cannot retrieve the calculation that writes the channel",
+    );
+  return values.calculation;
+};
+
 const updateForm = async ({
   client,
   set,
@@ -209,12 +246,21 @@ const updateForm = async ({
     set(formPath.key, ch.key);
     return;
   }
-  const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
-    "expression",
-    "operations",
-    "description",
-  ]);
-  if (edits.length > 0) await client.channels.dispatch(values.key, edits);
+  const channelEdits: channel.Action[] = actions.diffFields(
+    channel.payloadZ,
+    stored,
+    values,
+    ["description"],
+  );
+  const edits = calculationEdits(stored, values);
+  if (edits.length === 0) {
+    if (channelEdits.length > 0)
+      await client.channels.dispatch(values.key, channelEdits);
+    return;
+  }
+  const key = calculationOf(values);
+  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
+  await client.calculations.dispatch(key, edits);
 };
 
 export type FormQuery = RetrieveQuery;
