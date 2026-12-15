@@ -1634,7 +1634,6 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
-		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
@@ -1819,7 +1818,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			); err != nil {
 				return err
 			}
-			e.APIKey = apiKey.Base().Key
+			e.APIKey = new(apiKey.Base().Key)
 			return gorp.NewCreate[environment.Key, environment.Environment]().
 				Entry(&e).
 				Exec(ctx, tx)

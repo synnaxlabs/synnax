@@ -66,6 +66,10 @@ export interface End {
   /** start is where on the pipe the fitting starts, just outside the part's outline
    * when absent. */
   start?: xy.XY;
+  /** face is where the part's own drawing of the joint ends along the pipe, as at the
+   * face of a tank's nozzle. The pipe draws from TUCK under it, so it shows only past
+   * the face. Absent, the pipe draws from its handle. */
+  face?: xy.XY;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -128,8 +132,9 @@ export interface Line {
   /** fittings are the looks the line draws at its first and last points, where it
    * meets a symbol or a tee. */
   fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
-  /** drawn is the path the line draws, where it differs from points: it runs on past a
-   * handle to the center of a line part, under the part. It is for drawing alone. */
+  /** drawn is the path the line draws, where it differs from points: a tube runs on
+   * past a handle to the center of a line part, under the part, and a line starts just
+   * under the face of a tank's nozzle. It is for drawing alone. */
   drawn?: xy.XY[];
 }
 
@@ -193,15 +198,40 @@ const endOf = (end: End, body: Body): xy.XY =>
   body.routing === "center" ? box.center(body.box) : end.handle.position;
 
 /**
- * under runs the end of a line at a body that routes "under" on to the body's center,
- * along the run out of its handle. Every other end stays.
+ * under runs the end of a tube at a body that routes "under" on to the body's center,
+ * along the run out of its handle. Every other end stays, so a line with no tube, such
+ * as a connection to an instrument tap, stops at its handle.
  */
-const under = (at: xy.XY, end: End, body: Body): xy.XY => {
-  if (body.routing !== "under") return at;
+const under = (at: xy.XY, end: End, body: Body, tubular: boolean): xy.XY => {
+  if (!tubular || body.routing !== "under") return at;
   const center = box.center(body.box);
   return Route.OUTWARD[end.handle.orientation].x !== 0
     ? { x: center.x, y: at.y }
     : { x: at.x, y: center.y };
+};
+
+/**
+ * faced starts the drawn end of a line TUCK under the part's drawing of the joint, from
+ * the face the end gives. The end moves only along its straight run and keeps clear of
+ * the curve of the corner past it, so no corner changes. A line with no corner leaves
+ * half of its run to its other end.
+ */
+const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy.XY => {
+  const n = path.length;
+  const at = first ? path[0] : path[n - 1];
+  if (face == null || n < 2) return at;
+  const next = first ? path[1] : path[n - 2];
+  const run = xy.distance(at, next);
+  if (run === 0) return at;
+  let room = run / 2;
+  if (n > 2) {
+    const after = first ? path[2] : path[n - 3];
+    // A corner rounds by at most half of each run beside it.
+    room = run - 2 * Math.min(radius, run / 2, xy.distance(next, after) / 2);
+  }
+  const by = Math.min(xy.distance(at, face) - Route.TUCK, room);
+  if (by <= 0) return at;
+  return xy.translate(at, xy.scale(xy.sub(next, at), by / run));
 };
 
 /**
@@ -598,8 +628,19 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     const points = [...path];
     const last = points.length - 1;
     const drawn = [...path];
-    drawn[0] = under(path[0], pipe.source, source);
-    drawn[last] = under(path[last], pipe.target, target);
+    const radius = cornerRadius(pipe.width);
+    drawn[0] = under(
+      faced(path, true, pipe.source, radius),
+      pipe.source,
+      source,
+      pipe.tubular,
+    );
+    drawn[last] = under(
+      faced(path, false, pipe.target, radius),
+      pipe.target,
+      target,
+      pipe.tubular,
+    );
     const runs = !xy.equals(drawn[0], path[0]) || !xy.equals(drawn[last], path[last]);
     lines.push({
       ...(runs ? { drawn } : {}),

@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
-	"github.com/cockroachdb/pebble/v2/bloom"
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -611,7 +610,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	}
 
 	logger := pebblekv.NewLogger(ins)
-	db, err := pebble.Open(dirname, pebbleOptions(fs, cache, logger))
+	db, err := pebble.Open(dirname, pebblekv.Options(fs, cache, logger))
 	if err != nil {
 		return nil, errors.Wrapf(
 			err,
@@ -624,50 +623,6 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		return nil, errors.Combine(err, db.Close())
 	}
 	return pebblekv.Wrap(db, logger), nil
-}
-
-// pebbleOptions returns options tuned for read-heavy workloads.
-func pebbleOptions(
-	fs vfs.FS,
-	cache *pebble.Cache,
-	logger pebble.Logger,
-) *pebble.Options {
-	ev := pebble.MakeLoggingEventListener(logger)
-	opts := &pebble.Options{
-		FS:                 fs,
-		FormatMajorVersion: pebble.FormatNewest,
-		EventListener:      &ev,
-		Logger:             logger,
-		Cache:              cache,
-		// 128 MB (up from 4 MB default)
-		MemTableSize: uint64(128 * telem.Megabyte),
-		// Allow more mem-tables in memory
-		MemTableStopWritesThreshold: 4,
-		// Trigger compaction earlier for better read performance
-		L0CompactionThreshold:     2,
-		L0CompactionFileThreshold: 500,
-		L0StopWritesThreshold:     12,
-		// Allow more open files (up from 1000)
-		MaxOpenFiles: 10000,
-		BytesPerSync: int(telem.Megabyte * 2),
-		// No background WAL syncs. Each commit still syncs the WAL.
-		WALBytesPerSync: 0,
-	}
-
-	// Configure per-level options for optimal read performance
-	for i := range opts.Levels {
-		opts.Levels[i].BlockSize = 32 << 10                  // 32 KB blocks (up from 4 KB)
-		opts.Levels[i].IndexBlockSize = 256 << 10            // 256 KB index blocks
-		opts.Levels[i].FilterPolicy = bloom.FilterPolicy(10) // 10 bits per key
-		opts.Levels[i].FilterType = pebble.TableFilter
-	}
-
-	// Set target file sizes for each level
-	opts.TargetFileSizes[0] = int64(telem.Megabyte * 64)
-	for i := 1; i < len(opts.TargetFileSizes); i++ {
-		opts.TargetFileSizes[i] = opts.TargetFileSizes[i-1] * 10 // 10x growth per level
-	}
-	return opts
 }
 
 func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {

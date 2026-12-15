@@ -693,6 +693,54 @@ var _ = Describe("Text", func() {
 				"d := 1min\nother := 120s", "180s -> other\nother -> d", "s", "min"),
 		)
 
+		It(
+			"Should convert a routed value written to a variable of another unit",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			sequence main {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("s"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should convert from the unit of the last node in a routed chain",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			func to_min() {x i64 s} i64 min {
+			    return i64 min(x)
+			}
+			sequence main {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: to_min() -> d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("min"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "to_min_0")).To(BeTrue())
+				Expect(hasEdge(inter, "to_min_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
+		)
+
 		DescribeTable("Should warn when a converted write truncates an integer",
 			func(ctx SpecContext, declarations, write string, warns bool) {
 				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
@@ -3811,7 +3859,7 @@ var _ = Describe("Text", func() {
 
 			adder() -> print()`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			Expect(parsedText.AST).ToNot(BeNil())
+			Expect(parsedText.AST.AllTopLevelItem()).To(HaveLen(4))
 		})
 	})
 
@@ -3940,8 +3988,8 @@ var _ = Describe("Text", func() {
 				Expect(inter.Edges).To(HaveLen(1))
 
 				exprNode := inter.Nodes[0]
-				Expect(exprNode.Key).ToNot(BeEmpty())
-				Expect(exprNode.Type).ToNot(BeEmpty())
+				Expect(exprNode.Key).To(Equal("expression_0_0"))
+				Expect(exprNode.Type).To(Equal("expression_0"))
 
 				printNode := findNodeByKey(inter.Nodes, "print_0")
 				Expect(printNode.Type).To(Equal("print"))
@@ -7615,6 +7663,38 @@ time.wait(duration=500ms) -> output`
 					Expect(t.On.Node).To(HavePrefix("expression_"))
 				},
 			)
+
+			It(
+				"Should target a stage named like the key of a step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main {
+				    stage step_1 {
+				        input == 1 => next
+				    }
+				    1 -> input
+				    stage last {
+				        input == 2 => step_1
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					back := main.Transitions[len(main.Transitions)-1]
+					Expect(back.Target.Variant).To(Equal(ir.StepTarget{Key: keys[0]}))
+				},
+			)
 		})
 
 		Context("Cross-scope Transitions", func() {
@@ -7746,6 +7826,52 @@ time.wait(duration=500ms) -> output`
 						"inner must carry the transition because its target shadows outer's")
 					t := inner.Transitions[0]
 					Expect(t.Target.Variant).To(Equal(ir.StepTarget{Key: "target"}))
+				},
+			)
+
+			It(
+				"Targets an outer stage named like the key of an inner step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "trigger",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20009,
+						},
+						{
+							Name: "ch",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20010,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main {
+				    stage step_1 {
+				        trigger == 1 => next
+				    }
+				    sequence inner {
+				        stage a {
+				            trigger == 2 => next
+				        }
+				        1 -> ch
+				        stage b {
+				            trigger == 3 => step_1
+				        }
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "step_1"}),
+						),
+					))
+					inner := findMember(main, "inner").Scope
+					Expect(inner).ToNot(BeNil())
+					Expect(inner.Transitions).To(HaveLen(2),
+						"inner must carry only a's => next and the flow's completion")
 				},
 			)
 
@@ -12070,5 +12196,45 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		).To(HavePrefix("$watch_1." + ir.AnonymousPrefix))
 		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
 		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
+	})
+
+	It("Should keep apart the copies of text arguments that hold commas", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			sequence first {
+				stage wait {
+					start == 1 => holder("a", "b,kc")
+					start == 2 => holder("a,kb", "c")
+				}
+			}
+			sequence holder(p str, q str) {
+				stage wait {
+					start == 3 => target(p, q)
+				}
+			}
+			sequence target(p str, q str) {
+				stage run {
+					p -> label
+					q -> label
+				}
+			}
+			start => first
+		`)
+		targets := set.Set[string]{}
+		var walk func(s ir.Scope)
+		walk = func(s ir.Scope) {
+			for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+				if m.Scope == nil {
+					continue
+				}
+				if strings.HasPrefix(m.Scope.Key, "$target_") {
+					targets.Add(m.Scope.Key)
+				}
+				walk(*m.Scope)
+			}
+		}
+		walk(inter.Root)
+		Expect(targets).To(HaveLen(2))
 	})
 })

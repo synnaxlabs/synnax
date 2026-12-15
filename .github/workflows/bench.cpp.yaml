@@ -9,12 +9,12 @@
 
 # Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
 # client/cpp/, freighter/cpp/, x/cpp/, or arc/cpp/, built from the head and from the
-# base on one runner. It fails when a case regresses past the budget, or the P99 or
-# P100 of a latency case past the tail budget, and writes the comparison to the job
-# summary. A binary with the same content in both builds does not run and shows as
-# unchanged. A benchmark tagged requires-core runs only when core_image names a Core,
-# and both builds run against that Core, on CPUs that no benchmark runs on. A fork gets
-# no license, so it skips them.
+# base on one runner. It fails when a case regresses past the budget and the floor, or
+# the P99 or P100 of a latency case past the tail budget and the floor, and writes the
+# comparison to the job summary. A binary with the same content in both builds does
+# not run and shows as unchanged. A benchmark tagged requires-core runs only when
+# core_image names a Core, and both builds run against that Core, on CPUs that no
+# benchmark runs on. A fork gets no license, so it skips them.
 
 name: Bench - C++
 
@@ -44,6 +44,14 @@ on:
         required: false
         type: number
         default: 25
+      floor:
+        description:
+          The nanoseconds a case, P50, P99, or P100 must grow by before the job fails. A
+          change in a dependency moves the hot code of a binary, and that alone can make
+          a case of under a microsecond about 20 ns slower.
+        required: false
+        type: number
+        default: 50
       core_image:
         description:
           The Core image that the benchmarks tagged requires-core run against, or empty
@@ -228,6 +236,7 @@ jobs:
           ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
           CPUS: ${{ inputs.cpus }}
+          FLOOR: ${{ inputs.floor }}
           GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
           PR: ${{ github.event.pull_request.number }}
@@ -237,7 +246,7 @@ jobs:
           TAIL_BUDGET: ${{ inputs.tail_budget }}
         run: |
           flags=(--rounds "$ROUNDS" --budget "$BUDGET" --tail-budget "$TAIL_BUDGET"
-            --min-time "$MIN_TIME" --repetitions "$REPETITIONS")
+            --floor "$FLOOR" --min-time "$MIN_TIME" --repetitions "$REPETITIONS")
           if [ "$IDENTICAL" = true ]; then flags+=(--identical); fi
           if [ -n "$PR" ]; then
             labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \

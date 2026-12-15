@@ -335,6 +335,40 @@ var _ = Describe("CollectionKind", func() {
 	)
 })
 
+var _ = Describe("ArrayElement", func() {
+	var table *resolution.Table
+	ref := func(name string, args ...resolution.TypeRef) resolution.TypeRef {
+		return resolution.TypeRef{Name: name, TypeArgs: args}
+	}
+
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Levels", resolution.AliasForm{Target: ref("Array", ref("t.Level"))})
+		add("Distinct", resolution.DistinctForm{Base: ref("Array", ref("int32"))})
+		add("Count", resolution.AliasForm{Target: ref("int32")})
+	})
+
+	DescribeTable("Should return the element type of an array",
+		func(in resolution.TypeRef, want string) {
+			Expect(MustBeOk(resolution.ArrayElement(in, table)).Name).To(Equal(want))
+		},
+		Entry("an array", ref("Array", ref("string")), "string"),
+		Entry("an alias of an array", ref("t.Levels"), "t.Level"),
+		Entry("a distinct array", ref("t.Distinct"), "int32"),
+	)
+
+	DescribeTable("Should return false when the type is not an array",
+		func(in resolution.TypeRef) {
+			_, ok := resolution.ArrayElement(in, table)
+			Expect(ok).To(BeFalse())
+		},
+		Entry("a primitive", ref("int32")),
+		Entry("an alias of a primitive", ref("t.Count")),
+		Entry("a map", ref("Map", ref("string"), ref("string"))),
+	)
+})
+
 var _ = Describe("ArraySize", func() {
 	var table *resolution.Table
 	sized := func(n int64) resolution.TypeRef {

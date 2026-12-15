@@ -51,6 +51,9 @@
   clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
+- A nozzle's neck is part of its tank. Both walls of the neck run on from their fillets
+  to the nozzle's face, 2.5 px past the fillet that ends furthest out, in the tank's
+  color, and the pipe begins at the face. A flanged nozzle's flange stands on the face.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
   its branch out of the run's wall, and a block tee draws a block over the joint. A thin
   run's look starts past its taper, at its own size. A look draws only on an arm that
@@ -58,8 +61,8 @@
   end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
   block tee stays while any pipe meets it and goes with its last one. An olet tee closes
   up as a T or a cross does, since with no branch it is only a run.
-- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
-  tank's flange would stand.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from the
+  nozzle's face, where the tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
@@ -70,7 +73,8 @@
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
-  handle to its center, with no seam.
+  handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
+  a signal or connection line, stops at the part's handle.
 - A part draws in the symbol's color. A closed body, such as a filter, fills its inside
   with the ground, so no flow shows in it.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
@@ -151,6 +155,41 @@
   line gray with an empty casing, unless its stopped state has a color of its own. An
   ejector's jet shows only while it runs.
 
+## Sensors
+
+- A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
+  thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
+  A switch has a square head, and its window shows the contact.
+- A sensor on a pipe is a line part: it draws at its own size on the wall of a pipe of
+  any width, and the pipe runs under it. Every other sensor keeps one size.
+- A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
+  body, in a darker steel than the sensor, with wavy ends where it breaks off.
+- Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
+  gray l2 with a gray l5 edge and a gray l7 lit line for a body.
+- A sensor that measures a value holds it in a number state. Its display bar fills from
+  the left over the state's range, in the node's color, over a quiet gray track. With no
+  value, only the track shows. A displacement sensor's core moves 4 px each way from its
+  middle with the value.
+- A process or position switch reads the switch enumeration and takes no command. A
+  process switch's contact is open while normal and closed when tripped. A position
+  switch's light is lit while made. Both take the color of the state's entry.
+- Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
+  bar take the node's color. Nothing else on a sensor does.
+- An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
+  tag, shaped by where its function lives. A circle is in the field, a circle with a
+  line is on the main panel, a circle in a square is in a DCS or PLC, a hexagon is in a
+  computer, and a diamond in a square is in a safety system. Each host is its own
+  built-in.
+- The node's label is the tag, on the bubble's face, on one line. A new bubble starts
+  with its label inside and a tag such as PT 101. The face holds a tag of that size at
+  the default label size. The panel bubble's line runs under the tag.
+- A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
+  Change symbol moves a label that reads the old symbol's label inside a bubble, and
+  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
+  above the node.
+- A field bubble joins its process through a connection line to the top of an instrument
+  tap, the tap's handle 3, and the line stops at the top of the tap.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
@@ -167,8 +206,30 @@
 - The level, its line, the fill, and the selection tint follow the outline. The level of
   a tank that lies down rises across its round section, and the level line of a sphere
   is a chord.
-- The wall opens where a pipe meets it on every shape and head, and the corner nozzles
-  sit on the outline a quarter of the width in from each side.
+- The wall opens where a pipe meets it on every shape and head, and every nozzle sits on
+  the outline, on heads and cones too.
+- A tank with no nozzles keeps its eight default points: the middle of each side, and a
+  quarter of the width in from each end of the top and the bottom, keyed "1" to "8". The
+  first nozzle a tank gets also keeps each default point that holds a pipe, under its
+  key, so no pipe comes loose. The free points go.
+- A nozzle forms where a pipe end drops on the wall, on the side the pointer is nearest.
+  It snaps to the middle of the side within 8 screen px of it, else to the 6 px grid
+  while snap is on. It sits only where the wall turns at most 45° from its side, with
+  its whole pipe on that run, and leaves square to the side. A 45° wall, such as a
+  narrow cone, belongs to the top or the bottom.
+- A drop within 8 screen px of a free default point takes that point. A drop near a
+  nozzle, closer than both half pipes and two fillets, takes the nozzle: a free blind
+  nozzle holds the pipe, and a nozzle in use joins its pipe in a tee. A tank's handles
+  take no connection of their own, so the pen joins every pipe that ends on a tank.
+- A nozzle leaves with its pipe unless it is blind, in the same undo step. A nozzle that
+  holds no pipe leaves when it stops being blind.
+- A blind nozzle that no pipe holds stands 12 px out of the wall, to the seam of a blind
+  flange when its ends are flanged, else closed with a round cap, in the tank's color.
+  Supports give way to it as they do to a pipe.
+- A nozzle's own ends override the tank's, which override the schematic's. Properties ›
+  Style lists the nozzles of a tank that has some, by side and then along it, each named
+  by its side and place ("Top 25%"), with its pipe ends (Tank default first) and a Blind
+  switch.
 - When a tank lies down or stands up in Properties, its box and its corners turn a
   quarter turn. A sphere squares its box to its shorter side. A tank that lies down
   offers no cone, and takes dished heads in place of one.

@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
@@ -138,6 +139,11 @@ type Writer struct {
 	done chan error
 	// commit is the request of each Commit. The owner's answer is its last use of it.
 	commit commitRequest
+	// ended is the request of each Ended, as commit is of each Commit.
+	ended endedRequest
+	// next is the alignment that Publish set last. It is atomic because the owner reads
+	// it for the Cursor of another writer while the writer writes.
+	next atomic.Uint64
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
@@ -148,6 +154,9 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
+	// number is the alignment number of the stretch that the writer took last, from
+	// NewAlignment or a Continue that goes on, or zero before its first.
+	number uint32
 }
 
 // call queues r for the owner and waits for its error.
@@ -466,6 +475,7 @@ func (r *alignmentRequest) run(s *State) {
 	switch {
 	case s.nextAlign < s.core.limits.Alignments:
 		r.number = s.nextAlign
+		r.w.number = uint32(r.number)
 		s.nextAlign++
 		s.reserveAhead()
 		r.w.done <- nil
@@ -1227,6 +1237,7 @@ func (r *continueRequest) run(s *State) {
 	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
 		s.free(r.w, gap, r.first-1)
 	if r.continues {
+		r.w.number = r.stretch.Number
 		for _, c := range r.w.claims {
 			c.start = min(c.start, gap)
 		}
@@ -1235,7 +1246,8 @@ func (r *continueRequest) run(s *State) {
 }
 
 // free returns true when no stored pointer of a key of w, and no claim of another
-// writer or of a delete on it, reaches [first, last].
+// writer or of a delete on it, reaches [first, last]. A pin of a writer of data on its
+// clock guards only against a delete, so it does not count.
 func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 	if first > last {
 		return true
@@ -1249,7 +1261,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 			return false
 		}
 		for _, o := range ch.claims {
-			if o.w != w && o.reaches(first, last) {
+			if o.w != w && !o.pinned && o.reaches(first, last) {
 				return false
 			}
 		}
@@ -1270,6 +1282,83 @@ func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 		return Stretch{}, false, err
 	}
 	return r.stretch, r.continues, nil
+}
+
+// Publish records a as the alignment of the next stamp of the clock that w writes, for
+// the Cursor of another writer. A zero a records none. It does not wait for the owner.
+func (w *Writer) Publish(a telem.Alignment) { w.next.Store(uint64(a)) }
+
+type cursorRequest struct {
+	w      *Writer
+	at     telem.TimeStamp
+	cursor telem.Alignment
+	ok     bool
+}
+
+func (r *cursorRequest) fail(err error) { r.w.done <- err }
+
+func (r *cursorRequest) run(s *State) {
+	if ch := s.core.channels[r.w.cfg.Clock]; ch != nil {
+		for _, c := range ch.claims {
+			if c.w != nil && c.w != r.w && !c.pinned && c.reaches(r.at, r.at) {
+				r.cursor = telem.Alignment(c.w.next.Load())
+				r.ok = r.cursor != 0
+				break
+			}
+		}
+	}
+	r.w.done <- nil
+}
+
+// Cursor returns the alignment of the next stamp of the other writer whose claim on the
+// clock of w reaches at, as that writer published it, and true. It returns false when
+// no such writer published one.
+func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
+	r := &cursorRequest{w: w, at: at}
+	if err := w.call(r); err != nil {
+		return 0, false, err
+	}
+	return r.cursor, r.ok, nil
+}
+
+type endedRequest struct {
+	w      *Writer
+	number uint32
+	gap    telem.TimeRange
+	ended  bool
+}
+
+func (r *endedRequest) fail(err error) { r.w.done <- err }
+
+func (r *endedRequest) run(s *State) {
+	r.ended = s.core.stretches[r.w.cfg.Clock].Number != r.number
+	if ch := s.core.channels[r.w.cfg.Clock]; r.ended && ch != nil {
+		for _, c := range ch.claims {
+			if c.w == nil || c.pinned {
+				continue
+			}
+			if c.w.number == r.number ||
+				(!r.gap.IsZero() && c.reaches(r.gap.Start, r.gap.End-1)) {
+				r.ended = false
+				break
+			}
+		}
+	}
+	r.w.done <- nil
+}
+
+// Ended returns true when no writer of the clock of w can stamp the stretch with
+// alignment number n again, and no open one can stamp a time in gap: no open writer of
+// the clock took n last or claims a time in gap, and the clock keeps no stretch n for
+// its next session. A zero gap holds no time. A writer that ends its stretch counts as
+// a writer of n until it takes another number, so Ended can return false for a stretch
+// that has ended, but never true for one that has not.
+func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
+	w.ended = endedRequest{w: w, number: n, gap: gap}
+	if err := w.call(&w.ended); err != nil {
+		return false, err
+	}
+	return w.ended.ended, nil
 }
 
 type handOnRequest struct {
