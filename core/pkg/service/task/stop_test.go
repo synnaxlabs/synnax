@@ -236,6 +236,14 @@ var _ = Describe("Stopper", func() {
 			clock.Advance(time.Nanosecond)
 			Eventually(done).Should(Receive(Succeed()))
 		})
+		It("Should return no error for a caller whose deadline passed", func(
+			ctx SpecContext,
+		) {
+			t := createTask(ctx, true)
+			reqCtx, cancel := context.WithDeadline(ctx, time.Now())
+			defer cancel()
+			Expect(withClock(xtime.Real).Stop(reqCtx, []task.Key{t.Key})).To(Succeed())
+		})
 		It("Should return the error of a canceled caller", func(ctx SpecContext) {
 			t := createTask(ctx, true)
 			reqCtx, cancel := context.WithCancel(ctx)

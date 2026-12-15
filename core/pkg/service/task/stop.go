@@ -41,6 +41,9 @@ const (
 	stopPollInterval = 20 * time.Millisecond
 )
 
+// errStopTimeout is the cause of a Stop call that its timeout ends.
+var errStopTimeout = errors.New("task stop timed out")
+
 // StopperConfig is the configuration for creating a Stopper.
 type StopperConfig struct {
 	// DB runs the status reads of a stop.
@@ -120,15 +123,15 @@ func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timeout := s.cfg.Clock.RunAt(s.cfg.Clock.Now().Add(s.cfg.Timeout), func() {
-		cancel(context.DeadlineExceeded)
+		cancel(errStopTimeout)
 	})
 	defer timeout.Stop()
 	err := s.stopAndWait(ctx, keys)
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) &&
-		errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(ctx), errStopTimeout) &&
+		(errors.Is(err, context.Canceled) || errors.Is(err, errStopTimeout)) {
 		return nil
 	}
-	return err
+	return errors.Skip(err, context.DeadlineExceeded)
 }
 
 func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
