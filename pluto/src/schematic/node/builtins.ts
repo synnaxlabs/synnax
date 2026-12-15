@@ -17,6 +17,7 @@ import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
+import { GroupBox } from "@/schematic/node/groupBox";
 import { Iso } from "@/schematic/node/iso";
 import { Power } from "@/schematic/node/power";
 import { Process } from "@/schematic/node/process";
@@ -37,6 +38,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
+    ...GroupBox.BUILTINS,
     ...Iso.BUILTINS,
     ...Power.BUILTINS,
     ...Process.BUILTINS,
@@ -164,6 +166,14 @@ export interface Names {
   label: string;
 }
 
+// The names of the outlines that draw the walls of containers.
+const OUTLINE_NAMES = Object.fromEntries(
+  GroupBox.OUTLINES.map((outline): [string, Names] => {
+    const name = GroupBox.OUTLINE_NAMES[outline];
+    return [outline, { name, label: name }];
+  }),
+);
+
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
@@ -174,6 +184,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,
+    ...OUTLINE_NAMES,
     ...Iso.NAMES,
     ...Power.NAMES,
     ...Process.NAMES,

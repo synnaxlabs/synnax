@@ -130,11 +130,20 @@ describe("Schematic.Node.BUILTINS", () => {
     );
   });
 
-  it("should list each symbol in a group of the symbols toolbar", () => {
+  it("should list each symbol but the outlines in a group of the symbols toolbar", () => {
     const grouped = new Set(Node.GROUPS.flatMap((g) => g.symbols));
     const listed = (name: string): boolean =>
       grouped.has(Node.ALIASES.get(name) ?? name);
-    expect([...Node.BUILTINS.keys()].filter((name) => !listed(name))).toEqual([]);
+    expect(
+      [...Node.BUILTINS.keys()].filter(
+        (name) => !listed(name) && !Node.GroupBox.isOutline(name),
+      ),
+    ).toEqual([]);
+  });
+
+  it("should list no outline in a group of the symbols toolbar", () => {
+    const grouped = Node.GROUPS.flatMap((g) => g.symbols);
+    expect(grouped.filter((name) => Node.GroupBox.isOutline(name))).toEqual([]);
   });
 
   it("should list no alias in a group of the symbols toolbar", () => {

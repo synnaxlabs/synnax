@@ -534,6 +534,46 @@
   under them, and below the top head. Saddles sit 0.28 of the length from the middle, on
   the shell clear of the heads.
 
+## Containers
+
+- A group with a wall is a container. The wall sets its size, so it does not fit its
+  members as a group does, and a resize changes the wall.
+- A part joins a container when a drag puts its center inside the wall, or a drop puts
+  its top left corner there, and leaves when a drag puts its center outside, in the undo
+  step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
+  container wins: the one inside the most groups, then the smallest. A member of a group
+  that is not a container stays in its group.
+- A container selects as a group does: a click takes it, its members, and its lines, and
+  a double-click goes inside.
+- Convert to container is on the menu of one box or one group. The container keeps the
+  size the box draws at and the box's label as its name, and takes in each part beside
+  it whose center its wall holds. It starts as a scope with the box outline.
+- Properties show Wall (Sealed, Shield, Enclosure, Scope) and Outline (Box, Can,
+  Cabinet, Custom symbol). A custom outline shows a Symbol picker. A pick of a wall kind
+  moves a built-in outline that is the outline of the old kind to that of the new kind:
+  a can for Sealed, a box for Shield and Scope, and a cabinet for Enclosure. In the
+  Style tab of a selection that holds one container, Container is the first section.
+- The box is a thin steel wall: a 1.6 px gray l4 line on a 3.6 px gray l6 edge, with 10
+  px corners. The can hangs from a 10 px steel top plate that reaches 12 px past each
+  side, and its wall is Rest at half strength, 1.5 px, with bottom corners up to 30 px.
+  The cabinet is a 5 px sheet steel wall (a gray l4 core on a gray l6 edge) with 5 px
+  corners and a gray l8 lit top line, filled with the ground, with a mounting plate 10
+  px inside in gray l2 on a gray l4 edge, and two door hinges on the left.
+- A scope has no wall: its outline draws as a dashed line in Rest at 70%, 1.25 px, with
+  7 px dashes and 5 px gaps.
+- A custom outline stretches to the container, and its strokes keep their width. It
+  fills only the shapes that set a fill, as a symbol drawing does. A missing outline
+  draws the box.
+- The parts inside a container draw over the face of its outline, so a tank's level
+  shows inside a cabinet or a filled custom outline.
+- The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
+  They draw only as walls, so the symbols tab does not list them.
+- A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,
+  Rest, Text, or Key, which are gray l0, l1, l6, l7, l8, l9, l10, and l11. The symbol
+  editor offers it as Theme gray. A theme gray never takes the band of the theme.
+- A container draws its name above its wall, from its left edge, as a symbol draws its
+  label. A container with no name draws none, and shows Container in the layers panel.
+
 ## ISO set
 
 - The library holds two sets of symbols: the full design, which is the default, and the

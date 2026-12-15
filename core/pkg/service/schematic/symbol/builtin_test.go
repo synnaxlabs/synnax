@@ -53,7 +53,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(366))
+		Expect(names).To(HaveLen(369))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -607,5 +607,16 @@ var _ = Describe("Builtins", func() {
 		Expect(b.States).To(HaveLen(1))
 		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.LightKey)))
 		Expect(b.Commands).To(BeEmpty())
+	})
+
+	It("Should ship each outline of a container as a built-in with no state", func() {
+		Expect(symbol.Outlines()).To(Equal([]string{
+			"outline_box", "outline_can", "outline_cabinet",
+		}))
+		for _, name := range symbol.Outlines() {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		}
 	})
 })

@@ -238,6 +238,12 @@ func gridValves() []string {
 	return out
 }
 
+// Outlines returns the names of the built-ins that draw the wall of a container: a box,
+// a can, and a cabinet. Builtins lists each of them.
+func Outlines() []string {
+	return []string{"outline_box", "outline_can", "outline_cabinet"}
+}
+
 // Builtins returns the symbols that the Core ships, by name, with their states and
 // commands. Pluto holds their drawings.
 func Builtins() []Builtin {
@@ -272,7 +278,7 @@ func Builtins() []Builtin {
 	} {
 		out = append(out, static(name))
 	}
-	for _, name := range isoStatic {
+	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
 	for _, group := range []struct {

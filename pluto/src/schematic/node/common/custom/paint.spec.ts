@@ -562,3 +562,69 @@ describe("Custom.usePaints", () => {
     });
   });
 });
+
+describe("Custom.usePaints theme paint", () => {
+  const DARK = theme.themeZ.parse(theme.SYNNAX_DARK);
+  const STEPS: Array<[schematic.symbol.GrayRole, keyof theme.Theme["colors"]["gray"]]> =
+    [
+      ["ground", "l0"],
+      ["box", "l1"],
+      ["wall", "l6"],
+      ["quiet", "l7"],
+      ["line", "l8"],
+      ["rest", "l9"],
+      ["text", "l10"],
+      ["key", "l11"],
+    ];
+
+  const renderIn = async (
+    spec: theme.ThemeSpec,
+    role: schematic.symbol.GrayRole,
+    builtin: boolean,
+  ): Promise<Custom.Paint[]> => {
+    const paint: schematic.symbol.Paint = { type: "theme", role };
+    const wrapper = createSynnaxWrapper({ client: null });
+    const Themed: FC<PropsWithChildren> = ({ children }) =>
+      createElement(
+        wrapper,
+        null,
+        createElement(Theming.Provider, { theme: spec }, children),
+      );
+    const { result } = renderHook(
+      () =>
+        Custom.usePaints(
+          createSpec({
+            looks: [{ key: "wall", part: "body", stroke: paint, fill: paint }],
+          }),
+          0,
+          { builtin, nodeColor: NODE },
+        ),
+      { wrapper: Themed },
+    );
+    await waitFor(() => expect(result.current).not.toHaveLength(0));
+    return result.current;
+  };
+
+  it.each(STEPS)(
+    "should draw the %s role in the %s gray of each theme",
+    async (role, step) => {
+      for (const [spec, parsed] of [
+        [theme.SYNNAX_LIGHT, LIGHT],
+        [theme.SYNNAX_DARK, DARK],
+      ] as const)
+        expect(await renderIn(spec, role, false)).toEqual([
+          {
+            selectors: [".body"],
+            stroke: parsed.colors.gray[step],
+            fill: parsed.colors.gray[step],
+          },
+        ]);
+    },
+  );
+
+  it("should draw a theme gray on a built-in drawing without banding it", async () => {
+    expect(await renderIn(theme.SYNNAX_DARK, "wall", true)).toEqual([
+      { selectors: [".body"], stroke: DARK.colors.gray.l6, fill: DARK.colors.gray.l6 },
+    ]);
+  });
+});

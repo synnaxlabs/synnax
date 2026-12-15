@@ -838,6 +838,129 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
+  describe("containers", () => {
+    const WALL: schematic.Wall = {
+      kind: "sealed",
+      outline: { type: "builtin", name: "outline_can" },
+      dimensions: { width: 300, height: 200 },
+    };
+    const createContainerConfig = (key: string): Record<string, unknown> =>
+      key === "c"
+        ? PSchematic.Node.createConfig({ variant: "group_box", wall: WALL })
+        : createValveConfig();
+    const wallOf = async (key: string): Promise<schematic.Wall | undefined> =>
+      schematic.groupBoxNodeConfigZ.parse(await retrieveConfig(key, "c")).wall;
+
+    it("says a group with no wall has no editable properties", async () => {
+      await renderProperties({
+        nodeKeys: ["g"],
+        createConfig: () => PSchematic.Node.createConfig({ variant: "group_box" }),
+      });
+      expect(
+        await screen.findByText("Groups have no editable properties."),
+      ).toBeDefined();
+    });
+
+    it("shows the wall and outline of a container selected alone", async () => {
+      await renderProperties({ nodeKeys: ["c"], createConfig: createContainerConfig });
+      expect(await screen.findByText("Container")).toBeDefined();
+      expect(screen.getByText("Sealed")).toBeDefined();
+      expect(screen.getByText("Can")).toBeDefined();
+    });
+
+    it("gives a built-in outline the outline of the kind of wall a person picks", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["c"],
+        createConfig: createContainerConfig,
+      });
+      fireEvent.click(await screen.findByText("Sealed"));
+      fireEvent.click(await screen.findByText("Enclosure"));
+      await expect
+        .poll(async () => await wallOf(key))
+        .toEqual({
+          ...WALL,
+          kind: "enclosure",
+          outline: { type: "builtin", name: "outline_cabinet" },
+        });
+    });
+
+    it("keeps an outline that a person picked when the kind of wall changes", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["c"],
+        createConfig: createContainerConfig,
+      });
+      fireEvent.click(await screen.findByText("Can"));
+      fireEvent.click(await screen.findByText("Cabinet"));
+      await expect
+        .poll(async () => (await wallOf(key))?.outline)
+        .toEqual({ type: "builtin", name: "outline_cabinet" });
+      fireEvent.click(screen.getByText("Sealed"));
+      fireEvent.click(await screen.findByText("Shield"));
+      await expect
+        .poll(async () => await wallOf(key))
+        .toEqual({
+          ...WALL,
+          kind: "shield",
+          outline: { type: "builtin", name: "outline_cabinet" },
+        });
+    });
+
+    it("sets a custom symbol as the outline", async () => {
+      const symbol = await client.schematics.symbols.create(
+        createSymbolPayload(uniqueName("Vehicle")),
+      );
+      const { key } = await renderProperties({
+        nodeKeys: ["c"],
+        createConfig: createContainerConfig,
+      });
+      fireEvent.click(await screen.findByText("Can"));
+      fireEvent.click(await screen.findByText("Custom symbol"));
+      fireEvent.click(await screen.findByText("Select symbol"));
+      // Other specs leave symbols on the Core, so the picker searches for this one.
+      fireEvent.change(await screen.findByPlaceholderText(/Search symbols/i), {
+        target: { value: symbol.name },
+      });
+      fireEvent.click(await screen.findByText(symbol.name));
+      await expect
+        .poll(async () => (await wallOf(key))?.outline)
+        .toEqual({ type: "custom", key: symbol.key });
+    });
+
+    it("shows the wall of a container in the Style tab of its selection", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["c", "v"],
+        createConfig: createContainerConfig,
+        parents: { v: "c" },
+      });
+      await openTab("Style");
+      expect(await screen.findByText("Container")).toBeDefined();
+      fireEvent.click(screen.getByText("Sealed"));
+      fireEvent.click(await screen.findByText("Scope"));
+      await expect.poll(async () => (await wallOf(key))?.kind).toBe("scope");
+    });
+
+    it("shows the wall of the outer container when it holds another one", async () => {
+      const INNER: schematic.Wall = {
+        kind: "shield",
+        outline: { type: "builtin", name: "outline_cabinet" },
+        dimensions: { width: 120, height: 80 },
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["c", "i", "v"],
+        createConfig: (k) =>
+          k === "i"
+            ? PSchematic.Node.createConfig({ variant: "group_box", wall: INNER })
+            : createContainerConfig(k),
+        parents: { i: "c", v: "i" },
+      });
+      await openTab("Style");
+      expect(await screen.findByText("Container")).toBeDefined();
+      fireEvent.click(screen.getByText("Sealed"));
+      fireEvent.click(await screen.findByText("Scope"));
+      await expect.poll(async () => (await wallOf(key))?.kind).toBe("scope");
+    });
+  });
+
   describe("pipe ends", () => {
     const createSymbolConfig =
       (name: string, ends?: schematic.Ends) => (): Record<string, unknown> =>
