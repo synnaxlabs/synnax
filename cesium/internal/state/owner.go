@@ -62,8 +62,9 @@ type Config struct {
 	// [OPTIONAL]
 	Bounds Bounds
 	// OpenPointers is the number of durable pointers of the open segments that no
-	// writer holds past which a switch seals the ones with the most pointers. Zero
-	// takes 16 MiB of the 36-byte pointer records of a head.
+	// writer holds, of keys with no live delete intent, past which a switch seals the
+	// ones with the most pointers. Zero takes 16 MiB of the 36-byte pointer records of
+	// a head.
 	//
 	// [OPTIONAL]
 	OpenPointers int

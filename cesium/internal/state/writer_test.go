@@ -2378,6 +2378,24 @@ var _ = Describe("Writer", func() {
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
+		It("Should not seal at a switch the open segments of a key with a live delete "+
+			"intent, which its Drop takes out", func() {
+			start(head(5, 3), func(c *state.Config) {
+				c.Now = func() telem.TimeStamp { return 100 + 7*telem.DayTS + 1 }
+			})
+			a5, a6 := unheld()
+			durable(&log.Intent{Key: 6})
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(
+				log.Seal{Segment: a5, Length: 8, TailCRC: 24},
+			))
+			Expect(segments(s.Channel(6))[0].Sealed).To(BeFalse())
+			durable(&log.Drop{Key: 6})
+			Expect(s.Channel(6)).To(BeNil())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(a6, 6, a.last())))
+		})
+
 		It("Should fail a request that comes after the state failed", func() {
 			w := open(clockWriter(100, false, 5))
 			Expect(
