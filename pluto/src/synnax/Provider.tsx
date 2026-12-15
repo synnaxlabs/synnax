@@ -197,7 +197,10 @@ export const Provider = ({
           message: "Connected",
         });
       failureShownRef.current = false;
-    } else if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+    } else if (
+      changed &&
+      (connStatus.variant !== "success" || failureShownRef.current)
+    ) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }
