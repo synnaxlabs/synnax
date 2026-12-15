@@ -1400,11 +1400,11 @@ var _ = Describe("Driver", func() {
 		})
 
 		It(
-			"should run on an ended ctx, then stop, a task deleted while it deploys",
+			"should stop, then end the run of, a task deleted while it deploys",
 			func(ctx SpecContext) {
 				var (
-					ranEnded    atomic.Bool
 					stopped     atomic.Bool
+					endedLast   atomic.Bool
 					taskKey     atomic.Value
 					configuring = make(chan struct{})
 					released    = make(chan struct{})
@@ -1422,14 +1422,15 @@ var _ = Describe("Driver", func() {
 						return &mockTask{
 							key: t.Key,
 							runFunc: func(ctx context.Context) error {
-								if t.Key == taskKey.Load() && ctx.Err() != nil {
-									ranEnded.Store(true)
+								<-ctx.Done()
+								if t.Key == taskKey.Load() {
+									endedLast.Store(stopped.Load())
 								}
 								return nil
 							},
 							stopFunc: func(context.Context) error {
 								if t.Key == taskKey.Load() {
-									stopped.Store(ranEnded.Load())
+									stopped.Store(true)
 								}
 								return nil
 							},
@@ -1450,7 +1451,7 @@ var _ = Describe("Driver", func() {
 					return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
 				})).To(Succeed())
 				close(released)
-				Eventually(stopped.Load).Should(BeTrue())
+				Eventually(endedLast.Load).Should(BeTrue())
 			},
 		)
 
