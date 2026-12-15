@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,13 +23,31 @@
 #include "driver/transport/errors.h"
 
 namespace driver::can {
+namespace {
+/// @returns the warning about the frames that drops counts, or an empty warning when
+/// it counts none. It names only the kinds of drop, so its text stays the same from
+/// read to read.
+common::Warning dropped(const Drops &drops) {
+    std::string description;
+    if (drops.queue > 0)
+        description = "The task dropped frames that arrived faster than it read them.";
+    if (drops.host > 0) {
+        if (!description.empty()) description += ' ';
+        description += "The host dropped frames that arrived faster than the Driver "
+                       "read the bus.";
+    }
+    if (description.empty()) return {};
+    return {.message = "Dropped frames", .description = description};
+}
+}
+
 Source::Source(
-    transport::Opener open,
+    Subscribe subscribe,
     icd::Reader reader,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
-    open(std::move(open)),
+    subscribe(std::move(subscribe)),
     reader(std::move(reader)),
     bound(std::move(bound)),
     data_saving_disabled(data_saving_disabled) {}
@@ -44,46 +64,34 @@ std::vector<synnax::channel::Channel> Source::channels() const {
 }
 
 x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
-    this->conn = std::make_unique<transport::Connection>(
-        transport::Connection::Config{.open = this->open}
-    );
-    auto guard = this->conn->lock();
-    return guard.transport().second.skip(transport::UNREACHABLE_ERROR);
+    auto [sub, err] = this->subscribe();
+    if (err) return err;
+    this->sub = std::move(sub);
+    return x::errors::NIL;
 }
 
 x::errors::Error Source::stop() {
-    this->conn = nullptr;
+    this->sub = nullptr;
     return x::errors::NIL;
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    common::ReadResult res;
-    auto guard = this->conn->lock();
-    const auto [t, open_err] = guard.transport();
-    if (open_err) return {.error = open_err};
-    for (std::size_t n = 0; n < bus::BATCH; n++) {
-        const auto [chunk, err] = t->read(
-            n == 0 ? bus::READ_TIMEOUT : x::telem::TimeSpan::ZERO()
-        );
-        if (err) {
-            guard.fail(err);
-            if (n == 0) res.error = err;
-            return res;
-        }
-        if (chunk.data.empty()) return res;
-        if (chunk.overruns > 0 && res.warning.empty())
-            res.warning = {
-                .message = "Dropped frames",
-                .description = "The kernel dropped frames that arrived faster than "
-                               "the task read them.",
-            };
-        auto [f, parse_err] = parse(chunk.data);
-        if (!parse_err && f.remote) continue;
-        this->stamp = std::max(chunk.time, this->stamp + x::telem::NANOSECOND);
-        if (!parse_err)
-            parse_err = this->reader
-                            .read(f.id, f.extended, f.data, this->stamp, fr, bus::BATCH)
-                            .second;
+    const auto [drops, err] = this->sub
+                                  ->read(this->frames, bus::READ_TIMEOUT, bus::BATCH);
+    if (err) return {.error = err};
+    common::ReadResult res{.warning = dropped(drops)};
+    for (const auto &f: this->frames) {
+        this->stamp = std::max(f.time, this->stamp + x::telem::NANOSECOND);
+        auto parse_err = this->reader
+                             .read(
+                                 f.id,
+                                 f.extended,
+                                 f.payload(),
+                                 this->stamp,
+                                 fr,
+                                 bus::BATCH
+                             )
+                             .second;
         if (!parse_err && !this->reader.failures().empty())
             parse_err = this->reader.failures().front().error;
         if (parse_err && res.warning.empty())
@@ -101,7 +109,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
     const bus::Device<synnax::can::bus::Bus> &dev,
-    const Open &open
+    const std::shared_ptr<Sessions> &sessions
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -162,8 +170,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [open, props = dev.props, selected = std::move(selected)] {
-                        return open(props, selected);
+                    [sessions, props = dev.props, selected = std::move(selected)]()
+                        -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                        auto [session, err] = sessions->acquire(props);
+                        if (err) return {nullptr, err};
+                        return {session->subscribe(selected), x::errors::NIL};
                     },
                     std::move(reader),
                     std::move(bound),

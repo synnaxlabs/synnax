@@ -11,13 +11,13 @@ import type { rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
 import {
+  ADAPTER,
   createRunningRack,
   createTestDevice,
   createWarningScanner,
@@ -51,15 +51,7 @@ const createHardware = (found: Device.Found[] = []): Device.Hardware => ({
   scanType: uniqueName("scan"),
   location: { shape: "plain" },
   checks: [],
-  Configure: Device.createConfigure({
-    icon: <Icon.Device />,
-    adapter: Device.createLegacyAdapter({
-      make: "acme",
-      zeroProperties: {},
-      schemas: { properties: record.unknownZ() },
-      suggestIdentifiers: () => [],
-    }),
-  }),
+  Configure: Device.createConfigure({ icon: <Icon.Device />, adapter: ADAPTER }),
   ListFound: ({ children }) => children(found),
 });
 
@@ -68,11 +60,7 @@ describe("Device.useFindModal", () => {
     const found: Device.Found[] = [];
     const hardware = createHardware(found);
     const rack = await createRunningRack(client, hardware.key);
-    const dev = await createTestDevice(client, {
-      make: hardware.make,
-      configured: false,
-      rack: rack.key,
-    });
+    const dev = await createTestDevice(client, { configured: false, rack: rack.key });
     found.push(createFound(rack.key, { key: dev.key, name: dev.name }));
     const { result } = await renderModalOpener(Device.useFindModal, [{ hardware }], {
       client,

@@ -214,26 +214,45 @@ var _ = Describe("Calculated channels", func() {
 		Expect(recordsOf(ctx, inStand)).To(BeEmpty())
 	})
 
-	DescribeTable("Should refuse a set of a calculation field and keep the record",
-		func(ctx SpecContext, path string, value any) {
+	DescribeTable("Should refuse an edit of a calculation field and keep the record",
+		func(ctx SpecContext, path string, act channel.Action) {
 			ch := doubled(ctx, createChannel(ctx, telem.Float32T))
 			before := MustSucceed(creator.CalculationOf(ctx, ch.Key()))
 			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-				Key: ch.Key(),
-				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-					Path:  []string{path},
-					Value: value,
-				})},
+				Key:     ch.Key(),
+				Actions: []channel.Action{act},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(path)),
 			))
 			Expect(creator.CalculationOf(ctx, ch.Key())).To(Equal(before))
 		},
-		Entry("the expression", "expression", "return 3"),
-		Entry("the operations", "operations", []map[string]any{
-			{"type": "derivative"},
-		}),
+		Entry("a set of the expression", "expression",
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"expression"},
+				Value: "return 3",
+			}),
+		),
+		Entry("a set of the operations", "operations",
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"operations"},
+				Value: []map[string]any{{"type": "derivative"}},
+			}),
+		),
+		Entry("an insert into the operations", "operations",
+			channel.NewInsertAction(channel.InsertPayload{
+				Path:  []string{"operations"},
+				Value: map[string]any{"key": "a", "type": "derivative"},
+			}),
+		),
+		Entry("a remove of the expression", "expression",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "expression"}),
+		),
+		Entry("a move in the operations", "operations",
+			channel.NewMoveAction(
+				channel.MovePayload{Path: []string{"operations"}, Key: "a"},
+			),
+		),
 	)
 
 	DescribeTable("Should refuse a set of the expression from a subject that cannot "+

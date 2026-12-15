@@ -34,10 +34,7 @@ void configure_ni(
 
 void configure_can(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, can::INTEGRATION_NAME, [] {
-        return can::create_factory([](const synnax::can::bus::Bus &bus,
-                                      const std::vector<can::Filter> &filters) {
-            return can::socketcan::open(bus, filters);
-        });
+        return can::create_factory(std::make_shared<can::socketcan::Backend>());
     });
 }
 }

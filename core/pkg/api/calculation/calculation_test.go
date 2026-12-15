@@ -667,49 +667,6 @@ var _ = Describe("Calculation", func() {
 		Expect(got.Calculations[0].Expression).To(Equal(expression))
 	})
 
-	It("Should refuse a dispatch whose base differs from the expression, with the "+
-		"expression", func(ctx SpecContext) {
-		u := createUser(ctx)
-		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
-		c := createCalculation(ctx, createVirtual(ctx))
-		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
-			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetExpressionAction(
-				calculation.SetExpressionPayload{
-					Expression: "return 4",
-					Base:       new("return 1"),
-				},
-			)},
-		})).Error().To(MatchError(
-			calculation.ExpressionChangedError{Key: c.Key, Expression: "return 2"},
-		))
-		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
-		Expect(got.Calculations[0].Expression).To(Equal("return 2"))
-	})
-
-	Describe("ErrorProvider", func() {
-		codec := errors.NewCodec(apicalculation.ErrorProvider())
-
-		It("Should send a changed expression with its key and expression", func() {
-			changed := calculation.ExpressionChangedError{
-				Key:        uuid.New(),
-				Expression: "return 2",
-			}
-			pld := codec.Encode(changed, false)
-			Expect(pld.Type).To(Equal("sy.calculation.expression_changed"))
-			Expect(codec.Decode(pld)).To(MatchError(changed))
-		})
-
-		It("Should return an error for a changed expression that does not decode",
-			func() {
-				Expect(codec.Decode(errors.Payload{
-					Type: "sy.calculation.expression_changed",
-					Data: "{",
-				})).To(MatchError(ContainSubstring("decode a changed expression")))
-			},
-		)
-	})
-
 	It("Should delete a calculation", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)

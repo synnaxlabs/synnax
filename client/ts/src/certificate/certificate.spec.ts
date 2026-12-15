@@ -11,8 +11,8 @@ import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
-import { device } from "@/device";
 import { NotFoundError, PathError, ValidationError } from "@/index";
+import { opcua } from "@/opcua";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import {
@@ -194,24 +194,27 @@ describe("Certificate", () => {
         pem: PEM,
       });
       const r = await client.racks.create({ name: "Uses" });
-      const dev = await client.devices.create({
-        key: id.create(),
+      const server = await client.opcua.servers.create({
         rack: r.key,
-        location: "opc.tcp://localhost:4840",
-        make: "opc",
-        model: "OPC UA",
         name: "Uses server",
-        properties: { connection: { server_certificate: c.key } },
+        connection: {
+          endpoint: "opc.tcp://localhost:4840",
+          security: {
+            mode: "sign",
+            policy: "Basic256Sha256",
+            serverTrust: { type: "pinned", certificate: c.key },
+          },
+        },
       });
       const withUses = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,
       });
-      expect(withUses.uses).toEqual([device.resourceID(dev.key)]);
+      expect(withUses.uses).toEqual([opcua.server.resourceID(server.key)]);
       const cached = client.certificates.watch(c.key).getCached();
       assert(query.isLive(cached));
       expect(cached.uses).toBeUndefined();
-      await client.devices.delete(dev.key);
+      await client.opcua.servers.delete(server.key);
       const after = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,

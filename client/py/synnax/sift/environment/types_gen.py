@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import group as group_, rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
-from x import filter, net, validate
+from x import filter, net
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -172,7 +172,7 @@ class Environment(BaseModel):
         name: Is a human-readable name for the environment.
         address: Is the address of the Sift gRPC API. Absent port takes 443.
         transport: Is the transport that the Core connects to the Sift API over.
-        api_key: Is the secret that holds the Sift API key.
+        api_key: Is the secret that holds the Sift API key, if any.
         status: Is the current connection status of the environment.
         group: Is the group the environment sits in, if any.
     """
@@ -182,7 +182,7 @@ class Environment(BaseModel):
     name: str = Field(min_length=1)
     address: net.Address
     transport: Transport = Field(default_factory=lambda: TLSTransport(type="tls"))
-    api_key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
+    api_key: secret.Key | None = None
     status: Status | None = None
     group: group_.Key | None = None
 

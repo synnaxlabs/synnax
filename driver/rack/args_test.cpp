@@ -138,6 +138,22 @@ TEST(ArgsTest, StartupTimeoutEnv) {
     EXPECT_EQ(cfg.retry.startup_timeout, x::telem::TimeSpan::ZERO());
 }
 
+/// @brief it should read duration settings with units from the environment.
+TEST(ArgsTest, DurationsWithUnitsEnv) {
+    x::env::set("SYNNAX_DRIVER_STARTUP_TIMEOUT", "3h");
+    x::env::set("SYNNAX_DRIVER_CORE_WARNING_DELAY", "1m");
+    x::env::set("SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY", "250ms");
+    Config cfg;
+    const auto err = cfg.load_env();
+    x::env::unset("SYNNAX_DRIVER_STARTUP_TIMEOUT");
+    x::env::unset("SYNNAX_DRIVER_CORE_WARNING_DELAY");
+    x::env::unset("SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY");
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.retry.startup_timeout, 3 * x::telem::HOUR);
+    EXPECT_EQ(cfg.manager.core_warning_delay, x::telem::MINUTE);
+    EXPECT_EQ(cfg.arc.calculation_reload_delay, 250 * x::telem::MILLISECOND);
+}
+
 /// @brief it should read the Core warning delay from --core-warning-delay.
 TEST(ArgsTest, CoreWarningDelayFlag) {
     x::errors::Error err;

@@ -177,7 +177,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				))
 				lowWrote <- err
 			}()
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(ctx, hold.held).Should(BeClosed())
 			type opened struct {
 				w   *writer.Writer
 				err error
@@ -203,9 +203,9 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				lowWrote,
 			).ShouldNot(Receive(), "the hold did not catch the write")
 			hold.Free()
-			Eventually(lowWrote).Should(Receive(Not(HaveOccurred())))
+			Expect(receive(ctx, lowWrote)).To(Succeed())
 			var high opened
-			Eventually(highs).Should(Receive(&high))
+			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
 			Expect(high.w.Close()).To(Succeed())
@@ -218,7 +218,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(reports).Should(
+			Eventually(ctx, reports).Should(
 				Receive(MatchError(ContainSubstring("discontinuous"))),
 			)
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())

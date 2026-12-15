@@ -202,7 +202,7 @@ var _ = Describe("Writer AutoIndex", func() {
 						telem.NewSeriesV[float64](1),
 					},
 				))).To(BeTrue())
-				Eventually(telem.Now).Should(BeNumerically(">", explicit))
+				Eventually(ctx, telem.Now).Should(BeNumerically(">", explicit))
 				afterExplicit := telem.Now()
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -777,12 +777,12 @@ var _ = Describe("Writer AutoIndex", func() {
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float32](1, 2, 3),
 				))).To(BeTrue())
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				idxSeries := res.Frame.Get(idx.Key()).Series[0]
 				expected := telem.TimeRange{
 					Start: idxSeries.ValueAt[telem.TimeStamp](0),
@@ -818,12 +818,12 @@ var _ = Describe("Writer AutoIndex", func() {
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float64](1, 2, 3),
 				))).To(BeTrue())
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Get(idx.Key()).Series[0].Clock).
 					To(Equal(uint32(idx.Key())))
 				Expect(closer.Close()).To(Succeed())

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -77,33 +78,6 @@ export class PlanChangedError
   constructor(plan: string) {
     super("the records that the change touches changed");
     this.plan = plan;
-  }
-}
-
-/**
- * Raised by a set of the expression of a calculation whose base and new expression
- * both differ from the stored expression.
- */
-export class ExpressionChangedError extends SynnaxError.sub(
-  "calculation.expression_changed",
-) {
-  static readonly encodedSchema = z.object({ key: z.uuid(), expression: z.string() });
-  /** key is the key of the calculation. */
-  readonly key: string;
-  /** expression is the stored expression of the calculation. */
-  readonly expression: string;
-
-  constructor(key: string, expression: string) {
-    super("the expression changed after the edit started");
-    this.key = key;
-    this.expression = expression;
-  }
-
-  static decode(payload: errors.Payload): ExpressionChangedError {
-    const { key, expression } = ExpressionChangedError.encodedSchema.parse(
-      JSON.parse(payload.data),
-    );
-    return new ExpressionChangedError(key, expression);
   }
 }
 
@@ -197,6 +171,7 @@ export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
   NoTLS.matches(err) ||
   RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
   UntrustedCertificate.matches(err) ||
   Timeout.matches(err) ||
   DisconnectedError.matches(err);
@@ -398,8 +373,6 @@ const decode = (payload: errors.Payload): Error | null => {
   }
 
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
-  if (payload.type === ExpressionChangedError.TYPE)
-    return ExpressionChangedError.decode(payload);
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
@@ -435,13 +408,6 @@ const encode: errors.Encoder = (error) => {
   }
   if (error instanceof PlanChangedError)
     return { type: PlanChangedError.TYPE, data: error.plan };
-  if (error instanceof ExpressionChangedError) {
-    const { key, expression } = error;
-    return {
-      type: ExpressionChangedError.TYPE,
-      data: JSON.stringify({ key, expression }),
-    };
-  }
   return { type: error.type, data: error.message };
 };
 
@@ -468,7 +434,7 @@ export const createErrorsMiddleware =
       }
       const core = `${address.host}:${address.port}`;
       // A browser has no insecure or caCert setting to name.
-      const browser = runtime.usesBrowserNetwork();
+      const browser = !runtime.usesNodeNetwork();
       const trust = caCertUnsupported
         ? "Start Deno with --cert, or set DENO_CERT,"
         : "Set caCert or SYNNAX_CLIENT_CA_CERT";
