@@ -2,7 +2,7 @@
 title: "Visualizations in code"
 description:
   "Create projects, line plots, logs, and panels from a Python or TypeScript script,
-  edit logs, and find, rename, and delete visualizations."
+  edit them, and find, rename, and delete visualizations."
 clients: ["python", "typescript"]
 ---
 
@@ -225,6 +225,52 @@ A swap keeps the position and settings of the channel that it replaces. An add d
 nothing when the log already shows the channel. The other channel actions do nothing
 when the log does not show the channel. Other actions set the color, notation, and
 timestamp format of a channel, and hide the timestamps or channel names of each line.
+
+<Divider.Divider x />
+
+## Edit other visualizations
+
+Projects, panels, line plots, schematics, and tables also have `dispatch`, each with its
+own actions. This example adds a channel to a line plot and labels its axis:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+flow = client.channels.retrieve("fuel_flow")
+
+client.line_plots.dispatch(
+    plot.key,
+    [
+        sy.lineplot.add_channel(
+            sy.lineplot.AddChannelPayload(axis_key="y2", channel=flow.key)
+        ),
+        sy.lineplot.set_axis_label(
+            sy.lineplot.SetAxisLabelPayload(key="y2", label="Fuel flow")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { lineplot } from "@synnaxlabs/client";
+
+const flow = await client.channels.retrieve("fuel_flow");
+
+await client.lineplots.dispatch(plot.key, [
+  lineplot.addChannel({ axisKey: "y2", channel: flow.key }),
+  lineplot.setAxisLabel({ key: "y2", label: "Fuel flow" }),
+]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
 
 <Divider.Divider x />
 

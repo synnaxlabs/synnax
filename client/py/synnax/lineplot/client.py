@@ -36,7 +36,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting line plots on a Synnax
+    """Client for creating, retrieving, editing, and deleting line plots on a Synnax
     Core. A line plot belongs to a project.
     """
 
@@ -172,8 +172,23 @@ class Client:
         :param key: The key of the line plot to rename.
         :param name: The new name for the line plot.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a line plot, in order, in one transaction.
+
+        :param key: The key of the line plot.
+        :param actions: The actions to apply, such as ``lineplot.add_channel`` and
+            ``lineplot.set_axis_bounds``.
+        :raises NotFoundError: If no line plot has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/lineplot/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
