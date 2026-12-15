@@ -18,6 +18,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { List } from "@synnaxlabs/lyra/list";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -154,7 +155,7 @@ describe("Channel select", () => {
       },
     );
 
-    it("should emphasize the selected path in the list and leave the trigger unchanged", async () => {
+    it("should emphasize the selected path at rest and on hover", async () => {
       const folder = await createChannelGroup(client);
       const ch = await newVirtualChannel(client, folder);
       const query = { where: { key: { in: [ch.key] } } };
@@ -163,17 +164,38 @@ describe("Channel select", () => {
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} query={query} />
         </Wrapper>,
       );
-      const trigger = c.getByRole("button");
-      const idle = resolve("var(--pluto-gray-l9)");
+      await clickInPage(c.getByRole("button"));
       const active = resolve("var(--pluto-gray-l10)");
-      await expect.element(trigger.getByText(folder.name)).toHaveStyle({ color: idle });
-      await clickInPage(trigger);
       const selected = page.getByRole("option", { selected: true });
       const path = selected.getByText(folder.name);
       await expect.element(path).toHaveStyle({ color: active });
       await userEvent.hover(selected);
       await expect.element(path).toHaveStyle({ color: active });
     });
+
+    it.each([false, true])(
+      "should keep the trigger path muted inside an option with selected=%s",
+      async (selected) => {
+        const folder = await createChannelGroup(client);
+        const ch = await newVirtualChannel(client, folder);
+        const c = await renderThemed(
+          <Wrapper>
+            <List.Item role="option" itemKey="tag" selected={selected}>
+              <div style={{ width: "600px" }}>
+                <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+              </div>
+            </List.Item>
+          </Wrapper>,
+        );
+        const trigger = c.getByRole("button");
+        const path = trigger.getByText(folder.name);
+        await expect.element(path).toBeVisible();
+        const idle = resolve("var(--pluto-gray-l9)");
+        expect(computed(path.element(), "color")).toBe(idle);
+        await userEvent.hover(trigger);
+        expect(computed(path.element(), "color")).toBe(idle);
+      },
+    );
 
     it("should show the folders of the selected channel in the trigger", async () => {
       const folder = await createChannelGroup(client);
