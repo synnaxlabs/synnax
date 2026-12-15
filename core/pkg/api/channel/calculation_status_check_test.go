@@ -191,13 +191,13 @@ var _ = Describe("Calculation status checks", func() {
 			Expect(keys(owner)).To(Equal(want), "the owner")
 			Expect(keys(reader)).To(Equal(want), "a subject that cannot read it")
 		},
-		Entry("when it asks for virtual channels",
+		Entry("when the request asks for virtual channels",
 			channel.Where{Virtual: new(true)}, true),
-		Entry("when it asks for channels that are not virtual",
+		Entry("when the request asks for channels that are not virtual",
 			channel.Where{Virtual: new(false)}, false),
-		Entry("when it asks for calculated channels",
+		Entry("when the request asks for calculated channels",
 			channel.Where{Calculated: new(true)}, true),
-		Entry("when it asks for channels that are not calculated",
+		Entry("when the request asks for channels that are not calculated",
 			channel.Where{Calculated: new(false)}, false),
 	)
 })
