@@ -12,6 +12,7 @@ package lsp
 import (
 	"context"
 
+	"github.com/synnaxlabs/arc/symbol"
 	"go.lsp.dev/protocol"
 )
 
@@ -36,6 +37,21 @@ func (s *Server) Definition(
 		}})), nil
 	}
 
+	if sym := doc.moduleSymbolAt(ctx, params.Position); sym != nil {
+		if s.cfg.ModuleURI == nil {
+			return nil, nil
+		}
+		moduleURI, err := s.cfg.ModuleURI(ctx, sym.Root().Name)
+		if err != nil {
+			return nil, err
+		}
+		location := s.symbolToLocation(moduleURI, sym)
+		if location == nil {
+			return nil, nil
+		}
+		return protocol.LocationSlice{*location}, nil
+	}
+
 	sym := doc.symbolAt(ctx, params.Position)
 	if sym == nil {
 		return nil, nil
@@ -46,4 +62,30 @@ func (s *Server) Definition(
 	}
 	locations := doc.toDocLocations([]protocol.Location{*location})
 	return protocol.LocationSlice(locations), nil
+}
+
+// moduleSymbolAt returns the symbol that the dotted name at pos names in the text of
+// an imported module, or nil.
+func (d *document) moduleSymbolAt(
+	ctx context.Context,
+	pos protocol.Position,
+) *symbol.Symbol {
+	p, ok := d.pathAt(pos)
+	if !ok {
+		return nil
+	}
+	scope, name := d.findScopeAtPosition(pos), p.prefixAt(pos)
+	sym := copyMember(ctx, scope, name)
+	if sym == nil {
+		name.Callee = d.calleeAt(pos)
+		var err error
+		sym, err = scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		if err != nil {
+			return nil
+		}
+	}
+	if root := sym.Root(); root == d.IR.Symbols || !root.UserDefined {
+		return nil
+	}
+	return sym
 }

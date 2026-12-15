@@ -82,6 +82,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnRename OnRename
+	// ModuleURI returns the URI of the document that holds the text of the module at
+	// an import path, so that go to definition can open the module. When nil, a name
+	// from a module has no definition.
+	//
+	// [OPTIONAL]
+	ModuleURI func(ctx context.Context, path string) (uri.URI, error)
 	// OnExternalChange is an observable that fires when external state (such as Synnax
 	// channels) changes. When this fires, the server will republish diagnostics for all
 	// open documents to ensure they reflect the current state.
@@ -128,6 +134,7 @@ func (c Config) Override(other Config) Config {
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
 	c.NewDocumentRoot = override.Nil(c.NewDocumentRoot, other.NewDocumentRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
+	c.ModuleURI = override.Nil(c.ModuleURI, other.ModuleURI)
 	c.AllowDashedNames = override.If(
 		c.AllowDashedNames,
 		other.AllowDashedNames,

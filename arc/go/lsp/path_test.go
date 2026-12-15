@@ -179,6 +179,7 @@ vent_cmd == 1 => lib.tank_a.vent
 					channels, stl.NewSymbols(), symbol.WithModules(loader),
 				)
 			},
+			ModuleURI: newModuleURI(nil),
 		})
 	})
 	position := func(line, char uint32) protocol.TextDocumentPositionParams {
@@ -305,10 +306,23 @@ vent_cmd == 1 => lib.tank_a.vent
 		Entry("after a flow", uint32(10), uint32(25)),
 	)
 
-	It("Should not go to the text of a module", func(ctx SpecContext) {
-		OpenArcDocument(server, ctx, docURI, imported)
-		Expect(Definition(server, ctx, docURI, 2, 29)).To(BeNil())
-	})
+	DescribeTable("Should go to the declaration in the text of a module",
+		func(ctx SpecContext, line, char, wantLine, wantChar uint32) {
+			OpenArcDocument(server, ctx, docURI, imported)
+			locations := Definition(server, ctx, docURI, line, char)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].URI).To(Equal(uri.URI("arc://module/lib")))
+			Expect(locations[0].Range.Start).To(Equal(
+				protocol.Position{Line: wantLine, Character: wantChar},
+			))
+		},
+		Entry("of a variable that the module exports",
+			uint32(1), uint32(22), uint32(9), uint32(7)),
+		Entry("of that variable before a member",
+			uint32(2), uint32(21), uint32(9), uint32(7)),
+		Entry("of a stage through that variable",
+			uint32(2), uint32(29), uint32(5), uint32(10)),
+	)
 
 	DescribeTable("Should complete the stages of the body",
 		func(ctx SpecContext, content, typed string, labels, absent []string) {
