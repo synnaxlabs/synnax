@@ -169,6 +169,16 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Outside CI, so a wheel that piwheels lacks, or an outage there, fails neither PRs nor
+  # a Release that reuses this run.
+  raspberry-pi:
+    name: Test the Python client for 32-bit Raspberry Pi OS
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      raspberry_pi: true
+
   # The published TypeScript packages set caret ranges on their runtime dependencies, so
   # these jobs test the newest version in each range before users install it.
   newest-ts:
@@ -419,6 +429,7 @@ jobs:
       - newest-python
       - newest-python-freighter
       - newest-python-client
+      - raspberry-pi
       - newest-ts
       - newest-ts-freighter
       - newest-ts-client
