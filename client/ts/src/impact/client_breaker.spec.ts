@@ -60,7 +60,10 @@ const fakeCore = (
     codec: new binary.JSONCodec(),
     connector,
   });
-  return { client: new impact.Client({ unary: http, unaryNoRetry: http }), sent };
+  return {
+    client: new impact.Client({ unary: http, unaryNoRetry: http, file: http }),
+    sent,
+  };
 };
 
 const change: impact.Change = impact.deleteChannels([1048577]);
