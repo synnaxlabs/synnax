@@ -61,7 +61,6 @@ func openDeps(
 	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
-		Rack:   rackSvc,
 	}))
 	return devices, tasktestutil.TasksConfig{
 		DB:     db,
@@ -96,11 +95,7 @@ func output(name string, index int) map[string]any {
 // createLegacySlaves creates, on the embedded rack of cfg, two legacy slave devices
 // for the device cutover to move: "slave" with a unique input and output name, and
 // "el1008" with eight inputs named "Input".
-func createLegacySlaves(
-	ctx SpecContext,
-	devices *device.Service,
-	cfg tasktestutil.TasksConfig,
-) {
+func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 	GinkgoHelper()
 	inputs := make([]any, 8)
 	for i := range inputs {
@@ -130,13 +125,7 @@ func createLegacySlaves(
 		legacySlave("el1008", 1, map[string]any{"inputs": inputs, "outputs": []any{}}),
 	}
 	Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		w := devices.NewWriter(tx)
-		for i := range slaves {
-			if err := w.Create(ctx, &slaves[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, slaves...)
 	})).To(Succeed())
 }
 
@@ -158,7 +147,7 @@ var _ = Describe("Service", func() {
 		db = node.DB
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
-		createLegacySlaves(ctx, devices, tasksCfg)
+		createLegacySlaves(ctx, tasksCfg)
 		statuses = tasksCfg.Status
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
@@ -203,7 +192,7 @@ var _ = Describe("Service", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			devices, cfg := openDeps(ctx, db)
-			createLegacySlaves(ctx, devices, cfg)
+			createLegacySlaves(ctx, cfg)
 			var read v1.ReadConfig
 			read.Key = uuid.New()
 			read.Channels = []v1.ReadChannel{

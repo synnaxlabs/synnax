@@ -73,12 +73,11 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := moveDevice(ctx, tx, ins, cfg, buses, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

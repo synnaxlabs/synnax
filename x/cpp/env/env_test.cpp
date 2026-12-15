@@ -59,6 +59,25 @@ TEST_F(XEnvTest, RejectIntegerWithTrailingText) {
     unset("TEST_TRAILING");
 }
 
+/// @brief it should reject a float followed by other text, not read the number before
+/// it.
+TEST_F(XEnvTest, RejectFloatWithTrailingText) {
+    set("TEST_TRAILING_FLOAT", "3h");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_TRAILING_FLOAT", 10800.0), 10800.0);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    unset("TEST_TRAILING_FLOAT");
+}
+
+/// @brief it should read a float followed by whitespace.
+TEST_F(XEnvTest, LoadFloatWithTrailingWhitespace) {
+    set("TEST_TRAILING_SPACE_FLOAT", "30 \r");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_TRAILING_SPACE_FLOAT", 10.0), 30.0);
+    ASSERT_NIL(parser.error());
+    unset("TEST_TRAILING_SPACE_FLOAT");
+}
+
 /// @brief it should tell an unset variable from one set to the default.
 TEST_F(XEnvTest, LoadOptional) {
     Parser parser;
@@ -74,15 +93,15 @@ TEST_F(XEnvTest, LoadOptional) {
     ASSERT_NIL(parser.error());
 }
 
-/// @brief it should reject an optional bool that is not true, false, 1, or 0.
+/// @brief it should reject an optional bool that is not true, false, yes, no, 1, or 0.
 TEST_F(XEnvTest, RejectInvalidOptionalBool) {
-    set("TEST_OPTIONAL_BOOL", "yes");
+    set("TEST_OPTIONAL_BOOL", "on");
     Parser parser;
     EXPECT_EQ(parser.field("TEST_OPTIONAL_BOOL", std::optional<bool>()), std::nullopt);
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
     EXPECT_EQ(
         parser.error().data(),
-        "TEST_OPTIONAL_BOOL: TEST_OPTIONAL_BOOL must be true, false, 1, or 0"
+        "TEST_OPTIONAL_BOOL: TEST_OPTIONAL_BOOL must be true, false, yes, no, 1, or 0"
     );
     unset("TEST_OPTIONAL_BOOL");
 }
@@ -165,6 +184,56 @@ TEST_F(XEnvTest, LoadBooleanFalseDefault) {
 
     set("TEST_BOOL_FALSE", "false");
     EXPECT_EQ(load("TEST_BOOL_FALSE", false), false);
+}
+
+/// @brief it should read a bool in any case.
+TEST_F(XEnvTest, LoadBooleanAnyCase) {
+    Parser parser;
+    set("TEST_BOOL_CASE", "FALSE");
+    EXPECT_EQ(parser.field("TEST_BOOL_CASE", true), false);
+    set("TEST_BOOL_CASE", "True");
+    EXPECT_EQ(parser.field("TEST_BOOL_CASE", false), true);
+    unset("TEST_BOOL_CASE");
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should reject a bool that is not true, false, yes, no, 1, or 0, not read
+/// it as the opposite of the default.
+TEST_F(XEnvTest, RejectInvalidBoolean) {
+    set("TEST_BOOL_INVALID", "off");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_BOOL_INVALID", true), true);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    EXPECT_EQ(
+        parser.error().data(),
+        "TEST_BOOL_INVALID: failed to convert TEST_BOOL_INVALID: must be true, false, "
+        "yes, no, 1, or 0"
+    );
+    unset("TEST_BOOL_INVALID");
+}
+
+/// @brief it should read a bool with surrounding spaces, and yes or no.
+TEST_F(XEnvTest, LoadBooleanPaddedYesNo) {
+    Parser parser;
+    set("TEST_BOOL_PAD", " true ");
+    EXPECT_EQ(parser.field("TEST_BOOL_PAD", false), true);
+    set("TEST_BOOL_PAD", "No");
+    EXPECT_EQ(parser.field("TEST_BOOL_PAD", true), false);
+    set("TEST_BOOL_PAD", "yes");
+    EXPECT_EQ(parser.field("TEST_BOOL_PAD", std::optional<bool>()), true);
+    unset("TEST_BOOL_PAD");
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should treat an empty bool as unset.
+TEST_F(XEnvTest, EmptyBooleanIsUnset) {
+    Parser parser;
+    set("TEST_BOOL_EMPTY", " ");
+    EXPECT_EQ(parser.field("TEST_BOOL_EMPTY", true), true);
+    EXPECT_EQ(parser.field("TEST_BOOL_EMPTY", false), false);
+    EXPECT_EQ(parser.field("TEST_BOOL_EMPTY", std::optional<bool>()), std::nullopt);
+    unset("TEST_BOOL_EMPTY");
+    ASSERT_NIL(parser.error());
 }
 
 /// @brief it should automatically convert variable names to screaming case.

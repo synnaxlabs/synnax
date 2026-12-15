@@ -1177,6 +1177,55 @@ var _ = Describe("Index", func() {
 				},
 			)
 
+			DescribeTable(
+				"Should sort an entry that moved inside the page into the bound values",
+				func(ctx SpecContext, moved indexedEntry, want []indexedEntry) {
+					tx := idxDB.OpenTx()
+					defer func() { Expect(tx.Close()).To(Succeed()) }()
+					Expect(gorp.NewCreate[int32, *indexedEntry]().
+						Entry(new(&moved)).Exec(ctx, tx)).To(Succeed())
+					res := []indexedEntry{{ID: 99}}
+					Expect(gorp.BindValues(
+						table.NewRetrieve().
+							OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
+							Limit(3),
+						&res,
+					).Exec(ctx, tx)).To(Succeed())
+					Expect(res).To(HaveExactElements(want))
+				},
+				Entry(
+					"ahead",
+					indexedEntry{ID: 1, Score: 25},
+					[]indexedEntry{{ID: 0}, {ID: 2, Score: 20}, {ID: 1, Score: 25}},
+				),
+				Entry(
+					"back",
+					indexedEntry{ID: 2, Score: 5},
+					[]indexedEntry{{ID: 0}, {ID: 2, Score: 5}, {ID: 1, Score: 10}},
+				),
+			)
+
+			It(
+				"Should read the bound values of a table smaller than the limit",
+				func(ctx SpecContext) {
+					var want []*indexedEntry
+					Expect(table.NewRetrieve().
+						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
+						Entries(&want).Exec(ctx, idxDB)).To(Succeed())
+					var res []indexedEntry
+					Expect(gorp.BindValues(
+						table.NewRetrieve().
+							OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
+							Limit(math.MaxInt),
+						&res,
+					).Exec(ctx, idxDB)).To(Succeed())
+					Expect(res).To(HaveLen(len(want)))
+					for i, e := range want {
+						Expect(res[i]).To(Equal(*e))
+					}
+				},
+			)
+
 			It(
 				"Should sort an entry that moved after the walk found it into a full result",
 				func(ctx SpecContext) {

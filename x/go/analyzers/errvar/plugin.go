@@ -7,4 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as module from "@/arc/module/types.gen";
+package errvar
+
+import (
+	"github.com/golangci/plugin-module-register/register"
+	"github.com/synnaxlabs/x/analyzers/common"
+)
+
+func init() { common.Register("errvar", register.LoadModeTypesInfo, Analyzer) }
