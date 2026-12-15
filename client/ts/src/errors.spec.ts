@@ -9,9 +9,11 @@
 
 import {
   FreighterError,
+  HTTPStatusError,
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -65,6 +67,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 
