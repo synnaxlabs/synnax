@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
 import random
 import re
 import time
@@ -126,6 +127,14 @@ _SPAN_UNITS = {
 _SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|μs|ns|d|h|s)")
 
 
+def opens_import_dialog(client: sy.Synnax, path: str) -> bool:
+    """Report whether the Console opens the change dialog for the import of the file at
+    path: when the plan of the file lists a record or keeps one, as the Console checks.
+    """
+    plan = client.impact.plan(sy.impact.import_file(path))
+    return len(plan.entries) > 0 or plan.kept > 0
+
+
 class LayoutClient:
     """
     Layout and UI primitives for Console automation.
@@ -215,6 +224,36 @@ class LayoutClient:
         with self.page.expect_file_chooser() as fc_info:
             self.command_palette("Import components")
         fc_info.value.set_files(path)
+
+    def import_dialog(self, filename: str) -> Locator:
+        """The change dialog of the import of the file named ``filename``."""
+        heading = self.page.get_by_role(
+            "heading", name=f"Import {filename}", exact=True
+        )
+        return self.page.get_by_role("dialog").filter(has=heading)
+
+    def import_files(self, path: str | list[str], *, client: sy.Synnax) -> None:
+        """Import ``path`` through the "Import components" palette file chooser, and
+        press Import in the change dialog of each file whose plan lists a record.
+
+        The Console imports the files one at a time, and imports a file whose plan
+        lists nothing with no dialog. Callers assert the import's outcome on their own
+        surface.
+
+        :param path: Path, or list of paths, of the JSON file(s) to import.
+        :param client: The client that plans each file as the Console does.
+        """
+        paths = [path] if isinstance(path, str) else path
+        confirmed = [
+            os.path.basename(p) for p in paths if opens_import_dialog(client, p)
+        ]
+        self.choose_import_file(path)
+        for filename in confirmed:
+            dialog = self.import_dialog(filename)
+            dialog.get_by_role("button", name=re.compile(r"^Import")).last.click(
+                timeout=30000
+            )
+            dialog.wait_for(state="hidden", timeout=30000)
 
     def search_palette(self, query: str) -> None:
         """Search for a resource via the command palette (without > prefix)."""
