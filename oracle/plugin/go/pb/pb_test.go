@@ -1764,8 +1764,8 @@ var _ = Describe("Go PB Plugin", func() {
 							"\t\tvar err error\n\t\tinner := colorpb.ColorFromPB(v.Solid)\n",
 							"\t\tpb.Color = colorpb.ColorToPB(v.Color)\n",
 							"m.Color = colorpb.ColorFromPB(pb.Color)",
-							"return colorpb.ColorToPB(color.Color(r)), nil",
-							"return paint.Accent(colorpb.ColorFromPB(pb)), nil",
+							"return color_pb.ColorToPB(color.Color(r)), nil",
+							"return paint.Accent(color_pb.ColorFromPB(pb)), nil",
 							"*RowWrapper { return &RowWrapper{Values: lo.Map(inner, ",
 						).
 						ToNotContain(
