@@ -70,8 +70,10 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
   `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with the oldest
-  supported TypeScript (pinned in the script) and the repo's TypeScript. With
-  `--window`, it only fails if the pin is out of the two-year window (Nightly runs it).
+  supported TypeScript (pinned in the script) and the repo's TypeScript. It also checks
+  a Node.js consumer with no DOM lib, with the types of the oldest Node.js line in the
+  package's `engines`. With `--window`, it only fails if the pin is out of the two-year
+  window (Nightly runs it).
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
   environment per Python. In each, it imports every module, checks that `Synnax()` with
@@ -187,6 +189,13 @@ instance's `Name` tag; a new pool needs an entry. The build bots also carry the
 `ubuntu-cpp-bot` label, so they take C++ jobs. Once every C++ instance is up and none is
 on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
 build bot stays up while C++ jobs wait.
+
+`reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
+instance went down during its job without a stop from the scaler, such as by a spot
+interruption. It reruns only attempt 1, and leaves merge group runs to `Merge - Rerun`.
+The GitHub App needs actions write for the rerun. On a spot interruption notice or a
+rebalance recommendation in the instance metadata, `agent.py` stops the GitHub runner
+after its job, so no new job starts on the instance.
 
 `seats.py` starts a stopped agent or review seat (`infra/agent-runner`) when a job that
 asks for its labels queues. It finds a seat by its instance tags, because the seat

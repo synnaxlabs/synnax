@@ -59,9 +59,10 @@ class Scaler:
     and no drain, start, stop, or delete is sent, but idle time keeps accruing and each
     decision is logged once, marked [DISABLED], so enabling clears whatever backlog
     built up. A runner this scaler drained is enabled again while disabled, so no drain
-    outlives the switch. A pool starts its spot instances before its on-demand ones. A
-    runner whose instance is still stopped RECOMMAND_DELAY after its start is not
-    started again for START_HOLD, so the pool starts its other instances.
+    outlives the switch. A pool starts its on-demand instances before its spot ones, so
+    a spot instance takes only the jobs the on-demand ones cannot. A runner whose
+    instance is still stopped RECOMMAND_DELAY after its start is not started again for
+    START_HOLD, so the pool starts its other instances.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -178,7 +179,10 @@ class Scaler:
                 elif status.get(r) == IDLE:
                     idle.setdefault(pool, []).append(r)
             elif state in ("stopped", "pending") or (
-                state == "running" and status.get(r) == OFFLINE and r not in running
+                state == "running"
+                and status.get(r) == OFFLINE
+                and r not in running
+                and not self.went_offline(r)
             ):
                 booting.setdefault(pool, []).append(r)
             elif state == "stopping":
@@ -202,7 +206,7 @@ class Scaler:
             spare = offline.get(pool, [])
             startable = sorted(
                 (r for r in spare if r in ready and not self.holding(r, now=now)),
-                key=lambda r: r not in spot,
+                key=lambda r: r in spot,
             )
             covered = (
                 len(idle.get(pool, [])) + len(booting.get(pool, [])) + surplus(pool)
@@ -227,7 +231,7 @@ class Scaler:
                         and not self.holding(r, now=now)
                         and pool in labels.get(r, set())
                     ),
-                    key=lambda r: r not in spot,
+                    key=lambda r: r in spot,
                 )[: n - covered]
                 commands.update(dict.fromkeys(borrowed, True))
             self.announce(
@@ -314,6 +318,12 @@ class Scaler:
 
     def holding(self, runner: str, *, now: sy.TimeStamp) -> bool:
         return (held := self.held.get(runner)) is not None and now < held[1]
+
+    def went_offline(self, runner: str) -> bool:
+        """Whether the runner came online after its last start, so an offline status
+        means it stopped, such as on a spot interruption notice, and is not booting."""
+        last = self.commander.commanded.get(runner)
+        return last is not None and last[1] and self.online.get(runner) == last[0]
 
     def drained(self, runner: str) -> bool:
         last = self.gate.commander.commanded.get(runner)

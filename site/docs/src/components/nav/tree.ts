@@ -72,15 +72,13 @@ export const neighbors = (nodes: PageNavNode[], path: string): Neighbors => {
   return { prev: pages[i - 1], next: pages[i + 1] };
 };
 
-// Pairs the route of each group with the href of its first page in reading order.
-const groupStarts = (nodes: PageNavNode[], parent: string): [string, string][] =>
-  nodes.flatMap((node): [string, string][] => {
+// Pairs each group with its route: its key under the route of the page or group above.
+const groupRoutes = (nodes: PageNavNode[], parent: string): [string, GroupNode][] =>
+  nodes.flatMap((node): [string, GroupNode][] => {
     if (isPage(node))
-      return groupStarts(node.children ?? [], normalizeRoute(node.href));
+      return groupRoutes(node.children ?? [], normalizeRoute(node.href));
     const route = `${parent}/${node.key}`;
-    const below = groupStarts(node.children, route);
-    const first = flatten(node.children).find(isPage);
-    return first == null ? below : [[route, first.href], ...below];
+    return [[route, node], ...groupRoutes(node.children, route)];
   });
 
 /**
@@ -96,7 +94,12 @@ export const firstPages = (
       .filter(isPage)
       .map(({ href }) => normalizeRoute(href)),
   );
-  return new Map(groupStarts(nodes, base).filter(([route]) => !pages.has(route)));
+  return new Map(
+    groupRoutes(nodes, base).flatMap(([route, group]): [string, string][] => {
+      const first = flatten(group.children).find(isPage);
+      return first == null || pages.has(route) ? [] : [[route, first.href]];
+    }),
+  );
 };
 
 /**
@@ -140,11 +143,22 @@ const entries = (nodes: PageNavNode[]): [string, string][] =>
   });
 
 /**
- * Maps the route of each page to its name in the nav. A route that the pages of a group
- * share, such as the route of its overview page, maps to the name of the outermost such
- * group. The route that every page shares has no name.
+ * Maps the route of each page and group to its name in the nav. A route that the pages
+ * of a group share, such as the route of its overview page, maps to the name of the
+ * outermost such group. A group's own route names the group unless a page holds it. The
+ * route that every page shares has no name. Base is the route above the top-level
+ * groups.
  */
-export const labels = (nodes: PageNavNode[]): ReadonlyMap<string, string> => {
+export const labels = (
+  nodes: PageNavNode[],
+  base: string,
+): ReadonlyMap<string, string> => {
   const root = commonPath(nodes.flatMap(routesOf));
-  return new Map(entries(nodes).filter(([route]) => route !== root));
+  return new Map([
+    ...groupRoutes(nodes, base).map(([route, { name }]): [string, string] => [
+      route,
+      name,
+    ]),
+    ...entries(nodes).filter(([route]) => route !== root),
+  ]);
 };

@@ -149,6 +149,41 @@ Thing struct {
 		}
 		Expect(frozen).To(ContainSubstring("func (t Thing) EncodeOrc"))
 	})
+
+	It("Should emit frozen codecs from the tombstone's Go root", func() {
+		root := GinkgoT().TempDir()
+		write := schemaWriter(root)
+		write("schemas/synnax/versions/thing/v0.oracle", `
+Thing struct {
+	key uuid @key
+	name string
+
+	@go marshal
+}
+`)
+		write(
+			"schemas/synnax/versions/thing/v1.oracle",
+			"// gone\n\n@go output \"core/thing\"\n",
+		)
+		resolver := versions.NewResolver(
+			MustSucceed(versions.Discover(root)), analyzer.NewStandardFileLoader(root),
+		)
+		req := &plugin.Request{
+			Resolutions: resolution.NewTable(), RepoRoot: root, Versions: resolver,
+		}
+		resp := MustSucceed(marshal.New(marshal.Options{
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
+			RequireVersioned:    true,
+		}).Generate(req))
+		var frozen string
+		for _, f := range resp.Files {
+			if f.Path == "core/thing/versions/v0/codec.gen.go" {
+				frozen = string(f.Content)
+			}
+		}
+		Expect(frozen).To(ContainSubstring("func (t Thing) EncodeOrc"))
+	})
 })
 
 var _ = Describe("Stored reference through a lagging pin", func() {

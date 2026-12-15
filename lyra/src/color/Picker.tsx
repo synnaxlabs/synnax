@@ -25,6 +25,7 @@ import { Editor } from "@/color/Editor";
 import { findNamed, type Library, type Named, type Palette } from "@/color/named";
 import { useFrequent, useFrequentUpdater } from "@/color/Provider";
 import { Swatches } from "@/color/Swatches";
+import { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
@@ -355,6 +356,67 @@ interface PaletteSectionProps extends Pick<
   onFocus: () => void;
 }
 
+interface PaletteSwatchProps extends Pick<Library, "hasSwatchMenu"> {
+  named: Named;
+  selected: boolean;
+  onPick: (key: string) => void;
+  registerSwatch: (key: string, swatch: HTMLElement | null) => void;
+  onHover: (key: string) => void;
+  onFocus: (key: string) => void;
+  /** Opens the swatch menu. Absent when the palette has none. */
+  openMenu?: (e: MouseEvent<HTMLElement>) => void;
+}
+
+const BasePaletteSwatch = ({
+  named,
+  selected,
+  onPick,
+  registerSwatch,
+  onHover,
+  onFocus,
+  openMenu,
+  hasSwatchMenu,
+}: PaletteSwatchProps): ReactElement => {
+  const t = Theming.use();
+  const { key, name } = named;
+  const opens = (): boolean => hasSwatchMenu?.(key) ?? true;
+  const menuProps =
+    openMenu == null
+      ? {}
+      : {
+          onContextMenu: (e: MouseEvent<HTMLElement>) => {
+            if (opens()) openMenu(e);
+          },
+          onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+            if (opens()) menuKeyDown(e, () => openContextMenu(e.currentTarget));
+          },
+          onKeyUp: (e: KeyboardEvent<HTMLElement>) => {
+            if (opens()) menuKeyUp(e, () => openContextMenu(e.currentTarget));
+          },
+        };
+  return (
+    <BaseSwatch
+      value={theme.resolve(named, t)}
+      size="tiny"
+      draggable={false}
+      className={CSS.cls(
+        CSS.selected(selected),
+        openMenu != null && Menu.CONTEXT_TARGET,
+      )}
+      data-menu-key={key}
+      onClick={() => onPick(key)}
+      ref={(el: HTMLElement | null) => registerSwatch(key, el)}
+      onPointerEnter={() => onHover(key)}
+      onFocus={() => onFocus(key)}
+      aria-label={name}
+      {...menuProps}
+    />
+  );
+};
+
+// A write to one named color keeps the others' records, so only its swatch renders.
+const PaletteSwatch = Component.memo(BasePaletteSwatch);
+
 /**
  * A palette under its title, which names the color of an open swatch menu, else the
  * hovered color, else the focused color, else the linked one. A hovered name stays
@@ -372,7 +434,6 @@ const PaletteSection = ({
   swatchMenu,
   hasSwatchMenu,
 }: PaletteSectionProps): ReactElement => {
-  const t = Theming.use();
   const [hovered, setHovered] = useState<string>();
   const [focusedSwatch, setFocusedSwatch] = useState<string>();
   const menu = Menu.useContextMenu();
@@ -384,21 +445,6 @@ const PaletteSection = ({
     find(hovered) ??
     find(focusedSwatch) ??
     find(linked);
-  const menuPropsOf = (key: string) => {
-    if (swatchMenu == null) return {};
-    const opens = (): boolean => hasSwatchMenu?.(key) ?? true;
-    return {
-      onContextMenu: (e: MouseEvent<HTMLElement>) => {
-        if (opens()) menu.open(e);
-      },
-      onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-        if (opens()) menuKeyDown(e, () => openContextMenu(e.currentTarget));
-      },
-      onKeyUp: (e: KeyboardEvent<HTMLElement>) => {
-        if (opens()) menuKeyUp(e, () => openContextMenu(e.currentTarget));
-      },
-    };
-  };
   return (
     <PaletteContext value={{ palette, focused }}>
       <Menu.ContextMenu
@@ -429,22 +475,16 @@ const PaletteSection = ({
           }}
         >
           {colors.map((c) => (
-            <BaseSwatch
+            <PaletteSwatch
               key={c.key}
-              value={theme.resolve(c, t)}
-              size="tiny"
-              draggable={false}
-              className={CSS.cls(
-                CSS.selected(c.key === linked),
-                swatchMenu != null && Menu.CONTEXT_TARGET,
-              )}
-              data-menu-key={c.key}
-              onClick={() => onPick(c.key)}
-              ref={(el: HTMLElement | null) => registerSwatch(c.key, el)}
-              onPointerEnter={() => setHovered(c.key)}
-              onFocus={() => setFocusedSwatch(c.key)}
-              aria-label={c.name}
-              {...menuPropsOf(c.key)}
+              named={c}
+              selected={c.key === linked}
+              onPick={onPick}
+              registerSwatch={registerSwatch}
+              onHover={setHovered}
+              onFocus={setFocusedSwatch}
+              openMenu={swatchMenu == null ? undefined : menu.open}
+              hasSwatchMenu={hasSwatchMenu}
             />
           ))}
           {paletteEnd}

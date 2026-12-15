@@ -276,6 +276,19 @@ var _ = Describe("Go Filter Plugin", func() {
 				)
 		})
 
+		It("Should match an enum list through any with no enum check", func() {
+			resp := MustGenerate(strings.Replace(thing, "tags   string[]",
+				"tags   Kind[]", 1)+`
+				Where filter Thing {
+					tags
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain("anyOf[i] = MatchTag(v)").
+				ToNotContain("IsValid", `"github.com/synnaxlabs/x/errors"`)
+		})
+
 		It("Should compare ordered members in closures", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
