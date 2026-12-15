@@ -9,7 +9,7 @@
 
 import vm from "node:vm";
 
-import { describe, expect, it, type Mock, test, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
@@ -17,7 +17,6 @@ import {
   type CrudeDataType,
   type CrudeSeries,
   DataType,
-  type GLBufferController,
   MultiSeries,
   Series,
   Size,
@@ -25,86 +24,6 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@/telem";
-
-// WebGL copies data whether it is a buffer or a view.
-const viewBytes = (data: AllowSharedBufferSource): Uint8Array =>
-  ArrayBuffer.isView(data)
-    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    : new Uint8Array(data);
-
-/** A controller that is also the GL context it hands to a series. */
-class MockGLBufferController implements GLBufferController {
-  readonly gl: GLBufferController["gl"] = this;
-  generation: number = 0;
-  ARRAY_BUFFER: number = 1;
-  STATIC_DRAW: number = 2;
-  DYNAMIC_DRAW: number = 3;
-
-  targets: Record<number, number> = {};
-  counter: number = 0;
-  buffers: Record<number, ArrayBuffer> = {};
-
-  createBufferMock: Mock<() => WebGLBuffer | null> = vi.fn();
-  bufferDataMock: Mock<(a: number, b: ArrayBufferLike | number, c: number) => void> =
-    vi.fn();
-  bufferSubDataMock: Mock<(a: number, b: number, c: ArrayBufferLike) => void> = vi.fn();
-  bindBufferMock: Mock<(a: number, b: WebGLBuffer | null) => void> = vi.fn();
-  deleteBufferMock: Mock<(a: WebGLBuffer | null) => void> = vi.fn();
-
-  deleteBuffer(buffer: WebGLBuffer | null): void {
-    if (buffer != null) delete this.buffers[buffer as number];
-    this.deleteBufferMock(buffer);
-  }
-
-  createBuffer(): WebGLBuffer | null {
-    this.createBufferMock();
-    const v = ++this.counter;
-    this.buffers[v] = new ArrayBuffer(0);
-    return v;
-  }
-
-  /** @returns the bytes of the buffer with the given key. */
-  buffer(key: number): ArrayBuffer {
-    const buffer = this.buffers[key];
-    if (buffer == null) throw new Error(`no buffer with key ${key}`);
-    return buffer;
-  }
-
-  private bound(target: number): number {
-    const key = this.targets[target];
-    if (key == null) throw new Error(`no buffer bound to target ${target}`);
-    return key;
-  }
-
-  bufferData(
-    target: number,
-    dataOrSize: AllowSharedBufferSource | number,
-    usage: number,
-  ): void {
-    if (typeof dataOrSize === "number")
-      this.buffers[this.bound(target)] = new ArrayBuffer(dataOrSize);
-    else this.buffers[this.bound(target)] = viewBytes(dataOrSize).slice().buffer;
-
-    this.bufferDataMock(target, dataOrSize as ArrayBuffer, usage);
-  }
-
-  bindBuffer(target: number, buffer: WebGLBuffer | null): void {
-    if (buffer === 0) throw new Error("Cannot bind to 0");
-    this.targets[target] = buffer as number;
-    this.bindBufferMock(target, buffer);
-  }
-
-  bufferSubData(target: number, offset: number, data: AllowSharedBufferSource): void {
-    let buffer = this.buffers[this.bound(target)];
-    if (buffer == null) {
-      buffer = new ArrayBuffer(offset + data.byteLength);
-      this.buffers[target] = buffer;
-    }
-    const view = new Uint8Array(buffer);
-    view.set(viewBytes(data), offset);
-    this.bufferSubDataMock(target, offset, data as ArrayBuffer);
-  }
-}
 
 // More items than a call takes as arguments.
 const MANY = 200_000;
@@ -1228,220 +1147,49 @@ describe("Series", () => {
     });
   });
 
-  describe("webgl buffering", () => {
-    it("should correctly buffer a new lazy array", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferSubDataMock).not.toHaveBeenCalled();
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(12);
-      expect(buf).toEqual(new Float32Array([1, 2, 3]).buffer);
+  describe("onRelease", () => {
+    it("should call the handler when the last reference is released", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
     });
 
-    it("should correctly update a buffer when writing to an allocated array", () => {
-      const series = Series.alloc({ capacity: 10, dataType: DataType.FLOAT32 });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bindBufferMock).not.toHaveBeenCalled();
-      expect(controller.bufferDataMock).not.toHaveBeenCalled();
-      expect(controller.bufferSubDataMock).not.toHaveBeenCalled();
-      let buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(0);
-      const writeOne = new Series({ data: new Float32Array([1]) });
-      series.write(writeOne);
-      series.updateGLBuffer(controller);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(1);
-      buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
-      expect(new Float32Array(buf)[0]).toEqual(1);
-      const writeTwo = new Series({ data: new Float32Array([2, 3]) });
-      series.write(writeTwo);
-      series.updateGLBuffer(controller);
-      expect(controller.bufferDataMock).not.toHaveBeenCalledTimes(2);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(2);
-      buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
-      expect(new Float32Array(buf)[0]).toEqual(1);
-      expect(new Float32Array(buf)[1]).toEqual(2);
-      expect(new Float32Array(buf)[2]).toEqual(3);
-    });
-    it("should correctly de-allocate the buffer when the reference counter drops to 0", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.acquire(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      series.release();
-      expect(controller.deleteBufferMock).toHaveBeenCalledTimes(1);
-      expect(() => series.glBuffer).toThrow();
-      expect(Object.keys(controller.buffers)).toHaveLength(0);
-    });
-    it("should allocate the buffer again when the reference counter goes back up from 0", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.acquire(controller);
-      series.release();
-      series.acquire(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
+    it("should call the handler only once", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.release();
+      s.acquire();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
     });
 
-    it("should buffer a float64 series as float32", () => {
-      const series = new Series({ data: new Float64Array([1.5, 2.5, 3.5]) });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(new Float32Array(buf)).toEqual(new Float32Array([1.5, 2.5, 3.5]));
-      expect(series.dataType).toEqual(DataType.FLOAT64);
-    });
-
-    it("should buffer a bigint series relative to its first sample", () => {
-      const first = TimeStamp.seconds(1_750_000_000).valueOf();
-      const series = new Series({
-        data: new BigInt64Array([first, first + 1000n, first + 2000n]),
-        dataType: DataType.TIMESTAMP,
-      });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(new Float32Array(buf)).toEqual(new Float32Array([0, 1000, 2000]));
-      expect(series.glOffset).toEqual(first);
-      expect(series.at(2)).toEqual(first + 2000n);
-    });
-
-    it("should buffer only the samples written since the last update", () => {
-      const series = Series.alloc({ capacity: 10, dataType: DataType.INT64 });
-      const controller = new MockGLBufferController();
-      series.write(new Series({ data: new BigInt64Array([100n, 101n]) }));
-      series.updateGLBuffer(controller);
-      series.write(new Series({ data: new BigInt64Array([105n]) }));
-      series.updateGLBuffer(controller);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(2);
-      expect(controller.bufferSubDataMock.mock.calls[1]?.[1]).toEqual(8);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(40);
-      expect(new Float32Array(buf).subarray(0, 3)).toEqual(new Float32Array([0, 1, 5]));
-      expect(series.glOffset).toEqual(100n);
-    });
-
-    it("should throw when buffering a variable length series", () => {
-      const series = new Series({ data: ["a", "b"] });
-      const controller = new MockGLBufferController();
-      expect(() => series.updateGLBuffer(controller)).toThrow(
-        "variable length series cannot be used in WebGL",
-      );
-    });
-
-    describe("after the context is restored", () => {
-      it("should upload every written sample to a new buffer", () => {
-        const series = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
-        series.write(new Series({ data: new Float32Array([1, 2]) }));
-        const controller = new MockGLBufferController();
-        series.updateGLBuffer(controller);
-        const lost = series.glBuffer;
-        controller.generation++;
-        series.updateGLBuffer(controller);
-        expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-        expect(series.glBuffer).not.toEqual(lost);
-        const buf = controller.buffer(series.glBuffer as number);
-        expect(new Float32Array(buf)).toEqual(new Float32Array([1, 2, 0, 0]));
-      });
-
-      it("should not delete a buffer made before the restore", () => {
-        const series = new Series({
-          data: new Float32Array([1, 2, 3]),
-          dataType: DataType.FLOAT32,
-        });
-        const controller = new MockGLBufferController();
-        series.acquire(controller);
-        controller.generation++;
-        series.release();
-        expect(controller.deleteBufferMock).not.toHaveBeenCalled();
-        expect(() => series.glBuffer).toThrow("gl buffer not initialized");
-      });
-    });
-  });
-
-  describe("glDataType", () => {
-    it("should be UINT8 for a UINT8 series", () => {
-      const series = new Series({ data: new Uint8Array([1]) });
-      expect(series.glDataType).toEqual(DataType.UINT8);
-    });
-
-    it("should be FLOAT32 for every other numeric series", () => {
-      const types = [
-        DataType.FLOAT64,
-        DataType.INT16,
-        DataType.BOOLEAN,
-        DataType.INT64,
-      ];
-      types.forEach((dataType) =>
-        expect(new Series({ data: [1], dataType }).glDataType).toEqual(
-          DataType.FLOAT32,
-        ),
-      );
-    });
-  });
-
-  describe("glData", () => {
-    it("should return the data of a series that does not use bigints", () => {
-      const series = new Series({ data: new Int32Array([1, 2]), sampleOffset: 3 });
-      expect(series.glData).toBe(series.data);
-      expect(series.glOffset).toEqual(3);
-    });
-
-    it("should return a float32 copy of a bigint series", () => {
-      const series = new Series({ data: new BigUint64Array([7n, 9n]) });
-      expect(series.glData).toEqual(new Float32Array([0, 2]));
-      expect(series.glOffset).toEqual(7n);
-    });
-
-    it("should add the sample offset of a bigint series to its offset", () => {
-      const series = new Series({
-        data: new BigInt64Array([7n, 9n]),
-        sampleOffset: 3n,
-      });
-      expect(series.glData).toEqual(new Float32Array([0, 2]));
-      expect(series.glOffset).toEqual(10n);
-      expect(series.at(1)).toEqual(12n);
-    });
-
-    it("should keep the copy until the last reference is released", () => {
-      const series = new Series({ data: new BigInt64Array([7n, 9n]) });
-      series.acquire();
-      const copy = series.glData.buffer;
-      expect(series.glData.buffer).toBe(copy);
-      series.release();
-      expect(series.glData.buffer).not.toBe(copy);
+    it("should not call a handler that was stopped", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      const stop = s.onRelease(f);
+      stop();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
     });
   });
 
   describe("acquire", () => {
-    it("should increase the reference count and buffer gl data", () => {
+    it("should increase the reference count until a release", () => {
       const s = new Series({ data: new Float32Array([1, 2, 3]) });
       expect(s.refCount).toEqual(0);
-      const control = new MockGLBufferController();
-      s.acquire(control);
+      s.acquire();
       expect(s.refCount).toEqual(1);
-      expect(control.createBufferMock).toHaveBeenCalled();
       s.release();
       expect(s.refCount).toEqual(0);
-      expect(control.deleteBufferMock).toHaveBeenCalled();
     });
   });
 
@@ -3143,23 +2891,17 @@ describe("MultiSeries", () => {
         dataType: DataType.FLOAT32,
       });
       const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.acquire(controller);
+      multi.acquire();
       expect(a.refCount).toEqual(1);
       expect(b.refCount).toEqual(1);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-
       multi.release();
       expect(a.refCount).toEqual(0);
       expect(b.refCount).toEqual(0);
-      expect(controller.deleteBufferMock).toHaveBeenCalledTimes(2);
     });
 
     it("should handle empty multi-series", () => {
       const multi = new MultiSeries();
-      const controller = new MockGLBufferController();
-      multi.acquire(controller);
+      multi.acquire();
       multi.release();
     });
   });
@@ -3181,62 +2923,6 @@ describe("MultiSeries", () => {
     it("should return 0 for empty multi-series", () => {
       const multi = new MultiSeries();
       expect(multi.byteLength).toEqual(Size.bytes(0));
-    });
-  });
-
-  describe("updateGLBuffer", () => {
-    it("should update GL buffers for all series", () => {
-      const a = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const b = new Series({
-        data: new Float32Array([4, 5, 6]),
-        dataType: DataType.FLOAT32,
-      });
-      const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(2);
-    });
-
-    it("should handle empty multi-series", () => {
-      const multi = new MultiSeries();
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).not.toHaveBeenCalled();
-      expect(controller.bindBufferMock).not.toHaveBeenCalled();
-      expect(controller.bufferDataMock).not.toHaveBeenCalled();
-    });
-
-    it("should throw for a variable length series", () => {
-      const multi = new MultiSeries([new Series({ data: ["a"] })]);
-      const controller = new MockGLBufferController();
-      expect(() => multi.updateGLBuffer(controller)).toThrow(
-        "variable length series cannot be used in WebGL",
-      );
-    });
-
-    it("should handle series with different buffer states", () => {
-      const a = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const b = Series.alloc({ capacity: 10, dataType: DataType.FLOAT32 });
-      const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
     });
   });
 

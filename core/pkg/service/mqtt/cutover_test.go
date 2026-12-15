@@ -41,7 +41,10 @@ import (
 var _ = Describe("DeviceMigration", func() {
 	var rackKey rack.Key
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "MQTT", Integrations: []string{broker.Integration}}
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{broker.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())

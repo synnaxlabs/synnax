@@ -35,7 +35,10 @@ var _ = Describe("DeviceMigration", func() {
 		apiKey  uuid.UUID
 	)
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Sift",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
