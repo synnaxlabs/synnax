@@ -450,36 +450,40 @@ class TestPostQuantumWarning:
         yield
         transport._warn_post_quantum.cache_clear()
 
-    def test_old_openssl(self) -> None:
+    @pytest.mark.parametrize(
+        ("version", "found"),
+        [((3, 0, 0, 13, 0), "3.0.13"), ((1, 1, 1, 23, 15), "1.1.1")],
+    )
+    def test_old_openssl(self, version: tuple[int, ...], found: str) -> None:
         """Should warn once per process when TLS is on and OpenSSL is before 3.5, also
         after the warning filters change."""
-        caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
+        caught = _post_quantum_warnings(secure=True, openssl_version=version)
         assert len(caught) == 1
-        assert "OpenSSL 3.0.13" in str(caught[0].message)
+        assert f"OpenSSL {found}," in str(caught[0].message)
 
-    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 15), (4, 0, 0, 0, 15)])
+    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 0), (4, 0, 0, 0, 0)])
     def test_new_openssl(self, version: tuple[int, ...]) -> None:
         """Should not warn when OpenSSL is 3.5 or later."""
         assert _post_quantum_warnings(secure=True, openssl_version=version) == []
 
     def test_insecure(self) -> None:
         """Should not warn when TLS is off."""
-        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
+        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 0, 13, 0))
         assert caught == []
 
     def test_cnsa2_old_openssl(self) -> None:
         """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
         the CNSA 2.0 groups."""
-        old = (3, 0, 13, 0, 15)
+        old = (3, 0, 0, 13, 0)
         gap = transport._cnsa2_gap((3, 15, 0), old, lambda: False)
         assert gap is not None
         assert gap.startswith("this Python links OpenSSL 3.0.13")
         assert transport._cnsa2_gap((3, 13, 5), old, lambda: False) == gap
-        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: False) is None
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 0), lambda: False) is None
 
     def test_cnsa2_configured_gap(self) -> None:
         """Should name an OpenSSL configuration that sets the groups as the reason."""
-        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: True)
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 0), lambda: True)
         assert gap is not None
         assert gap.startswith("an OpenSSL configuration sets the TLS key exchange")
 
