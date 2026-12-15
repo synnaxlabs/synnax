@@ -89,11 +89,15 @@ const Live = ({
 };
 
 // Why a Core can give no link, or null when it can.
-const noLinkReason = (core: Session.Core.Core): string | null => {
+const noLinkReason = (
+  core: Session.Core.Core,
+  passwordAccepted: boolean,
+): string | null => {
   if (Core.isLoopback(core.host))
     return "This Core's address works only on this computer, so share the code.";
   // A browser logs in through a provider only over HTTPS.
-  if (core.insecure) return "A link needs a Core with TLS, so share the code.";
+  if (core.insecure && !passwordAccepted)
+    return "A link needs a Core with TLS or password login, so share the code.";
   // No browser offers ML-KEM-1024.
   if (core.cnsa2) return "A browser can't reach a CNSA 2.0 Core, so share the code.";
   return null;
@@ -102,11 +106,13 @@ const noLinkReason = (core: Session.Core.Core): string | null => {
 interface IssuedProps {
   core?: Session.Core.Core;
   token: string;
+  // Over HTTP, a browser redeems an invite only with a password.
+  passwordAccepted: boolean;
 }
 
 // Shows a new invite once: a link when the Core can give one, else the code.
-const Issued = ({ core, token }: IssuedProps): ReactElement => {
-  const reason = core == null ? null : noLinkReason(core);
+const Issued = ({ core, token, passwordAccepted }: IssuedProps): ReactElement => {
+  const reason = core == null ? null : noLinkReason(core, passwordAccepted);
   if (core == null || reason != null)
     return (
       <Flex.Box y gap="tiny">
@@ -169,6 +175,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
   const core = Session.Core.useSelectSelected();
+  const { password: passwordAccepted } = Core.useAcceptedMethods(core);
   const [token, setToken] = useState<string | null>(null);
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
@@ -209,7 +216,9 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
         onCreate={handleCreate}
         onRevoke={handleRevoke}
       />
-      {token != null && <Issued core={core} token={token} />}
+      {token != null && (
+        <Issued core={core} token={token} passwordAccepted={passwordAccepted} />
+      )}
     </Flex.Box>
   );
 };

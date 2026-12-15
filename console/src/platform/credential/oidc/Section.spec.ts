@@ -300,14 +300,31 @@ describe("OIDC section", () => {
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(token));
     });
 
-    it("should offer no link to a Core without TLS", async () => {
+    // 0.0.0.0 reaches the local server but is not a loopback address.
+    it("should offer a link to a Core without TLS that accepts passwords", async () => {
+      const writeText = stubClipboardWriteText();
       const { client, server } = await open({ userActions: ALL });
-      const remote = createCore("remote", { host: "core.example.com", insecure: true });
+      const remote = createCore("remote", { ...server.address, host: "0.0.0.0" });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      const token = `syi_${server.invites[0].key}`;
+      fireEvent.click(await screen.findByText("Copy invite link"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
+      );
+    });
+
+    it("should offer no link to a Core without TLS or passwords", async () => {
+      const { client, server } = await open({ userActions: ALL, methods: ["oidc"] });
+      const remote = createCore("remote", { ...server.address, host: "0.0.0.0" });
       await renderLocal(client, OTHER_USER, undefined, remote);
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));
       expect(
-        await screen.findByText("A link needs a Core with TLS, so share the code."),
+        await screen.findByText(
+          "A link needs a Core with TLS or password login, so share the code.",
+        ),
       ).toBeTruthy();
       expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
       expect(screen.queryByText("Copy invite link")).toBeNull();
