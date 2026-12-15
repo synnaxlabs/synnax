@@ -37,8 +37,8 @@ class AccessClient(ResourceClient):
 
     def __init__(self, layout: LayoutClient):
         super().__init__(layout)
-        # Name of the test's project, set by ConsoleCase. Logout clears the
-        # active project, so log_in() re-selects it to return to the app.
+        # Name of the test's project, set by ConsoleCase. Logout clears the active
+        # project, so log_in() re-selects it to return to the app.
         self.bootstrap_project: str | None = None
 
     def log_out(self) -> None:

@@ -10,6 +10,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -59,7 +60,10 @@ class Process:
             args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
         args += ["--config", str(config_path)]
-        args += ["--disable-integrations", "ni"]
+        # The Driver fails on an integration that it does not run, and it runs NI
+        # off macOS only.
+        if sys.platform != "darwin":
+            args += ["--disable-integrations", "ni"]
         self._args = args
         self._launch()
 

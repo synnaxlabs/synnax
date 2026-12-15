@@ -160,7 +160,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // with no key. Apply cannot assign keys, as the actions it broadcasts would not carry
 // them.
 func requireKeys(ic ICD) error {
-	v := validate.New("icd")
+	v := validate.New()
 	for i, m := range ic.Messages {
 		path := "messages." + strconv.Itoa(i)
 		v.Ternary(path+".key", m.Key == uuid.Nil(), "required")

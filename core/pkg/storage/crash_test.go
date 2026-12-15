@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"os"
 	"path"
 	"strings"
 	"syscall"
@@ -108,15 +109,15 @@ func expectData(
 }
 
 // expectUndone checks that disk holds the data from before the update of updateOnDisk,
-// with the channel that the update added moved to the backups.
+// with the channel that the update added set aside in the time-series engine.
 func expectUndone(ctx context.Context, disk xfs.FS) {
 	GinkgoHelper()
-	backups := path.Join(diskDir, "backups")
-	orphaned := lo.Filter(names(disk, backups), func(name string, _ int) bool {
+	ts := path.Join(diskDir, "cesium")
+	orphaned := lo.Filter(names(disk, ts), func(name string, _ int) bool {
 		return strings.HasPrefix(name, "orphaned-")
 	})
 	Expect(orphaned).To(HaveLen(1))
-	Expect(names(disk, path.Join(backups, orphaned[0]))).To(ConsistOf("3"))
+	Expect(names(disk, path.Join(ts, orphaned[0]))).To(ConsistOf("3"))
 	expectData(ctx, disk, "0.59.0", "before", dataCh.Key, addedCh.Key)
 }
 
@@ -156,6 +157,61 @@ func failEachSync(base *fault.FS, op func(*fault.FS) error, check func(*fault.FS
 		Expect(err).To(MatchError(ContainSubstring(syscall.EIO.Error())))
 		check(disk)
 	}
+}
+
+var errStopped = errors.New("stopped")
+
+// stopFS makes left more changes, then fails every change, as a process that was killed
+// makes no more of them. It counts no writes, so a stop never falls between two writes.
+type stopFS struct {
+	xfs.FS
+	left *int
+}
+
+func (f stopFS) change() error {
+	if *f.left == 0 {
+		return errStopped
+	}
+	*f.left--
+	return nil
+}
+
+func (f stopFS) Open(name string, flag int) (xfs.File, error) {
+	if flag&os.O_CREATE != 0 {
+		if err := f.change(); err != nil {
+			return nil, err
+		}
+	}
+	return f.FS.Open(name, flag)
+}
+
+func (f stopFS) Sub(name string) (xfs.FS, error) {
+	if exists, err := f.Exists(name); err != nil {
+		return nil, err
+	} else if !exists {
+		if err = f.change(); err != nil {
+			return nil, err
+		}
+	}
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return stopFS{FS: sub, left: f.left}, nil
+}
+
+func (f stopFS) Remove(name string) error {
+	if err := f.change(); err != nil {
+		return err
+	}
+	return f.FS.Remove(name)
+}
+
+func (f stopFS) Rename(oldPath, newPath string) error {
+	if err := f.change(); err != nil {
+		return err
+	}
+	return f.FS.Rename(oldPath, newPath)
 }
 
 var _ = Describe("Power loss", func() {
@@ -208,6 +264,66 @@ var _ = Describe("Power loss", func() {
 		Entry("of a committed update", true),
 		Entry("of an update that did not commit", false),
 	)
+
+	It("Should finish an undo that a full disk stopped", func(ctx SpecContext) {
+		base := MustSucceed(fault.New(fault.Config{}))
+		updateOnDisk(ctx, base, true)
+		stopped := 0
+		for room := int64(0); ; room += 4 << 10 {
+			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+			disk.Fill(room)
+			_, err := diskBackups(disk).Undo()
+			disk.Free()
+			if err == nil {
+				expectUndone(ctx, disk)
+				break
+			}
+			Expect(err).To(MatchError(syscall.ENOSPC))
+			if diskExists(disk, restoreMarkerFile) {
+				stopped++
+				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
+					Error().To(beRefused())
+			}
+			MustSucceed(diskBackups(disk).Undo())
+			expectUndone(ctx, disk)
+		}
+		Expect(stopped).To(BeNumerically(">", 0))
+	})
+
+	It("Should finish an undo that stopped a second time, at each of its changes", func(
+		ctx SpecContext,
+	) {
+		base := MustSucceed(fault.New(fault.Config{}))
+		updateOnDisk(ctx, base, true)
+		// The first undo stopped after it removed the old store.
+		backup, ok := strings.CutSuffix(
+			names(base, path.Join(diskDir, "backups"))[0],
+			".tar",
+		)
+		Expect(ok).To(BeTrue())
+		Expect(xfs.WriteFile(
+			base,
+			path.Join(diskDir, restoreMarkerFile),
+			[]byte(backup),
+		)).To(Succeed())
+		Expect(base.Remove(path.Join(diskDir, "kv"))).To(Succeed())
+		MustSucceed(base.Sub(path.Join(diskDir, "kv", stagedDir)))
+		base.Writeback()
+		stopped := 0
+		for ; ; stopped++ {
+			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+			_, err := diskBackups(stopFS{FS: disk, left: new(stopped)}).Undo()
+			if err == nil {
+				break
+			}
+			Expect(err).To(MatchError(errStopped))
+			if diskExists(disk, restoreMarkerFile) {
+				MustSucceed(diskBackups(disk).Undo())
+			}
+			expectUndone(ctx, disk)
+		}
+		Expect(stopped).To(BeNumerically(">", 20))
+	})
 
 	It("Should leave a failed update that the next start undoes, or the whole "+
 		"undo with the failed version", func(ctx SpecContext) {

@@ -59,6 +59,7 @@ cc_library(
         "//client/cpp/auth",
         "//client/cpp/connection",
         "//client/cpp/errors",
+        "//client/cpp/rack",
         "//driver/arc",
         "//driver/bypass",
         "//driver/common",
@@ -216,6 +217,7 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/http",
         "//driver/journal",
         "//driver/outbox",

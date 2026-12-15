@@ -2038,12 +2038,19 @@ class Forwarder {
 
     /// @brief gives the drainer a segment that the Core holds all of but that failed
     /// to remove, such as one that another process holds open on Windows. It stores
-    /// the read offset at end first, so the drainer reads no frame and removes it.
+    /// the read offset at end first, so the drainer reads no frame and removes it. Only
+    /// logs err when the remove already forgot the segment.
     void hand_off_sent(
         const std::uint64_t key,
         const std::uint64_t end,
         const x::errors::Error &err
     ) {
+        if (!this->spool->is_closed(key)) {
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " removed spill segment " << key
+                         << ", but a later step failed: " << err;
+            return;
+        }
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " failed to remove spill segment " << key
                      << ", so the drainer removes it: " << err;

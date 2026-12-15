@@ -1399,6 +1399,68 @@ TEST_F(SpoolTest, RemovesSegment) {
     ASSERT_TRUE(this->open_spool()->segments().empty());
 }
 
+/// @brief it should stop listing a segment whose file a failed remove deleted, so no
+/// reader fails on the missing file and the bytes of the segment are free.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedRemoveDeleted) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [&failing](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (!failing) return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_FALSE(spool->is_closed(0));
+    ASSERT_TRUE(spool->is_closed(1));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+}
+
+/// @brief it should stop listing a segment whose file a failed set-aside renamed, and
+/// report it as set aside.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedSetAsideRenamed) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .sync_dir = [&failing](const std::filesystem::path &dir) {
+                    if (failing)
+                        return x::errors::Error(
+                            x::fs::FS_ERROR,
+                            "failed to sync directory"
+                        );
+                    return x::fs::sync_dir(dir);
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->set_aside(0, CORRUPT), x::fs::FS_ERROR);
+    failing = false;
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+    const auto bad = spool->bad_segments();
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_EQ(bad[0].path, this->dir / "0.seg.bad");
+}
+
 /// @brief it should hold the directory, so a second spool cannot open it.
 TEST_F(SpoolTest, LocksDirectory) {
     const auto spool = this->open_spool();

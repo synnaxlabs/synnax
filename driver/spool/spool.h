@@ -384,7 +384,8 @@ class Spool {
     /// counts as a reader.
     [[nodiscard]] std::pair<std::optional<Header>, x::errors::Error>
     segment_header(std::uint64_t key) const;
-    [[nodiscard]] bool is_closed(std::uint64_t key) const;
+    /// @returns true when the segment file exists, or when the check fails.
+    [[nodiscard]] bool has_file(std::uint64_t key) const;
     x::errors::Error remove_files(std::uint64_t key);
     x::errors::Error recover(const std::filesystem::path &path);
     void forget(std::uint64_t key);
@@ -428,6 +429,10 @@ public:
     /// spool that opens again holds none.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
 
+    /// @returns true when the spool lists the segment as closed, held or not. It is
+    /// false after remove or set_aside forgets the segment, even when they fail.
+    [[nodiscard]] bool is_closed(std::uint64_t key) const;
+
     /// @brief lists a held segment in segments(), and gives its marks to the drainer.
     /// @param key a key from Writer::segments().
     void share(std::uint64_t key);
@@ -468,6 +473,8 @@ public:
     /// @brief deletes a closed segment and its read offset. On Windows, a reader of the
     /// segment must first read to the end or be destroyed.
     /// @param key a key from segments().
+    /// @returns an error when a step fails. When the segment file is gone, the spool
+    /// still forgets the segment, and the next open removes its read offset.
     x::errors::Error remove(std::uint64_t key);
 
     /// @brief renames a closed segment to `<key>.seg.bad` and its read offset to
@@ -477,6 +484,8 @@ public:
     /// is_bad accepts. On Windows, the readers of the segment must first be destroyed.
     /// @param key a key from segments().
     /// @param cause why the segment fails its checks.
+    /// @returns an error when a step fails. When the segment file is renamed, the spool
+    /// still forgets the segment and lists it in bad_segments().
     x::errors::Error set_aside(std::uint64_t key, const x::errors::Error &cause);
 
     /// @returns the segments set aside since the spool opened, oldest first. Report
