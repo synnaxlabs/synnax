@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.serial.port")
+	v := validate.New()
 	v.NotNil("port", c.Port)
 	v.NotNil("status", c.Status)
 	return v.Error()

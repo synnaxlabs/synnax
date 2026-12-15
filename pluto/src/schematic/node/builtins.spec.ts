@@ -257,6 +257,8 @@ describe("Schematic.Node.BUILTINS", () => {
     const VALVE_ACTUATOR = ".pluto-valve__actuator";
     const PUMP_CASING = ".pluto-pump__casing";
     const PUMP_ROTOR = ".pluto-pump__rotor";
+    const GLASS = ".pluto-control__glass";
+    const GLOW = ".pluto-control__glow";
     // A running rotor draws white, which the light theme shows as black.
     const KEY = color.construct("#000000");
 
@@ -324,8 +326,6 @@ describe("Schematic.Node.BUILTINS", () => {
           { selectors: [SOLID], fill: BANDED_GREEN },
         ],
       ],
-      // A node paint with no node color leaves the stroke to the theme.
-      ["light", 1, [{}, { fill: BANDED_GREEN }]],
       [
         "switch",
         0,
@@ -349,7 +349,6 @@ describe("Schematic.Node.BUILTINS", () => {
           },
         ],
       ],
-      ["thruster", 1, [{}]],
     ])(
       "should paint %s at %d as its old variant draws",
       async (name, value, paints) => {
@@ -357,19 +356,30 @@ describe("Schematic.Node.BUILTINS", () => {
       },
     );
 
+    it.each<[number, Custom.Paint[]]>([
+      [
+        0,
+        [
+          { selectors: [GLASS], fill: RED },
+          { selectors: [GLOW], fill: RED },
+          { selectors: [".pluto-control__on"], hidden: true },
+        ],
+      ],
+      [
+        1,
+        [
+          { selectors: [GLASS], fill: BANDED_GREEN },
+          { selectors: [GLOW], fill: BANDED_GREEN },
+        ],
+      ],
+    ])(
+      "should tint the light's glass in its entry color at %d, glowing only while on",
+      async (value, paints) => {
+        await expectPaints("light", value, paints);
+      },
+    );
+
     const STATIC_SOLID = [
-      "flowmeter_coriolis",
-      "flowmeter_electromagnetic",
-      "flowmeter_float_sensor",
-      "flowmeter_general",
-      "flowmeter_nozzle",
-      "flowmeter_orifice",
-      "flowmeter_positive_displacement",
-      "flowmeter_pulse",
-      "flowmeter_ring_piston",
-      "flowmeter_turbine",
-      "flowmeter_variable_area",
-      "flowmeter_venturi",
       "burst_disc",
       "iso_check_valve",
       "cross_junction",

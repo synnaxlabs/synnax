@@ -50,7 +50,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate validates the ServiceConfig.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.deleter")
+	v := validate.New()
 	v.NotNil("ts", c.TS)
 	return v.Error()
 }

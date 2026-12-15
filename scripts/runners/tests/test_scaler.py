@@ -139,6 +139,26 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [B]
 
+    def test_should_not_count_a_runner_that_went_offline_after_it_came_online(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        at = sy.TimeStamp.now() - 2 * RECOMMAND_DELAY
+        s.commander.commanded[A] = (at, True)
+        s.online[A] = at
+        up = instance("running") | {"launched": sy.TimeStamp.now()}
+        offline_pair_step(s, {"i-0aaa": up, "i-0bbb": instance("stopped")})
+        assert started(client) == [B]
+
+    def test_should_count_a_runner_still_booting_after_its_start(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        up = instance("running") | {"launched": sy.TimeStamp.now()}
+        offline_pair_step(s, {"i-0aaa": up, "i-0bbb": instance("stopped")})
+        assert started(client) == []
+
     def test_should_start_a_spot_instance_for_the_overflow(
         self, client: Client
     ) -> None:

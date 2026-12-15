@@ -38,7 +38,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.control")
+	v := validate.New()
 	v.NotNil("framer", c.Framer)
 	return v.Error()
 }

@@ -88,7 +88,7 @@ func (lc LoaderConfig) Override(other LoaderConfig) LoaderConfig {
 
 // Validate implements [config.Config].
 func (lc LoaderConfig) Validate() error {
-	v := validate.New("cert.loader")
+	v := validate.New()
 	v.NotEmptyString("certs_dir", lc.CertsDir)
 	v.NotEmptyString("ca_key_path", lc.CAKeyPath)
 	v.NotEmptyString("ca_cert_path", lc.CACertPath)

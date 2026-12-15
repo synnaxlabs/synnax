@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -433,7 +434,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
-		s := legacy.Status{
+		s := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -441,7 +442,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewWriter(tx).Set(ctx, &s)
+			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
 		})
 		typed := retrieve(ctx, openLabJack(ctx), d.Key)
 		var got device.Status
@@ -494,7 +495,7 @@ var _ = Describe("Cutover", func() {
 		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().
-			Where(legacy.MatchKeys(ni.Key)).
+			Where(gorp.MatchKeys[legacy.Key, legacy.Device](ni.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 

@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.udp.socket")
+	v := validate.New()
 	v.NotNil("socket", c.Socket)
 	v.NotNil("status", c.Status)
 	return v.Error()

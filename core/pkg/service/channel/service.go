@@ -109,7 +109,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.channel")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ts", c.TS)
 	v.NotNil("framer", c.Framer)
