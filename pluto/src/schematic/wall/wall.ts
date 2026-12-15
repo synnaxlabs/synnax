@@ -36,7 +36,7 @@ export interface Pulled {
   handle: schematic.Handle;
 }
 
-export interface NearestWallParams {
+export interface NearestParams {
   nodes: Iterable<InternalNode>;
   configs: ReadonlyMap<string, ElementConfig>;
   edges: schematic.Edge[];
@@ -73,13 +73,13 @@ export interface Wall {
 }
 
 /**
- * nearestWall returns where a pipe end at the cursor joins the nearest wall of a tank,
- * or null away from every wall. A handle near the spot holds the pipe in place of a
- * new nozzle. A handle that goes away once the nozzle forms, a default point with no
- * pipe or a nozzle the pulled end leaves, holds it only where it sits. Any other keeps
- * the new nozzle clear of the fillets of the pipe that holds it.
+ * nearest returns where a pipe end at the cursor joins the nearest wall of a tank, or
+ * null away from every wall. A handle near the spot holds the pipe in place of a new
+ * nozzle. A handle that goes away once the nozzle forms, a default point with no pipe
+ * or a nozzle the pulled end leaves, holds it only where it sits. Any other keeps the
+ * new nozzle clear of the fillets of the pipe that holds it.
  */
-export const nearestWall = ({
+export const nearest = ({
   nodes,
   configs,
   edges,
@@ -90,10 +90,10 @@ export const nearestWall = ({
   half,
   side,
   pulled,
-}: NearestWallParams): Wall | null => {
+}: NearestParams): Wall | null => {
   const pull = PULL / zoom;
   const grid = snap?.disabled === false ? Base.snap.GRID : undefined;
-  let nearest = Infinity;
+  let closest = Infinity;
   let found: (Omit<Wall, "handle"> & { node: InternalNode }) | null = null;
   for (const node of nodes) {
     const config = configs.get(node.id);
@@ -114,8 +114,8 @@ export const nearestWall = ({
     if (spot == null || (side != null && spot.nozzle.edge !== side)) continue;
     const at = xy.translate(origin, spot.point);
     const d = xy.distance(at, cursor);
-    if (d >= nearest) continue;
-    nearest = d;
+    if (d >= closest) continue;
+    closest = d;
     found = { node, tank: node.id, config, spot, at, d };
   }
   if (found == null) return null;
@@ -130,13 +130,9 @@ export const nearestWall = ({
     const goes =
       free &&
       (Object.keys(stored).length === 0 || (left && stored[p.param]?.blind !== true));
-    // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
-    const holder = edges.find(
-      (e) =>
-        (e.source.node === node.id && e.source.param === p.param) ||
-        (e.target.node === node.id && e.target.param === p.param),
-    );
-    const held = holder == null ? half : halfOf(holder);
+    // A new nozzle keeps clear of the fillets of the widest pipe at the handle's port.
+    const holders = port.endsAt(edges, handle, ports).map(({ pipe }) => halfOf(pipe));
+    const held = holders.length === 0 ? half : Math.max(...holders);
     const radius = goes ? pull : Node.Tank.clearance(half, held);
     const d = xy.distance(p.position, wall.at);
     if (d <= radius && (best == null || d < best.d)) best = { port: p, free, d };

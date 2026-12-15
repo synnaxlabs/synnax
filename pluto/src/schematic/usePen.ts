@@ -25,7 +25,7 @@ import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
 import { useHits } from "@/schematic/useHits";
-import { halfOf, nearestWall } from "@/schematic/wall";
+import { wall } from "@/schematic/wall";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
@@ -435,9 +435,9 @@ export const usePen = (
     const wallNear = (s: Session): Aimed | null => {
       // The line takes the width of the pipe it redraws or branches from.
       const kin = s.edit?.pipe ?? s.origin?.pipe;
-      const half = kin == null ? width / 2 : halfOf(kin);
+      const half = kin == null ? width / 2 : wall.halfOf(kin);
       const leaving = moving(s);
-      const wall = nearestWall({
+      const near = wall.nearest({
         nodes: nodes().values(),
         configs: configs.current,
         edges: edges.current,
@@ -451,9 +451,9 @@ export const usePen = (
             ? undefined
             : { pipe: s.edit.pipe.key, handle: leaving },
       });
-      if (wall == null) return null;
-      const { tank: node, spot, at, d } = wall;
-      if (wall.handle == null) {
+      if (near == null) return null;
+      const { tank: node, spot, at, d } = near;
+      if (near.handle == null) {
         const handle = { position: at, orientation: spot.nozzle.edge };
         return {
           target: { node, handle, param: "", wall: true, nozzle: spot.nozzle },
@@ -462,9 +462,9 @@ export const usePen = (
           d,
         };
       }
-      const { param, ...handle } = wall.handle.port;
+      const { param, ...handle } = near.handle.port;
       const target: Target = { node, handle, param, wall: true };
-      if (wall.handle.free) return { target, tap: null, node, d };
+      if (near.handle.free) return { target, tap: null, node, d };
       return { target: null, tap: joinAt(s, target), node, d };
     };
 
