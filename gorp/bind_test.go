@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/query"
@@ -167,8 +168,8 @@ var _ = Describe("Decoding into the caller's values", func() {
 			func(ctx SpecContext) {
 				loaded := DeferClose(OpenGorpMsgpackDB())
 				StartRun(loaded.Run)
-				Expect(gorp.NewCreate[int32, optionalEntry]().
-					Entries(&stored).
+				Expect(gorp.NewCreate[int32, *optionalEntry]().
+					Entries(new(lo.ToSlicePtr(stored))).
 					Exec(ctx, loaded)).To(Succeed())
 				optional := gorp.NewLookupIndex(
 					"optional",
