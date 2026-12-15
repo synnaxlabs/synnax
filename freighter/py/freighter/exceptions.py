@@ -46,8 +46,8 @@ class NoTLS(Unreachable):
 
 class HTTPStatusError(Error):
     """Raised when a target answers with an HTTP status that carries no error that the
-    client decodes. status is the HTTP status, such as 413 for a body that is larger
-    than the target takes.
+    client decodes. status is the HTTP status, such as 502 from a proxy that cannot
+    reach the target. An HTTP 413 gives a RequestTooLarge.
     """
 
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "http_status"

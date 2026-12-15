@@ -91,11 +91,11 @@ class TestRoundTrip:
 
     def test_http_status(self, registry: Registry) -> None:
         """Should decode an encoded HTTPStatusError with its message and status."""
-        pld = registry.encode(freighter.HTTPStatusError("too large", 413))
+        pld = registry.encode(freighter.HTTPStatusError("bad gateway", 502))
         exc = registry.decode(pld)
         assert isinstance(exc, freighter.HTTPStatusError)
-        assert str(exc) == "too large"
-        assert exc.status == 413
+        assert str(exc) == "bad gateway"
+        assert exc.status == 502
 
     def test_interrupted(self, registry: Registry) -> None:
         """Should decode an encoded Interrupted into an Interrupted with its message."""

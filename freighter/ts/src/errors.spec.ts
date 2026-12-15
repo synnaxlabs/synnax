@@ -84,10 +84,10 @@ describe("errors", () => {
   );
 
   test("encoding and decoding an HTTP status keeps the status and the message", () => {
-    const error = new HTTPStatusError("[freighter] HTTP 413 from /x: Too Large", 413);
+    const error = new HTTPStatusError("[freighter] HTTP 502 from /x: Bad Gateway", 502);
     const decoded = errors.decode(errors.encode(error));
     expect(decoded).toBeInstanceOf(HTTPStatusError);
-    expect(decoded).toMatchObject({ status: 413, message: error.message });
+    expect(decoded).toMatchObject({ status: 502, message: error.message });
   });
 
   test("an Unreachable message ends with its hint", () => {

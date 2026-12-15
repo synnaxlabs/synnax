@@ -10,7 +10,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from typing import Any
 from unittest.mock import Mock
@@ -589,7 +589,7 @@ class _FakeFileTransport:
         req: FilePath,
         res_t: type[R],
         *,
-        params: dict[str, object] | None = None,
+        params: Mapping[str, object] | None = None,
     ) -> R:
         raise NotImplementedError
 

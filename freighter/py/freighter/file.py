@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -33,7 +33,7 @@ class FileTransport(Transport, Protocol):
         req: FilePath,
         res_t: type[RS],
         *,
-        params: dict[str, object] | None = None,
+        params: Mapping[str, object] | None = None,
     ) -> RS:
         """Streams the file at req to target and decodes the response into res_t.
 
@@ -50,6 +50,7 @@ class FileTransport(Transport, Protocol):
         :returns: the response returned by the server.
         :raises Unreachable: when the target cannot be reached.
         :raises Timeout: when the target sends no response within the timeout.
+        :raises RequestTooLarge: when the file is larger than the target takes.
         :raises Exception: any error returned by the server.
         """
         ...

@@ -12,7 +12,7 @@ import json
 import os
 import pathlib
 import ssl
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import IO, Any
 from urllib.parse import unquote, urlencode, urlsplit
@@ -177,7 +177,7 @@ class HTTPClient(MiddlewareCollector):
         req: FilePath,
         res_t: type[RS],
         *,
-        params: dict[str, object] | None = None,
+        params: Mapping[str, object] | None = None,
     ) -> RS:
         """
         Streams the file at req to target and decodes the response into res_t. The file

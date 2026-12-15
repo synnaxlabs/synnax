@@ -50,6 +50,24 @@ const paramsZ = z.object({ fileName: z.string(), project: z.string() });
 const encodeJSON = (value: unknown): Uint8Array<ArrayBuffer> =>
   new TextEncoder().encode(JSON.stringify(value));
 
+const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
+  new HTTPClient({
+    endpoint: ENDPOINT,
+    codec: new binary.JSONCodec(),
+    connector: {
+      fetch: async () => ({
+        ok: false,
+        status,
+        statusText,
+        body: null,
+        arrayBuffer: async () => encodeJSON(body).buffer,
+      }),
+      dial: async () => {
+        throw new Error("no dial");
+      },
+    },
+  });
+
 describe("http", () => {
   test("echo", async () => {
     const response = await client.send(
@@ -68,25 +86,6 @@ describe("http", () => {
   });
 
   describe("an HTTP status with no error that the client decodes", () => {
-    const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
-      new HTTPClient({
-        endpoint: ENDPOINT,
-        codec: new binary.JSONCodec(),
-        connector: {
-          fetch: async () => ({
-            ok: false,
-            status,
-            statusText,
-            body: null,
-            arrayBuffer: async () =>
-              new TextEncoder().encode(JSON.stringify(body)).buffer,
-          }),
-          dial: async () => {
-            throw new Error("no dial");
-          },
-        },
-      });
-
     test.each([
       [500, "Internal Server Error", {}],
       [400, "Bad Request", { type: "nil", data: "" }],
@@ -175,38 +174,29 @@ describe("http", () => {
       expect(fetched).toEqual([]);
     });
 
-    test("throws a RequestTooLarge with no sizes for HTTP 413", async () => {
-      const c = new HTTPClient({
-        endpoint: ENDPOINT,
-        codec: new binary.JSONCodec(),
-        connector: {
-          fetch: async () => ({
-            ok: false,
-            status: 413,
-            statusText: "Request Entity Too Large",
-            body: null,
-            arrayBuffer: async () => new ArrayBuffer(0),
-          }),
-          dial: async () => {
-            throw new Error("no dial");
-          },
-        },
-      });
-      for (const send of [
-        () => c.send("/echo", {}, messageZ, messageZ),
-        () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
-      ]) {
-        const err = await send().catch((e: unknown) => e);
-        expect(err).toBeInstanceOf(RequestTooLarge);
-        expect(err).toMatchObject({
-          size: undefined,
-          limit: undefined,
-          message:
-            `[freighter] ${ENDPOINT.child("/echo").toString()} refused the request ` +
-            "as too large: HTTP 413",
-        });
-      }
-    });
+    test.each([
+      ["no error", {}],
+      ["an error", { type: "freighter.eof", data: "too big" }],
+    ])(
+      "throws a RequestTooLarge with no sizes for HTTP 413 that holds %s",
+      async (_, body) => {
+        const c = answering(413, "Request Entity Too Large", body);
+        for (const send of [
+          () => c.send("/echo", {}, messageZ, messageZ),
+          () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+        ]) {
+          const err = await send().catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RequestTooLarge);
+          expect(err).toMatchObject({
+            size: undefined,
+            limit: undefined,
+            message:
+              `[freighter] ${ENDPOINT.child("/echo").toString()} refused the request ` +
+              "as too large: HTTP 413",
+          });
+        }
+      },
+    );
   });
 
   test("response parse failures name the target", async () => {

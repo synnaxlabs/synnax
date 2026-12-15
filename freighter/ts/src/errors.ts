@@ -33,8 +33,8 @@ export class ReceiveOverflow
 
 /**
  * Thrown when a target answers with an HTTP status that is not a success and carries no
- * error that the client decodes. status is the HTTP status, such as 413 for a body that
- * is larger than the target takes.
+ * error that the client decodes. status is the HTTP status, such as 502 from a proxy
+ * that cannot reach the target. An HTTP 413 gives a {@link RequestTooLarge}.
  */
 export class HTTPStatusError extends /* @__PURE__ */ FreighterError.sub("http_status") {
   readonly status: number;
