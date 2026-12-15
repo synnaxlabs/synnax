@@ -11,6 +11,7 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"time"
 	"uuid"
@@ -53,6 +54,29 @@ func proof(key string) auth.Proof {
 	return auth.Proof{Variant: auth.APIKeyProof{
 		APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 	}}
+}
+
+// storeSHA256 replaces the stored hash of k with the SHA-256 hash of the secret in
+// token, as an earlier release stored it, and returns that hash.
+func storeSHA256(ctx context.Context, k apikey.APIKey, token string) []byte {
+	GinkgoHelper()
+	_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+	sum := sha256.Sum256(secret)
+	k.Hash = sum[:]
+	Expect(gorp.WrapWriter[apikey.Key, apikey.APIKey](db).Set(ctx, k)).To(Succeed())
+	return k.Hash
+}
+
+func retrieve(
+	ctx context.Context,
+	svc *apikey.Service,
+	key apikey.Key,
+) apikey.APIKey {
+	GinkgoHelper()
+	var k apikey.APIKey
+	Expect(svc.NewRetrieve().Where(apikey.MatchKeys(key)).Entry(&k).Exec(ctx, db)).
+		To(Succeed())
+	return k
 }
 
 var _ = Describe("ServiceConfig", func() {
@@ -107,7 +131,7 @@ var _ = Describe("Service", func() {
 			var stored apikey.APIKey
 			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(k.Key)).Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Hash).To(HaveLen(32))
+			Expect(stored.Hash).To(Equal(k.Hash))
 		})
 		It("Should reject an invalid subject", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -175,6 +199,44 @@ var _ = Describe("Service", func() {
 			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
 			Expect(svc.Authenticate(ctx, proof(wrong))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should store the SHA-384 hash of the secret", func(ctx SpecContext) {
+			k, token := create(ctx, svc, subject(), "ci")
+			_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+			Expect(k.Hash).To(Equal(auth.HashSecret(secret)))
+		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				k      apikey.APIKey
+				token  string
+				legacy []byte
+			)
+			BeforeEach(func(ctx SpecContext) {
+				k, token = create(ctx, svc, subject(), "ci")
+				legacy = storeSHA256(ctx, k, token)
+			})
+			It(
+				"Should accept the key and store its SHA-384 hash",
+				func(ctx SpecContext) {
+					_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+					Expect(retrieve(ctx, svc, k.Key).Hash).
+						To(Equal(auth.HashSecret(secret)))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+				},
+			)
+			It("Should keep the version of the key", func(ctx SpecContext) {
+				clock.Advance(time.Hour)
+				Expect(MustSucceed(svc.Authenticate(ctx, proof(token))).Version).
+					To(Equal(k.Created))
+				Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
+			})
+			It("Should reject a wrong secret and keep the hash", func(ctx SpecContext) {
+				wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
+				Expect(svc.Authenticate(ctx, proof(wrong))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(retrieve(ctx, svc, k.Key).Hash).To(Equal(legacy))
+			})
 		})
 		It("Should reject an unknown key", func(ctx SpecContext) {
 			token, _ := MustSucceed2(auth.NewToken("syk_", uuid.New()))
@@ -511,6 +573,46 @@ var _ = Describe("Service", func() {
 				To(MatchError(auth.ErrInvalidCredentials))
 			MustSucceed(svc.Authenticate(ctx, proof(second)))
 			MustSucceed(svc.Authenticate(ctx, proof(third)))
+		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				old      apikey.APIKey
+				oldToken string
+				legacy   []byte
+			)
+			BeforeEach(func(ctx SpecContext) {
+				old, oldToken = create(ctx, svc, subject(), "rotated")
+				legacy = storeSHA256(ctx, old, oldToken)
+			})
+			It("Should store the SHA-384 hash of the new secret", func(
+				ctx SpecContext,
+			) {
+				_, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+				_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+				stored := retrieve(ctx, svc, old.Key)
+				Expect(stored.Hash).To(Equal(auth.HashSecret(secret)))
+				Expect(stored.PreviousHash).To(Equal(legacy))
+			})
+			It("Should accept the old token until the new token logs in", func(
+				ctx SpecContext,
+			) {
+				_, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+				rotated := retrieve(ctx, svc, old.Key)
+				MustSucceed(svc.Authenticate(ctx, proof(oldToken)))
+				Expect(retrieve(ctx, svc, old.Key)).To(Equal(rotated))
+				MustSucceed(svc.Authenticate(ctx, proof(token)))
+				Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+			})
+			It("Should rotate again with the old token after a lost response", func(
+				ctx SpecContext,
+			) {
+				MustSucceed2(rotate(ctx, old.Key, oldToken))
+				_, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+				Expect(retrieve(ctx, svc, old.Key).PreviousHash).To(Equal(legacy))
+				MustSucceed(svc.Authenticate(ctx, proof(oldToken)))
+				MustSucceed(svc.Authenticate(ctx, proof(token)))
+			})
 		})
 		It(
 			"Should give the new key the lifetime of the old key",

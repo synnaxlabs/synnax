@@ -86,6 +86,7 @@ _API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
+_MAX_RETRIES = 3
 _TOKEN_PREFIX = "Bearer "
 
 
@@ -231,7 +232,7 @@ class Client:
         return True
 
     def middleware(self) -> Middleware:
-        def mw(ctx: Context, _next: Next) -> Context:
+        def attempt(ctx: Context, _next: Next, retries: int) -> Context:
             retry = self._prepare(ctx)
             if retry:
                 self._log_in()
@@ -240,15 +241,18 @@ class Client:
             try:
                 return _next(ctx)
             except _RETRY_ON_ERRORS:
-                if not retry:
+                if not retry or retries >= _MAX_RETRIES:
                     raise
                 self._forget(sent)
-                return mw(ctx, _next)
+                return attempt(ctx, _next, retries + 1)
+
+        def mw(ctx: Context, _next: Next) -> Context:
+            return attempt(ctx, _next, 0)
 
         return mw
 
     def async_middleware(self) -> AsyncMiddleware:
-        async def mw(ctx: Context, _next: AsyncNext) -> Context:
+        async def attempt(ctx: Context, _next: AsyncNext, retries: int) -> Context:
             retry = self._prepare(ctx)
             if retry:
                 # The login is a blocking request, so it runs off the event loop.
@@ -259,10 +263,13 @@ class Client:
             try:
                 return await _next(ctx)
             except _RETRY_ON_ERRORS:
-                if not retry:
+                if not retry or retries >= _MAX_RETRIES:
                     raise
                 # A login can hold the lock that _forget waits on.
                 await asyncio.to_thread(self._forget, sent)
-                return await mw(ctx, _next)
+                return await attempt(ctx, _next, retries + 1)
+
+        async def mw(ctx: Context, _next: AsyncNext) -> Context:
+            return await attempt(ctx, _next, 0)
 
         return mw

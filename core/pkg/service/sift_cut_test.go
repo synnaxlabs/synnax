@@ -191,7 +191,7 @@ var _ = Describe("Sift cut", func() {
 			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
 			Exists(ctx, node.DB)).To(BeFalse())
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("plant-sift")).
+			Where(gorp.MatchKeys[device.Key, device.Device]("plant-sift")).
 			Exists(ctx, node.DB)).To(BeFalse())
 		Expect(node.DB.Get([]byte("sy_device_quarantine/plant-sift"))).
 			Error().To(MatchError(query.ErrNotFound))

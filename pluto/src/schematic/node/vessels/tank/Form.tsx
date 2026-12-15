@@ -50,14 +50,12 @@ const BoxBorderRadiusNumeric = ({
 
 const BoxBorderRadiusInput = Component.renderProp(BoxBorderRadiusNumeric);
 
-/** SHAPES holds the name the Console shows for each shape of a vessel. */
 const SHAPES: Record<schematic.VesselShape, string> = {
   vertical: "Vertical",
   horizontal: "Horizontal",
   sphere: "Sphere",
 };
 
-/** HEADS holds the name the Console shows for each head of a vessel. */
 const HEADS: Record<schematic.VesselHeads, string> = {
   flat: "Flat",
   dished: "Dished",
@@ -65,7 +63,6 @@ const HEADS: Record<schematic.VesselHeads, string> = {
   cone: "Cone",
 };
 
-/** SUPPORTS holds the name the Console shows for each support of a vessel. */
 const SUPPORTS: Record<schematic.VesselSupports, string> = {
   legs: "Legs",
   skirt: "Skirt",

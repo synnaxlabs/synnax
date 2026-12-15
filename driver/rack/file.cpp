@@ -42,7 +42,13 @@ Config::load_config_file(x::args::Parser &args, x::breaker::Breaker &breaker) {
     this->arc.override(arc_config);
     auto key_renewal_config = p.optional_child("api_key");
     this->key_renewal.override(key_renewal_config);
-    this->integrations = p.field("integrations", this->integrations);
+    this->integrations = check_integrations(
+        p,
+        "integrations",
+        p.field("integrations", this->integrations),
+        true,
+        breaker.retry_count() == 0
+    );
     if (const auto dir = p.field<std::string>("secrets_dir", ""); !dir.empty())
         this->secrets_dir = x::path::resolve_relative(dir);
     return p.error();

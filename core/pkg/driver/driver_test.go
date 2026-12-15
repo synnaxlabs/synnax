@@ -158,23 +158,12 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
-var _ = Describe("AllIntegrations", func() {
-	It("Should hold every integration that a Driver build can run", func() {
-		Expect(driver.AllIntegrations).To(ConsistOf(
-			"arc",
-			"can",
-			"ethercat",
-			"file",
-			"http",
-			"labjack",
-			"modbus",
-			"ni",
-			"opc",
-			"serial",
-			"tcp",
-			"udp",
-			"websocket",
-		))
+var _ = Describe("Integrations", func() {
+	It("Should hold each integration that the Driver runs on some platform", func() {
+		Expect(driver.Integrations()).To(Equal([]string{
+			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
+			"serial", "tcp", "udp", "websocket",
+		}))
 	})
 })
 
@@ -570,6 +559,50 @@ var _ = Describe("Open", func() {
 			cfg := readDriverConfig(dir)
 			Expect(d.Close()).To(Succeed())
 			Expect(cfg).To(HaveKeyWithValue("secrets_dir", secrets))
+		})
+
+		It("Should give the Driver each integration of the platform by default", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElements("arc", "http", "opc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("kafka"))
+		})
+
+		It("Should give the Driver each enabled integration once", func(
+			ctx SpecContext,
+		) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:       dir,
+				EnabledIntegrations: []string{"http", "kafka", "http"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(Equal([]any{"http"}))
+			Expect(buffer.String()).To(SatisfyAll(
+				ContainSubstring("integration is not available on this platform"),
+				ContainSubstring(`"integration":"kafka"`),
+			))
+		})
+
+		It("Should leave out each disabled integration", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:        dir,
+				DisabledIntegrations: []string{"http", "sift"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElement("arc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("http"))
+			Expect(buffer.String()).To(ContainSubstring(`"integration":"sift"`))
 		})
 
 		It("Should give the Driver no secrets folder when none is set", func(

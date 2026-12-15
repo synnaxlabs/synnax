@@ -208,18 +208,19 @@ export const Tank = ({
         const opening = Nozzle.opening(where, tube, strokeWidth, 1, { flanged, blind });
         // The pipe and its look begin at the face of the nozzle's neck.
         const start = xy.translate(where.at, xy.scale(where.out, opening.start));
-        const tip =
+        const stub =
           opening.stub == null
             ? undefined
-            : xy.translate(where.at, xy.scale(where.out, opening.stub.reach));
-        return [{ id, opening, start, tip }];
+            : {
+                width: opening.stub.width,
+                tip: xy.translate(where.at, xy.scale(where.out, opening.stub.reach)),
+              };
+        return [{ id, opening, start, stub }];
       })
     : [];
   const openings = drawn.map(({ opening }) => opening);
   const stubs = new Map(
-    drawn.flatMap(({ id, opening: { stub }, tip }) =>
-      stub == null || tip == null ? [] : [[id, { width: stub.width, tip }]],
-    ),
+    drawn.flatMap(({ id, stub }) => (stub == null ? [] : [[id, stub]])),
   );
   Handle.useReportStarts(wallRef, new Map(drawn.map(({ id, start }) => [id, start])));
   const fillCSS = color.cssString(fillColor);

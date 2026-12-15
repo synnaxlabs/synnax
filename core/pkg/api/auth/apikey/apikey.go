@@ -56,7 +56,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.auth.apikey")
+	v := validate.New()
 	v.NotNil("auth", c.Auth)
 	v.NotNil("api_key", c.APIKey)
 	v.NotNil("seal", c.Seal)
@@ -207,7 +207,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 				return CreateResponse{}, err
 			}
 			if s.apiKey.Expired(k) {
-				v := validate.New("api_key")
+				v := validate.New()
 				v.Ternary("expires", true, "the API key has expired")
 				return CreateResponse{}, v.Error()
 			}

@@ -18,7 +18,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,19 +35,8 @@ var _ = Describe("Creator", Ordered, func() {
 		statusSvc := MustOpen(
 			status.OpenService(ctx, status.ServiceConfig{DB: dist.DB}),
 		)
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
-			Framer:  dist.Framer,
-			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		groupSvc := channeltestutil.OpenGroups(ctx, dist.DB)
+		svc := channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
 		creator = Creator{
 			DB:      dist.DB,
 			Channel: svc,

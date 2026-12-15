@@ -23,12 +23,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/driver/internal/log"
@@ -118,8 +120,12 @@ type Config struct {
 	BinaryDirname string `json:"-"`
 	// BinaryFS is the file system that holds BinaryDirname.
 	BinaryFS xfs.FS `json:"-"`
-	// Integrations define which device integrations are enabled.
-	Integrations []string `json:"integrations"`
+	// EnabledIntegrations are the only integrations that the Driver runs, when it holds
+	// any. Open leaves out, with a warning, one that the Driver does not run on this
+	// platform.
+	EnabledIntegrations []string `json:"enabled_integrations"`
+	// DisabledIntegrations are integrations that the Driver does not run.
+	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
 	// successfully before timing out and returning a failed startup error.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -159,7 +165,7 @@ type Config struct {
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
-func (c Config) format() map[string]any {
+func (c Config) format(integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
 			"host":   c.Address.Host(),
@@ -177,7 +183,7 @@ func (c Config) format() map[string]any {
 			"shutdown_timeout": c.TaskShutdownTimeout.Seconds(),
 			"worker_count":     c.TaskWorkerCount,
 		},
-		"integrations": c.Integrations,
+		"integrations": integrations,
 		"debug":        *c.Debug,
 	}
 	if c.SecretsDir != "" {
@@ -191,29 +197,67 @@ func (c Config) format() map[string]any {
 // restart cannot fix it.
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
-var (
-	_ config.Config[Config] = Config{}
-	// AllIntegrations are the integrations that the embedded Driver runs by default.
-	AllIntegrations = []string{
-		"arc",
-		"can",
-		"ethercat",
-		"file",
-		"http",
-		"labjack",
-		"modbus",
-		"ni",
-		"opc",
-		"serial",
-		"tcp",
-		"udp",
-		"websocket",
+var _ config.Config[Config] = Config{}
+
+// integrations returns the integrations that the embedded Driver runs on the platform
+// goos, which takes the values of runtime.GOOS.
+func integrations(goos string) []string {
+	runs := []rack.Integration{
+		rack.IntegrationArc,
+		rack.IntegrationEtherCAT,
+		rack.IntegrationFile,
+		rack.IntegrationHTTP,
+		rack.IntegrationLabjack,
+		rack.IntegrationModbus,
+		rack.IntegrationOpc,
+		rack.IntegrationSerial,
+		rack.IntegrationTCP,
+		rack.IntegrationUDP,
+		rack.IntegrationWebsocket,
 	}
-)
+	switch goos {
+	case "linux":
+		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
+	case "windows":
+		runs = append(runs, rack.IntegrationNI)
+	}
+	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
+	slices.Sort(names)
+	return names
+}
+
+// Integrations returns each integration that the embedded Driver runs on some
+// platform.
+func Integrations() []string {
+	all := lo.Uniq(append(integrations("linux"), integrations("windows")...))
+	slices.Sort(all)
+	return all
+}
+
+// resolveIntegrations returns the integrations that the embedded Driver runs on goos:
+// each one that enabled holds when it holds any, and otherwise each one that disabled
+// does not hold. It also returns the names in enabled or disabled that the Driver does
+// not run on goos, which it ignores.
+func resolveIntegrations(
+	goos string,
+	enabled, disabled []string,
+) (runs, ignored []string) {
+	available := integrations(goos)
+	ignored = lo.Uniq(lo.Reject(append(slices.Clone(enabled), disabled...),
+		func(i string, _ int) bool { return lo.Contains(available, i) },
+	))
+	if len(enabled) > 0 {
+		return lo.Filter(lo.Uniq(enabled), func(i string, _ int) bool {
+			return lo.Contains(available, i)
+		}), ignored
+	}
+	return lo.Filter(available, func(i string, _ int) bool {
+		return !lo.Contains(disabled, i)
+	}), ignored
+}
 
 func defaultConfig() Config {
 	return Config{
-		Integrations:         []string{},
 		BinaryFS:             xfs.Default,
 		Enabled:              new(true),
 		Debug:                new(false),
@@ -241,7 +285,14 @@ func (c Config) Override(other Config) Config {
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.Integrations = override.Slice(c.Integrations, other.Integrations)
+	c.EnabledIntegrations = override.Slice(
+		c.EnabledIntegrations,
+		other.EnabledIntegrations,
+	)
+	c.DisabledIntegrations = override.Slice(
+		c.DisabledIntegrations,
+		other.DisabledIntegrations,
+	)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
 	c.Debug = override.Nil(c.Debug, other.Debug)
@@ -272,7 +323,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements [config.Config.Validate].
 func (c Config) Validate() error {
-	v := validate.New("driver.embedded")
+	v := validate.New()
 	v.NotNil("enabled", c.Enabled)
 	v.NotNil("insecure", c.Insecure)
 	if v.Error() != nil {
@@ -327,6 +378,8 @@ const restartScale = 1.1
 // methods are no-ops.
 type Driver struct {
 	cfg Config
+	// integrations are the integrations that the Driver runs.
+	integrations []string
 	// started is closed once the subprocess prints "started successfully". Open blocks
 	// on this channel to know when startup is complete.
 	started chan struct{}
@@ -382,6 +435,19 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 			cfg.L.Info("Core built without embedded Driver")
 		}
 		return d, nil
+	}
+	var ignored []string
+	d.integrations, ignored = resolveIntegrations(
+		runtime.GOOS,
+		cfg.EnabledIntegrations,
+		cfg.DisabledIntegrations,
+	)
+	for _, i := range ignored {
+		cfg.L.Warn(
+			"integration is not available on this platform, ignoring",
+			zap.String("integration", i),
+			zap.String("platform", runtime.GOOS),
+		)
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
 	defer cancel()
@@ -970,7 +1036,7 @@ func (d *Driver) setupCmd(
 		}
 		tempFiles = append(tempFiles, trustAnchorFile)
 	}
-	b, err := json.Marshal(d.cfg.format())
+	b, err := json.Marshal(d.cfg.format(d.integrations))
 	if err != nil {
 		return nil, tempFiles, err
 	}

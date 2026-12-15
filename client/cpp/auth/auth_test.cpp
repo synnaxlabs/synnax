@@ -242,6 +242,35 @@ TEST(TestAuth, LoginRetry) {
     ASSERT_EQ(r, 1);
 }
 
+/// @brief fails every request with an invalid-token error.
+class RejectAll final : public freighter::PassthroughMiddleware {
+public:
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, x::errors::Error(ERR_INVALID_TOKEN, "")};
+    }
+};
+
+/// @brief it should return the token error after a bounded number of logins when the
+/// Core rejects every fresh session.
+TEST(TestAuth, LoginRetryGivesUp) {
+    auto mock_create_client = std::make_unique<MockCreateClient>(
+        std::vector(10, session_response("abc")),
+        std::vector(10, x::errors::NIL)
+    );
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{
+        {1},
+        {x::errors::NIL}
+    };
+    mock_client.use(mw);
+    mock_client.use(std::make_shared<RejectAll>());
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), ERR_INVALID_TOKEN);
+    ASSERT_EQ(create->requests.size(), 4);
+}
+
 /// @brief it should return a session-ended error instead of retrying, and log in again
 /// on the next request.
 TEST(TestAuth, SessionEndedReturnsWithoutRetry) {

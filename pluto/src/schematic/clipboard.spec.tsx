@@ -420,6 +420,83 @@ describe("schematic clipboard", () => {
       expect(result.current.nodes[2]).not.toHaveProperty("parent");
     });
 
+    describe("in a container", () => {
+      const CONTAINER: NonNullable<schematic.New["nodes"]>[number] = {
+        key: "c",
+        position: { x: 0, y: 0 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const sizeOf = () => ({ width: 20, height: 20 });
+
+      it.each([
+        {
+          name: "in the container whose wall holds it",
+          offset: { x: 30, y: 30 },
+          parent: "c",
+        },
+        {
+          name: "in no container when it lands outside every wall",
+          offset: { x: 400, y: 0 },
+          parent: undefined,
+        },
+      ])("should put a duplicate $name", async ({ offset, parent }) => {
+        const schem = await createSchematic({
+          nodes: [
+            CONTAINER,
+            {
+              key: "n1",
+              position: { x: 40, y: 40 },
+              config: tank("Pump"),
+              parent: "c",
+            },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, { selected: ["n1"], sizeOf });
+        act(() => {
+          result.current.clipboard.duplicate(offset);
+        });
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe(parent);
+      });
+
+      it("should put a pasted node with no size in the container that holds its top left", async () => {
+        const wide = {
+          ...CONTAINER,
+          config: {
+            ...CONTAINER.config,
+            wall: {
+              kind: "sealed" as const,
+              outline: { type: "builtin" as const, name: "outline_can" },
+              dimensions: { width: 1000, height: 1000 },
+            },
+          },
+        };
+        const schem = await createSchematic({
+          nodes: [
+            wide,
+            { key: "n1", position: { x: 40, y: 40 }, config: tank("Pump") },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, {
+          selected: ["n1"],
+          sizeOf: () => null,
+        });
+        await copyAndPaste(result.current.clipboard);
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe("c");
+      });
+    });
+
     it("drops a named color that the Core no longer holds from a pasted node", async () => {
       const [kept, deleted] = await client.colors.create([
         { name: `kept_${uuid.create()}`, light: "#00ff00" },

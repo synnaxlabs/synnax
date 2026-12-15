@@ -66,7 +66,7 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	if err := k.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("api_key")
+	v := validate.New()
 	v.Ternary("expires", k.Expires <= k.Created, "must be in the future")
 	if err := v.Error(); err != nil {
 		return err
@@ -88,10 +88,11 @@ func (w Writer) Rotate(
 	key Key,
 	token string,
 ) (APIKey, string, error) {
-	k, previous, err := w.svc.verify(ctx, w.tx, token)
+	p, err := w.svc.verify(ctx, w.tx, token)
 	if err != nil {
 		return APIKey{}, "", err
 	}
+	k := p.APIKey
 	if k.Key != key {
 		return APIKey{}, "", errors.Wrap(
 			auth.ErrInvalidCredentials,
@@ -102,7 +103,7 @@ func (w Writer) Rotate(
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	if !previous {
+	if !p.previous {
 		k.PreviousHash = k.Hash
 	}
 	now := w.svc.now()
@@ -121,12 +122,12 @@ func (w Writer) Rotate(
 // dropPrevious clears the previous secret of the key when token holds its current
 // secret.
 func (w Writer) dropPrevious(ctx context.Context, token string) error {
-	k, previous, err := w.svc.verify(ctx, w.tx, token)
-	if err != nil || previous || len(k.PreviousHash) == 0 {
+	p, err := w.svc.verify(ctx, w.tx, token)
+	if err != nil || p.previous || len(p.PreviousHash) == 0 {
 		return err
 	}
-	k.PreviousHash = nil
-	return w.write(ctx, &k)
+	p.PreviousHash = nil
+	return w.write(ctx, &p.APIKey)
 }
 
 // Delete removes the API keys with the given keys, and the sealed tokens that a keyed

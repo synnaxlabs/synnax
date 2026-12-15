@@ -96,15 +96,34 @@ const tuck = (end: diagram.EdgeEndpoint): xy.XY => {
   return { x: end.position.x - d.x * TUCK, y: end.position.y - d.y * TUCK };
 };
 
-/** stubEnd runs out of a handle until it clears the handle's own symbol. */
-const stubEnd = (end: diagram.EdgeEndpoint, own: rect.Rect, stub: number): xy.XY => {
+/** BACK_FACE is how near the face behind it a handle sits on that face, as a share of
+ * its symbol's depth along the way out of the handle. */
+const BACK_FACE = 0.1;
+
+/**
+ * stubEnd runs out of a handle until it clears the handle's own symbol, whose box is
+ * own grown by margin. A handle on the face behind it faces into its own symbol, so it
+ * runs out the stub alone: its line leaves through the symbol's drawing, as an
+ * agitator's neck leaves its mount down through the box that holds its shaft. A handle
+ * inside its symbol, as on an actuator, still runs clear of it.
+ */
+const stubEnd = (
+  end: diagram.EdgeEndpoint,
+  own: rect.Rect,
+  { margin, stub }: Options,
+): xy.XY => {
   const d = OUTWARD[end.orientation];
   const p = end.position;
-  let len = stub;
-  if (d.x > 0) len = Math.max(len, own.right - p.x + 1);
-  if (d.x < 0) len = Math.max(len, p.x - own.left + 1);
-  if (d.y > 0) len = Math.max(len, own.bottom - p.y + 1);
-  if (d.y < 0) len = Math.max(len, p.y - own.top + 1);
+  const [ahead, behind] =
+    d.x > 0
+      ? [own.right - p.x, p.x - own.left]
+      : d.x < 0
+        ? [p.x - own.left, own.right - p.x]
+        : d.y > 0
+          ? [own.bottom - p.y, p.y - own.top]
+          : [p.y - own.top, own.bottom - p.y];
+  const depth = ahead + behind - 2 * margin;
+  const len = behind - margin <= BACK_FACE * depth ? stub : Math.max(stub, ahead + 1);
   return { x: p.x + d.x * len, y: p.y + d.y * len };
 };
 
@@ -577,12 +596,12 @@ const routeOne = (
     ? s0
     : sCentered
       ? xy.translate(s0, xy.scale(sd, opts.stub))
-      : stubEnd(req.source, own, opts.stub);
+      : stubEnd(req.source, own, opts);
   const t1 = tFree
     ? t0
     : tCentered
       ? xy.translate(t0, xy.scale(td, opts.stub))
-      : stubEnd(req.target, other, opts.stub);
+      : stubEnd(req.target, other, opts);
   const rects = all.filter(
     (r) =>
       !strictlyInside(r, s1) &&

@@ -168,6 +168,60 @@ class TestAuthRetry:
         assert len(login.requests) == 2
 
 
+def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
+    """Returns an auth client that can log in count times, and the transport its
+    logins go through.
+    """
+    session = sy.auth.Session(
+        key=uuid4(),
+        subject=sy.resource.ID(key=str(uuid4()), type="user"),
+        credential=uuid4(),
+        last_active=sy.Timestamp(0),
+    )
+    login = MockUnaryClient(
+        responses=[_SessionCreateResponse(token="abc", session=session)] * count
+    )
+    auth = sy.auth.Client(
+        transport=login,
+        proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
+    )
+    return auth, login
+
+
+@pytest.mark.auth
+class TestAuthRetryLimit:
+    def test_sync_gives_up_when_every_session_is_rejected(self) -> None:
+        """Should raise the token error after a bounded number of logins when the
+        Core rejects every fresh session.
+        """
+        auth, login = _rejecting_auth(10)
+        mock_client = MockUnaryClient(responses=[Empty()])
+
+        def reject(_ctx: Context, _next: Next) -> Context:
+            raise sy.InvalidToken("rejected")
+
+        mock_client.use(auth.middleware())
+        mock_client.use(reject)
+        with pytest.raises(sy.InvalidToken):
+            mock_client.send("/channel/retrieve", Empty(), Empty)
+        assert len(login.requests) == 4
+
+    @pytest.mark.asyncio
+    async def test_async_gives_up_when_every_session_is_rejected(self) -> None:
+        """Should raise the token error after a bounded number of logins when the
+        Core rejects every fresh session on an async request.
+        """
+        auth, login = _rejecting_auth(10)
+
+        async def reject(_ctx: Context) -> Context:
+            raise sy.ExpiredToken("rejected")
+
+        ctx = Context(protocol="mock", target="/frame/stream", role="client")
+        with pytest.raises(sy.ExpiredToken):
+            await auth.async_middleware()(ctx, reject)
+        assert len(login.requests) == 4
+
+
 def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     """Returns an auth client whose logins each block for half a second, and the
     transport they go through.

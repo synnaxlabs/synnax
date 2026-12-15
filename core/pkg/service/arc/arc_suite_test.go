@@ -16,7 +16,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	arclang "github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -149,6 +151,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			return telem.NewTimeStamp(clock.Now())
 		},
 	}))
+	StartRun(svc.Run)
 })
 
 // rootDirectory returns the directory that holds every Arc.
@@ -323,4 +326,56 @@ func createDeleted(ctx SpecContext, a arc.Arc) arc.Arc {
 		})).To(Succeed())
 	})
 	return a
+}
+
+// compileFunc compiles the source of an automation, as arc.ServiceConfig.Compile does.
+type compileFunc = func(
+	context.Context,
+	arc.AutomationArc,
+	*symbol.Symbol,
+	...arclang.Option,
+) (arclang.Program, error)
+
+// openService opens a second Service over the suite's DB that compiles with compile.
+func openService(ctx context.Context, compile compileFunc) *arc.Service {
+	GinkgoHelper()
+	s := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+		DB:               db,
+		Table:            arcTable,
+		Channel:          channelSvc,
+		Group:            groupSvc,
+		Task:             taskSvc,
+		MatchTasks:       arcTaskSvc.MatchArcs,
+		Status:           statusSvc,
+		Calculation:      calculationSvc,
+		ImEx:             imex.NewService(),
+		TaskSyncDebounce: 5 * telem.Millisecond,
+		Compile:          compile,
+	}))
+	StartRun(s.Run)
+	return s
+}
+
+// compileThen compiles the text or graph of an automation, as the Service does by
+// default, and then calls after.
+func compileThen(after func(ctx context.Context, a arc.AutomationArc)) compileFunc {
+	return func(
+		ctx context.Context,
+		a arc.AutomationArc,
+		root *symbol.Symbol,
+		opts ...arclang.Option,
+	) (arclang.Program, error) {
+		var (
+			prog arclang.Program
+			err  error
+		)
+		switch src := a.Source.Variant.(type) {
+		case arc.TextSource:
+			prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
+		case arc.GraphSource:
+			prog, err = arclang.CompileGraph(ctx, src.Graph, root, opts...)
+		}
+		after(ctx, a)
+		return prog, err
+	}
 }

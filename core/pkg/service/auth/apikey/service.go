@@ -13,8 +13,8 @@
 package apikey
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -65,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("apikey")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -129,7 +129,7 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	now := s.now()
 	maxLifetime := s.cfg.MaxLifetime
 	capped := maxLifetime > 0
-	v := validate.New("api_key")
+	v := validate.New()
 	switch e := expiry.Variant.(type) {
 	case nil, LongestExpiry:
 		return s.longest(now), nil
@@ -187,7 +187,9 @@ func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
 
 // Authenticate implements [auth.Authenticator]. It accepts the key's current secret,
 // and its previous secret until the current secret logs in. A malformed key, an unknown
-// key, a wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
+// key, a wrong secret, and an expired key all return [auth.ErrInvalidCredentials]. A
+// login with the current secret stores its SHA-384 hash in place of a SHA-256 hash from
+// an earlier release.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -203,40 +205,53 @@ func (s *Service) Authenticate(
 	if err := creds.Validate(); err != nil {
 		return auth.Identity{}, err
 	}
-	var (
-		k        APIKey
-		previous bool
-	)
+	var p proven
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		k, previous, err = s.verify(ctx, snap, creds.Key)
+		p, err = s.verify(ctx, snap, creds.Key)
 		return err
 	}); err != nil {
 		return auth.Identity{}, err
 	}
-	if !previous && len(k.PreviousHash) > 0 {
+	if !p.previous && len(p.PreviousHash) > 0 {
 		if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return s.NewWriter(tx).dropPrevious(ctx, creds.Key)
 		}); err != nil {
 			return auth.Identity{}, err
 		}
 	}
+	if p.stale {
+		if err := s.rehash(ctx, p.Key, p.Hash, p.secret); err != nil {
+			return auth.Identity{}, err
+		}
+	}
 	return auth.Identity{
-		Subject:    k.Subject,
-		Credential: k.Key,
-		Version:    k.Created,
+		Subject:    p.Subject,
+		Credential: p.Key,
+		Version:    p.Created,
 	}, nil
 }
 
-// verify returns the key that token proves, and true when token holds the key's
-// previous secret.
+// proven is an API key and how a token proved it.
+type proven struct {
+	APIKey
+	// secret is the secret that the token holds.
+	secret []byte
+	// previous is true when secret is the key's previous secret.
+	previous bool
+	// stale is true when secret is the current secret and Hash is its SHA-256 hash.
+	stale bool
+}
+
+// verify returns the key that token proves with its current or previous secret. It
+// returns [auth.ErrInvalidCredentials] when token proves no key or the key has expired.
 func (s *Service) verify(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	token string,
-) (APIKey, bool, error) {
-	key, hash, err := auth.ParseToken(prefix, token)
+) (proven, error) {
+	key, secret, err := auth.ParseToken(prefix, token)
 	if err != nil {
-		return APIKey{}, false, auth.ErrInvalidCredentials
+		return proven{}, auth.ErrInvalidCredentials
 	}
 	var k APIKey
 	if err = s.NewRetrieve().
@@ -244,22 +259,41 @@ func (s *Service) verify(
 		Entry(&k).
 		Exec(ctx, snap); err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			return APIKey{}, false, auth.ErrInvalidCredentials
+			return proven{}, auth.ErrInvalidCredentials
 		}
-		return APIKey{}, false, err
+		return proven{}, err
 	}
-	current := subtle.ConstantTimeCompare(k.Hash, hash) == 1
-	previous := subtle.ConstantTimeCompare(k.PreviousHash, hash) == 1
+	current, stale := auth.MatchSecret(k.Hash, secret)
+	previous, _ := auth.MatchSecret(k.PreviousHash, secret)
 	if !current && !previous {
-		return APIKey{}, false, auth.ErrInvalidCredentials
+		return proven{}, auth.ErrInvalidCredentials
 	}
 	if s.Expired(k) {
-		return APIKey{}, false, errors.Wrap(
-			auth.ErrInvalidCredentials,
-			"API key expired",
-		)
+		return proven{}, errors.Wrap(auth.ErrInvalidCredentials, "API key expired")
 	}
-	return k, previous, nil
+	return proven{
+		APIKey:   k,
+		secret:   secret,
+		previous: previous,
+		stale:    current && stale,
+	}, nil
+}
+
+// rehash stores the current hash of secret for the key, unless its hash changed after
+// the check.
+func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
+	hash := auth.HashSecret(secret)
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, APIKey](key)).
+			Change(func(_ gorp.Context, k APIKey) APIKey {
+				if bytes.Equal(k.Hash, checked) {
+					k.Hash = hash
+				}
+				return k
+			}).
+			Exec(ctx, tx)
+	})
 }
 
 // Version implements [auth.Authenticator]. An API key gets a new version at each

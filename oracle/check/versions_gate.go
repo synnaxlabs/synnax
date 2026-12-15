@@ -878,6 +878,14 @@ func membersOf(f *versions.File, ns string, omitted bool) []string {
 				walkRef(fd.Type)
 			}
 			walkRef(form.Extends...)
+			for _, p := range form.TypeParams {
+				if p.Constraint != nil {
+					walkRef(*p.Constraint)
+				}
+				if p.Default != nil {
+					walkRef(*p.Default)
+				}
+			}
 		case resolution.EnumForm:
 			walkRef(form.Extends...)
 			if form.Narrows() {
@@ -887,6 +895,8 @@ func membersOf(f *versions.File, ns string, omitted bool) []string {
 			for _, v := range form.Variants {
 				walkRef(v.Type)
 			}
+			walkRef(form.Extends...)
+			walkRef(form.Included...)
 			if form.BorrowsEnum() {
 				walkRef(form.Enum)
 			}

@@ -120,7 +120,7 @@ const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
 
   const tabs: PProperties.TabKey[] = [];
   if (hasArrange(configByKey, arrangeable)) tabs.push("arrange");
-  if (hasStyle(configByKey)) tabs.push("style");
+  if (hasStyle(configByKey, parentOf)) tabs.push("style");
   if (hasLabel(configByKey)) tabs.push("label");
   if (hasTelemetry(configByKey)) tabs.push("telemetry");
   if (hasControl(configByKey)) tabs.push("control");

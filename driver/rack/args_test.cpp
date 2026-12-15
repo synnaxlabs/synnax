@@ -21,7 +21,7 @@
 
 namespace driver::rack {
 namespace {
-const std::vector<std::string> DEFAULTS = {"http", "modbus", "opc"};
+const std::vector<std::string> DEFAULTS = {"http", "file", "opc"};
 
 Config load(const std::vector<std::string> &flags, x::errors::Error &err) {
     std::vector<std::string> argv = {"program"};
@@ -45,23 +45,23 @@ TEST(ArgsTest, KeepIntegrationsWithoutFlags) {
 /// @brief it should run only the integrations that --enable-integrations names.
 TEST(ArgsTest, EnableIntegrationsRunsOnlyThose) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "http,ni"}, err);
+    const auto cfg = load({"--enable-integrations", "http,serial"}, err);
     ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "ni"}));
+    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "serial"}));
 }
 
 /// @brief it should run each integration once when --enable-integrations repeats it.
 TEST(ArgsTest, EnableIntegrationsDropsRepeats) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "http,ni,http"}, err);
+    const auto cfg = load({"--enable-integrations", "http,serial,http"}, err);
     ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "ni"}));
+    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "serial"}));
 }
 
 /// @brief it should remove the integrations that --disable-integrations names.
 TEST(ArgsTest, DisableIntegrationsRemovesThose) {
     x::errors::Error err;
-    const auto cfg = load({"--disable-integrations", "modbus,ni"}, err);
+    const auto cfg = load({"--disable-integrations", "file,serial"}, err);
     ASSERT_NIL(err);
     EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "opc"}));
 }
@@ -69,10 +69,51 @@ TEST(ArgsTest, DisableIntegrationsRemovesThose) {
 /// @brief it should fail when both integration flags are given.
 TEST(ArgsTest, RejectBothIntegrationFlags) {
     x::errors::Error err;
-    load({"--enable-integrations", "http", "--disable-integrations", "ni"}, err);
+    load({"--enable-integrations", "http", "--disable-integrations", "serial"}, err);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(
         err.data().find("cannot be used with --disable-integrations"),
+        std::string::npos
+    );
+}
+
+/// @brief it should fail on a value of --enable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownEnabledIntegration) {
+    x::errors::Error err;
+    load({"--enable-integrations", "http,nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --disable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownDisabledIntegration) {
+    x::errors::Error err;
+    load({"--disable-integrations", "nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --enable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltEnabledIntegration) {
+    x::errors::Error err;
+    load({"--enable-integrations", "http,kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
+        std::string::npos
+    );
+    EXPECT_NE(err.data().find("Supported: opc, arc,"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --disable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltDisabledIntegration) {
+    x::errors::Error err;
+    load({"--disable-integrations", "kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
         std::string::npos
     );
 }
