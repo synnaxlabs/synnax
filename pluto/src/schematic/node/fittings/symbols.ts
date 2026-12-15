@@ -11,8 +11,6 @@ import type { schematic } from "@synnaxlabs/client";
 
 import type { Names } from "@/schematic/node/builtins";
 import { Part } from "@/schematic/node/common/part";
-import { SYMBOL as ISO_CAP } from "@/schematic/node/fittings/ISOCap";
-import { SYMBOL as ISO_FILTER } from "@/schematic/node/fittings/ISOFilter";
 import { SYMBOL as NOZZLE } from "@/schematic/node/fittings/Nozzle";
 
 /** LINE maps each line part to the kind it draws and its handles. A part keeps the
@@ -55,8 +53,6 @@ export const PARTS = Part.sized(LINE);
 /** BUILTINS maps the name of each built-in fitting symbol to its spec. */
 export const BUILTINS = {
   ...Part.specs(LINE),
-  iso_cap: ISO_CAP,
-  iso_filter: ISO_FILTER,
   nozzle: NOZZLE,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
@@ -79,8 +75,6 @@ export const NAMES = {
   flange: { name: "Flange", label: "Flange" },
   flow_straightener: { name: "Flow straightener", label: "Flow straightener" },
   heater_element: { name: "Heater", label: "Heater element" },
-  iso_cap: { name: "ISO cap", label: "ISO cap" },
-  iso_filter: { name: "ISO filter", label: "ISO filter" },
   nozzle: { name: "Nozzle", label: "Nozzle" },
   orifice: { name: "Orifice", label: "Orifice" },
   orifice_plate: { name: "Plate", label: "Orifice plate" },

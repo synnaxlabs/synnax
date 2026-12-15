@@ -137,12 +137,80 @@ var (
 		"emergency_stop", "interlock", "arm_switch", "safety_controller",
 		"guard_switch", "horn",
 	}
+	// power are the power devices that report a state of the switch enumeration and
+	// take no command. A disconnect switch is on while closed, a fuse while blown, and
+	// every other device while it is energized.
+	power = []string{
+		"bms", "battery_cycler_channel", "dc_power_supply", "electronic_load",
+		"inverter", "dc_dc_converter", "load_bank", "disconnect_switch", "fuse", "ups",
+		"drive", "power_meter", "insulation_monitor",
+	}
 	// tiers are the lamps of a stack light from the top down, each a state of its own.
 	tiers = []BaseState{
 		{Key: "red", Name: "Red"},
 		{Key: "amber", Name: "Amber"},
 		{Key: "green", Name: "Green"},
 	}
+	// isoStatic are the symbols of the ISO set that show no state. The set's check
+	// valve, cap, filter, and burst disc ship among the other static symbols, under the
+	// names they had before the set.
+	isoStatic = []string{
+		"iso_electric_regulator",
+		"iso_electric_regulator_motorized",
+		"iso_regulator",
+		"iso_regulator_manual",
+		"iso_heat_exchanger_general",
+		"iso_heat_exchanger_m",
+		"iso_heat_exchanger_straight_tube",
+		"iso_static_mixer",
+		"iso_flowmeter_coriolis",
+		"iso_flowmeter_electromagnetic",
+		"iso_flowmeter_float_sensor",
+		"iso_flowmeter_general",
+		"iso_flowmeter_nozzle",
+		"iso_flowmeter_orifice",
+		"iso_flowmeter_positive_displacement",
+		"iso_flowmeter_pulse",
+		"iso_flowmeter_ring_piston",
+		"iso_flowmeter_turbine",
+		"iso_flowmeter_variable_area",
+		"iso_flowmeter_venturi",
+		"iso_flow_straightener",
+		"iso_heater_element",
+		"iso_nozzle",
+		"iso_orifice",
+		"iso_orifice_plate",
+		"iso_strainer",
+		"iso_strainer_cone",
+		"iso_vent",
+		"iso_flame_arrestor",
+		"iso_flame_arrestor_detonation",
+		"iso_flame_arrestor_explosion",
+		"iso_flame_arrestor_fire_res",
+		"iso_flame_arrestor_fire_res_detonation",
+	}
+	// isoValves are the valves of the ISO set that open and close.
+	isoValves = []string{
+		"iso_valve", "iso_angled_relief_valve", "iso_angled_spring_loaded_relief_valve",
+		"iso_angled_valve", "iso_ball_valve", "iso_breather_valve",
+		"iso_butterfly_valve_one", "iso_butterfly_valve_two", "iso_four_way_valve",
+		"iso_gate_valve", "iso_manual_valve", "iso_needle_valve", "iso_relief_valve",
+		"iso_solenoid_valve", "iso_spring_loaded_relief_valve",
+		"iso_three_way_ball_valve", "iso_three_way_valve",
+	}
+	// isoMachines are the pumps, compressors, agitators, and mixer of the ISO set,
+	// which start and stop.
+	isoMachines = []string{
+		"iso_pump", "iso_cavity_pump", "iso_diaphragm_pump", "iso_ejection_pump",
+		"iso_piston_pump", "iso_screw_pump", "iso_vacuum_pump", "iso_compressor",
+		"iso_centrifugal_compressor", "iso_ejector_compressor",
+		"iso_liquid_ring_compressor", "iso_roller_vane_compressor",
+		"iso_turbo_compressor", "iso_agitator", "iso_cross_beam_agitator",
+		"iso_flat_blade_agitator", "iso_helical_agitator", "iso_paddle_agitator",
+		"iso_propeller_agitator", "iso_rotary_mixer",
+	}
+	// isoVessels are the vessels of the ISO set, whose number state holds their level.
+	isoVessels = []string{"iso_tank", "iso_cylinder", "iso_horizontal_cylinder"}
 	// gridNamed are the body and actuator pairs that kept the name of the valve they
 	// draw for.
 	gridNamed = map[string]string{
@@ -168,6 +236,12 @@ func gridValves() []string {
 		}
 	}
 	return out
+}
+
+// Outlines returns the names of the built-ins that draw the wall of a container: a box,
+// a can, and a cabinet. Builtins lists each of them.
+func Outlines() []string {
+	return []string{"outline_box", "outline_can", "outline_cabinet"}
 }
 
 // Builtins returns the symbols that the Core ships, by name, with their states and
@@ -200,7 +274,11 @@ func Builtins() []Builtin {
 		"t_junction", "olet_tee", "block_tee",
 		"injector", "composite_bottle", "steel_bottle", "vent_stack",
 		"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
+		"utility_source", "transformer", "bus", "ground",
 	} {
+		out = append(out, static(name))
+	}
+	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
 	for _, group := range []struct {
@@ -211,35 +289,42 @@ func Builtins() []Builtin {
 			"valve", "butterfly_valve_two", "four_way_valve", "angled_relief_valve",
 			"angled_spring_loaded_relief_valve", "breather_valve", "relief_valve",
 			"spring_loaded_relief_valve",
-		}, gridValves()...)},
-		{normallyOpenValve, []string{"normally_open_solenoid_valve"}},
-		{pump, []string{
+		}, slices.Concat(gridValves(), isoValves)...)},
+		{normallyOpenValve, []string{
+			"normally_open_solenoid_valve", "iso_normally_open_solenoid_valve",
+		}},
+		{pump, append([]string{
 			"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
 			"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
 			"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
 			"turbo_compressor", "agitator", "cross_beam_agitator",
 			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
-			"propeller_agitator", "rotary_mixer", "turbopump", "axial_fan",
+			"propeller_agitator", "rotary_mixer", "anchor_agitator",
+			"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",
+			"turbopump", "axial_fan",
 			"electric_machine", "dynamometer", "chiller", "temperature_bath",
 			"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
 			"cold_head", "heat_exchanger_air_cooled",
-		}},
+		}, isoMachines...)},
 		{switches, []string{
 			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
 			"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
-			"temperature_stage", "heat_switch", "dilution_unit",
+			"temperature_stage", "heat_switch", "dilution_unit", "contactor",
+			"circuit_breaker", "circuit_breaker_drawout", "iso_thruster",
 		}},
 	} {
 		for _, name := range group.names {
 			out = append(out, toggle(name, group.family))
 		}
 	}
-	for _, name := range slices.Concat(sensors, meters) {
+	for _, name := range slices.Concat(sensors, meters, isoVessels) {
 		out = append(out, reading(name))
 	}
 	// A linear actuator's number state holds the position that its rod follows.
 	out = append(out, reading("linear_actuator"))
-	for _, name := range slices.Concat(contacts, reports, devices) {
+	// A battery's number state holds its state of charge.
+	out = append(out, reading("battery"))
+	for _, name := range slices.Concat(contacts, reports, devices, power) {
 		out = append(out, indicator(name, enumeration.SwitchKey))
 	}
 	lamps := make([]State, len(tiers))

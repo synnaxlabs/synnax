@@ -1630,6 +1630,18 @@ func pyDefaultLiteral(
 		if ev, ok := validation.ResolveEnumVariant(val.IdentValue, typeRef, table); ok {
 			return enumVariantToPython(ev, table, data)
 		}
+		if uv, ok := validation.ResolveUnionVariant(
+			val.IdentValue,
+			typeRef,
+			table,
+		); ok {
+			return fmt.Sprintf(
+				"%s(%s=%q)",
+				unionVariantToPython(uv, table, data),
+				fieldName(uv.Union.Discriminator),
+				uv.Variant.Name,
+			)
+		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
 		elem := pyArrayElementType(typeRef, table)

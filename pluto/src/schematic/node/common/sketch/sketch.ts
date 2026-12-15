@@ -413,6 +413,35 @@ export const plate = (
   lit: `M${n(x + 1.2)} ${n(y + 0.6)}H${n(x + w - 1.2)}`,
 });
 
+/** member is a straight bar of width w from one point to another, lit on its upper
+ * left edge. */
+export const member = (
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  w: number,
+): Shape => {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  let [nx, ny] = [-(y2 - y1) / len, (x2 - x1) / len];
+  if (nx > 0 || (nx === 0 && ny > 0)) [nx, ny] = [-nx, -ny];
+  const [ox, oy] = [(nx * w) / 2, (ny * w) / 2];
+  const [tx, ty] = [(x2 - x1) / len, (y2 - y1) / len];
+  const k = w / 2 - 0.6;
+  return {
+    d: polyline([
+      [x1 + ox, y1 + oy],
+      [x2 + ox, y2 + oy],
+      [x2 - ox, y2 - oy],
+      [x1 - ox, y1 - oy],
+    ]).concat("Z"),
+    lit: polyline([
+      [x1 + nx * k + tx * 0.6, y1 + ny * k + ty * 0.6],
+      [x2 + nx * k - tx * 0.6, y2 + ny * k - ty * 0.6],
+    ]),
+  };
+};
+
 /**
  * paint fills each shape in look and edges it, then draws their lit edges. The shapes
  * share one path for their fills and one for their lit edges, so they must not
