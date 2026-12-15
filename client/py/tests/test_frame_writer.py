@@ -9,10 +9,11 @@
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Callable
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from types import MappingProxyType
-from typing import Any
+from typing import Any, override
 
 import numpy as np
 import pandas as pd
@@ -28,6 +29,7 @@ from freighter import (
     AsyncWebsocketClient,
     Middleware,
     Stream,
+    UnaryClient,
     WebsocketClient,
 )
 from freighter.mock import MockUnaryClient
@@ -991,6 +993,27 @@ class TestAsyncWriter:
                 )
 
 
+class _NextChannelUnaryClient(SlowUnaryClient):
+    """Answers each request with a channel of the next key."""
+
+    def __init__(self) -> None:
+        self._key = 0
+
+    @override
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        time.sleep(0.5)
+        self._key += 1
+        ch = {"key": self._key, "name": f"ch{self._key}", "data_type": "float64"}
+        return res_t.model_validate({"channels": [ch]})
+
+
 class _WriterServer:
     """Answers a writer on channel 1 as the Core does. It rejects a write of a negative
     sample.
@@ -1053,24 +1076,52 @@ class _WriterServer:
 
 
 @asynccontextmanager
+async def _serve(
+    handle: Callable[[ServerConnection], Awaitable[None]],
+    unary: UnaryClient | None = None,
+) -> AsyncGenerator[sy.framer.Client]:
+    async with serve(handle, "127.0.0.1", 0) as server:
+        url = URL(host="127.0.0.1", port=next(iter(server.sockets)).getsockname()[1])
+        yield framer_client(
+            stream_client=WebsocketClient(
+                encoder=JSONCodec(), registry=Registry(), base_url=url
+            ),
+            async_client=AsyncWebsocketClient(
+                encoder=JSONCodec(), registry=Registry(), base_url=url
+            ),
+            unary=unary or SlowUnaryClient(),
+        )
+
+
+@asynccontextmanager
+async def _serve_hung(*, answer_open: bool) -> AsyncGenerator[sy.framer.Client]:
+    """Serves a Core that stops reading its socket at the open of the writer."""
+    done = asyncio.Event()
+
+    async def handle(ws: ServerConnection) -> None:
+        core = _WriterServer(0)
+        await core._send(ws, {"type": "open"})
+        await ws.recv()
+        ws.transport.pause_reading()
+        if answer_open:
+            await core._reply(ws, 0)
+        await done.wait()
+        ws.transport.abort()
+
+    async with _serve(handle) as client:
+        try:
+            yield client
+        finally:
+            done.set()
+
+
+@asynccontextmanager
 async def _serve_writer(
     *, delay: float = 0
 ) -> AsyncGenerator[tuple[sy.framer.Client, _WriterServer]]:
     handler = _WriterServer(delay)
-    async with serve(handler.handle, "127.0.0.1", 0) as server:
-        url = URL(host="127.0.0.1", port=next(iter(server.sockets)).getsockname()[1])
-        yield (
-            framer_client(
-                stream_client=WebsocketClient(
-                    encoder=JSONCodec(), registry=Registry(), base_url=url
-                ),
-                async_client=AsyncWebsocketClient(
-                    encoder=JSONCodec(), registry=Registry(), base_url=url
-                ),
-                unary=SlowUnaryClient(),
-            ),
-            handler,
-        )
+    async with _serve(handler.handle) as client:
+        yield client, handler
 
 
 @pytest.mark.framer
@@ -1130,14 +1181,33 @@ class TestAsyncWriterLoop:
         assert server.written == [1]
 
     async def test_conversion_warning(self) -> None:
-        """Should warn at the line of the caller when a write converts samples."""
+        """Should warn at the line of the caller when a write converts samples, also
+        when the write retrieves a channel."""
         async with (
             _serve_writer() as (client, _),
             await client.open_async_writer(channels=1, suppress_warnings=False) as w,
         ):
-            with pytest.warns(UserWarning, match="channel expects type") as caught:
-                await w.write(1, sy.Series([1], data_type=sy.DataType.INT64))
-        assert caught[0].filename == __file__
+            for ch in (1, "slow"):
+                with pytest.warns(UserWarning, match="channel expects type") as caught:
+                    await w.write(ch, sy.Series([1], data_type=sy.DataType.INT64))
+                assert [c.filename for c in caught] == [__file__]
+
+    async def test_write_to_other_channel(self) -> None:
+        """Should refuse a name of a channel that the writer does not hold, and keep the
+        event loop running while it retrieves the channel."""
+        server = _WriterServer(0)
+        async with (
+            _serve(server.handle, _NextChannelUnaryClient()) as client,
+            await client.open_async_writer(channels=1) as w,
+        ):
+
+            async def write() -> None:
+                with pytest.raises(sy.ValidationError, match="extra keys"):
+                    await w.write("other", 1.0)
+
+            _, ticks = await ticks_while(write())
+            assert ticks > 10
+        assert server.written == []
 
     async def test_rejected_write(self) -> None:
         """Should raise the error of the Core on the next write, each later call, and
@@ -1275,6 +1345,33 @@ class TestAsyncWriterLoop:
             with pytest.raises(Exception, match="negative sample"):
                 await retrieving
         assert server.written == [-1]
+
+    @pytest.mark.parametrize("waiting_call", [False, True])
+    async def test_canceled_close_of_hung_core(self, *, waiting_call: bool) -> None:
+        """Should drop the connection at once when a close is canceled and the Core
+        answers nothing, the closing handshake included."""
+        async with _serve_hung(answer_open=True) as client:
+            w = await client.open_async_writer(channels=1)
+            waiting = asyncio.create_task(w.commit()) if waiting_call else None
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(2):
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(0.1):
+                        await w.close()
+                if waiting is not None:
+                    with pytest.raises(sy.WriterClosed):
+                        await waiting
+                await w.close()
+
+    async def test_canceled_open_of_hung_core(self) -> None:
+        """Should drop the connection at once when an open is canceled and the Core
+        answers nothing, the closing handshake included."""
+        async with _serve_hung(answer_open=False) as client:
+            # The channel retrieve takes a second.
+            async with asyncio.timeout(4):
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(1.5):
+                        await client.open_async_writer(channels=1)
 
     async def test_canceled_close(self) -> None:
         """Should free the connection, and fail the waiting call, when the close is

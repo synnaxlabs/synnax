@@ -582,7 +582,7 @@ class AsyncWriter:
             )
             await self._stream.receive()
         except BaseException:
-            await self._stream.close()
+            await self._drop()
             raise
 
     @overload
@@ -611,12 +611,10 @@ class AsyncWriter:
             writer must be closed and re-opened in order to continue writing.
         """
         with self._call(has_reply=False):
-            if self._adapter.is_cached(channels_or_data):
-                frame = self._adapter.adapt(channels_or_data, series)
-            else:
-                frame = await asyncio.to_thread(
-                    self._adapter.adapt, channels_or_data, series
-                )
+            if not self._adapter.is_cached(channels_or_data):
+                await asyncio.to_thread(self._adapter.resolve, channels_or_data, series)
+            # A conversion warning names the caller only when adapt runs here.
+            frame = self._adapter.adapt(channels_or_data, series)
             with suppress(TimeoutError):
                 await self._exec(
                     WriterRequest(
@@ -716,20 +714,34 @@ class AsyncWriter:
                     await self._stream.close_send()
             async with self._reading:
                 while self._close_exc is None:
+                    exc: Exception | None
                     try:
-                        res = await self._stream.receive()
+                        exc = self._registry.decode((await self._stream.receive()).err)
                     except EOF:
-                        self._close_exc = WriterClosed()
+                        exc = WriterClosed()
                     except Exception as recv_exc:
-                        self._close_exc = recv_exc
-                    else:
-                        self._close_exc = self._registry.decode(res.err)
+                        exc = recv_exc
+                    # A canceled close in another task sets it and drops the connection.
+                    if self._close_exc is None:
+                        self._close_exc = exc
+        except asyncio.CancelledError:
+            if self._close_exc is None:
+                self._close_exc = WriterClosed()
+            await self._drop()
+            raise
         finally:
             if self._close_exc is None:
                 self._close_exc = WriterClosed()
             await self._stream.close()
         if not isinstance(self._close_exc, WriterClosed):
             raise self._close_exc
+
+    async def _drop(self) -> None:
+        # Skips the wait for the closing handshake, which a Core that does not answer
+        # makes long.
+        with suppress(TimeoutError):
+            async with asyncio.timeout(0):
+                await self._stream.close()
 
     def _check_open(self) -> None:
         if self._close_exc is not None:
@@ -781,7 +793,9 @@ class AsyncWriter:
                     return res
 
     async def _fail(self, exc: Exception) -> NoReturn:
-        # A canceled close ends the stream under the call that it waited for.
+        # A canceled close drops the connection under the call that it waited for.
+        if isinstance(self._close_exc, WriterClosed):
+            raise self._close_exc
         if self._closed and isinstance(exc, (EOF, StreamClosed)):
             exc = WriterClosed()
         self._close_exc = exc
