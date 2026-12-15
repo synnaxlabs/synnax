@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, type Synnax } from "@synnaxlabs/client";
+import type * as monacoT from "@codingame/monaco-vscode-editor-api";
+import { type resource, status, type Synnax } from "@synnaxlabs/client";
 import { EOF } from "@synnaxlabs/freighter";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { breaker, errors, TimeSpan } from "@synnaxlabs/x";
@@ -17,7 +18,12 @@ import type {
   BaseLanguageClient,
   LanguageClientOptions,
   MessageTransports,
+  Middleware,
 } from "vscode-languageclient/browser";
+
+import { parseResource } from "@/code/uri";
+
+type Monaco = Pick<typeof monacoT, "editor" | "Uri">;
 
 /** LSPMessage is a single framed LSP message carried over the transport. */
 export interface LSPMessage {
@@ -157,19 +163,76 @@ export interface LSPClientHandle {
   closed: Promise<void>;
 }
 
+// Monaco links a name to its definition only once it reads the text at the target, and
+// it reads only models. Targets keeps a model for each stored record that a definition
+// names and no editor holds.
+interface Targets {
+  /** Makes the model of each URI hold the current text of its record. */
+  load: (uris: string[]) => Promise<void>;
+  dispose: () => void;
+}
+
+const createTargets = (
+  monaco: Monaco,
+  read: (id: resource.ID) => Promise<string | null>,
+): Targets => {
+  const models = new Map<string, monacoT.editor.ITextModel>();
+  let disposed = false;
+  const loadOne = async (raw: string): Promise<void> => {
+    const uri = monaco.Uri.parse(raw);
+    const id = parseResource(uri);
+    // A model that is not in models belongs to an editor.
+    const held = (): boolean => !models.has(raw) && monaco.editor.getModel(uri) != null;
+    if (id == null || held()) return;
+    const text = await read(id);
+    if (text == null || disposed || held()) return;
+    const model = models.get(raw);
+    if (model == null)
+      // The language client sends each model of its language to the server.
+      models.set(raw, monaco.editor.createModel(text, "plaintext", uri));
+    else if (model.getValue() !== text) model.setValue(text);
+  };
+  return {
+    load: async (uris) => {
+      try {
+        await Promise.all(uris.map(loadOne));
+      } catch (e) {
+        console.error("failed to read the target of a definition", e);
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      models.forEach((model) => model.dispose());
+      models.clear();
+    },
+  };
+};
+
 const startLSPClient = async (
   stream: LSPStream,
   languageID: string,
+  targets: Targets,
 ): Promise<LSPClientHandle> => {
   const { reader, writer, closed } = createFreighterTransport({ stream });
   const [LanguageClient, { CloseAction, ErrorAction }] = await Promise.all([
     loadLanguageClientConstructor(),
     import("vscode-languageclient/browser"),
   ]);
+  const middleware: Middleware = {
+    provideDefinition: async (document, position, token, next) => {
+      const result = await next(document, position, token);
+      const answers = result == null ? [] : Array.isArray(result) ? result : [result];
+      await targets.load(
+        answers.map((a) => ("targetUri" in a ? a.targetUri : a.uri).toString()),
+      );
+      return result;
+    },
+  };
   const client = new LanguageClient(
     "Language Server",
     {
       documentSelector: [languageID],
+      middleware,
       errorHandler: {
         error: () => ({ action: ErrorAction.Continue }),
         closed: () => ({ action: CloseAction.DoNotRestart }),
@@ -204,13 +267,18 @@ const INACTIVE_STATUS = (): status.Status =>
 
 export interface UseLanguageServerParams {
   /** monaco gates connection: the server only starts once monaco has initialized. */
-  monaco: unknown;
+  monaco: Monaco | null;
   /** client is the cluster connection the server stream is opened against. */
   client: Synnax | null;
   /** languageID is the document selector the client subscribes to. */
   languageID: string;
   /** open opens the LSP message stream against the cluster. */
   open: (client: Synnax) => Promise<LSPStream>;
+  /**
+   * readResource returns the text of a stored record, or null when it has none. With
+   * it, an editor links a name to its definition in a record that no editor holds.
+   */
+  readResource?: (client: Synnax, id: resource.ID) => Promise<string | null>;
   /** onStatus reports connection state transitions as status.Status values. */
   onStatus: (status: status.Status) => void;
 }
@@ -225,9 +293,11 @@ export const useLanguageServer = ({
   client,
   languageID,
   open,
+  readResource,
   onStatus,
 }: UseLanguageServerParams): void => {
   const onStatusRef = useSyncedRef(onStatus);
+  const readResourceRef = useSyncedRef(readResource);
   useEffect(() => {
     if (monaco == null || client == null) {
       onStatusRef.current(INACTIVE_STATUS());
@@ -240,6 +310,10 @@ export const useLanguageServer = ({
     });
     let currentHandle: LSPClientHandle | null = null;
     let currentStream: LSPStream | null = null;
+    const targets = createTargets(monaco, async (id) => {
+      const read = readResourceRef.current;
+      return read == null ? null : await read(client, id);
+    });
     const run = async () => {
       const b = new breaker.Breaker(LSP_BREAKER_CONFIG);
       while (!signal.aborted) {
@@ -251,7 +325,7 @@ export const useLanguageServer = ({
             return;
           }
           currentStream = stream;
-          const handle = await startLSPClient(stream, languageID);
+          const handle = await startLSPClient(stream, languageID, targets);
           if (signal.aborted) {
             await stopLSPClient(handle.client);
             stream.closeSend();
@@ -294,6 +368,7 @@ export const useLanguageServer = ({
           console.error("failed to stop language server client", err);
         });
       currentStream?.closeSend();
+      targets.dispose();
       onStatusRef.current(INACTIVE_STATUS());
     };
   }, [client, monaco, languageID, open]);

@@ -62,6 +62,7 @@ const createEditor = (container: HTMLElement) => {
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
   editor: {
     registerLinkOpener,
+    registerEditorOpener: () => ({ dispose: () => {} }),
     addKeybindingRules: () => ({ dispose: () => {} }),
     create: createEditor,
     setTheme: () => {},
@@ -250,6 +251,39 @@ describe("Code", () => {
         "other-language",
         "other-language",
       ]);
+    });
+
+    describe("useReveals", () => {
+      const RANGE = {
+        startLineNumber: 3,
+        startColumn: 8,
+        endLineNumber: 3,
+        endColumn: 8,
+      };
+      const MODULE = {
+        type: "arc",
+        key: "0a8b6c3e-6f5c-4b0e-9d2a-1c7e4f3b2a10",
+      } as const;
+      const OTHER = {
+        type: "arc",
+        key: "5d1f0b7a-2c4e-4a6b-8e9d-3f2a1b0c9d8e",
+      } as const;
+
+      it("should give a kept range to the first taker only", async () => {
+        const { Provider, useReveals } = await loadProvider();
+        const { result } = renderHook(() => useReveals(), { wrapper: Provider });
+        result.current.defer(MODULE, RANGE);
+        expect(result.current.take(MODULE)).toEqual(RANGE);
+        expect(result.current.take(MODULE)).toBeUndefined();
+      });
+
+      it("should give a kept range only for its record", async () => {
+        const { Provider, useReveals } = await loadProvider();
+        const { result } = renderHook(() => useReveals(), { wrapper: Provider });
+        result.current.defer(MODULE, RANGE);
+        expect(result.current.take(OTHER)).toBeUndefined();
+        expect(result.current.take(MODULE)).toEqual(RANGE);
+      });
     });
 
     describe("openLink", () => {

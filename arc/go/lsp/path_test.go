@@ -168,7 +168,8 @@ vent_cmd == 1 => lib.tank_a.vent
 							)
 						}
 						return text.Text{
-							Raw: "export " + body + "export " + declaration,
+							Raw: "// Fills a tank.\nexport " + body +
+								"export " + declaration,
 						}, nil
 					},
 					Channels: channels,
@@ -178,6 +179,7 @@ vent_cmd == 1 => lib.tank_a.vent
 					channels, stl.NewSymbols(), symbol.WithModules(loader),
 				)
 			},
+			ModuleURI: newModuleURI(nil),
 		})
 	})
 	position := func(line, char uint32) protocol.TextDocumentPositionParams {
@@ -186,6 +188,83 @@ vent_cmd == 1 => lib.tank_a.vent
 			Position:     protocol.Position{Line: line, Character: char},
 		}
 	}
+
+	DescribeTable("Should color the variable as a body variable",
+		func(ctx SpecContext, content string, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line:      line,
+				StartChar: char,
+				Length:    6,
+				TokenType: tokenTypeBodyVariable,
+			}))
+		},
+		Entry("at its declaration", local, uint32(8), uint32(0)),
+		Entry("after a flow", local, uint32(9), uint32(18)),
+		Entry("before a member", local, uint32(10), uint32(17)),
+		Entry("that a module exports", imported, uint32(1), uint32(22)),
+		Entry("that a module exports, before a member",
+			imported, uint32(2), uint32(21)),
+	)
+
+	DescribeTable(
+		"Should hover the variable with the sequence that it names",
+		func(ctx SpecContext, content string, line, char uint32, title, name string) {
+			OpenArcDocument(server, ctx, docURI, content)
+			h := HoverContents(Hover(server, ctx, docURI, line, char))
+			Expect(h).To(ContainSubstring(
+				"#### " + title + "\n##### Sequence Variable",
+			))
+			Expect(h).To(ContainSubstring(
+				"```arc\nsequence " + name +
+					"(press_vlv chan u8, vent_vlv chan u8)\n```",
+			))
+			Expect(h).To(ContainSubstring("Stages: `press`, `vent`"))
+		},
+		Entry(
+			"at its declaration",
+			local,
+			uint32(8),
+			uint32(0),
+			"tank_a",
+			"pressurize",
+		),
+		Entry("after a flow", local, uint32(9), uint32(18), "tank_a", "pressurize"),
+		Entry("before a member",
+			local, uint32(10), uint32(17), "tank_a", "pressurize"),
+		Entry("that a module exports",
+			imported, uint32(1), uint32(22), "lib.tank_a", "lib.pressurize"),
+		Entry("that a module exports, before a member",
+			imported, uint32(2), uint32(21), "lib.tank_a", "lib.pressurize"),
+	)
+
+	DescribeTable(
+		"Should describe the variable with its comment, then that of its body",
+		func(ctx SpecContext, content string, line, char uint32, want string) {
+			OpenArcDocument(server, ctx, docURI, content)
+			h := HoverContents(Hover(server, ctx, docURI, line, char))
+			Expect(h).To(HaveSuffix("`vent`\n\n---\n\n" + want))
+		},
+		Entry("with no comment",
+			"// Fills a tank.\n"+body+declaration,
+			uint32(9), uint32(0), "Fills a tank."),
+		Entry("with a comment",
+			"// Fills a tank.\n"+body+"// Tank A.\n"+declaration,
+			uint32(10), uint32(0), "Tank A.\n\nFills a tank."),
+		Entry("with a comment and a body with no comment",
+			body+"// Tank A.\n"+declaration, uint32(9), uint32(0), "Tank A."),
+		Entry("that a module exports",
+			imported, uint32(1), uint32(22), "Fills a tank."),
+	)
+
+	It("Should add no description to a variable with no comment", func(
+		ctx SpecContext,
+	) {
+		OpenArcDocument(server, ctx, docURI, local)
+		h := HoverContents(Hover(server, ctx, docURI, 8, 0))
+		Expect(h).To(HaveSuffix("Stages: `press`, `vent`"))
+	})
 
 	DescribeTable("Should color the member as a stage",
 		func(ctx SpecContext, content string, line, char uint32) {
@@ -227,10 +306,23 @@ vent_cmd == 1 => lib.tank_a.vent
 		Entry("after a flow", uint32(10), uint32(25)),
 	)
 
-	It("Should not go to the text of a module", func(ctx SpecContext) {
-		OpenArcDocument(server, ctx, docURI, imported)
-		Expect(Definition(server, ctx, docURI, 2, 29)).To(BeNil())
-	})
+	DescribeTable("Should go to the declaration in the text of a module",
+		func(ctx SpecContext, line, char, wantLine, wantChar uint32) {
+			OpenArcDocument(server, ctx, docURI, imported)
+			locations := Definition(server, ctx, docURI, line, char)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].URI).To(Equal(uri.URI("arc://module/lib")))
+			Expect(locations[0].Range.Start).To(Equal(
+				protocol.Position{Line: wantLine, Character: wantChar},
+			))
+		},
+		Entry("of a variable that the module exports",
+			uint32(1), uint32(22), uint32(9), uint32(7)),
+		Entry("of that variable before a member",
+			uint32(2), uint32(21), uint32(9), uint32(7)),
+		Entry("of a stage through that variable",
+			uint32(2), uint32(29), uint32(5), uint32(10)),
+	)
 
 	DescribeTable("Should complete the stages of the body",
 		func(ctx SpecContext, content, typed string, labels, absent []string) {
@@ -536,10 +628,6 @@ sequence listed(vent sequence { stage s1, sequence s3 { stage close } }) {
 				Expect(h).To(ContainSubstring("Stages: " + stages))
 			}
 		},
-		Entry("a variable", uint32(11), uint32(0), "sequence ox_vent", "`s1`, `s2`"),
-		Entry("a variable that names a variable",
-			uint32(12), uint32(0), "sequence ox_vent", "`s1`, `s2`"),
-		Entry("a variable of a stage", uint32(13), uint32(0), "stage safe", ""),
 		Entry("a parameter with a name",
 			uint32(14), uint32(15), "sequence ox_vent", "`s1`, `s2`"),
 		Entry("a stage parameter with a name",
@@ -548,6 +636,26 @@ sequence listed(vent sequence { stage s1, sequence s3 { stage close } }) {
 			uint32(16), uint32(20), "sequence ox_vent", "`s1`, `s2`"),
 		Entry("a parameter with a list of members",
 			uint32(20), uint32(16), "sequence", "`s1`"),
+	)
+
+	DescribeTable("Should hover a variable with the stage or sequence that it names",
+		func(ctx SpecContext, line uint32, title, kind, signature, stages string) {
+			h := hover(ctx, line, 0)
+			Expect(h).To(ContainSubstring(
+				"#### " + title + "\n##### " + kind + " Variable",
+			))
+			Expect(h).To(ContainSubstring("```arc\n" + signature + "\n```"))
+			if stages == "" {
+				Expect(h).ToNot(ContainSubstring("Stages"))
+			} else {
+				Expect(h).To(ContainSubstring("Stages: " + stages))
+			}
+		},
+		Entry("a sequence",
+			uint32(11), "ox", "Sequence", "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a variable",
+			uint32(12), "ox2", "Sequence", "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a stage", uint32(13), "s", "Stage", "stage safe", ""),
 	)
 
 	DescribeTable("Should hover a member that the type has",

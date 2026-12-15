@@ -162,6 +162,27 @@ var _ = Describe("Modules", func() {
 		Expect(client.Diagnostics()).To(BeEmpty())
 	})
 
+	It("Should go to the text of a user module in the LSP", func(ctx SpecContext) {
+		a := createArc(ctx, arc.TypeModule, "lsp_def", textSource(source))
+		server := MustSucceed(svc.NewLSP(lspConfig))
+		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
+		server.SetClient(&MockClient{})
+		doc := uri.URI("file:///test.arc")
+		OpenArcDocument(
+			server,
+			ctx,
+			doc,
+			"import lsp_def\n\nfunc g() i64 { return lsp_def.f() }",
+		)
+		locations := Definition(server, ctx, doc, 2, 30)
+		Expect(locations).To(HaveLen(1))
+		Expect(locations[0].URI).To(Equal(
+			uri.URI("arc://module/" + a.ResourceID().String()),
+		))
+		Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+		Expect(locations[0].Range.Start.Character).To(Equal(uint32(12)))
+	})
+
 	It("Should link a module's code into its importer's program", func(
 		ctx SpecContext,
 	) {

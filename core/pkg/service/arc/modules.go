@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"go.lsp.dev/uri"
 )
 
 // moduleSource returns a loader source that reads the text of the module at an
@@ -117,6 +118,20 @@ func (s *Service) retrieveModuleText(
 		)
 	}
 	return src.Text.Materialize(), nil
+}
+
+// moduleURI returns the URI of the document of the module at an import path, for a
+// module that the subject can retrieve.
+func (s *Service) moduleURI(
+	ctx context.Context,
+	allowed func(context.Context) (func(resource.ID) bool, error),
+	path string,
+) (uri.URI, error) {
+	a, err := s.retrieveModule(ctx, s.cfg.DB, path, s.newReadAccess(allowed).readable())
+	if err != nil {
+		return "", err
+	}
+	return uri.URI("arc://module/" + a.ResourceID().String()), nil
 }
 
 // retrieveModule returns the module at an import path that every filter matches.

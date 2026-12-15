@@ -52,6 +52,7 @@ const (
 	semanticTokenTypeStringPlaceholder
 	semanticTokenTypeChannelVariable
 	semanticTokenTypeBoolean
+	semanticTokenTypeBodyVariable
 )
 
 var semanticTokenTypes = []string{
@@ -79,6 +80,7 @@ var semanticTokenTypes = []string{
 	"stringPlaceholder",
 	"channelVariable",
 	"boolean",
+	"bodyVariable",
 }
 
 func (s *Server) SemanticTokensFull(
@@ -471,6 +473,9 @@ func classifyTokenAt(
 		if err != nil {
 			return nil
 		}
+		if tokenType := classifyVarKind(member); tokenType != nil {
+			return tokenType
+		}
 		return mapSymbolKind(member.Kind)
 	}
 	// IDENTIFIER followed by DOT is a qualifier; if it names an imported
@@ -515,10 +520,15 @@ func classifyIdentifierAt(
 }
 
 func classifyVarKind(sym *symbol.Symbol) *uint32 {
-	if !sym.IsChannelReadWrite() && !sym.IsReactive() {
+	var tokenType uint32
+	switch {
+	case sym.NamesBodyCopy():
+		tokenType = semanticTokenTypeBodyVariable
+	case sym.IsChannelReadWrite(), sym.IsReactive():
+		tokenType = semanticTokenTypeChannelVariable
+	default:
 		return nil
 	}
-	tokenType := uint32(semanticTokenTypeChannelVariable)
 	return &tokenType
 }
 

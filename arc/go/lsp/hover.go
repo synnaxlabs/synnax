@@ -95,6 +95,14 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
+		if variable := copyVariable(ctx, scope, name); variable != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(variable, name.String()),
+				},
+			}, nil
+		}
 		// Only a call knows the member, so each segment hovers the parameter.
 		if param := scope.BodyInput(p.name.Head); param != nil {
 			return &protocol.Hover{
@@ -662,6 +670,10 @@ func (s *Server) getUserSymbolHover(
 // the name of sym.
 func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 	docComment := s.extractDocComment(sym)
+	if sym.NamesBodyCopy() {
+		bodyComment := s.extractDocComment(sym.CopiedBody())
+		docComment = strings.TrimSpace(docComment + "\n\n" + bodyComment)
+	}
 
 	displayName := name
 	if displayName == "" {
@@ -713,6 +725,9 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 			doc.Detail("Type", variableTypeDetail(sym), true),
 		)
 	}
+	if sym.NamesBodyCopy() {
+		return bodyVariableDoc(sym.CopiedBody(), displayName)
+	}
 	switch sym.Kind {
 	case symbol.KindFunction:
 		d = functionDoc(sym, displayName)
@@ -726,7 +741,7 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindVariable:
 		d = doc.New(doc.TitleWithKind(displayName, "Variable"))
-		d = typeDoc(d, sym, variableTypeDetail(sym))
+		d = d.With(doc.Detail("Type", variableTypeDetail(sym), true))
 	case symbol.KindStatefulVariable:
 		d = doc.New(doc.TitleWithKind(displayName, "Stateful Variable"))
 		d = d.With(doc.Paragraph("Persists across executions"))
@@ -756,42 +771,54 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	return d
 }
 
-// typeDoc adds the type typ of sym to d, with the stage or sequence that sym names.
+// typeDoc adds the type typ of sym to d, with the stage or sequence that sym takes.
 func typeDoc(d doc.Doc, sym *symbol.Symbol, typ string) doc.Doc {
 	body := sym.BodyType()
-	if sym.NamesBodyCopy() {
-		body = sym.CopiedBody()
-	}
 	if body == nil {
 		return d.With(doc.Detail("Type", typ, true))
 	}
 	if body.IsTemplate() {
 		typ += " " + body.QualifiedName()
 	}
-	d = d.With(doc.Detail("Type", typ, true))
-	if body.Kind != symbol.KindSequence {
-		return d
-	}
-	if stages := formatSequenceStagesList(body); len(stages) > 0 {
-		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
-	}
-	return d
+	return stagesDoc(d.With(doc.Detail("Type", typ, true)), body)
 }
 
 // bodyDoc returns the hover of the stage or sequence sym, titled displayName.
 func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
-	kind := "Stage"
-	if sym.Kind == symbol.KindSequence {
-		kind = "Sequence"
-	}
-	d := doc.New(doc.TitleWithKind(displayName, kind))
+	d := doc.New(doc.TitleWithKind(displayName, bodyKind(sym)))
 	if sym.IsParameterized() {
 		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
 	}
-	if sym.Kind != symbol.KindSequence {
+	return stagesDoc(d, sym)
+}
+
+// bodyVariableDoc returns the hover of a variable that names a copy of body.
+func bodyVariableDoc(body *symbol.Symbol, displayName string) doc.Doc {
+	var sig strings.Builder
+	sig.WriteString(strings.ToLower(bodyKind(body)) + " " + body.QualifiedName())
+	if body.IsParameterized() {
+		writeParams(&sig, "(", body.Type.Inputs, ")")
+	}
+	return stagesDoc(doc.New(
+		doc.TitleWithKind(displayName, bodyKind(body)+" Variable"),
+		doc.Divider(),
+		doc.Code("arc", sig.String()),
+	), body)
+}
+
+func bodyKind(body *symbol.Symbol) string {
+	if body.Kind == symbol.KindSequence {
+		return "Sequence"
+	}
+	return "Stage"
+}
+
+// stagesDoc adds the stages of body to d when body is a sequence.
+func stagesDoc(d doc.Doc, body *symbol.Symbol) doc.Doc {
+	if body.Kind != symbol.KindSequence {
 		return d
 	}
-	if stages := formatSequenceStagesList(sym); len(stages) > 0 {
+	if stages := formatSequenceStagesList(body); len(stages) > 0 {
 		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 	}
 	return d
@@ -909,15 +936,6 @@ func (s *Server) symbolToLocation(
 ) *protocol.Location {
 	if sym.AST == nil {
 		return nil
-	}
-	if sym.IsField() {
-		field := fieldDeclaration(sym)
-		if field == nil {
-			return nil
-		}
-		return &protocol.Location{
-			URI: docURI, Range: tokenRange(field.IDENTIFIER().GetSymbol()),
-		}
 	}
 	tok := nameToken(sym.AST, sym.Name)
 	if tok == nil {

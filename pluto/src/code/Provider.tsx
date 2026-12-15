@@ -9,7 +9,7 @@
 
 import type { IKeybindingService } from "@codingame/monaco-vscode-api/services";
 import type * as monacoT from "@codingame/monaco-vscode-editor-api";
-import type { status } from "@synnaxlabs/client";
+import { resource, type status } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -161,11 +161,20 @@ const doInitialize = async (
   return monaco;
 };
 
+/** Reveals keeps the range that the editor of a stored record shows once it opens. */
+export interface Reveals {
+  /** Keeps the range for the next editor of the record. */
+  defer: (id: resource.ID, range: monacoT.IRange) => void;
+  /** Removes and returns the range kept for the record. */
+  take: (id: resource.ID) => monacoT.IRange | undefined;
+}
+
 interface ContextValue {
   ensure: () => Promise<Monaco>;
   preload: () => Promise<Monaco>;
   getLanguage: (name: string) => Language | undefined;
   retry: () => void;
+  reveals: Reveals;
 }
 
 // One rejected promise, not one per call: use() re-renders on an uncached promise, so a
@@ -182,6 +191,7 @@ const ZERO_CONTEXT_VALUE: ContextValue = {
   preload: () => NOT_MOUNTED,
   getLanguage: () => undefined,
   retry: () => {},
+  reveals: { defer: () => {}, take: () => undefined },
 };
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -212,6 +222,7 @@ export const Provider = ({
   const [keybindings, setKeybindings] = useState<IKeybindingService | null>(null);
   const initRef = useRef<Promise<Monaco> | null>(null);
   const failedRef = useRef(false);
+  const revealsRef = useRef(new Map<string, monacoT.IRange>());
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -253,7 +264,17 @@ export const Provider = ({
   const languageMap = new Map(languages.map((l) => [l.name, l]));
   const getLanguage = (name: string) => languageMap.get(name);
 
-  const value: ContextValue = { ensure, preload, getLanguage, retry };
+  const reveals: Reveals = {
+    defer: (id, range) => void revealsRef.current.set(resource.idToString(id), range),
+    take: (id) => {
+      const key = resource.idToString(id);
+      const range = revealsRef.current.get(key);
+      revealsRef.current.delete(key);
+      return range;
+    },
+  };
+
+  const value: ContextValue = { ensure, preload, getLanguage, retry, reveals };
 
   usePageKeys(monaco, keybindings);
 
@@ -295,6 +316,7 @@ const LanguageServerRunner = ({
     client,
     languageID: language.name,
     open: language.languageServer!,
+    readResource: language.readResource,
     onStatus,
   });
   return null;
@@ -309,6 +331,9 @@ export const useMonaco = (): Monaco => use(useContext().ensure());
  * when its last start failed. Call it when the error boundary of a useMonaco caller
  * resets. */
 export const useRetry = (): (() => void) => useContext().retry;
+
+/** useReveals returns the ranges that the provider's editors show once they open. */
+export const useReveals = (): Reveals => useContext().reveals;
 
 // The longest usePreload waits for an idle moment. WebKit has no idle callbacks, so
 // there it always waits this long.

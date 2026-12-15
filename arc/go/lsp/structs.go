@@ -33,18 +33,13 @@ func structMember(
 	return sym
 }
 
-// fieldDeclaration returns the node that declares the field sym in its struct, or nil.
-func fieldDeclaration(sym *symbol.Symbol) parser.IStructFieldContext {
+// fieldOf returns the struct and the name of the field sym, or nil for no field.
+func fieldOf(sym *symbol.Symbol) (*symbol.Symbol, string) {
 	if !sym.IsField() {
-		return nil
+		return nil, ""
 	}
 	head, name, _ := strings.Cut(sym.Name, ".")
-	decl := sym.Parent.FindChild(head).Struct
-	// The declaration of a struct of a module is in the text of the module.
-	if decl.Root() != sym.Root() {
-		return nil
-	}
-	return structFieldNode(decl, name)
+	return sym.Parent.FindChild(head).Struct, name
 }
 
 // structFieldNode returns the node that declares the field name of the struct decl.

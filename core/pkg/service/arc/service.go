@@ -356,6 +356,9 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 			}
 			return cfg.Rename(ctx, channel.Key(sym.ID), newName)
 		},
+		ModuleURI: func(ctx context.Context, path string) (uri.URI, error) {
+			return s.moduleURI(ctx, cfg.Allowed, path)
+		},
 		OnExternalChange: observe.Merge[struct{}](
 			observe.Translator[gorp.TxReader[channel.Key, channel.Channel], struct{}]{
 				Observable: s.cfg.Channel.Observe(),

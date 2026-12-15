@@ -10,6 +10,8 @@
 package lsp_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
@@ -17,10 +19,23 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
+
+// newModuleURI returns a ModuleURI that ends the URI of a module with its import path,
+// or that fails with err.
+func newModuleURI(err error) func(context.Context, string) (uri.URI, error) {
+	return func(_ context.Context, path string) (uri.URI, error) {
+		if err != nil {
+			return "", err
+		}
+		return uri.URI("arc://module/" + path), nil
+	}
+}
 
 var _ = Describe("Definition", func() {
 	var (
@@ -336,5 +351,230 @@ func main() {
 				Expect(locations[0].Range.End.Character).To(Equal(uint32(16)))
 			},
 		)
+
+		Context("With a ModuleURI", func() {
+			const (
+				module = `export func f() i64 {
+    return 1
+}
+export stage hold {}
+export sequence fill {
+    stage open {}
+}
+`
+				content = `import lib.m
+import time
+time.interval(period=100ms) => m.hold
+time.interval(period=100ms) => m.fill
+time.interval(period=100ms) -> m.f()
+`
+			)
+			var client *MockClient
+			BeforeEach(func() {
+				server, uri, client = SetupTestServerWithClient(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewModuleRoot(map[string]string{"lib.m": module})
+					},
+					ModuleURI: newModuleURI(nil),
+				})
+			})
+
+			It("should publish no diagnostic", func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(client.Diagnostics()).To(BeEmpty())
+			})
+
+			DescribeTable("should go to the declaration in the text of the module",
+				func(
+					ctx SpecContext,
+					content string,
+					line, char, wantLine, wantChar, length uint32,
+				) {
+					OpenArcDocument(server, ctx, uri, content)
+					Expect(Definition(server, ctx, uri, line, char)).
+						To(Equal([]protocol.Location{{
+							URI: "arc://module/lib.m",
+							Range: protocol.Range{
+								Start: protocol.Position{
+									Line: wantLine, Character: wantChar,
+								},
+								End: protocol.Position{
+									Line: wantLine, Character: wantChar + length,
+								},
+							},
+						}}))
+				},
+				Entry("of a function", content,
+					uint32(4), uint32(33), uint32(0), uint32(12), uint32(1)),
+				Entry("of a stage", content,
+					uint32(2), uint32(34), uint32(3), uint32(13), uint32(4)),
+				Entry("of a sequence", content,
+					uint32(3), uint32(34), uint32(4), uint32(16), uint32(4)),
+				Entry("through an alias",
+					"import lib.m as lm\nimport time\n"+
+						"time.interval(period=100ms) -> lm.f()\n",
+					uint32(2), uint32(34), uint32(0), uint32(12), uint32(1)),
+			)
+
+			DescribeTable("should go to the start of the module from its import",
+				func(ctx SpecContext, content string, line, char uint32) {
+					OpenArcDocument(server, ctx, uri, content)
+					Expect(Definition(server, ctx, uri, line, char)).
+						To(Equal([]protocol.Location{{URI: "arc://module/lib.m"}}))
+				},
+				Entry("on the first segment", "import lib.m\n", uint32(0), uint32(8)),
+				Entry("on the last segment", "import lib.m\n", uint32(0), uint32(11)),
+				Entry("in a block",
+					"import (\n    time\n    lib.m\n)\n", uint32(2), uint32(5)),
+				Entry("on the path before an alias",
+					"import lib.m as lm\n", uint32(0), uint32(9)),
+				Entry("on the alias", "import lib.m as lm\n", uint32(0), uint32(17)),
+			)
+
+			DescribeTable("should not leave the document from an import",
+				func(ctx SpecContext, content string, char uint32) {
+					OpenArcDocument(server, ctx, uri, content)
+					for _, l := range Definition(server, ctx, uri, 0, char) {
+						Expect(l.URI).To(Equal(uri))
+					}
+				},
+				Entry("of the standard library", "import math\n", uint32(8)),
+				Entry("of a module that does not exist", "import nope\n", uint32(8)),
+				Entry("on the keyword", "import lib.m\n", uint32(2)),
+			)
+
+			It("should go to the import for the name of the module", func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, uri, content)
+				locations := Definition(server, ctx, uri, 4, 31)
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].URI).To(Equal(uri))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+			})
+
+			It("should give no location for a member of the standard library", func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, uri,
+					"import math\n\nfunc g() {x f64} f64 {\n    return math.abs(x)\n}")
+				Expect(Definition(server, ctx, uri, 3, 17)).To(BeNil())
+			})
+
+			It("should not rename a name from the module", func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Line: 4, Character: 33},
+				})).To(BeNil())
+			})
+		})
+
+		Context("With a struct of a module", func() {
+			const (
+				module = `export struct tank {
+    limit f32,
+    low f32,
+}
+export tank_a := tank{limit = 300, low = 10}
+`
+				content = `import lib.m
+func over(t m.tank) f32 {
+    return t.limit
+}
+local := m.tank{limit = 5, low = 1}
+func a() f32 {
+    return local.low
+}
+func b() f32 {
+    return m.tank_a.low
+}
+`
+			)
+			newRoot := func() *symbol.Symbol {
+				return NewModuleRoot(map[string]string{"lib.m": module})
+			}
+
+			Context("With a ModuleURI", func() {
+				var client *MockClient
+				BeforeEach(func(ctx SpecContext) {
+					server, uri, client = SetupTestServerWithClient(lsp.Config{
+						NewRoot: newRoot, ModuleURI: newModuleURI(nil),
+					})
+					OpenArcDocument(server, ctx, uri, content)
+				})
+
+				It("should publish no diagnostic", func() {
+					Expect(client.Diagnostics()).To(BeEmpty())
+				})
+
+				DescribeTable("should go to the field in the text of the module",
+					func(ctx SpecContext, line, char, wantLine, length uint32) {
+						Expect(Definition(server, ctx, uri, line, char)).
+							To(Equal([]protocol.Location{{
+								URI: "arc://module/lib.m",
+								Range: protocol.Range{
+									Start: protocol.Position{
+										Line: wantLine, Character: 4,
+									},
+									End: protocol.Position{
+										Line: wantLine, Character: 4 + length,
+									},
+								},
+							}}))
+					},
+					Entry("from a field name in a struct value",
+						uint32(4), uint32(17), uint32(1), uint32(5)),
+					Entry("from a field of a struct parameter",
+						uint32(2), uint32(14), uint32(1), uint32(5)),
+					Entry("from a field of a struct variable",
+						uint32(6), uint32(18), uint32(2), uint32(3)),
+					Entry("from a field of a variable that the module exports",
+						uint32(9), uint32(21), uint32(2), uint32(3)),
+				)
+			})
+
+			DescribeTable("should give no location for a field with no ModuleURI",
+				func(ctx SpecContext, line, char uint32) {
+					server, uri = SetupTestServer(lsp.Config{NewRoot: newRoot})
+					OpenArcDocument(server, ctx, uri, content)
+					Expect(Definition(server, ctx, uri, line, char)).To(BeEmpty())
+				},
+				Entry("from a field name in a struct value", uint32(4), uint32(17)),
+				Entry("from a field of a struct variable", uint32(6), uint32(18)),
+			)
+
+			It("should return the error of the ModuleURI for a field", func(
+				ctx SpecContext,
+			) {
+				errNoModule := errors.New("no module")
+				server, uri = SetupTestServer(lsp.Config{
+					NewRoot: newRoot, ModuleURI: newModuleURI(errNoModule),
+				})
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(server.Definition(ctx, &protocol.DefinitionParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Line: 6, Character: 18},
+				})).Error().To(MatchError(errNoModule))
+			})
+		})
+
+		It("should return the error of the ModuleURI", func(ctx SpecContext) {
+			errNoModule := errors.New("no module")
+			server, uri = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(map[string]string{
+						"lib.m": "export func f() i64 {\n    return 1\n}",
+					})
+				},
+				ModuleURI: newModuleURI(errNoModule),
+			})
+			OpenArcDocument(server, ctx, uri,
+				"import lib.m\ninterval(period=100ms) -> m.f()")
+			Expect(server.Definition(ctx, &protocol.DefinitionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+				Position:     protocol.Position{Line: 1, Character: 28},
+			})).Error().To(MatchError(errNoModule))
+		})
 	})
 })
