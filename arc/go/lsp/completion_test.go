@@ -264,8 +264,36 @@ var _ = Describe("Completion", func() {
 				Expect(found).To(BeTrue())
 				Expect(ItemInsertText(item)).ToNot(ContainSubstring("stage"),
 					"the sequence snippet should not pre-populate a nested stage block")
-				Expect(ItemInsertText(item)).To(Equal("sequence ${1:name} {\n\t$0\n}"))
+				Expect(
+					ItemInsertText(item),
+				).To(Equal("sequence ${1:name}() {\n\t$0\n}"))
 			},
+		)
+
+		DescribeTable(
+			"Should insert the declaration form of its place",
+			func(ctx SpecContext, content string, line, char uint32, label, insert string) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				item, found := FindCompletion(completions.Items, label)
+				Expect(found).To(BeTrue())
+				Expect(ItemInsertText(item)).To(Equal(insert))
+			},
+			Entry("a sequence at the top level",
+				"seq", uint32(0), uint32(3),
+				"sequence", "sequence ${1:name}() {\n\t$0\n}"),
+			Entry("a stage at the top level",
+				"sta", uint32(0), uint32(3),
+				"stage", "stage ${1:name}() {\n\t$0\n}"),
+			Entry("a sequence in a sequence",
+				"sequence main() {\n    seq\n}", uint32(1), uint32(7),
+				"sequence", "sequence ${1:name} {\n\t$0\n}"),
+			Entry("a stage in a sequence",
+				"sequence main() {\n    sta\n}", uint32(1), uint32(7),
+				"stage", "stage ${1:name} {\n\t$0\n}"),
+			Entry("a stage in a stage",
+				"stage main() {\n    sta\n}", uint32(1), uint32(7),
+				"stage", "stage ${1:name} {\n\t$0\n}"),
 		)
 
 		It("should show func keyword at top level", func(ctx SpecContext) {
