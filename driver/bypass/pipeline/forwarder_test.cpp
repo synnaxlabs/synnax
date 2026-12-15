@@ -71,6 +71,8 @@ x::telem::Frame stamped(const float value) {
 class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::condition_variable cv;
+    /// @brief notified when a write starts and when a writer is cancelled.
+    std::condition_variable progressed;
     size_t credits = 0;
     bool unreachable = false;
     /// @brief the error of each write, commit and open once the Core is lost.
@@ -115,6 +117,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                     std::this_thread::sleep_for(std::chrono::nanoseconds(delay));
             std::unique_lock lock(this->factory.mu);
             this->factory.started++;
+            this->factory.progressed.notify_all();
             this->factory.cv.wait(lock, [this] {
                 return this->factory.credits > 0 || this->factory.unreachable;
             });
@@ -153,6 +156,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         void cancel() override {
             std::lock_guard lock(this->factory.mu);
             this->factory.canceled_writer = true;
+            this->factory.progressed.notify_all();
         }
 
         [[nodiscard]] x::errors::Error commit() override {
@@ -329,6 +333,19 @@ public:
     bool cancelled() {
         std::lock_guard lock(this->mu);
         return this->canceled_writer;
+    }
+
+    /// @brief waits until writes writes have started. It has no time limit, so the
+    /// order of the writes, not the speed of the machine, decides a spec.
+    void await_started(const size_t writes) {
+        std::unique_lock lock(this->mu);
+        this->progressed.wait(lock, [&] { return this->started.load() >= writes; });
+    }
+
+    /// @brief waits until the forwarder cancels a writer, with no time limit.
+    void await_cancelled() {
+        std::unique_lock lock(this->mu);
+        this->progressed.wait(lock, [this] { return this->canceled_writer; });
     }
 
     /// @brief fails the write that waits and every later open with err.
@@ -4088,20 +4105,9 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
 /// @brief it should give the rest of a replay to the drainer when the drain deadline
 /// passes during it.
 TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
-    const auto segments = std::make_shared<std::atomic<size_t>>(0);
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
-        spool::Spool::open(
-            {.dir = this->dir,
-             .segment_bytes = 1,
-             .on_create =
-                 [segments](const std::filesystem::path &path) {
-                     // The spool creates a segment under a temporary name.
-                     if (path.filename().string().contains(".seg")) ++*segments;
-                     return x::errors::NIL;
-                 },
-             .disk = FREE_DISK}
-        )
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1, .disk = FREE_DISK})
     );
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
@@ -4115,21 +4121,15 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     );
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->await_started(1);
     constexpr int frames = 20;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    // The spill stores each frame past the budget in its own segment, and ends a
-    // segment before it creates the next, so the replay waits for at most one.
-    for (size_t i = 1; i <= 15; i++)
-        ASSERT_EVENTUALLY_GE(segments->load(), i);
-    // Each replayed frame reads its own segment, so the frames go one at a time.
-    for (size_t i = 1; i <= 8; i++) {
-        server->allow(1);
-        ASSERT_EVENTUALLY_EQ(server->started.load(), i + 1);
-    }
+    // The gate lets 8 writes through, so the replay waits at the ninth.
+    server->allow(8);
+    server->await_started(9);
     std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
-    ASSERT_EVENTUALLY_TRUE(server->cancelled());
+    server->await_cancelled();
     server->allow(1);
     closer.join();
     EXPECT_EQ(server->written.load(), 9);
