@@ -61,14 +61,13 @@ type node struct {
 // reports through SetRuntimeStatus instead of writing the record itself.
 type Graph struct {
 	alamos.Instrumentation
-	db           *gorp.DB
-	svc          *channel.Service
-	groups       *group.Service
-	calculations *calculation.Service
-	status       *status.Service
-	obs          observe.Observer[Changes]
-	disconnect   observe.Disconnect
-	// disconnectCalculations stops the observation of the calculation table.
+	db                     *gorp.DB
+	svc                    *channel.Service
+	groups                 *group.Service
+	calculations           *calculation.Service
+	status                 *status.Service
+	obs                    observe.Observer[Changes]
+	disconnect             observe.Disconnect
 	disconnectCalculations observe.Disconnect
 	// outputs maps the key of each calculation to the key of its output, so a delete of
 	// a calculation, which carries no value, reaches its output. It also holds the
