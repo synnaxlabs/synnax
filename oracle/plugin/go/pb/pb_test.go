@@ -1678,6 +1678,72 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			It(
+				"Should call a hand-written translator without an error in a union, "+
+					"a typedef, and a nested array",
+				func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+						@pb hand
+					}
+				`)
+					loader.Add("schemas/synnax/paint", `
+					import "schemas/x/color"
+
+					@go output "core/pkg/service/paint"
+					@pb
+
+					Base struct {
+						key string
+					}
+
+					Body struct {
+						width float64
+					}
+
+					Fill union on variant extends Base {
+						solid color.Color
+						plain Body
+					}
+
+					Tinted union on variant extends color.Color {
+						plain Body
+					}
+
+					Accent color.Color
+
+					Row = color.Color[]
+
+					Grid struct {
+						rows Row[]
+					}
+				`)
+					resp := MustGenerateMulti(loader, pbPlugin)
+
+					ExpectContent(resp, "core/pkg/service/paint/pb/translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"\t\tvar err error\n\t\tinner := colorpb.ColorToPB(v.Color)\n"+
+								"\t\tpb.Base, err = BaseToPB(v.Base)",
+							"\t\tvar err error\n\t\tinner := colorpb.ColorFromPB(v.Solid)\n",
+							"\t\tpb.Color = colorpb.ColorToPB(v.Color)\n",
+							"m.Color = colorpb.ColorFromPB(pb.Color)",
+							"return colorpb.ColorToPB(color.Color(r)), nil",
+							"return paint.Accent(colorpb.ColorFromPB(pb)), nil",
+							"*RowWrapper { return &RowWrapper{Values: lo.Map(inner, ",
+						).
+						ToNotContain(
+							"err := colorpb.Color",
+							"err = colorpb.Color",
+							"ColorsToPB",
+						)
+				},
+			)
+
+			It(
 				"Should name an ancestor's slice translators by the ancestor's output",
 				func() {
 					loader.Add("schemas/base", `

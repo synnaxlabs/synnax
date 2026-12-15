@@ -523,6 +523,14 @@ type unionTranslatorData struct {
 	Variants []unionVariantTranslatorData
 }
 
+// BasesHaveError reports whether the translators of a base return an error.
+func (u unionTranslatorData) BasesHaveError() bool {
+	return lo.SomeBy(
+		u.Bases,
+		func(b unionBaseTranslatorData) bool { return b.HasError },
+	)
+}
+
 // unionBaseTranslatorData holds data for one extends base of a union translator.
 type unionBaseTranslatorData struct {
 	// GoEmbed is the embedded base field on the Go variant struct (e.g. "TabBase").
@@ -533,6 +541,8 @@ type unionBaseTranslatorData struct {
 	// ToPB and FromPB are the base struct's translator functions.
 	ToPB   string
 	FromPB string
+	// HasError is true when ToPB and FromPB return an error.
+	HasError bool
 }
 
 type unionVariantTranslatorData struct {
@@ -552,6 +562,8 @@ type unionVariantTranslatorData struct {
 	// PayloadToPB and PayloadFromPB are the payload struct's translator functions.
 	PayloadToPB   string
 	PayloadFromPB string
+	// PayloadHasError is true when PayloadToPB and PayloadFromPB return an error.
+	PayloadHasError bool
 }
 
 // processUnionForTranslation builds the translator view for a discriminated union: a
@@ -592,6 +604,7 @@ func (p *Plugin) processUnionForTranslation(
 			PBGoName: lo.PascalCase(casing.FieldSnake(base.Name)),
 			ToPB:     prefix + baseName + "ToPB",
 			FromPB:   prefix + baseName + "FromPB",
+			HasError: !isHand(target, data.table),
 		})
 	}
 	for _, v := range form.Variants {
@@ -637,6 +650,7 @@ func (p *Plugin) unionVariant(
 		memberName := casing.VariantTypeName(goName, v.Name)
 		vt.PayloadToPB = memberName + "ToPB"
 		vt.PayloadFromPB = memberName + "FromPB"
+		vt.PayloadHasError = true
 		return vt
 	}
 	payload, _ := v.Type.Resolve(data.table)
@@ -644,6 +658,7 @@ func (p *Plugin) unionVariant(
 	vt.PayloadGoField = naming.GetGoName(payload)
 	vt.PayloadToPB = prefix + payloadName + "ToPB"
 	vt.PayloadFromPB = prefix + payloadName + "FromPB"
+	vt.PayloadHasError = !isHand(target, data.table)
 	return vt
 }
 
@@ -1405,6 +1420,7 @@ func (p *Plugin) processDelegationTranslator(
 			underlyingPBName,
 		),
 		UnderlyingTranslatorPrefix: underlyingPBAlias + ".",
+		HasError:                   !isHand(actualStruct, data.table),
 	}
 }
 
@@ -2343,6 +2359,16 @@ func (p *Plugin) generateNestedArrayConversion(
 ) (forward, backward string, hasError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
+	if f, b, ok := p.handNestedArrayConversion(
+		typeRef,
+		data,
+		goField,
+		pbField,
+		wrapperName,
+	); ok {
+		return f, b, false
+	}
+
 	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
 	// which keep each element's error (e.g., Strata []Members). A [][]primitive has no
 	// such helper and falls back to lo.Map.
@@ -2369,6 +2395,38 @@ func (p *Plugin) generateNestedArrayConversion(
 		wrapperName,
 	)
 	return forward, backward, false
+}
+
+// handNestedArrayConversion returns the conversion of a nested array whose inner
+// elements convert through hand-written pb translators, which return no error. It
+// returns false for any other element.
+func (p *Plugin) handNestedArrayConversion(
+	typeRef resolution.TypeRef,
+	data *templateData,
+	goField, pbField, wrapperName string,
+) (forward, backward string, ok bool) {
+	inner, ok := arrays.ElementType(typeRef, data.table)
+	if !ok {
+		return "", "", false
+	}
+	innerElem, ok := arrays.ElementType(inner, data.table)
+	if !ok {
+		return "", "", false
+	}
+	elem, elemRef, ok := resolution.Dealias(innerElem, data.table)
+	if !ok || !isHand(elem, data.table) {
+		return "", "", false
+	}
+	toPB, fromPB := p.handArrayConversion(elem, elemRef, data, "inner", "w.Values")
+	goType := p.resolveGoTypeLiteral(inner, data)
+	return fmt.Sprintf(
+			"lo.Map(%s, func(inner %s, _ int) *%s { return &%s{Values: %s} })",
+			goField, goType, wrapperName, wrapperName, toPB,
+		),
+		fmt.Sprintf(
+			"lo.Map(%s, func(w *%s, _ int) %s { return %s })",
+			pbField, wrapperName, goType, fromPB,
+		), true
 }
 
 // generateStructNestedArrayConversion emits the nested-array translation for the common
@@ -2884,6 +2942,8 @@ type delegationTranslatorData struct {
 	UnderlyingPBType           string
 	UnderlyingTranslatorPrefix string
 	TypeParams                 []typeParamData
+	// HasError is true when the underlying translators return an error.
+	HasError bool
 }
 
 // mayHaveDefaults reports whether the Go type of t can have schema defaults: a field
