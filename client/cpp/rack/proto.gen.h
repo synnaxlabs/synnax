@@ -61,10 +61,10 @@ key_set_to_proto(const ::x::filter::Set<Key> &self);
 inline std::pair<::x::filter::Set<Key>, x::errors::Error>
 key_set_from_proto(const ::service::rack::pb::KeySet &pb);
 
-inline std::pair<::service::rack::pb::StringContains, x::errors::Error>
-string_contains_to_proto(const ::x::filter::Contains<std::string> &self);
+inline std::pair<::service::rack::pb::IntegrationContains, x::errors::Error>
+integration_contains_to_proto(const ::x::filter::Contains<std::string> &self);
 inline std::pair<::x::filter::Contains<std::string>, x::errors::Error>
-string_contains_from_proto(const ::service::rack::pb::StringContains &pb);
+integration_contains_from_proto(const ::service::rack::pb::IntegrationContains &pb);
 
 inline std::pair<::service::rack::pb::KeySet, x::errors::Error>
 key_set_to_proto(const ::x::filter::Set<Key> &self) {
@@ -90,24 +90,26 @@ key_set_from_proto(const ::service::rack::pb::KeySet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::rack::pb::StringContains, x::errors::Error>
-string_contains_to_proto(const ::x::filter::Contains<std::string> &self) {
-    ::service::rack::pb::StringContains pb;
+inline std::pair<::service::rack::pb::IntegrationContains, x::errors::Error>
+integration_contains_to_proto(const ::x::filter::Contains<std::string> &self) {
+    ::service::rack::pb::IntegrationContains pb;
     if (self.any.has_value()) {
         auto *wrapper = pb.mutable_any();
-        for (const auto &item: *self.any)
+        for (const auto &item: *self.any) {
             wrapper->add_values(item);
+        }
     }
     return {pb, x::errors::NIL};
 }
 
 inline std::pair<::x::filter::Contains<std::string>, x::errors::Error>
-string_contains_from_proto(const ::service::rack::pb::StringContains &pb) {
+integration_contains_from_proto(const ::service::rack::pb::IntegrationContains &pb) {
     ::x::filter::Contains<std::string> cpp;
     if (pb.has_any()) {
         cpp.any.emplace();
-        for (const auto &item: pb.any().values())
-            cpp.any->push_back(item);
+        for (const auto &item: pb.any().values()) {
+            if (is_integration(item)) cpp.any->push_back(item);
+        }
     }
     return {cpp, x::errors::NIL};
 }
@@ -136,8 +138,9 @@ inline std::pair<::service::rack::pb::Rack, x::errors::Error> Rack::to_proto() c
         if (err) return {{}, err};
         *pb.mutable_status() = v;
     }
-    for (const auto &item: this->integrations)
+    for (const auto &item: this->integrations) {
         pb.add_integrations(item);
+    }
     if (this->version.has_value()) pb.set_version(*this->version);
     return {pb, x::errors::NIL};
 }
@@ -153,8 +156,9 @@ Rack::from_proto(const ::service::rack::pb::Rack &pb) {
         if (err) return {{}, err};
         cpp.status = v;
     }
-    for (const auto &item: pb.integrations())
-        cpp.integrations.push_back(item);
+    for (const auto &item: pb.integrations()) {
+        if (is_integration(item)) cpp.integrations.push_back(item);
+    }
     if (pb.has_version()) cpp.version = pb.version();
     return {cpp, x::errors::NIL};
 }
@@ -198,7 +202,7 @@ inline std::pair<::service::rack::pb::Where, x::errors::Error> Where::to_proto()
         *pb.mutable_embedded() = v;
     }
     if (this->integrations.has_value()) {
-        auto [v, err] = string_contains_to_proto(*this->integrations);
+        auto [v, err] = integration_contains_to_proto(*this->integrations);
         if (err) return {{}, err};
         *pb.mutable_integrations() = v;
     }
@@ -239,7 +243,7 @@ Where::from_proto(const ::service::rack::pb::Where &pb) {
         cpp.embedded = v;
     }
     if (pb.has_integrations()) {
-        auto [v, err] = string_contains_from_proto(pb.integrations());
+        auto [v, err] = integration_contains_from_proto(pb.integrations());
         if (err) return {{}, err};
         cpp.integrations = v;
     }
