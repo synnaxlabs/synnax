@@ -102,7 +102,7 @@ func (g *groupSizer) decimate(
 // reduces the same as one read. The reducer sends the waiting series before any
 // response that is not data.
 type reducer struct {
-	confluence.UnarySink[Response]
+	confluence.AbstractUnarySink[Response]
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
 	// groupSizes maps each output channel to its group size. The request path replaces
