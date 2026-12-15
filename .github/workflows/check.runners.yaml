@@ -352,13 +352,27 @@ jobs:
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 
-      # After an outage, few usable logins is a recovery, so it does not post. This step
-      # is last, so its own failure does not post that the check could not run, and the
-      # next check posts the warning again.
+      # The count can cross the threshold many times a day as limits reset, so the warning
+      # posts only after a day with no low check and no outage. When the lookup fails,
+      # warned stays empty, so the warning still posts.
+      - name: Find a warning of the last day
+        id: warned
+        if: github.event_name == 'schedule' && steps.usage.outputs.low == 'true'
+        continue-on-error: true
+        shell: bash
+        working-directory: scripts/runners
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          warned=$(uv run --locked --no-dev login_check.py --warned)
+          echo "warned=$warned" >> "$GITHUB_OUTPUT"
+
+      # This step is last, so its own failure does not post that the check could not run,
+      # and the next check posts the warning again.
       - name: Post the warning to Slack
         if: >-
           github.event_name == 'schedule' && steps.usage.outputs.low == 'true' &&
-          steps.last.outputs.kind != 'low' && steps.last.outputs.kind != 'outage'
+          steps.warned.outputs.warned != 'true'
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           RUN_URL:

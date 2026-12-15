@@ -9,7 +9,20 @@
 
 from typing import Any
 
-from login_check import FEW, JOB, LOW, LOW_STEP, OUTAGE, STEP, check, last_kind, starts
+import pytest
+
+from login_check import (
+    FEW,
+    JOB,
+    LOW,
+    LOW_STEP,
+    OUTAGE,
+    STEP,
+    check,
+    last_kind,
+    starts,
+    warned,
+)
 from logins import MAX_HOLDERS, Login
 
 # 2027-01-15 08:00 UTC.
@@ -153,12 +166,13 @@ class TestCheck:
         assert code == 0
 
 
-def api(*runs: list[dict]) -> dict[str, dict]:
-    """The API bodies of scheduled runs, newest first, each with the given jobs."""
+def api(*runs: list[dict], count: int = 5) -> dict[str, dict]:
+    """The API bodies of the last count scheduled runs, newest first, each with the
+    given jobs."""
     ids = list(range(len(runs), 0, -1))
     bodies = {
         "/repos/synnaxlabs/synnax/actions/workflows/check.runners.yaml/runs"
-        "?event=schedule&status=completed&per_page=5": {
+        f"?event=schedule&status=completed&per_page={count}": {
             "workflow_runs": [{"id": i} for i in ids]
         }
     }
@@ -209,14 +223,11 @@ class TestLastKind:
     def test_should_post_an_outage_after_a_passed_check(self) -> None:
         assert posts("outage", PASSED_RUN, OUTAGE_RUN)
 
-    def test_should_be_low_after_a_check_with_few_usable_logins(self) -> None:
-        assert last_kind(api(LOW_RUN, PASSED_RUN).__getitem__) == "low"
-
     def test_should_post_an_outage_after_a_low_check(self) -> None:
         assert posts("outage", LOW_RUN)
 
-    def test_should_post_a_warning_again_when_its_post_failed(self) -> None:
-        assert posts("low", UNPOSTED_RUN, LOW_RUN)
+    def test_should_post_an_error_after_a_warning_that_did_not_post(self) -> None:
+        assert posts("error", UNPOSTED_RUN, ERROR_RUN)
 
     def test_should_look_past_a_run_that_skipped_the_check(self) -> None:
         daily = [
@@ -230,3 +241,24 @@ class TestLastKind:
 
     def test_should_be_none_with_no_finished_check(self) -> None:
         assert last_kind(api().__getitem__) == "none"
+
+
+class TestWarned:
+    """Tests for whether a check of the last day already warned."""
+
+    @pytest.mark.parametrize(
+        ("runs", "expected"),
+        [
+            ([], False),
+            ([PASSED_RUN, ERROR_RUN], False),
+            ([LOW_RUN], True),
+            ([PASSED_RUN, ERROR_RUN, PASSED_RUN, LOW_RUN], True),
+            ([OUTAGE_RUN, PASSED_RUN], True),
+            ([UNPOSTED_RUN, PASSED_RUN], False),
+            ([UNPOSTED_RUN, PASSED_RUN, LOW_RUN], True),
+        ],
+    )
+    def test_should_find_a_low_check_that_posted_or_an_outage(
+        self, runs: list[list[dict]], expected: bool
+    ) -> None:
+        assert warned(api(*runs, count=25).__getitem__) == expected

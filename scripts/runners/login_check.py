@@ -15,17 +15,20 @@ login check reports that case.
 
     uv run login_check.py
     uv run login_check.py --last-kind
+    uv run login_check.py --warned
 
 Run by the Check - Runners workflow. Reads the tags of the logins and of the seat
 instances, never a login token. Prints one line for each shared agent that has a seat,
 with no login name. With --last-kind, it prints the kind of the last finished usage
-check of a scheduled run, so the workflow posts each kind of failure only once.
+check of a scheduled run, so the workflow posts each kind of failure only once. With
+--warned, it prints whether a check of the last day already warned, so a login that
+resets and reaches its limit again does not repeat the warning.
 """
 
 import argparse
 import os
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -100,24 +103,41 @@ def check(
     return code, lines
 
 
-def last_kind(get: Callable[[str], dict]) -> str:
-    """The kind of the last finished usage check of a scheduled run: passed, low,
-    outage, error, or none when no check finished. get returns the JSON body of a GitHub
-    API path. The daily run skips the check, so it looks past runs with no finished
-    check."""
-    runs = get(
+def finished(
+    get: Callable[[str], dict], *, runs: int
+) -> Iterator[tuple[bool, dict[str, str]]]:
+    """Whether each finished usage check in the last scheduled runs passed, and the
+    conclusion of each of its steps by name, newest first. get returns the JSON body of
+    a GitHub API path. The daily run skips the check, so it yields nothing."""
+    found = get(
         f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
-        "?event=schedule&status=completed&per_page=5"
+        f"?event=schedule&status=completed&per_page={runs}"
     )
-    for run in runs["workflow_runs"]:
+    for run in found["workflow_runs"]:
         for job in get(f"/repos/{REPO}/actions/runs/{run['id']}/jobs")["jobs"]:
-            if job["name"] != JOB or job["conclusion"] not in ("success", "failure"):
-                continue
-            steps = {s["name"]: s["conclusion"] for s in job.get("steps", [])}
-            if job["conclusion"] == "success":
-                return "low" if steps.get(LOW_STEP) == "success" else "passed"
-            return "outage" if steps.get(STEP) == "failure" else "error"
+            if job["name"] == JOB and job["conclusion"] in ("success", "failure"):
+                steps = {s["name"]: s["conclusion"] for s in job.get("steps", [])}
+                yield job["conclusion"] == "success", steps
+
+
+def last_kind(get: Callable[[str], dict]) -> str:
+    """The kind of the last finished usage check: passed, outage, error, or none when no
+    check finished. A check that only failed to post its warning passed."""
+    for passed, steps in finished(get, runs=5):
+        if passed or steps.get(LOW_STEP) == "success":
+            return "passed"
+        return "outage" if steps.get(STEP) == "failure" else "error"
     return "none"
+
+
+def warned(get: Callable[[str], dict]) -> bool:
+    """Whether a check of the last day found few usable logins or an outage, so a person
+    knows. A check that failed to post its warning does not count."""
+    # A day has 24 hourly runs and the daily run.
+    return any(
+        (passed and steps.get(LOW_STEP) == "success") or steps.get(STEP) == "failure"
+        for passed, steps in finished(get, runs=25)
+    )
 
 
 def get(path: str) -> dict:
@@ -131,8 +151,13 @@ def get(path: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--last-kind", action="store_true")
-    if parser.parse_args().last_kind:
+    parser.add_argument("--warned", action="store_true")
+    args = parser.parse_args()
+    if args.last_kind:
         print(last_kind(get), flush=True)
+        return 0
+    if args.warned:
+        print(str(warned(get)).lower(), flush=True)
         return 0
     aws = AWS()
     # The role names the holders of a login, which this check never writes.
