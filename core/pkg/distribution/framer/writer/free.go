@@ -163,6 +163,9 @@ func (w *freeWriter) exec(
 		}
 		w.controls.notify(transfers)
 	case CommandOpen, CommandEndDomain:
+		fallthrough
+	default:
+		return 0, true, nil
 	}
 	return 0, true, nil
 }

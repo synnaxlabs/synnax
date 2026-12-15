@@ -56,7 +56,9 @@ func (u Update[K, E]) Exec(ctx context.Context, tx Tx) error {
 
 func (u Update[K, E]) exec(ctx context.Context, tx Tx) (err error) {
 	var entries []E
-	if err = u.retrieve.Entries(&entries).Exec(ctx, tx); err != nil {
+	r := u.retrieve.Entries(&entries)
+	r.owned = true
+	if err = r.Exec(ctx, tx); err != nil {
 		return err
 	}
 	if len(u.changes) == 0 {
