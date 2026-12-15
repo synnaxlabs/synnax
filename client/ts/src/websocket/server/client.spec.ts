@@ -222,6 +222,21 @@ describe("WebSocket server", async () => {
       await setPort(null);
     });
 
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.websocket.servers.watch(s.key);
+        const sent = client.websocket.servers.dispatch(
+          s.key,
+          websocket.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
     it("should apply the actions to the cached server before the Core replies", async () => {
       const s = await create();
       await client.websocket.servers.retrieve({ key: s.key });

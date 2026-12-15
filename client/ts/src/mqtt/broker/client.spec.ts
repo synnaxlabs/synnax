@@ -168,6 +168,21 @@ describe("MQTT broker", async () => {
       await setPort(null);
     });
 
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const b = await create();
+        const live = client.mqtt.brokers.watch(b.key);
+        const sent = client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(b.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(b.address);
+      },
+    );
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const b = await create();
       await client.mqtt.brokers.dispatch(

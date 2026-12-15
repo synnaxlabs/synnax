@@ -250,6 +250,21 @@ describe("Sift environment", async () => {
       await setPort(null);
     });
 
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const e = await create();
+        const live = client.sift.environments.watch(e.key);
+        const sent = client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+      },
+    );
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(

@@ -190,6 +190,21 @@ describe("HTTP server", async () => {
       await setPort(null);
     });
 
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.http.servers.watch(s.key);
+        const sent = client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const s = await create();
       await client.http.servers.dispatch(

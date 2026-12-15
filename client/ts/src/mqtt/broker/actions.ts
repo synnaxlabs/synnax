@@ -32,7 +32,7 @@ import { tls } from "@/tls";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  address: z.object({ host: z.string(), port: zod.nullToUndefined(z.number()) }),
+  address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: tls.transportZ,
   auth: authZ,
   clientId: z.string().optional(),
