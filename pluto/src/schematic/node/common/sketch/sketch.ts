@@ -13,9 +13,26 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 
-type Point = [x: number, y: number];
+/** Point is a point in a sketch, in pixels. */
+export type Point = [x: number, y: number];
+
+/** WALL is the width of a pipe's wall, and of the walls of a body. */
+const WALL = 1.5;
+/** PIPE is the outer width of the pipe that an opening holds when it names none. */
+const PIPE = 10;
+/** FILLET is the radius where a body's wall turns into the wall of its pipe, as at a
+ * tee or a pump's casing. */
+export const FILLET = 3;
+/** VESSEL_FILLET is the radius where a vessel's wall turns into the wall of a pipe that
+ * enters it, as a tank's does. */
+export const VESSEL_FILLET = 5;
 
 const n = (v: number): number => Math.round(v * 100) / 100;
+const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+
+/** polyline is a path through pts. */
+const polyline = (pts: Point[]): string =>
+  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
 /** rounded is a rectangle centered on (cx, cy), with corners of radius r. */
 export const rounded = (
@@ -61,6 +78,262 @@ export const fill = (d: string, c: string, className?: string, extra = ""): stri
 
 /** group wraps body in a group with attrs, each with a leading space. */
 export const group = (attrs: string, body: string): string => `<g${attrs}>${body}</g>`;
+
+/**
+ * curve draws a polyline through pts that bends at each inner point on a curve of
+ * radius r.
+ */
+export const curve = (pts: Point[], r: number): string => {
+  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [[px, py], [cx, cy], [nx, ny]] = [pts[i - 1], pts[i], pts[i + 1]];
+    const [l1, l2] = [Math.hypot(cx - px, cy - py), Math.hypot(nx - cx, ny - cy)];
+    const [a, b] = [Math.min(r, l1 / 2), Math.min(r, l2 / 2)];
+    const [ux, uy] = [(cx - px) / l1, (cy - py) / l1];
+    const [vx, vy] = [(nx - cx) / l2, (ny - cy) / l2];
+    d +=
+      `L${n(cx - ux * a)} ${n(cy - uy * a)}` +
+      `Q${n(cx)} ${n(cy)} ${n(cx + vx * b)} ${n(cy + vy * b)}`;
+  }
+  const [lx, ly] = pts[pts.length - 1];
+  return `${d}L${n(lx)} ${n(ly)}`;
+};
+
+// ---- Outlines
+
+/** arc returns count points on an ellipse around c, from angle a0 to a1. */
+const arc = (
+  c: Point,
+  rx: number,
+  ry: number,
+  a0: number,
+  a1: number,
+  count: number = 24,
+): Point[] =>
+  Array.from({ length: count }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / (count - 1);
+    return [c[0] + rx * Math.cos(a), c[1] + ry * Math.sin(a)];
+  });
+
+/**
+ * capsulePoints is the outline of a capsule, clockwise, whose short sides end in
+ * elliptical domes dome deep. The domes are round when dome is half the short side,
+ * which it is by default.
+ */
+export const capsulePoints = (
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  dome: number = Math.min(w, h) / 2,
+): Point[] => {
+  const q = Math.PI / 2;
+  if (w >= h)
+    return [
+      ...arc([cx + w / 2 - dome, cy], dome, h / 2, -q, q),
+      ...arc([cx - w / 2 + dome, cy], dome, h / 2, q, 3 * q),
+    ];
+  return [
+    ...arc([cx, cy - h / 2 + dome], w / 2, dome, 2 * q, 4 * q),
+    ...arc([cx, cy + h / 2 - dome], w / 2, dome, 0, 2 * q),
+  ];
+};
+
+/** boxPoints is the outline of a rectangle, clockwise, with corners of radius r. */
+export const boxPoints = (
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  r: number,
+): Point[] => {
+  const [x0, x1, y0, y1] = [
+    cx - w / 2 + r,
+    cx + w / 2 - r,
+    cy - h / 2 + r,
+    cy + h / 2 - r,
+  ];
+  const q = Math.PI / 2;
+  return [
+    ...arc([x1, y0], r, r, -q, 0, 8),
+    ...arc([x1, y1], r, r, 0, q, 8),
+    ...arc([x0, y1], r, r, q, 2 * q, 8),
+    ...arc([x0, y0], r, r, 2 * q, 3 * q, 8),
+  ];
+};
+
+// ---- Openings
+
+/** OUT is the way out of a body through each of its sides. */
+export const OUT: Record<location.Outer, Point> = {
+  left: [-1, 0],
+  right: [1, 0],
+  top: [0, -1],
+  bottom: [0, 1],
+};
+
+/** Opening is a pipe that leaves the outline of a body square to one side. */
+export interface Opening {
+  side: location.Outer;
+  /** at is where the pipe's axis crosses the side, along it. */
+  at: number;
+  /** size is the outer width of the pipe. */
+  size?: number;
+  /** fillet is the radius where the outline turns into the pipe's walls: FILLET when
+   * absent, or VESSEL_FILLET where the outline is a vessel's wall. */
+  fillet?: number;
+  /** reach is how far past the outline the pipe's walls run to its port, where its
+   * line meets them: past the fillets when absent. */
+  reach?: number;
+}
+
+/** Opened is an outline with pipes that leave it: its walls, the outline that its
+ * medium fills, the port of each pipe, and that outline as points. */
+export interface Opened {
+  walls: string;
+  outline: string;
+  ports: Point[];
+  /** points follow the outline, with each fillet in a few straight steps. */
+  points: Point[];
+}
+
+/** Crossing is where a pipe's wall crosses an outline: its distance along the outline,
+ * and its point. */
+interface Crossing {
+  s: number;
+  at: Point;
+}
+
+/** STEPS are the points along a fillet, past its start, that Opened.points holds. */
+const STEPS = [0.25, 0.5, 0.75, 1];
+
+/** quad returns the points of the curve from p through control c to q, past p. */
+const quad = (p: Point, c: Point, q: Point): Point[] =>
+  STEPS.map((t) => [
+    (1 - t) ** 2 * p[0] + 2 * (1 - t) * t * c[0] + t * t * q[0],
+    (1 - t) ** 2 * p[1] + 2 * (1 - t) * t * c[1] + t * t * q[1],
+  ]);
+
+/**
+ * open cuts each opening into the closed outline pts, which runs clockwise. Each pipe
+ * wall turns into the outline through a fillet of the opening's radius. The outline
+ * that the medium fills closes across each pipe at its port.
+ */
+export const open = (pts: Point[], openings: Opening[]): Opened => {
+  const count = pts.length;
+  const seg = (i: number): number => {
+    const [p, q] = [pts[i], pts[(i + 1) % count]];
+    return Math.hypot(q[0] - p[0], q[1] - p[1]);
+  };
+  const cum: number[] = [0];
+  for (let i = 0; i < count; i++) cum.push(cum[i] + seg(i));
+  const total = cum[count];
+  const wrap = (s: number): number => ((s % total) + total) % total;
+  const pointAt = (s: number): Point => {
+    const t = wrap(s);
+    let i = 0;
+    while (i < count - 1 && cum[i + 1] < t) i++;
+    const [p, q] = [pts[i], pts[(i + 1) % count]];
+    const f = seg(i) === 0 ? 0 : (t - cum[i]) / seg(i);
+    return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+  };
+  if (openings.length === 0) {
+    const d = `${polyline(pts)}Z`;
+    return { walls: d, outline: d, ports: [], points: pts };
+  }
+  const cross = (o: Opening, offset: number): Crossing => {
+    const [dx, dy] = OUT[o.side];
+    const li = dx === 0 ? 0 : 1;
+    const oi = 1 - li;
+    const sign = dx + dy;
+    const v = o.at + offset;
+    let best: Crossing | undefined;
+    for (let i = 0; i < count; i++) {
+      const [p, q] = [pts[i], pts[(i + 1) % count]];
+      const [a, b] = [p[li] - v, q[li] - v];
+      if (a * b > 0 || a === b) continue;
+      const t = a / (a - b);
+      const at: Point = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      if (best == null || sign * at[oi] > sign * best.at[oi])
+        best = { s: cum[i] + t * seg(i), at };
+    }
+    if (best == null) throw new Error(`no wall on the ${o.side} side at ${v}`);
+    return best;
+  };
+  interface Cut {
+    start: Crossing;
+    end: Crossing;
+    /** pipe returns where the pipe's wall through a crossing meets its port. */
+    pipe: (c: Crossing) => Point;
+    port: Point;
+    out: Point;
+    fillet: number;
+  }
+  const cuts: Cut[] = openings.map((o) => {
+    const fillet = o.fillet ?? FILLET;
+    const a = (o.size ?? PIPE) / 2 - WALL / 2;
+    const [p, q] = [cross(o, -a), cross(o, a)];
+    const [start, end] = wrap(q.s - p.s) < total / 2 ? [p, q] : [q, p];
+    const out = OUT[o.side];
+    const li = out[0] === 0 ? 0 : 1;
+    const sign = out[0] + out[1];
+    const far = sign * Math.max(sign * p.at[1 - li], sign * q.at[1 - li]);
+    const reach = far + sign * (o.reach ?? fillet);
+    const along = (lateral: number): Point =>
+      li === 0 ? [lateral, reach] : [reach, lateral];
+    return {
+      start,
+      end,
+      out,
+      fillet,
+      pipe: (c) => along(c.at[li]),
+      port: along(o.at),
+    };
+  });
+  const order = cuts.toSorted((a, b) => wrap(a.start.s) - wrap(b.start.s));
+  const bend = (c: Crossing, out: Point, r: number): Point => [
+    c.at[0] + out[0] * r,
+    c.at[1] + out[1] * r,
+  ];
+  const points: Point[] = [];
+  const walls = order.map((from, k) => {
+    const to = order[(k + 1) % order.length];
+    const [s0, s1] = [from.end.s + from.fillet, to.start.s - to.fillet];
+    const span = wrap(s1 - s0);
+    const inner = pts
+      .map((p, i): [Point, number] => [p, wrap(cum[i] - s0)])
+      .filter(([, d]) => d > 0 && d < span)
+      .sort((p, q) => p[1] - q[1])
+      .map(([p]) => p);
+    const [leaving, entering] = [
+      bend(from.end, from.out, from.fillet),
+      bend(to.start, to.out, to.fillet),
+    ];
+    points.push(
+      from.pipe(from.end),
+      leaving,
+      ...quad(leaving, from.end.at, pointAt(s0)),
+      ...inner,
+      pointAt(s1),
+      ...quad(pointAt(s1), to.start.at, entering),
+      to.pipe(to.start),
+    );
+    const leave =
+      `M${xy(from.pipe(from.end))}L${xy(leaving)}` +
+      `Q${xy(from.end.at)} ${xy(pointAt(s0))}`;
+    const around = inner.map((p) => `L${xy(p)}`).join("");
+    const enter =
+      `L${xy(pointAt(s1))}Q${xy(to.start.at)} ${xy(entering)}` +
+      `L${xy(to.pipe(to.start))}`;
+    return leave + around + enter;
+  });
+  return {
+    walls: walls.join(""),
+    outline: `${walls.map((w, i) => (i === 0 ? w : `L${w.slice(1)}`)).join("")}Z`,
+    ports: cuts.map((c) => c.port),
+    points,
+  };
+};
 
 /** Steel paints a solid part: its fill, its edge, and the line on its lit edge. */
 export interface Steel {

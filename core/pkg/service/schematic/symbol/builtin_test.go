@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(204))
+		Expect(names).To(HaveLen(220))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -109,6 +109,20 @@ var _ = Describe("Builtins", func() {
 		Entry("composite bottle", "composite_bottle"),
 		Entry("steel bottle", "steel_bottle"),
 		Entry("vent stack", "vent_stack"),
+	)
+
+	DescribeTable(
+		"Should ship the vacuum and cryogenic parts that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("vacuum chamber", "vacuum_chamber"),
+		Entry("cold trap", "cold_trap"),
+		Entry("radiation shield", "radiation_shield"),
+		Entry("dewar", "dewar"),
+		Entry("phase separator", "phase_separator"),
 	)
 
 	DescribeTable(
@@ -176,6 +190,7 @@ var _ = Describe("Builtins", func() {
 		Entry("torque sensor", "torque_sensor"),
 		Entry("current sensor", "current_sensor"),
 		Entry("voltage sensor", "voltage_sensor"),
+		Entry("vacuum gauge", "vacuum_gauge"),
 	)
 
 	DescribeTable(
@@ -191,6 +206,7 @@ var _ = Describe("Builtins", func() {
 		Entry("position switch", "position_switch"),
 		Entry("quick disconnect, on while mated", "quick_disconnect"),
 		Entry("flare stack, on while lit", "flare_stack"),
+		Entry("magnet, on while it carries current", "superconducting_magnet"),
 	)
 
 	It("Should hold the position of a linear actuator in one number state", func() {
@@ -265,6 +281,39 @@ var _ = Describe("Builtins", func() {
 			"thermal test machine",
 			"environmental_chamber",
 			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry("vacuum pump", "cryopump", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry("ion pump", "ion_pump", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry(
+			"leak detector",
+			"leak_detector",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry("cold head", "cold_head", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry(
+			"analyzer filament",
+			"residual_gas_analyzer",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"heater",
+			"bake_out_heater",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"stage heater",
+			"temperature_stage",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"heat switch",
+			"heat_switch",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"still heater",
+			"dilution_unit",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
 		),
 	)
 

@@ -91,6 +91,149 @@ describe("Sketch", () => {
     });
   });
 
+  describe("curve", () => {
+    it("should run straight through two points", () => {
+      expect(
+        Sketch.curve(
+          [
+            [0, 0],
+            [10, 0],
+          ],
+          3,
+        ),
+      ).toBe("M0 0L10 0");
+    });
+
+    it("should bend at each inner point on a curve of the radius", () => {
+      expect(
+        Sketch.curve(
+          [
+            [0, 0],
+            [10, 0],
+            [10, 10],
+          ],
+          3,
+        ),
+      ).toBe("M0 0L7 0Q10 0 10 3L10 10");
+    });
+
+    it("should shrink the curve to half of a short leg on that leg", () => {
+      expect(
+        Sketch.curve(
+          [
+            [0, 0],
+            [2, 0],
+            [2, 10],
+          ],
+          3,
+        ),
+      ).toBe("M0 0L1 0Q2 0 2 3L2 10");
+    });
+  });
+
+  describe("capsulePoints", () => {
+    const extent = (pts: Sketch.Point[]): number[] => [
+      Math.min(...pts.map(([x]) => x)),
+      Math.max(...pts.map(([x]) => x)),
+      Math.min(...pts.map(([, y]) => y)),
+      Math.max(...pts.map(([, y]) => y)),
+    ];
+
+    it("should fill the box of the capsule", () => {
+      expect(extent(Sketch.capsulePoints(0, 0, 40, 20)).map(Math.round)).toEqual([
+        -20, 20, -10, 10,
+      ]);
+      expect(extent(Sketch.capsulePoints(0, 0, 20, 40, 5)).map(Math.round)).toEqual([
+        -10, 10, -20, 20,
+      ]);
+    });
+
+    it("should end a capsule that lies down in domes as deep as dome", () => {
+      const pts = Sketch.capsulePoints(0, 0, 40, 20, 5);
+      // Only the domes reach past the straight sides, 15 out from the middle.
+      expect(pts.filter(([x]) => Math.abs(x) > 15 + 1e-9).length).toBeGreaterThan(0);
+      expect(pts.filter(([x]) => Math.abs(x) < 15 - 1e-9)).toEqual([]);
+    });
+
+    it("should run clockwise", () => {
+      const pts = Sketch.capsulePoints(0, 0, 40, 20);
+      const area = pts.reduce((sum, [x, y], i) => {
+        const [nx, ny] = pts[(i + 1) % pts.length];
+        return sum + x * ny - nx * y;
+      }, 0);
+      expect(area).toBeGreaterThan(0);
+    });
+  });
+
+  describe("boxPoints", () => {
+    it("should round each corner of the box at the radius", () => {
+      const pts = Sketch.boxPoints(0, 0, 20, 10, 2);
+      expect(pts).toHaveLength(32);
+      expect(pts[0][0]).toBeCloseTo(8, 9);
+      expect(pts[0][1]).toBeCloseTo(-5, 9);
+      expect(pts[7][0]).toBeCloseTo(10, 9);
+      expect(pts[7][1]).toBeCloseTo(-3, 9);
+    });
+  });
+
+  describe("open", () => {
+    const BOX = Sketch.boxPoints(0, 0, 40, 40, 2);
+
+    it("should keep a closed outline with no openings", () => {
+      const opened = Sketch.open(BOX, []);
+      expect(opened.walls).toBe(opened.outline);
+      expect(opened.walls.endsWith("Z")).toBe(true);
+      expect(opened.ports).toEqual([]);
+      expect(opened.points).toBe(BOX);
+    });
+
+    it("should place the port of an opening past the fillets, on its axis", () => {
+      const { ports } = Sketch.open(BOX, [{ side: "top", at: 4 }]);
+      expect(ports).toEqual([[4, -20 - Sketch.FILLET]]);
+    });
+
+    it("should turn the outline into the pipe through the opening's fillet", () => {
+      const at = (fillet?: number): number[] =>
+        Sketch.open(BOX, [{ side: "top", at: 0, fillet }]).ports[0];
+      expect(at(Sketch.VESSEL_FILLET)).toEqual([0, -20 - Sketch.VESSEL_FILLET]);
+      const { walls } = Sketch.open(BOX, [
+        { side: "top", at: 0, fillet: Sketch.VESSEL_FILLET },
+      ]);
+      // The pipe wall curves into the outline, which it meets VESSEL_FILLET along.
+      expect(walls.startsWith("M4.25 -25L4.25 -25Q4.25 -20 9.25 -20")).toBe(true);
+      expect(at()).toEqual([0, -20 - Sketch.FILLET]);
+    });
+
+    it("should run the walls of an opening out to its reach", () => {
+      const { ports, walls } = Sketch.open(BOX, [{ side: "right", at: 0, reach: 9 }]);
+      expect(ports).toEqual([[29, 0]]);
+      // The walls leave the port on one pipe wall, go around, and come back on the
+      // other.
+      expect(walls.startsWith("M29 4.25L")).toBe(true);
+      expect(walls.endsWith("L29 -4.25")).toBe(true);
+    });
+
+    it("should follow the opened outline with its points, across each port", () => {
+      const { points, ports } = Sketch.open(BOX, [
+        { side: "top", at: 0, size: 10 },
+        { side: "bottom", at: 0, size: 6 },
+      ]);
+      const [top, bottom] = ports;
+      expect(Math.min(...points.map(([, y]) => y))).toBeCloseTo(top[1], 9);
+      expect(Math.max(...points.map(([, y]) => y))).toBeCloseTo(bottom[1], 9);
+      const atTop = points.filter(([, y]) => Math.abs(y - top[1]) < 1e-9);
+      expect([...new Set(atTop.map(([x]) => x))].sort((a, b) => a - b)).toEqual([
+        -4.25, 4.25,
+      ]);
+    });
+
+    it("should throw for an opening with no wall on its side", () => {
+      expect(() => Sketch.open(BOX, [{ side: "top", at: 50 }])).toThrow(
+        "no wall on the top side",
+      );
+    });
+  });
+
   describe("createBuiltin", () => {
     it("should draw a built-in at one pixel to each unit of its sketch", () => {
       const spec = Sketch.createBuiltin(Sketch.layout(SQUARE), {});

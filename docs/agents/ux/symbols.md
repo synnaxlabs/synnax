@@ -198,8 +198,10 @@
 - Steel is in the sensors' grays. The node's color shows only where a medium is inside:
   propellant, gas, or a fluid. A part with two propellants fills both in that color.
   Burning gas is in the theme's grays.
-- A line ends under the body. A port opens the wall through 3 px fillets, as a pipe
-  meets a tank, and a pipe into a cabinet crosses its steel to the part inside.
+- A line ends under the body. A port into a vessel's wall, such as an igniter's chamber
+  or a chiller's evaporator, opens it through 5 px fillets, as a pipe meets a tank. A
+  casing that is its pipe, such as a turbopump's housing, joins its pipe through 3 px
+  fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
   box downstream. It keeps a fuel port on each side of its manifold, as it had.
@@ -220,6 +222,35 @@
 - Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
 - A vehicle, a thrust stand, a purge panel, an umbilical plate, a bank of bottles, and a
   spray header are containers of built-ins, not built-ins.
+
+## Vacuum and cryogenics
+
+- A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
+  vacuum line, around an inside of gray l1, and its flanges take the same gray. The
+  node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
+  or the mixture in a dilution unit. A part with two media fills both in it.
+- Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
+  Frost is the theme's brightest ink at 20%.
+- A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
+  meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
+  px out of the wall to the seam of its blind flange, as a tank's does.
+- A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
+  and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
+  cells glow, and the leak detector's turbo and the cold head's displacer draw in the
+  brightest ink.
+- A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
+  dilution unit read the switch enumeration and click to turn on and off. While on, a
+  heater draws in the brightest ink, the analyzer's filament glows and its spectrum
+  lights, and helium fills a heat switch's gap and its capillary.
+- A superconducting magnet reads the switch enumeration with no command. While it
+  carries current, its field shows and its persistent switch's heater is lit.
+- A vacuum gauge holds its reading in a number state. Its display lights from the left
+  over the state's range. One gauge serves Pirani, ion, cold cathode, and capacitance.
+- A bake-out heater is a line part: its jacket wraps a pipe of any width.
+- Nothing moves yet: a displacer, a turbo, boiling nitrogen, and flow stay still.
+- A dilution refrigerator or another cryostat is a container of built-ins: stages, a
+  cold head, a heat switch, and a dilution unit. Its vacuum can is a sealed wall and its
+  stage cooled shields are shield walls. A chamber with its pumps is a container too.
 
 ## Vessels
 
