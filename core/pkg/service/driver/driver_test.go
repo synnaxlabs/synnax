@@ -529,6 +529,8 @@ var _ = Describe("Driver", func() {
 			Expect(d.Close(ctx)).To(Succeed())
 			Expect(d.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
+			Expect(d.RunTasks(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
 		})
 	})
 
@@ -885,21 +887,9 @@ var _ = Describe("Driver", func() {
 						if t.Key == taskKey.Load() {
 							configCount.Add(1)
 						}
-						returned := make(chan struct{})
 						return &mockTask{
 							key: t.Key,
-							runFunc: func(ctx context.Context) error {
-								<-ctx.Done()
-								close(returned)
-								return nil
-							},
-							// Only a Stop after Run returns counts.
 							stopFunc: func(context.Context) error {
-								select {
-								case <-returned:
-								default:
-									return nil
-								}
 								if t.Key == taskKey.Load() {
 									stopCount.Add(1)
 								}
@@ -1175,25 +1165,13 @@ var _ = Describe("Driver", func() {
 						_ context.Context,
 						t task.Task,
 					) (driver.Task, error) {
-						returned := make(chan struct{})
 						return &mockTask{
 							key: t.Key,
 							execFunc: func(context.Context, task.Command) error {
 								execCount.Add(1)
 								return nil
 							},
-							runFunc: func(ctx context.Context) error {
-								<-ctx.Done()
-								close(returned)
-								return nil
-							},
-							// Only a Stop after Run returns counts.
 							stopFunc: func(context.Context) error {
-								select {
-								case <-returned:
-								default:
-									return nil
-								}
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
@@ -2842,6 +2820,53 @@ var _ = Describe("Driver", func() {
 			Expect(d.Close(ctx)).To(Succeed())
 		}, NodeTimeout(10*time.Second))
 
+		It("should wait no longer than StopTimeout", func(ctx SpecContext) {
+			t := newTask(embeddedRackKey(ctx))
+			t.Key = uuid.New()
+			createTask(ctx, t)
+			started := make(chan struct{})
+			d := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				DB:      node.DB,
+				Rack:    rackService,
+				RackKey: coreRack,
+				Task:    taskService,
+				Framer:  framerSvc,
+				Channel: channelSvc,
+				Status:  statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						cfg task.Task,
+					) (driver.Task, error) {
+						if cfg.Key != t.Key {
+							return nil, driver.ErrTaskNotHandled
+						}
+						return &mockTask{
+							key: cfg.Key,
+							runFunc: func(ctx context.Context) error {
+								close(started)
+								<-ctx.Done()
+								return nil
+							},
+							stopFunc: func(ctx context.Context) error {
+								<-ctx.Done()
+								return context.Cause(ctx)
+							},
+						}, nil
+					},
+				}},
+				HostKey:     1,
+				StopTimeout: 20 * time.Millisecond,
+			})))
+			Eventually(started).Should(BeClosed())
+			d.stop()
+			Expect(d.StopTasks(ctx)).To(MatchError(ContainSubstring(
+				"tasks did not stop: " + t.Key.String(),
+			)))
+			Expect(ctx.Err()).ToNot(HaveOccurred())
+		}, NodeTimeout(10*time.Second))
+
 		It("should name a task that does not stop before ctx ends", func(
 			ctx SpecContext,
 		) {
@@ -2894,7 +2919,14 @@ var _ = Describe("Driver", func() {
 		// start runs d as the Core does, on a Stack.
 		start := func(ctx context.Context, d *driver.Driver) *lifetime.Stack {
 			s := lifetime.NewStack()
-			tasks := s.Go(ctx, "driver tasks", d.RunTasks, nil)
+			returned := make(chan struct{})
+			tasks := s.Go(ctx, "driver tasks", func(ctx context.Context) error {
+				defer close(returned)
+				return d.RunTasks(ctx)
+			}, nil)
+			// A stop that runs out of time does not wait for RunTasks, and the Driver
+			// closes only after RunTasks returns.
+			DeferCleanup(func() { Eventually(returned).Should(BeClosed()) })
 			s.Go(tasks, "driver", d.Run, d.StopTasks)
 			return s
 		}
@@ -4291,6 +4323,63 @@ var _ = Describe("Driver", func() {
 				g.Expect(stat.Message).To(Equal("Failed to configure task"))
 				g.Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 			}).Should(Succeed())
+		})
+
+		It("should wait for a replaced task past TaskTimeout", func(ctx SpecContext) {
+			var (
+				started  = make(chan string, 2)
+				stopping = make(chan struct{})
+				release  = make(chan struct{})
+			)
+			unblock := sync.OnceFunc(func() { close(release) })
+			const taskTimeout = 50 * time.Millisecond
+			run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				DB:      node.DB,
+				Rack:    rackService,
+				RackKey: coreRack,
+				Task:    taskService,
+				Framer:  framerSvc,
+				Channel: channelSvc,
+				Status:  statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						key := fmt.Sprint(t.Config["routing_key"])
+						return &mockTask{
+							key: t.Key,
+							execFunc: func(context.Context, task.Command) error {
+								started <- key
+								return nil
+							},
+							stopFunc: func(context.Context) error {
+								if key == routingKey1 {
+									close(stopping)
+									<-release
+								}
+								return nil
+							},
+						}, nil
+					},
+				}},
+				HostKey:     1,
+				TaskTimeout: taskTimeout,
+			})))
+			DeferCleanup(unblock)
+			t := newTask(embeddedRackKey(ctx))
+			t.Key = uuid.New()
+			t.Config = map[string]any{"routing_key": routingKey1}
+			createTask(ctx, t)
+			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-1"})
+			Eventually(started).Should(Receive(Equal(routingKey1)))
+			setTask(ctx, t.Key, []string{"config", "routing_key"}, routingKey2)
+			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})
+			Eventually(stopping).Should(BeClosed())
+			Consistently(started, 3*taskTimeout).ShouldNot(Receive())
+			unblock()
+			Eventually(started).Should(Receive(Equal(routingKey2)))
 		})
 
 		It("should timeout a hanging Exec", func(ctx SpecContext) {

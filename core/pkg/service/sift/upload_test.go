@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -559,6 +560,27 @@ var _ = Describe("Upload", func() {
 		Eventually(stopped).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 		dt = MustSucceed(f.ConfigureTask(ctx, scan, driver.NoCommand))
 		StartRun(dt.Run)
+	})
+
+	It("Should finish a stop whose ctx ended before Run returns", func(
+		ctx SpecContext,
+	) {
+		Expect(dt.Stop(ctx)).To(Succeed())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		stopRun := GoRun(ctx, dt.Run)
+		server.Pause()
+		DeferCleanup(server.Resume)
+		upload(ctx)
+		Eventually(server.Streams).Should(Equal(1))
+		errLimit := errors.New("out of time")
+		stopCtx, cancel := context.WithCancelCause(ctx)
+		cancel(errLimit)
+		Expect(dt.Stop(stopCtx)).To(MatchError(errLimit))
+		returned := make(chan error, 1)
+		go func() { returned <- stopRun() }()
+		Consistently(returned, 50*time.Millisecond).ShouldNot(Receive())
+		server.Resume()
+		Eventually(returned).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 	})
 
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {

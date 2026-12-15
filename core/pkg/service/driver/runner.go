@@ -237,8 +237,8 @@ func (r *Runner) execute(ctx context.Context, a *activeRun) {
 
 // Stop implements Task. It waits for a start in progress, ends the current run, waits
 // for it, and returns its error. It writes no status. Run must be running, or must have
-// returned. When ctx ends during a start, the run of that start ends with the ctx of
-// Run.
+// returned, unless ctx already ended. When ctx ends during a start, the run of that
+// start ends with the ctx of Run.
 func (r *Runner) Stop(ctx context.Context) error {
 	select {
 	case r.lifecycle <- struct{}{}:

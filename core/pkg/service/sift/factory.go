@@ -370,6 +370,7 @@ func (f *Factory) configureScanTask(
 		ScanTask:  st,
 		releasing: func() { f.releasing(t) },
 		release:   func() error { return f.release(t) },
+		scanned:   make(chan struct{}),
 	}, nil
 }
 
@@ -473,11 +474,14 @@ type scanTask struct {
 	release   func() error
 	// stops tracks the work of Stop. Run waits for it.
 	stops sync.WaitGroup
+	// scanned closes when the Run of ScanTask returns.
+	scanned chan struct{}
 }
 
 // Run implements driver.Task.
 func (t *scanTask) Run(ctx context.Context) error {
 	err := t.ScanTask.Run(ctx)
+	close(t.scanned)
 	t.stops.Wait()
 	return err
 }
@@ -486,7 +490,12 @@ func (t *scanTask) Run(ctx context.Context) error {
 func (t *scanTask) Stop(ctx context.Context) error {
 	return driver.StopIn(ctx, &t.stops, func() error {
 		t.releasing()
-		return errors.Combine(t.ScanTask.Stop(ctx), t.release())
+		err := t.ScanTask.Stop(ctx)
+		// The scan can still run when ctx ended first, and it then ends with its Run.
+		if ctx.Err() != nil {
+			<-t.scanned
+		}
+		return errors.Combine(err, t.release())
 	})
 }
 

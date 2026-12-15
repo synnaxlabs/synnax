@@ -1222,6 +1222,19 @@ var _ = Describe("Task", func() {
 			Expect(arcTask.Stop(ctx)).To(Succeed())
 		})
 
+		It("Should finish a stop whose ctx ended before Run returns", func(
+			ctx SpecContext,
+		) {
+			stopRun := StartRun(arcTask.Run)
+			Expect(arcTask.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			errLimit := errors.New("out of time")
+			stopCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errLimit)
+			// The stop can end before StopIn looks at the ctx.
+			Expect(arcTask.Stop(stopCtx)).To(Or(Succeed(), MatchError(errLimit)))
+			stopRun()
+		})
+
 		It("Should support restart after stop", func(ctx SpecContext) {
 			Expect(arcTask.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			Expect(arcTask.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
@@ -1317,7 +1330,7 @@ var _ = Describe("Task", func() {
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
 				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
-				DeferCleanup(func() {
+				DeferCleanup(func(ctx SpecContext) {
 					Expect(t.Stop(ctx)).To(MatchError(fstestutil.ErrFault))
 				})
 				Eventually(func(g Gomega) {
@@ -1366,7 +1379,7 @@ var _ = Describe("Task", func() {
 				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 					To(Succeed())
 				const refused = "frame must have the same length for all series"
-				DeferCleanup(func() {
+				DeferCleanup(func(ctx SpecContext) {
 					Expect(t.Stop(ctx)).To(MatchError(ContainSubstring(refused)))
 				})
 				// A time later than now makes the flush sort the index.
