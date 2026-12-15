@@ -56,7 +56,7 @@ var _ = Describe("Legacy device upgrade", func() {
 			)).
 			Entry(&coreRack).
 			Exec(ctx, node.DB)).To(Succeed())
-		coreRack.Integrations = []string{
+		coreRack.Integrations = []rack.Integration{
 			cluster.Integration,
 			broker.Integration,
 			environment.Integration,
