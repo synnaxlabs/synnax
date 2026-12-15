@@ -212,14 +212,10 @@ func (m *waitingModel) close(ctx context.Context) {
 	}
 }
 
-// openGap opens a bounded writer of one data channel at a stamp with no stored sample.
-// The time of a waiting sample and of the next samples of the writer must refuse it.
-// The time before the claim of the channel must not: the claim starts at the last
-// stretch that the writer entered, or stays where it was while a sample waits.
-func (m *waitingModel) openGap(ctx context.Context) {
+// waitingAndFree gives the places of key that hold a waiting sample and the places of
+// key that hold no sample.
+func (m *waitingModel) waitingAndFree(key int) (waiting, free []int) {
 	GinkgoHelper()
-	key := m.rng.IntN(2)
-	var waiting, free []int
 	for at, s := range m.samples[key] {
 		switch s {
 		case sampleWaiting:
@@ -231,6 +227,17 @@ func (m *waitingModel) openGap(ctx context.Context) {
 			Fail("unknown sample state " + strconv.Itoa(int(s)))
 		}
 	}
+	return waiting, free
+}
+
+// openGap opens a bounded writer of one data channel at a stamp with no stored sample.
+// The time of a waiting sample and of the next samples of the writer must refuse it.
+// The time before the claim of the channel must not: the claim starts at the last
+// stretch that the writer entered, or stays where it was while a sample waits.
+func (m *waitingModel) openGap(ctx context.Context) {
+	GinkgoHelper()
+	key := m.rng.IntN(2)
+	waiting, free := m.waitingAndFree(key)
 	places := free
 	if len(free) == 0 || (len(waiting) > 0 && m.rng.IntN(2) == 0) {
 		places = waiting
