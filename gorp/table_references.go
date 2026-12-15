@@ -201,7 +201,7 @@ func (t *Table[K, E]) deleteKeys(ctx context.Context, tx Tx, keys []string) erro
 	if err = w.Delete(ctx, pks...); err != nil || !t.idempotencyData {
 		return err
 	}
-	return t.Idempotency().clearData(ctx, tx, pks)
+	return t.Idempotency().ClearData(ctx, tx, pks)
 }
 
 // issues implements registeredTable.
@@ -299,7 +299,7 @@ func (t *Table[K, E]) delete(
 	for i, e := range entries {
 		keys[i] = e.GorpKey()
 	}
-	return t.Idempotency().clearData(ctx, tx, keys)
+	return t.Idempotency().ClearData(ctx, tx, keys)
 }
 
 // applyOnDelete applies the OnDelete of every reference that points at entries, from
