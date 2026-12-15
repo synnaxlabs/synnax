@@ -427,11 +427,15 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 	)
 	_, err := crash.Run(ctx, crash.Config{
 		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+			// The open of the workload changes the disk, so recoveries open before it
+			// returns.
+			workload := !opened
+			opened = true
 			e, err := openPlainLog(plainOpts{})(ctx, fs)
 			if err != nil {
 				return nil, err
 			}
-			if opened {
+			if !workload {
 				return audited{
 					Engine: e,
 					err:    errors.New("taco"),
@@ -439,7 +443,6 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 					calls:  &calls,
 				}, nil
 			}
-			opened = true
 			return watched{Engine: e, ctx: ctx, cause: &cause}, nil
 		},
 		Commits:    4,
