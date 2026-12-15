@@ -169,6 +169,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		})),
 		ImEx: imexSvc,
 	}))
+	StartRun(arcSvc.Run)
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))

@@ -15,7 +15,6 @@ export const { B, M, BE, BM, BEM } = Base.newBEM("pluto");
 export const {
   cls,
   dir,
-  dropRegion,
   editable,
   inheritDims,
   loc,

@@ -552,6 +552,28 @@ DENIALS = frozenset(
 )
 
 
+# The token counts of the usage of a Claude Code result event.
+TOKENS = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+)
+
+
+def token_use(tokens: Counter[str]) -> str:
+    if not tokens:
+        return ""
+    read = tokens["cache_read_input_tokens"]
+    total = tokens["input_tokens"] + read + tokens["cache_creation_input_tokens"]
+    share = f", cache read {round(100 * read / total)}% of input" if total else ""
+    return (
+        f" Tokens: {tokens['input_tokens']:,} input, {read:,} cache read,"
+        f" {tokens['cache_creation_input_tokens']:,} cache write,"
+        f" {tokens['output_tokens']:,} output{share}."
+    )
+
+
 def run_summary(
     events: list[dict[str, Any]], *, minutes_left: int | None = None
 ) -> str:
@@ -559,7 +581,11 @@ def run_summary(
     none of its text, so a private run can print it to a public log. A tool that
     Claude Code did not offer, an unknown API error, or a denial with no fixed code
     shows as "other", because the model writes the tool name. minutes_left is what the
-    run left of its budget."""
+    run left of its budget.
+
+    A run that waits for a background task gives a result event each time it ends its
+    turn. The turns, seconds, and tokens are the sums of all of them, and the rest comes
+    from the last. A token count that is not an integer is left out."""
     model = ""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
@@ -568,6 +594,8 @@ def run_summary(
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
+    turns, ms = 0, 0
+    tokens: Counter[str] = Counter()
     for event in events:
         kind, subtype = event["type"], event.get("subtype")
         if kind == "system" and subtype == "init":
@@ -579,6 +607,13 @@ def run_summary(
             denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
         elif kind == "result":
             end = event
+            turns += event.get("num_turns", 0)
+            ms += event.get("duration_ms", 0)
+            usage = event.get("usage")
+            for key in TOKENS:
+                n = usage.get(key) if isinstance(usage, dict) else None
+                if type(n) is int:
+                    tokens[key] += n
         elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         if kind not in ("assistant", "user"):
@@ -598,7 +633,7 @@ def run_summary(
     stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
     ended = (
         f"ended with {end.get('subtype', 'no subtype')}{stop} after"
-        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        f" {turns} turns and {ms // 1000} s"
         if end
         else "ended with no result"
     )
@@ -607,6 +642,7 @@ def run_summary(
     final = "".join(
         (
             f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            token_use(tokens),
             f" Final message: {len(end.get('result') or '')} characters."
             if end
             else "",
