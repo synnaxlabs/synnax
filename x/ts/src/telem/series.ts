@@ -52,10 +52,10 @@ interface BaseSeriesParams {
 }
 
 /**
- * A value or set of values that a series can be constructed from. For a STRING, JSON, or
- * BYTES series, a Uint8Array or an ArrayBuffer holds samples that are already encoded,
- * each after its length as a little-endian uint32. To give one BYTES sample, wrap it in
- * a list: `[sample]`.
+ * A value or set of values that a series can be constructed from. For a STRING, JSON,
+ * or BYTES series, a Uint8Array or an ArrayBuffer holds samples that are already
+ * encoded, each after its length as a little-endian uint32. To give one BYTES sample,
+ * wrap it in a list: `[sample]`.
  */
 export type CrudeSeries =
   | Series
