@@ -590,6 +590,7 @@ class _FakeFileTransport:
         res_t: type[R],
         *,
         params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
     ) -> R:
         raise NotImplementedError
 

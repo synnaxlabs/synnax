@@ -34,12 +34,14 @@ class FileTransport(Transport, Protocol):
         res_t: type[RS],
         *,
         params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
     ) -> RS:
         """Streams the file at req to target and decodes the response into res_t.
 
-        The contents of req are streamed from disk as the request body and the wire
-        format is inferred from the path's extension. The file's base name accompanies
-        the request as the file_name key of the request params.
+        The contents of req are streamed from disk as the request body. Its wire format
+        is content_type, or for None the one inferred from the path's extension. The
+        file's base name accompanies the request as the file_name key of the request
+        params.
 
         :param target: the target address of the server.
         :param req: a file path streamed from disk as the request body.
@@ -47,6 +49,8 @@ class FileTransport(Transport, Protocol):
         :param params: request params carrying per-transfer metadata out-of-band, since
             the body is the raw file bytes. Keys are the bare param names, and values
             are JSON values — the transport handles how they travel on the wire.
+        :param content_type: the media type of the request body, for a target that
+            takes one format whatever the path's extension.
         :returns: the response returned by the server.
         :raises Unreachable: when the target cannot be reached.
         :raises Timeout: when the target sends no response within the timeout.

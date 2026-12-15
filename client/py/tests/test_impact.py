@@ -335,6 +335,24 @@ class TestImpact:
         applied = client.impact.apply(change, token=plan.token)
         assert len(applied.records) == 1
 
+    def test_import_file_with_no_json_extension(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan and import a file whose path has no .json extension, by the
+        filename it is given"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        path = self._log_file(tmp_path, kept.key).rename(tmp_path / "Pressures.log")
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(
+            path, "Pressures.json", parent=sy.project.resource_id(proj.key)
+        )
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        applied = client.impact.apply(change, token=plan.token)
+        assert len(applied.records) == 1
+
     def _sized_file(self, tmp_path: Path, size: int, *keys: int) -> Path:
         """Writes a log file of size bytes whose entries hold keys, and returns its
         path."""

@@ -287,6 +287,7 @@ class Client:
                 file,
                 ImportResponse,
                 params=params.model_dump(mode="json", exclude_none=True),
+                content_type="application/json",
             ).plan
         except RequestTooLarge as e:
             raise TooLargeError(_too_large("file", e)) from e

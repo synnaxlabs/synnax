@@ -178,13 +178,14 @@ class HTTPClient(MiddlewareCollector):
         res_t: type[RS],
         *,
         params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
     ) -> RS:
         """
         Streams the file at req to target and decodes the response into res_t. The file
         object is handed to urllib3 as the request body and read in fixed-size blocks,
-        so the full body never has to fit in memory. The Content-Type is derived from
-        the file path's extension, while the typed response is decoded via the codec —
-        the two need not agree. Params carry per-transfer metadata out-of-band,
+        so the full body never has to fit in memory. The Content-Type is content_type,
+        or for None the one derived from the file path's extension, while the typed
+        response is decoded via the codec — the two need not agree. Params carry per-transfer metadata out-of-band,
         JSON-encoded onto a single freighterctx-prefixed query parameter, since the
         body is the raw file bytes; the file's base name always travels as the
         file_name key.
@@ -200,11 +201,13 @@ class HTTPClient(MiddlewareCollector):
         all_params: dict[str, object] = {"file_name": os.path.basename(os.fspath(req))}
         if params is not None:
             all_params.update(params)
+        if content_type is None:
+            content_type = _file_content_type(req)
         with open(req, "rb") as f:
             return self._typed_response_request(
                 target=target,
                 body=f,
-                content_type=_file_content_type(req),
+                content_type=content_type,
                 res_t=res_t,
                 retries=Retry(total=0),
                 params={"params": json.dumps(all_params)},
