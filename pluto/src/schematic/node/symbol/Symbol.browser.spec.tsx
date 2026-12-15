@@ -611,3 +611,37 @@ describe("Symbol label inside its drawing", () => {
     expect(container.querySelector(".pluto-symbol__label")).toBeNull();
   });
 });
+
+describe("Symbol thumbnail", () => {
+  // Each draws inside a frame that keeps the box the symbol had: the U tube spills
+  // far past its frame, the thruster reaches past it downstream of its injector, and
+  // the valve draws smaller than its frame.
+  it.each(["heat_exchanger_m", "thruster", "valve"])(
+    "should center all of %s in its thumbnail, with no frame",
+    async (name) => {
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      const { container } = await renderThemed(
+        <BuiltinWrapper>
+          <Node.Thumbnail config={config} />
+        </BuiltinWrapper>,
+      );
+      const svg = await vi.waitUntil(() =>
+        container.querySelector(".pluto-symbol__drawing"),
+      );
+      const thumbnail = container.querySelector(".pluto-symbol-thumbnail");
+      assert(thumbnail != null);
+      expect(container.querySelector(".pluto-custom-drawing__frame")).toBeNull();
+      const t = thumbnail.getBoundingClientRect();
+      const s = svg.getBoundingClientRect();
+      expect(s.left).toBeGreaterThanOrEqual(t.left - 0.5);
+      expect(s.right).toBeLessThanOrEqual(t.right + 0.5);
+      expect(s.top).toBeGreaterThanOrEqual(t.top - 0.5);
+      expect(s.bottom).toBeLessThanOrEqual(t.bottom + 0.5);
+      expect(s.left + s.width / 2).toBeCloseTo(t.left + t.width / 2, 0);
+      expect(s.top + s.height / 2).toBeCloseTo(t.top + t.height / 2, 0);
+    },
+  );
+});

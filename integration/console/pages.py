@@ -209,8 +209,8 @@ class PagesClient(ResourceClient):
         add_btn.wait_for(state="visible", timeout=5000)
         add_btn.dispatch_event("click")
         layout_selector = self.layout.page.locator(".console-layout-selector__frame")
-        # Retry once if the layout selector doesn't appear — on Windows CI
-        # the first dispatch can race with notification rendering.
+        # Retry once if the layout selector doesn't appear — on Windows CI the first
+        # dispatch can race with notification rendering.
         try:
             layout_selector.wait_for(state="visible", timeout=5000)
         except PlaywrightTimeoutError:

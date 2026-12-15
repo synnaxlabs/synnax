@@ -34,7 +34,12 @@ import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
 import { Device } from "@/platform/device";
-import { findLastButton, isModalDrawn, pressEscape } from "@/platform/modals/testutil";
+import {
+  findLastButton,
+  findLastEnabledButton,
+  isModalDrawn,
+  pressEscape,
+} from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -155,17 +160,6 @@ const pressInMenu = async (
   const pressed = performance.now();
   fireEvent.click(item);
   return pressed;
-};
-
-/** Waits until the dialog's button named verb takes a click, then returns it. */
-const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
-  let button: HTMLButtonElement | null = null;
-  await waitFor(() => {
-    button = findLastButton(verb);
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-  });
-  assertDefined(button);
-  return button;
 };
 
 const findGroupOf = async (title: string): Promise<HTMLElement> =>
@@ -399,7 +393,7 @@ describe("folder impact dialog", () => {
       });
       await pressInMenu("Delete", folder, parent);
       fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-      const remove = await findEnabled("Delete");
+      const remove = await findLastEnabledButton("Delete");
       expect(apply).not.toHaveBeenCalled();
       expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
       fireEvent.click(remove);
@@ -417,7 +411,7 @@ describe("folder impact dialog", () => {
       expect(list.textContent).toContain(
         pathOf(parent.name, folder.name, deleted.name),
       );
-      const remove = await findEnabled("Delete");
+      const remove = await findLastEnabledButton("Delete");
       expect(remove.className).toContain(WARNS);
       fireEvent.click(remove);
       await expectFolderGone(folder);
@@ -522,7 +516,7 @@ describe("folder impact dialog", () => {
       expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
       const list = await findGroupOf("Older deleted channel that cannot move");
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
-      const ungroup = await findEnabled("Ungroup");
+      const ungroup = await findLastEnabledButton("Ungroup");
       expect(ungroup.className).not.toContain(WARNS);
       fireEvent.click(ungroup);
       await expectFolderGone(folder);
@@ -538,7 +532,7 @@ describe("folder impact dialog", () => {
       await findDialog(`Ungroup ${folder.name}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
-      fireEvent.click(await findEnabled("Ungroup"));
+      fireEvent.click(await findLastEnabledButton("Ungroup"));
       await expectFolderGone(folder);
       await waitFor(async () =>
         expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
@@ -558,7 +552,7 @@ describe("folder impact dialog", () => {
         "Older deleted channel replaced by a moved channel",
       );
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
-      fireEvent.click(await findEnabled("Ungroup"));
+      fireEvent.click(await findLastEnabledButton("Ungroup"));
       await expectFolderGone(folder);
       await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
     });
@@ -587,7 +581,7 @@ describe("folder impact dialog", () => {
       await findDialog(`Rename group ${folder.name} to ${name}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
-      fireEvent.click(await findEnabled("Rename"));
+      fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, name, ch.name)),
@@ -604,14 +598,14 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      await findEnabled("Rename");
+      await findLastEnabledButton("Rename");
       const other = uniqueName("folder");
       await renameElsewhere(folder, other);
       fireEvent.click(findLastButton("Rename"));
       await screen.findByText(CHANGED);
       expect(await nameOf(folder)).toBe(other);
       await findDialog(`Rename group ${other} to ${name}`);
-      fireEvent.click(await findEnabled("Rename"));
+      fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
@@ -628,7 +622,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      await findEnabled("Rename");
+      await findLastEnabledButton("Rename");
       await renameElsewhere(folder, uniqueName("folder"));
       failRequests(client, "/group/retrieve", new Unreachable());
       fireEvent.click(findLastButton("Rename"));
@@ -648,7 +642,7 @@ describe("folder impact dialog", () => {
       await viewer.resources.retrieve([group.resourceID(folder.key)]);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      await findEnabled("Rename");
+      await findLastEnabledButton("Rename");
       changes.engage();
       const other = uniqueName("folder");
       await renameElsewhere(folder, other);
@@ -656,7 +650,7 @@ describe("folder impact dialog", () => {
       await screen.findByText(CHANGED);
       await findDialog(`Rename group ${other} to ${name}`);
       expect(changes.held()).toBeGreaterThan(0);
-      fireEvent.click(await findEnabled("Rename"));
+      fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
     });
 
@@ -668,7 +662,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      await findEnabled("Rename");
+      await findLastEnabledButton("Rename");
       expect(getTreeRow(name)).toBeTruthy();
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(getTreeRow(folder.name)).toBeTruthy());
@@ -691,7 +685,7 @@ describe("folder impact dialog", () => {
       const kept = await findGroupOf("Text that cannot be edited");
       await within(kept).findByText(program.name);
       expect(within(kept).getByText("Unreadable name")).toBeTruthy();
-      const rename = await findEnabled("Rename");
+      const rename = await findLastEnabledButton("Rename");
       expect(rename.className).not.toContain(WARNS);
       fireEvent.click(rename);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
@@ -723,7 +717,7 @@ describe("folder impact dialog", () => {
       await renameRow(folder.name, name);
       const edits = await findGroupOf("Text edited to the new paths");
       await within(edits).findByText(program.name);
-      fireEvent.click(await findEnabled("Rename"));
+      fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
@@ -745,7 +739,7 @@ describe("folder impact dialog", () => {
       await renameRow(folder.name, name);
       await screen.findByText(program.name);
       expect(screen.getByText("Text has errors")).toBeTruthy();
-      fireEvent.click(await findEnabled("Rename"));
+      fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(broken(pathOf(top.name, name, ch.name))),
@@ -778,7 +772,7 @@ describe("folder impact dialog", () => {
       await findDialog(`Move group ${folder.name} to ${pathOf(top.name, to.name)}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, to.name, folder.name, ch.name)),
@@ -798,7 +792,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await findTreeRow(folder.name);
       dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       const other = uniqueName("folder");
       await renameElsewhere(folder, other);
       fireEvent.click(findLastButton("Move"));
@@ -807,7 +801,7 @@ describe("folder impact dialog", () => {
         [],
       );
       await findDialog(`Move group ${other} to ${pathOf(top.name, to.name)}`);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, to.name, other, ch.name)),
@@ -824,13 +818,13 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await findTreeRow(folder.name);
       dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       const other = uniqueName("folder");
       await renameElsewhere(to, other);
       fireEvent.click(findLastButton("Move"));
       await screen.findByText(CHANGED);
       await findDialog(`Move group ${folder.name} to ${pathOf(top.name, other)}`);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, other, folder.name, ch.name)),
@@ -847,7 +841,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await openRow(from.name, ch.name);
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       const name = uniqueName("ch");
       const rename = impact.renameChannel(ch.key, name);
       const { token } = await client.impact.plan(rename);
@@ -857,7 +851,7 @@ describe("folder impact dialog", () => {
       fireEvent.click(findLastButton("Move"));
       await screen.findByText(CHANGED);
       await findDialog(`Move channel ${name} to ${pathOf(top.name, other)}`);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(programText(pathOf(top.name, other, name))),
       );
@@ -873,7 +867,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await openRow(from.name, name);
       dragOnto(getTreeRow(name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       const other = uniqueName("folder");
       await renameElsewhere(to, other);
       fireEvent.click(findLastButton("Move"));
@@ -883,10 +877,10 @@ describe("folder impact dialog", () => {
       const reconnect = await screen.findByRole("checkbox", {
         name: `${holder.name} Reconnect`,
       });
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       fireEvent.click(reconnect);
       await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       expect(within(screen.getByRole("dialog")).getByText(title)).toBeTruthy();
     });
 
@@ -906,7 +900,7 @@ describe("folder impact dialog", () => {
       ]);
       await openRow(from.name, ch.name);
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       changes.engage();
       const name = uniqueName("ch");
       const rename = impact.renameChannel(ch.key, name);
@@ -918,7 +912,7 @@ describe("folder impact dialog", () => {
       await screen.findByText(CHANGED);
       await findDialog(`Move channel ${name} to ${pathOf(top.name, other)}`);
       expect(changes.held()).toBeGreaterThan(0);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
     });
 
@@ -933,7 +927,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top, viewer);
       await openRow(from.name, ch.name);
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       changes.engage();
       // The held stream keeps mid out of the viewer's cache.
       const mid = await createFolder(top);
@@ -946,7 +940,7 @@ describe("folder impact dialog", () => {
         `Move channel ${ch.name} to ${pathOf(top.name, mid.name, to.name)}`,
       );
       expect(changes.held()).toBeGreaterThan(0);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
     });
 
@@ -959,7 +953,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await findTreeRow(folder.name);
       dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
-      await findEnabled("Move");
+      await findLastEnabledButton("Move");
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual(
@@ -985,7 +979,7 @@ describe("folder impact dialog", () => {
         "Older deleted channel replaced by the moved channel",
       );
       expect(replaced.textContent).toContain(pathOf(top.name, to.name, name));
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
     });
 
@@ -1027,7 +1021,7 @@ describe("folder impact dialog", () => {
       expect(reconnect).toHaveProperty("checked", true);
       fireEvent.click(reconnect);
       await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
       expect(await shownBy(holder, createTestClient())).toBe(deleted.key);
     });
@@ -1053,7 +1047,7 @@ describe("folder impact dialog", () => {
         expect(
           screen.getByRole("checkbox", { name: `${holder.name} Reconnect` }),
         ).toHaveProperty("checked", false);
-      fireEvent.click(await findEnabled("Move"));
+      fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
       const reader = createTestClient();
       for (const holder of holders)

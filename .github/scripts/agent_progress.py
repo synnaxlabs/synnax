@@ -61,11 +61,12 @@ for the next run, and fails when the limit is over the 256 jobs of a matrix.
 progress (laid out as for `plan --previous`), its PRs (`gh pr list --json
 number,title,url,labels,state,createdAt`), and its jobs (the `jobs` of the GitHub API).
 It names the slices that left units for the next run and, apart from them, the jobs
-that failed and the step that failed in each. `--posted` is a directory of JSON lists
-of the review/human PRs that earlier posts of the run listed: the text links the open
-ones on one line in place of one line each. `--record` writes the review/human PRs the
-text lists on their own lines. With `--summary`, it adds every PR, with its tier, to
-that file in Markdown.
+that failed and the step that failed in each. A job that a usage limit or a rejected
+login stopped is named with that cause and how to run it again. `--posted` is a
+directory of JSON lists of the review/human PRs that earlier posts of the run listed:
+the text links the open ones on one line in place of one line each. `--record` writes
+the review/human PRs the text lists on their own lines. With `--summary`, it adds every
+PR, with its tier, to that file in Markdown.
 """
 
 import argparse
@@ -466,6 +467,12 @@ def read_run(
 
 # The step of an agent job that runs the agent.
 AGENT_STEP = "Run the agent"
+# The step that takes the seat of a stopped agent job out of the pool, and what stopped
+# the job.
+STOPS = {
+    "Leave the pool until the usage limit resets": "at a usage limit",
+    "Leave the pool until a person renews the login": "when Claude rejected the login",
+}
 _PASSED = {None, "success", "skipped", "neutral"}
 _SLICE_JOB = re.compile(r"^Agent \((.+?)\)")
 
@@ -521,8 +528,9 @@ def _esc(text: str) -> str:
 
 def failed_jobs(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
     """Returns the failed jobs, each as its slice ID (or job name) and the step that
-    failed, grouped by where that step is relative to the agent step. A job that is
-    still running has no conclusion, so it is not failed."""
+    failed, grouped by where that step is relative to the agent step. A job in STOPS is
+    grouped by its cause, with no step. A job that is still running has no conclusion,
+    so it is not failed."""
     groups: dict[str, list[str]] = {}
     for job in jobs:
         if job.get("conclusion") in _PASSED:
@@ -531,6 +539,11 @@ def failed_jobs(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
         match = _SLICE_JOB.match(name)
         label = match.group(1) if match else name
         steps = job.get("steps") or []
+        passed = {s.get("name") for s in steps if s.get("conclusion") == "success"}
+        stop = next((cause for step, cause in STOPS.items() if step in passed), None)
+        if stop is not None:
+            groups.setdefault(stop, []).append(label)
+            continue
         failed = next((s for s in steps if s.get("conclusion") not in _PASSED), None)
         if failed is None:
             failed = next((s for s in steps if s.get("status") != "completed"), None)
@@ -581,12 +594,16 @@ def summary(
         verb = "waits" if len(waiting) == 1 else "wait"
         notes.append(f"{_plural(len(waiting), 'more slice')} {verb} for the next run.")
     order = ["before the agent step", "in the agent step", "after the agent step", ""]
+    order += STOPS.values()
     groups = failed_jobs(jobs)
     for where in sorted(groups, key=order.index):
         named = groups[where]
-        text = f"{_plural(len(named), 'job')} failed"
+        verb = "stopped" if where in STOPS.values() else "failed"
+        text = f"{_plural(len(named), 'job')} {verb}"
         notes.append(f"{text} {where}: " if where else f"{text}: ")
         notes[-1] += ", ".join(named) + "."
+    if any(where in STOPS.values() for where in groups):
+        notes.append("To run the work again, rerun the failed jobs of the run.")
     status = " ".join(notes) if notes else "Every slice finished."
 
     def line(pr: dict[str, Any]) -> str:

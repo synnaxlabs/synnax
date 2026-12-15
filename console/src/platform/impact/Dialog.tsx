@@ -132,12 +132,10 @@ const pickedEffectOf = (e: impact.Entry, pick: impact.Effect): impact.Effect =>
 const pickFor = (e: impact.Entry, effect: impact.Effect): impact.Effect =>
   effect === e.default ? "cancel" : effect;
 
-/** NO_RECONNECT says what a list of deleted channels loses. */
 const NO_RECONNECT =
   "A new channel with one of their names will not reconnect the records that show " +
   "them.";
 
-/** NO_RECONNECT_ONE says what one deleted channel loses. */
 const NO_RECONNECT_ONE =
   "A new channel with its name will not reconnect the records that show it.";
 
@@ -185,7 +183,6 @@ interface ChangeSpec {
   tooLarge?: string;
 }
 
-/** Returns the line for count records that keep a display link to the channel. */
 const keptOf = (count: number, plural: boolean): string => {
   const channel = plural ? "a channel" : "the channel";
   return count === 1
@@ -201,7 +198,6 @@ const GROUP_ICON = <Icon.Group />;
 /** CHANGES_BELOW follows the description of a rename or move that touches records. */
 const CHANGES_BELOW = "The records below change to match.";
 
-/** Returns where a move goes: to the group at path to, or out of any group. */
 const destinationOf = (to: string | undefined, plural: boolean): string => {
   if (to != null) return `to ${to}`;
   return plural ? "out of their groups" : "out of its group";
@@ -548,7 +544,6 @@ const toOf = (change: Change, to: string | undefined): string | undefined =>
 /** The names that the title gives the records of a change and the group of a move. */
 interface Heading {
   names: string[];
-  /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
 }
 

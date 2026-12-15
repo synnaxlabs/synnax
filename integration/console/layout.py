@@ -145,8 +145,8 @@ class LayoutClient:
     # Text.Editable carries the class whether or not it is editing; the attribute is
     # what marks the element that currently takes keystrokes.
     EDITABLE_SELECTOR = ".lyra-text--editable[contenteditable='true']"
-    # Focusing a tab collapses the mosaic to a single overlaid leaf instead of
-    # opening a modal dialog.
+    # Focusing a tab collapses the mosaic to a single overlaid leaf instead of opening a
+    # modal dialog.
     FOCUS_SELECTOR = ".pluto-panel-mosaic__overlaid-leaf"
     # Scoped to the mosaic: the top nav renders a second tab strip for panels.
     TAB_STRIP_SELECTOR = (
@@ -325,9 +325,9 @@ class LayoutClient:
         palette_input.type(f">{command}", timeout=5000)
         entry = self.dialog.get_by_role("option").filter(has_text=command).first
         no_results = self.page.get_by_text("No commands found")
-        # A hidden command can still leave fuzzy matches in the list, in which
-        # case neither the entry nor the empty message ever shows: fall through
-        # to a plain visibility check after the wait.
+        # A hidden command can still leave fuzzy matches in the list, in which case
+        # neither the entry nor the empty message ever shows: fall through to a plain
+        # visibility check after the wait.
         try:
             entry.or_(no_results).first.wait_for(state="visible", timeout=3000)
         except PlaywrightTimeoutError:
@@ -1081,9 +1081,9 @@ class LayoutClient:
         y = box["y"] + box["height"] / 2
         cdp = self.page.context.new_cdp_session(self.page)
         try:
-            # Copy, link, and move together present as effectAllowed "all",
-            # matching a real OS file drag; a copy-only mask reads "copy" and
-            # the app does not recognize the drag as a file drag.
+            # Copy, link, and move together present as effectAllowed "all", matching a
+            # real OS file drag; a copy-only mask reads "copy" and the app does not
+            # recognize the drag as a file drag.
             data = {"items": [], "files": paths, "dragOperationsMask": 19}
 
             def send(event_type: str) -> None:
@@ -1132,8 +1132,8 @@ class LayoutClient:
         for name in names:
             item = get_item_fn(name)
             item.wait_for(state="visible", timeout=5000)
-            # List items also carry a favorite checkbox; the unlabeled one is
-            # the selection control.
+            # List items also carry a favorite checkbox; the unlabeled one is the
+            # selection control.
             checkbox = item.locator(
                 ".lyra-input__checkbox:not(:has(input[aria-label='Favorite']))"
             ).first

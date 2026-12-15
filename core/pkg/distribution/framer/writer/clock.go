@@ -671,7 +671,6 @@ func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
 	return false
 }
 
-// holdsAll reports whether fr holds a series of each of keys.
 func holdsAll(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for _, k := range keys {
 		if !holds(fr, []cesium.ChannelKey{k}) {
