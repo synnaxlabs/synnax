@@ -21,7 +21,7 @@ Anyone can file an issue, so the prompt holds only what the person who added the
 could read: the title and body in the event, which a later edit does not change, and the
 comments that people with write access wrote before the label. GitHub renders each text,
 and the prompt gets what the page shows. It prints "run" or "skip <reason>".
-Environment: GH_TOKEN, GITHUB_REPOSITORY, and AGENT_LOGINS (optional, a JSON array).
+Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import argparse
@@ -30,18 +30,16 @@ import os
 import re
 import tempfile
 import unicodedata
-from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 import gh
-from flake_agent import AGENTS, DONE, MARKER, Api, Event, last_start, open_prs
+from flake_agent import ACTIONS, MARKER, Api, Event, open_prs
 
 LABEL = "agent/start"
 WRITERS = ("admin", "write")
-# The longest that an agent works on an issue: its job and its gate.
-AGENT_TIME = timedelta(minutes=130)
+RUN = re.compile(r"/actions/runs/(\d+)")
 # The prompt reaches the agent as one environment variable, which Linux caps at 128 KiB.
 MAX_BODY = 48_000
 MAX_COMMENT = 8_000
@@ -84,7 +82,9 @@ class Page(HTMLParser):
             self.drawn.append(tag)
             self.parts.append("[diagram]")
         elif tag == "img":
-            self._address("image", values.get("data-canonical-src") or values["src"])
+            self._address(
+                "image", values.get("data-canonical-src") or values.get("src")
+            )
         elif tag == "a":
             self._address("link", values.get("href"))
         elif tag == "br":
@@ -180,18 +180,21 @@ def writer_comments(
     return comments[::-1]
 
 
-def working(timeline: list[Event], now: datetime, agents: list[str]) -> bool:
-    """Returns True if an agent started on the issue and can still work on it."""
-    started = last_start(timeline)
-    if started is None or now - started >= AGENT_TIME:
-        return False
-    return not any(
-        e.get("event") == "commented"
-        and e["user"]["login"] in agents
-        and DONE in (e.get("body") or "")
-        and datetime.fromisoformat(e["created_at"]) >= started
+def working(api: Api, repo: str, timeline: list[Event], run_url: str) -> bool:
+    """Returns True if the run of the newest agent on the issue goes on, unless it is
+    the run at run_url, which a rerun gates again."""
+    starts = [
+        e["body"]
         for e in timeline
-    )
+        if e.get("event") == "commented"
+        and e["user"]["login"] == ACTIONS
+        and MARKER in (e.get("body") or "")
+    ]
+    match = RUN.search(starts[-1]) if starts else None
+    if match is None or run_url.endswith(match.group()):
+        return False
+    path = f"repos/{repo}/actions/runs/{match.group(1)}"
+    return api(path, "--jq", ".status").strip() != "completed"
 
 
 def prompt(api: Api, repo: str, issue: dict[str, Any], comments: list[Event]) -> str:
@@ -219,8 +222,6 @@ def gate(
     event: dict[str, Any],
     *,
     run_url: str,
-    now: datetime,
-    agents: list[str],
 ) -> tuple[str, str]:
     """Returns the verdict for the event and, when it is run, the prompt. It comments
     on the issue when an agent starts, or when other work on the issue stops it."""
@@ -247,9 +248,9 @@ def gate(
         names = ", ".join(f"#{n}" for n in prs)
         comment(f"No agent started: open pull request {names} names this issue.")
         return f"skip open pull request {names} names it", ""
-    if working(timeline, now, agents):
-        comment("No agent started: another agent can still be at work on this issue.")
-        return "skip another agent can still work on it", ""
+    if working(api, repo, timeline, run_url):
+        comment("No agent started: another agent is still at work on this issue.")
+        return "skip another agent still works on it", ""
     # Adding the label updates the issue, so this is the time of the label.
     comments = writer_comments(api, repo, timeline, issue["updated_at"])
     text = prompt(api, repo, issue, comments)
@@ -273,8 +274,6 @@ def main() -> None:
         os.environ["GITHUB_REPOSITORY"],
         json.loads(args.event.read_text()),
         run_url=args.run_url,
-        now=datetime.now(UTC),
-        agents=json.loads(os.environ.get("AGENT_LOGINS") or AGENTS),
     )
     print(verdict)
     if args.output and text:

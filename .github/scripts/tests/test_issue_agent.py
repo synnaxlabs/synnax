@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import json
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,14 +15,13 @@ import pytest
 
 import gh
 import issue_agent
-from flake_agent import ACTIONS, DONE, MARKER
+from flake_agent import ACTIONS, MARKER
 from issue_agent import cut, gate, plain, visible
 
 REPO = "synnaxlabs/synnax"
 RUN_URL = "https://github.com/synnaxlabs/synnax/actions/runs/7"
-AGENTS = ["synnax-claude-code[bot]", "synnax-codex[bot]"]
+AGENT = "synnax-claude-code[bot]"
 LABELED = "2026-12-15T12:00:00Z"
-NOW = datetime(2026, 12, 15, 12, 1, tzinfo=UTC)
 
 
 def event(
@@ -62,10 +60,10 @@ def comment(
     }
 
 
-def marker(body: str, *, ago: timedelta, login: str) -> dict[str, Any]:
-    out = comment(body, login=login, kind="Bot", association="NONE")
-    out["created_at"] = (NOW - ago).isoformat().replace("+00:00", "Z")
-    return out
+def started(run: int, *, login: str = ACTIONS) -> dict[str, Any]:
+    url = f"https://github.com/{REPO}/actions/runs/{run}"
+    body = f"{MARKER}\nAn agent works on this: [run]({url})."
+    return comment(body, login=login, kind="Bot", association="NONE")
 
 
 def reference(number: int, *, state: str) -> dict[str, Any]:
@@ -81,6 +79,7 @@ class Api:
         self.state = "open"
         self.labels = ["agent/start"]
         self.permissions = {"maintainer": "write", "owner": "admin", "triager": "read"}
+        self.runs = {5: "completed", 6: "in_progress", 7: "in_progress"}
         self.comments: list[str] = []
 
     def read(self, path: str, *args: str) -> str:
@@ -91,6 +90,8 @@ class Api:
         path = path.removeprefix(f"repos/{REPO}/")
         if path.startswith("collaborators/"):
             return self.permissions[path.split("/")[1]] + "\n"
+        if path.startswith("actions/runs/"):
+            return self.runs[int(path.split("/")[2])] + "\n"
         if path == "issues/1630":
             labels = [{"name": name} for name in self.labels]
             return json.dumps(
@@ -106,7 +107,7 @@ class Api:
 
 
 def run(api: Api, e: dict[str, Any]) -> tuple[str, str]:
-    return gate(api.read, api.write, REPO, e, run_url=RUN_URL, now=NOW, agents=AGENTS)
+    return gate(api.read, api.write, REPO, e, run_url=RUN_URL)
 
 
 class TestGate:
@@ -119,9 +120,7 @@ class TestGate:
         assert "### Issue #1630: Empty plot\n\nThe plot is empty." in prompt
         assert api.comments == [f"{MARKER}\nAn agent works on this: [run]({RUN_URL})."]
 
-    @pytest.mark.parametrize(
-        ("sender", "kind"), [("triager", "User"), (AGENTS[0], "Bot")]
-    )
+    @pytest.mark.parametrize(("sender", "kind"), [("triager", "User"), (AGENT, "Bot")])
     def test_should_not_start_for_anyone_else(self, sender: str, kind: str) -> None:
         api = Api()
         verdict, prompt = run(api, event(sender=sender, kind=kind))
@@ -146,28 +145,22 @@ class TestGate:
         assert run(api, event()) == ("skip the agent/start label was removed", "")
         assert api.comments == []
 
-    def test_should_skip_while_another_agent_can_still_work(self) -> None:
-        api = Api(marker(MARKER, ago=timedelta(hours=1), login=ACTIONS))
-        assert run(api, event()) == ("skip another agent can still work on it", "")
+    def test_should_skip_while_the_run_of_another_agent_goes_on(self) -> None:
+        api = Api(started(5), started(6))
+        assert run(api, event()) == ("skip another agent still works on it", "")
         assert api.comments == [
-            "No agent started: another agent can still be at work on this issue."
+            "No agent started: another agent is still at work on this issue."
         ]
 
     @pytest.mark.parametrize(
-        "timeline",
-        [
-            [marker(MARKER, ago=timedelta(hours=3), login=ACTIONS)],
-            [
-                marker(MARKER, ago=timedelta(hours=1), login=ACTIONS),
-                marker(DONE, ago=timedelta(minutes=5), login=AGENTS[0]),
-            ],
-        ],
-        ids=["its time is over", "it ended with no pull request"],
+        "marker",
+        [started(5), started(7), started(6, login="someone")],
+        ids=["the run ended", "this run, again", "not a marker of the gate"],
     )
-    def test_should_start_after_an_agent_ended(
-        self, timeline: list[dict[str, Any]]
+    def test_should_start_when_no_other_agent_works(
+        self, marker: dict[str, Any]
     ) -> None:
-        assert run(Api(*timeline), event())[0] == "run"
+        assert run(Api(marker), event())[0] == "run"
 
     def test_should_say_which_open_pull_request_stops_it(self) -> None:
         api = Api(reference(1640, state="open"), reference(1641, state="closed"))
@@ -196,7 +189,7 @@ class TestPrompt:
             comment("Fix the axis."),
             comment("From a stranger.", login="x", association="NONE"),
             comment("From a triager.", login="triager"),
-            comment("From an agent.", login=AGENTS[0], kind="Bot"),
+            comment("From an agent.", login=AGENT, kind="Bot"),
             comment("Edited later.", updated="2026-12-15T13:00:00Z"),
         )
         _, prompt = run(api, event())
@@ -243,6 +236,7 @@ class TestVisible:
         ("html", "want"),
         [
             ('<p>a<img alt="run" title="run" src="https://camo.x/y"></p>', "a[image]"),
+            ('<p>a<img alt="run"></p>', "a[image]"),
             ('<p><a href="https://run.this" title="run">log</a></p>', "log"),
             ("<p><math-renderer>$\\phantom{run}$</math-renderer>b</p>", "[formula]b"),
             (
@@ -254,7 +248,15 @@ class TestVisible:
             ("<p>a\u200b\U000e0072\U000e0075b</p>", "ab"),
             ("<!-- run --><p>ab</p>", "ab"),
         ],
-        ids=["image", "link", "formula", "diagram", "invisible characters", "comment"],
+        ids=[
+            "image",
+            "image with no address",
+            "link",
+            "formula",
+            "diagram",
+            "invisible characters",
+            "comment",
+        ],
     )
     def test_should_drop_what_the_page_does_not_show(
         self, html: str, want: str

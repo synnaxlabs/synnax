@@ -63,7 +63,9 @@ MARKER = "<!-- review-classifier -->"
 # The label that starts Agent - Issue on an issue, and the branches that agent makes.
 ISSUE_LABEL = "agent/start"
 ISSUE_BRANCH = "agent/issue-"
-# The most numbers in the body of a pull request to look up.
+# The line that names its issue. The body of a Dependabot pull request holds other
+# numbers, from the release notes of other repositories.
+ISSUE_LINE = re.compile(r"^(?:Fixes|Refs) #(\d{1,9})\s*$", re.MULTILINE)
 MAX_REFERENCES = 20
 NO_TIER = "none"
 SURFACES = {
@@ -150,9 +152,7 @@ def from_issue(repo: str, pull: dict[str, Any]) -> bool:
         return False
     if pull["head"]["ref"].startswith(ISSUE_BRANCH):
         return True
-    # The comment of Sedosaur in the body names other pull requests.
-    body = (pull["body"] or "").split("<!-- sedosaur_comment -->")[0]
-    numbers = dict.fromkeys(re.findall(r"(?:#|/issues/)(\d{1,9})\b", body))
+    numbers = dict.fromkeys(ISSUE_LINE.findall(pull["body"] or ""))
     for number in list(numbers)[:MAX_REFERENCES]:
         try:
             issue = json.loads(gh("api", f"repos/{repo}/issues/{number}"))

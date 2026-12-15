@@ -373,8 +373,7 @@ class TestMain:
         [
             ("agent/issue-1630-empty-plot", None),
             ("agent/other", "Fixes #1630"),
-            ("agent/other", f"Refs https://github.com/{REPO}/issues/1630"),
-            ("agent/other", "After #404, fixes #1630"),
+            ("agent/other", "Text.\r\n\r\nRefs #404\r\nRefs #1630\r\n\r\nMore."),
         ],
     )
     def test_raises_an_agent_pull_request_for_a_public_issue(
@@ -392,7 +391,7 @@ class TestMain:
         [
             ("User", "Fixes #1630"),
             ("Bot", "Fixes #1631"),
-            ("Bot", "Fixes #1631\n<!-- sedosaur_comment -->\nSee #1630"),
+            ("Bot", "Fixes a crash, see <a>#1630</a> and other/repo/issues/1630"),
         ],
     )
     def test_keeps_the_tier_of_any_other_pull_request(
