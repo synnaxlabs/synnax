@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
@@ -21,6 +21,7 @@ import {
   failRequests,
   holdChanges,
   holdResponses,
+  isRetrieveOf,
   newVirtualChannel,
   requestsTo,
   spyOnSend,
@@ -309,9 +310,11 @@ describe("calculation", () => {
       const c = await createCalculation();
       const send = spyOnSend(fresh);
       await fresh.calculations.setExpression(c.key, "return 2");
-      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-        expect.objectContaining(query.keysRequest([c.output])),
-      );
+      expect(
+        send.mock.calls.filter(([target, req]) =>
+          isRetrieveOf(target, req, [c.output]),
+        ),
+      ).toEqual([]);
       expect((await storedOf(c)).expression).toEqual("return 2");
     });
 
@@ -323,9 +326,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(c.output);
       failRequests(
         reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([c.output])),
+        (target, req) => isRetrieveOf(target, req, [c.output]),
         new Error("read failed"),
       );
       await expect(
@@ -360,9 +361,11 @@ describe("calculation", () => {
       const output = await newVirtualChannel(client);
       const send = spyOnSend(fresh);
       await fresh.calculations.create({ output: output.key, expression: "return 1" });
-      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-        expect.objectContaining(query.keysRequest([output.key])),
-      );
+      expect(
+        send.mock.calls.filter(([target, req]) =>
+          isRetrieveOf(target, req, [output.key]),
+        ),
+      ).toEqual([]);
     });
 
     it("should throw the error of the read of the output after the Core creates the calculation", async () => {
@@ -373,9 +376,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(output.key);
       failRequests(
         reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([output.key])),
+        (target, req) => isRetrieveOf(target, req, [output.key]),
         new Error("read failed"),
       );
       const input = { output: output.key, expression: "return 1" };
@@ -413,9 +414,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(c.output);
       failRequests(
         reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([c.output])),
+        (target, req) => isRetrieveOf(target, req, [c.output]),
         new Error("read failed"),
       );
       await expect(reader.calculations.delete(c.key)).rejects.toThrow("read failed");
