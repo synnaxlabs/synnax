@@ -172,6 +172,6 @@ func ServeFreighter(ctx context.Context, cfgs ...Config) (err error) {
 	// after the handler exits, and a republish notification still in flight would
 	// race them on the WebSocket. Shutdown then stops the external change observer
 	// and drains the republish goroutine, whose writes now fail fast at the fence.
-	err = errors.Combine(err, conn.Err(), adapter.Close())
+	err = errors.Combine(errors.Combine(err, conn.Err()), adapter.Close())
 	return errors.Combine(err, cfg.Server.Shutdown(ctx))
 }

@@ -488,7 +488,7 @@ func (s *Server) DidClose(
 	s.cfg.L.Debug("Document closed", zap.String("uri", string(docURI)))
 
 	s.mu.Lock()
-	doc, ok := s.documents[docURI]
+	_, ok := s.documents[docURI]
 	delete(s.documents, docURI)
 	s.mu.Unlock()
 
