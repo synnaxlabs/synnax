@@ -33,12 +33,14 @@ import {
   ReactFlowProvider,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { srgb } from "@/schematic/testutil";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -477,7 +479,10 @@ describe("Vessel symbols", () => {
     });
   });
   describe("openings", () => {
-    const TUBE = { width: 10, wall: 1.5 };
+    // Keep the 800 px flow in view when sampling its walls at high zoom.
+    beforeAll(async () => await page.viewport(1000, 1000));
+
+    const TUBE = { width: 10 };
     /** FILLET is the radius of the curve from a pipe wall to a vessel wall. */
     const FILLET = 5;
 
@@ -563,7 +568,7 @@ describe("Vessel symbols", () => {
     const heldFlow = (
       variant: keyof typeof SYMBOLS,
       handle: string | null,
-      tube?: Node.Handle.Tube,
+      tube?: Tube.Tube,
       shape: Shape = {},
       zoom: number = 1,
       pan: xy.XY = { x: 0, y: 0 },
@@ -608,7 +613,7 @@ describe("Vessel symbols", () => {
     const renderHeld = async (
       variant: keyof typeof SYMBOLS,
       handle: string | null,
-      tube?: Node.Handle.Tube,
+      tube?: Tube.Tube,
       shape: Shape = {},
       port: string | null = handle,
     ): Promise<Element> => {
@@ -634,6 +639,24 @@ describe("Vessel symbols", () => {
       const covers = container.querySelectorAll(`.${CSS.BE("nozzle", "ground")} path`);
       expect(subpaths(covers)).toBe(3);
     });
+
+    it.each([6, 10, 14, 20])(
+      "should keep the same wall thickness across a %i px pipe and a vessel",
+      async (width) => {
+        const tube = { ...TUBE, width };
+        for (const variant of ["tank", "cylinder"] as const) {
+          const container = await renderHeld(variant, "8", tube);
+          const curves = fillets(container);
+          if (curves == null) throw new Error("missing fillets");
+          expect(parseFloat(getComputedStyle(curves).strokeWidth)).toBe(Tube.WALL);
+          const wall = container.querySelector(
+            variant === "tank" ? `.${CSS.BE("nozzle", "neck")}` : WALLS.cylinder,
+          );
+          if (wall == null) throw new Error("missing wall");
+          expect(parseFloat(getComputedStyle(wall).strokeWidth)).toBe(Tube.WALL);
+        }
+      },
+    );
 
     it("should paint the fillets in the symbol color, over the ground", async () => {
       const container = await renderHeld("tank", "8", TUBE);
@@ -692,7 +715,7 @@ describe("Vessel symbols", () => {
     it.each(Object.keys(OUTLINES) as Outline[])(
       "should show the level where a pipe enters the wall of the %s outline",
       async (variant) => {
-        const container = await renderHeld(variant, "4", TUBE);
+        const { container } = await renderThemed(heldFlow(variant, "4", TUBE, {}, 2));
         const flow = container.querySelector<HTMLElement>(".react-flow");
         const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
         const node = container.querySelector(".react-flow__node");
@@ -708,10 +731,9 @@ describe("Vessel symbols", () => {
           expect(getComputedStyle(node).visibility).toBe("visible"),
         );
         const { width, height } = tank.getBoundingClientRect();
-        // The middle of the 2 px wall sits 1 px above the bottom. Inside it, the
-        // opening shows the level. Outside it, the opening hides the pipe walls in the
-        // ground.
-        expectNear(await pixel(tank, { x: width / 2, y: height - 1.75 }), LEVEL);
+        // At twice the zoom the middle of the wall sits 1.5 screen pixels above
+        // the bottom. Sample a full pixel on either side of the clip.
+        expectNear(await pixel(tank, { x: width / 2, y: height - 2.5 }), LEVEL);
         expectNear(await pixel(tank, { x: width / 2, y: height - 0.5 }), ground);
       },
     );
@@ -828,7 +850,7 @@ describe("Vessel symbols", () => {
         // Each curve leaves a pipe wall along the pipe and ends on the middle of the
         // vessel wall. A tank's wall is a ring whose edges sit half a stroke from it.
         const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
-        const middle = variant === "cylinder" ? 0 : 1;
+        const middle = variant === "cylinder" ? 0 : Tube.WALL / 2;
         expect(Math.abs(gap(wall, end) - middle)).toBeLessThan(0.5);
         expect(Math.abs(gap(wall, otherEnd) - middle)).toBeLessThan(0.5);
         // The handle sits as far from one pipe wall as from the other.
@@ -854,7 +876,7 @@ describe("Vessel symbols", () => {
     )(
       "should keep the fillets on a $tank tank at handle $handle of a $width px pipe",
       async ({ shape, width, handle }) => {
-        const container = await renderHeld("tank", handle, { width, wall: 1.5 }, shape);
+        const container = await renderHeld("tank", handle, { width }, shape);
         const d = fillets(container)?.getAttribute("d");
         const view = container.querySelector<SVGSVGElement>(
           `.${CSS.BE("tank", "wall")}`,
@@ -888,7 +910,7 @@ describe("Vessel symbols", () => {
         const container = await renderHeld(
           "cylinder",
           handle,
-          { width, wall: 1.5 },
+          { width },
           { dimensions: { width: 33, height: 90 } },
         );
         const curves = fillets(container);
@@ -949,8 +971,8 @@ describe("Vessel symbols", () => {
           if (curves == null || wall == null || port == null)
             throw new Error("no opening");
           const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
-          expect(Math.abs(gap(wall, end) - 1)).toBeLessThan(0.5);
-          expect(Math.abs(gap(wall, otherEnd) - 1)).toBeLessThan(0.5);
+          expect(Math.abs(gap(wall, end) - Tube.WALL / 2)).toBeLessThan(0.5);
+          expect(Math.abs(gap(wall, otherEnd) - Tube.WALL / 2)).toBeLessThan(0.5);
           const rect = port.getBoundingClientRect();
           const middle = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
           const along = { x: control.x - start.x, y: control.y - start.y };
@@ -1010,13 +1032,33 @@ describe("Vessel symbols", () => {
         expect(fillets(container)).toBeNull();
       });
 
-      it("should draw a blind nozzle that a pipe holds as any other nozzle", async () => {
-        const container = await renderHeld("tank", "n", TUBE, {
-          nozzles: { n: nozzle("top", 0.4, { blind: true }) },
+      it.each(["a", "b"])(
+        "should leave a blind nozzle open when a pipe holds handle %s at its port",
+        async (handle) => {
+          const container = await renderHeld("tank", handle, TUBE, {
+            nozzles: {
+              a: nozzle("left", 0.25, { blind: true }),
+              b: nozzle("left", 0.25),
+            },
+          });
+          expect(handles(container)).toEqual(["a", "b"]);
+          const neck = container.querySelector(`.${CSS.BE("nozzle", "neck")}`);
+          const d = neck?.getAttribute("d");
+          expect(d).toBeTruthy();
+          expect(d).not.toContain("A");
+          expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+        },
+      );
+
+      it("should keep a blind flange when a pipe holds a different port", async () => {
+        const container = await renderHeld("tank", "b", TUBE, {
+          nozzles: {
+            a: nozzle("left", 0.25, { blind: true, ends: "flanged" }),
+            b: nozzle("left", 0.75),
+          },
         });
-        expect(
-          container.querySelectorAll(`.${CSS.BE("nozzle", "fillets")}`),
-        ).toHaveLength(1);
+        expect(flanges(container)).toBe(2);
+        expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(4);
       });
 
       it("should flange a nozzle whose own ends are flanged on a plain tank", async () => {
@@ -1073,11 +1115,7 @@ describe("Vessel symbols", () => {
       const tankColor = (tank: Element): number[] => {
         const curves = fillets(tank);
         if (curves == null) throw new Error("no fillets");
-        const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-        if (ctx == null) throw new Error("no 2D canvas context");
-        ctx.fillStyle = getComputedStyle(curves).stroke;
-        ctx.fillRect(0, 0, 1, 1);
-        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        return srgb(getComputedStyle(curves).stroke).slice(0, 3);
       };
 
       /** Wall is where one pipe wall leaves its fillet, on the screen, and the
@@ -1210,7 +1248,7 @@ describe("Vessel symbols", () => {
           // A pixel inside the end of the fillet, on the inner half of the wall's
           // stroke, just past the round end the stub's wall had there.
           const corner = {
-            x: from.x + sign * 0.5 * zoom - r.x,
+            x: from.x + sign * (Tube.WALL / 4) * zoom - r.x,
             y: from.y - out.y * zoom - r.y,
           };
           expectColor(await pixels(flow, [corner]), color, `wall ${i}`);

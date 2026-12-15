@@ -82,8 +82,8 @@ a stop from the scaler, such as by a spot interruption, reruns the failed jobs o
 run once it completes, on its first attempt only and never for a merge group run. Logs
 to runner_scaler_history.
 
-Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
-labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
+Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
+its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
 runner_scaler_history.
 

@@ -60,7 +60,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate returns an error if c contains invalid values.
 func (c Config) Validate() error {
-	v := validate.New("debounce")
+	v := validate.New()
 	v.GreaterThan("delay", c.Delay, 0)
 	v.GreaterThanEq("max_delay", c.MaxDelay, 0)
 	v.NotNil("clock", c.Clock)

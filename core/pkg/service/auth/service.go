@@ -10,8 +10,8 @@
 package auth
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
 	"maps"
 	"runtime/pprof"
 	"slices"
@@ -325,8 +325,8 @@ func (s *Service) version(
 }
 
 // current returns true when the session holds the current version of its credential in
-// snap. A session's version never changes after login. A session whose method is off,
-// or whose credential no longer logs in, is never current.
+// snap. A session's version changes only through SetCredentialVersion. A session whose
+// method is off, or whose credential no longer logs in, is never current.
 func (s *Service) current(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -437,15 +437,17 @@ func (s *Service) LogIn(
 // session's credential changed since login or no longer logs in, or its method is off,
 // and [ErrExpiredToken] when the session has been idle for the idle timeout. Both of
 // the latter delete the session. It reads two records under the shared read lock, so
-// it waits for a write that is in progress.
+// it waits for a write that is in progress. It stores the SHA-384 hash in place of a
+// SHA-256 hash from an earlier release.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
-	key, hash, err := ParseToken(tokenPrefix, token)
+	key, secret, err := ParseToken(tokenPrefix, token)
 	if err != nil {
 		return Session{}, err
 	}
 	var (
-		session Session
-		current bool
+		session      Session
+		current      bool
+		match, stale bool
 	)
 	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
@@ -457,7 +459,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 			}
 			return err
 		}
-		if subtle.ConstantTimeCompare(session.Hash, hash) != 1 {
+		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
 		}
 		current, err = s.current(ctx, snap, session)
@@ -477,6 +479,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
+	}
+	if stale {
+		if session.Hash, err = s.rehash(ctx, key, session.Hash, secret); err != nil {
+			return Session{}, err
+		}
 	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
 		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
@@ -581,6 +588,27 @@ func (s *Service) Sweep(ctx context.Context) error {
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
+// rehash stores and returns the current hash of secret for the session. It leaves the
+// session alone when its hash changed after the check.
+func (s *Service) rehash(
+	ctx context.Context,
+	key SessionKey,
+	checked, secret []byte,
+) ([]byte, error) {
+	hash := HashSecret(secret)
+	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.table.NewUpdate().
+			Where(gorp.MatchKeys[SessionKey, *Session](key)).
+			Change(func(_ gorp.Context, session *Session) *Session {
+				if bytes.Equal(session.Hash, checked) {
+					session.Hash = hash
+				}
+				return session
+			}).
+			Exec(ctx, tx)
+	})
+}
+
 func (s *Service) touch(
 	ctx context.Context,
 	marks map[SessionKey]telem.TimeStamp,
@@ -623,6 +651,26 @@ func (w Writer) RevokeCredential(ctx context.Context, credentials ...uuid.UUID) 
 	return w.svc.table.NewDelete().
 		Where(MatchCredentials(credentials...)(w.svc.NewRetrieve())).
 		Exec(ctx, w.tx)
+}
+
+// SetCredentialVersion keeps every session of the credential open across a change of
+// its secret to version.
+func (w Writer) SetCredentialVersion(
+	ctx context.Context,
+	credential uuid.UUID,
+	version telem.TimeStamp,
+) error {
+	var sessions []Session
+	if err := w.svc.NewRetrieve().
+		Where(MatchCredentials(credential)).
+		Entries(&sessions).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for i := range sessions {
+		sessions[i].CredentialVersion = version
+	}
+	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
 // Open opens a session for the subject on the credential at its version in tx, and

@@ -86,6 +86,7 @@ func OpenSignals(ctx context.Context) *Signals {
 		Status:  stat,
 		Group:   groups,
 	}))
+	testutil.StartRun(channelSvc.Run)
 	calcSvc := testutil.MustOpen(calculation.OpenService(
 		ctx,
 		calculation.ServiceConfig{

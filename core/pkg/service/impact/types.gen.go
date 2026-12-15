@@ -97,7 +97,7 @@ type Entry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Entry) Validate() error {
-	v := validate.New("Entry")
+	v := validate.New()
 	v.Ternaryf("effect", !e.Effect.IsValid(), "invalid effect: %v", e.Effect)
 	if e.Default != nil {
 		v.Ternaryf("default", !e.Default.IsValid(), "invalid default: %v", *e.Default)
@@ -124,7 +124,7 @@ type Plan struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Plan) Validate() error {
-	v := validate.New("Plan")
+	v := validate.New()
 	for i := range p.Entries {
 		v.Exec(func() error { return validate.PathedError(p.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}

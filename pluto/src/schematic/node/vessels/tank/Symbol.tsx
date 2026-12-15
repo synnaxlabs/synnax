@@ -24,13 +24,12 @@ import { Tank } from "@/schematic/node/vessels/tank/Primitive";
 import { vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
 import { corners, level } from "@/schematic/node/vessels/tank/wall";
+import { Tube } from "@/schematic/tube";
 import { Scale as VisScale } from "@/vis/scale";
 
-// The wall draws at the default width, because the tank sets none.
-const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
-const OVERLAP = STROKE_WIDTH / 2;
+const OVERLAP = Tube.WALL / 2;
 // The least height of a tank. A resize stops the node's box at it plus the supports, so
 // the bottom of a tank on supports stays put.
 const MIN_HEIGHT = 10;
@@ -145,7 +144,7 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
         borderRadius: border.constructRadius(borderRadius),
       }),
       dims,
-      STROKE_WIDTH,
+      Tube.WALL,
     ),
   });
   return <Body {...props} staleIndicated={stale} />;

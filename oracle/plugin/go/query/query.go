@@ -284,7 +284,6 @@ type retrieveInfo struct {
 	Params, Args string
 	// GoName is the Go type of a record in the table.
 	GoName string
-	// entryForm is the form of a record in the table.
 	entryForm
 	// Noun names one record in docs: the type's @retrieve noun, or its lowercase
 	// name.

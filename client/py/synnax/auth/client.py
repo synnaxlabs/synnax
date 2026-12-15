@@ -27,7 +27,7 @@ from freighter import (
 )
 from synnax import resource
 from synnax.auth import apikey, password, session
-from synnax.auth.types_gen import PasswordProof, Proof, Session
+from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
 
@@ -70,12 +70,23 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
+class _APIKeyRotateRequest(BaseModel):
+    token: str
+
+
+class _APIKeyRotateResponse(BaseModel):
+    token: str
+    key: apikey.APIKey
+
+
 _METHODS_ENDPOINT = "/auth/methods"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
+_API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
+_MAX_RETRIES = 3
 _TOKEN_PREFIX = "Bearer "
 
 
@@ -143,6 +154,26 @@ class Client:
         self.user = res.user
         return res.session
 
+    def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
+        """Gives the API key that the client logged in with a new secret. The session
+        stays open, and later logins use the new token. The old token logs in until the
+        new token does. The key lasts as long as it did before, at most the Core's
+        lifetime limit.
+
+        :returns: the new token, the only copy of the new secret, and the key.
+        :raises ValidationError: if the client did not log in with an API key.
+        :raises AuthError: if the key has expired.
+        """
+        token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+        res = self.client.send(
+            _API_KEY_ROTATE_ENDPOINT,
+            _APIKeyRotateRequest(token=token),
+            _APIKeyRotateResponse,
+        )
+        with self._login_lock:
+            self.proof = APIKeyProof(key=res.token)
+        return res.token, res.key
+
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key
         if own and isinstance(self.proof, PasswordProof):
@@ -201,7 +232,7 @@ class Client:
         return True
 
     def middleware(self) -> Middleware:
-        def mw(ctx: Context, _next: Next) -> Context:
+        def attempt(ctx: Context, _next: Next, retries: int) -> Context:
             retry = self._prepare(ctx)
             if retry:
                 self._log_in()
@@ -210,15 +241,18 @@ class Client:
             try:
                 return _next(ctx)
             except _RETRY_ON_ERRORS:
-                if not retry:
+                if not retry or retries >= _MAX_RETRIES:
                     raise
                 self._forget(sent)
-                return mw(ctx, _next)
+                return attempt(ctx, _next, retries + 1)
+
+        def mw(ctx: Context, _next: Next) -> Context:
+            return attempt(ctx, _next, 0)
 
         return mw
 
     def async_middleware(self) -> AsyncMiddleware:
-        async def mw(ctx: Context, _next: AsyncNext) -> Context:
+        async def attempt(ctx: Context, _next: AsyncNext, retries: int) -> Context:
             retry = self._prepare(ctx)
             if retry:
                 # The login is a blocking request, so it runs off the event loop.
@@ -229,10 +263,13 @@ class Client:
             try:
                 return await _next(ctx)
             except _RETRY_ON_ERRORS:
-                if not retry:
+                if not retry or retries >= _MAX_RETRIES:
                     raise
                 # A login can hold the lock that _forget waits on.
                 await asyncio.to_thread(self._forget, sent)
-                return await mw(ctx, _next)
+                return await attempt(ctx, _next, retries + 1)
+
+        async def mw(ctx: Context, _next: AsyncNext) -> Context:
+            return await attempt(ctx, _next, 0)
 
         return mw

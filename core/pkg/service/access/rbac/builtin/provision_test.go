@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -36,7 +35,7 @@ var _ = Describe("Provision", func() {
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		store = hookkv.Wrap(memkv.New())
+		store = hookkv.New()
 		db = DeferClose(gorp.Wrap(store))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{

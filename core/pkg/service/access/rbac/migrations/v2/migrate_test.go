@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,7 +38,7 @@ var _ = Describe("Built-in key migration", func() {
 		policies *policy.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		kv = hookkv.Wrap(memkv.New())
+		kv = hookkv.New()
 		db = DeferClose(gorp.Wrap(kv))
 		StartRun(db.Run)
 		roles = MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

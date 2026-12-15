@@ -37,14 +37,6 @@ export const KIND_OUTLINES: Record<schematic.WallKind, Outline> = {
   scope: "outline_box",
 };
 
-const GROUND = "var(--pluto-gray-l0)";
-const REST = "var(--pluto-gray-l9)";
-// The back of a cabinet: its mounting plate, a step behind the steel of its wall.
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
 /** BOX_RADIUS is the corner radius of the box outline. */
 const BOX_RADIUS = 10;
 /** BOX_WALL is the width of the steel wall of the box outline. */
@@ -61,6 +53,7 @@ const CAN_WALL = 1.5;
 const CABINET_RADIUS = 5;
 /** CABINET_WALL is the width of the sheet steel wall of the cabinet. */
 const CABINET_WALL = 5;
+const HINGE_X = CABINET_WALL / 2 - 4.5;
 /** MOUNT is how far the mounting plate of the cabinet sits inside its wall. */
 const MOUNT = 10;
 /** SCOPE_WIDTH is the width of the dashed limit of a scope. */
@@ -155,7 +148,7 @@ const canPath = ({ width, height }: dimensions.Dimensions): string => {
  * wall is hollow, Rest at half strength on the ground, as a vacuum wall is.
  */
 const can = (dims: dimensions.Dimensions, backed: boolean): string =>
-  Sketch.stroke(canPath(dims), REST, CAN_WALL, {
+  Sketch.stroke(canPath(dims), Sketch.REST, CAN_WALL, {
     extra: ' stroke-opacity="0.5"',
   }) + paintOf(Sketch.STEEL, backed, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
 
@@ -180,10 +173,10 @@ const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
   const { half, w, h, mount: m, hinges: tops } = cabinetParts(dims);
   const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
   const mount = Sketch.rounded(width / 2, height / 2, m.w, m.h, 2);
-  const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
+  const hinges = tops.map((y) => Sketch.plate(HINGE_X, y, 3, 12, 1));
   return (
-    (backed ? "" : Sketch.fill(wall, GROUND)) +
-    paintOf(BACK, backed, { d: mount }) +
+    (backed ? "" : Sketch.fill(wall, Sketch.GROUND)) +
+    paintOf(Sketch.BACK, backed, { d: mount }) +
     (hinges.length > 0 ? paintOf(Sketch.STEEL, backed, ...hinges) : "") +
     Sketch.stroke(wall, Sketch.STEEL.edge, CABINET_WALL) +
     Sketch.stroke(wall, Sketch.STEEL.fill, CABINET_WALL - 2) +
@@ -215,7 +208,7 @@ const limit = (outline: Outline, dims: dimensions.Dimensions): string => {
  * line in Rest at 70%, with no wall.
  */
 const scope = (outline: Outline, dims: dimensions.Dimensions): string =>
-  Sketch.stroke(limit(outline, dims), REST, SCOPE_WIDTH, {
+  Sketch.stroke(limit(outline, dims), Sketch.REST, SCOPE_WIDTH, {
     cap: "butt",
     extra: ' stroke-opacity="0.7" stroke-dasharray="7 5"',
   });
@@ -254,6 +247,12 @@ export const createOutlineSpec = (
   Sketch.createBuiltin(
     Sketch.layout({
       shapes: drawOutline(outline, dims, kind, backed),
+      padding:
+        kind !== "scope" &&
+        outline === "outline_cabinet" &&
+        cabinetParts(dims).hinges.length > 0
+          ? { left: HINGE_X - 0.5, top: 0, bottom: 0, right: 0 }
+          : undefined,
       x0: 0,
       x1: dims.width,
       y0: 0,
@@ -406,11 +405,11 @@ export const faceOf = (
   const { half, w, h, mount, hinges } = cabinetParts(dims);
   const face: FaceShape[] = [
     {
-      fill: GROUND,
+      fill: Sketch.GROUND,
       runs: [roundedRun(half, half, half + w, half + h, CABINET_RADIUS)],
     },
     {
-      fill: BACK.fill,
+      fill: Sketch.BACK.fill,
       runs: [
         roundedRun(
           half + MOUNT,
@@ -425,7 +424,7 @@ export const faceOf = (
   if (hinges.length > 0)
     face.push({
       fill: Sketch.STEEL.fill,
-      runs: hinges.map((y) => plateRun(half - 4.5, y, 3, 12, 1)),
+      runs: hinges.map((y) => plateRun(HINGE_X, y, 3, 12, 1)),
     });
   return face;
 };

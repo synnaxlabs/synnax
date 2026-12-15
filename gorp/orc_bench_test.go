@@ -132,7 +132,7 @@ func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 		cache.Unref()
 		b.Fatal(err)
 	}
-	db := gorp.Wrap(pebblekv.Wrap(store, logger))
+	db := gorp.Wrap(pebblekv.Wrap(store, pebblekv.Config{Logger: logger}))
 	stop := testutil.GoRun(b.Context(), db.Run)
 	b.Cleanup(func() {
 		if err := errors.Join(stop(), db.Close()); err != nil {

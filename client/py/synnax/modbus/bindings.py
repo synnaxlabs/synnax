@@ -13,7 +13,6 @@ from pydantic import JsonValue
 
 from freighter import UnaryClient
 from synnax import channel, telem
-from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
     CoilReadChannel,
@@ -138,11 +137,8 @@ def write(
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    payloads = channel.Retriever(client=client).retrieve(keys) if keys else []
+    payloads = channel.Retriever(client=client).look_up(keys)
     indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
-    missing = [k for k in keys if k not in indexes]
-    if missing:
-        raise NotFoundError(f"channels {missing} not found")
     next_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)

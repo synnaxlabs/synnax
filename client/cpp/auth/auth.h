@@ -22,7 +22,9 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/auth/json.gen.h"
+#include "client/cpp/auth/subject.h"
 #include "client/cpp/auth/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
@@ -53,6 +55,8 @@ inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credent
 inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
+/// @brief the most times a request logs in again after a token error.
+constexpr int MAX_RETRIES = 3;
 /// @brief errors meaning the Core no longer holds the session.
 const std::vector ENDED_ERRORS = {
     ERR_INVALID_TOKEN,
@@ -76,17 +80,6 @@ inline grpc::auth::Proof api_key_proof(const std::string &key) {
     proof.set_method(METHOD_API_KEY);
     proof.set_key(key);
     return proof;
-}
-
-/// @brief returns the resource ID that a gRPC subject names.
-inline resource::ID subject_from_pb(const grpc::auth::Subject &pb) {
-    return resource::ID{.type = pb.type(), .key = pb.key()};
-}
-
-/// @brief writes the resource ID into a gRPC subject.
-inline void subject_to_pb(const resource::ID &id, grpc::auth::Subject *pb) {
-    pb->set_type(id.type);
-    pb->set_key(id.key);
 }
 
 /// @brief returns the session in a gRPC message. Returns an error when a key in the
@@ -151,8 +144,9 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::atomic<bool> authenticated = false;
     std::unique_ptr<SessionCreateClient> create_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
+    std::unique_ptr<apikey::RotateClient> rotate_client;
     grpc::auth::Proof proof;
-    /// Guards token and session.
+    /// Guards token, session, and proof.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
@@ -181,7 +175,10 @@ class Middleware final : public freighter::PassthroughMiddleware {
         const std::shared_ptr<freighter::Canceler> &canceler
     ) {
         grpc::auth::SessionCreateRequest req;
-        *req.mutable_proof() = this->proof;
+        {
+            std::lock_guard lock(this->mu);
+            *req.mutable_proof() = this->proof;
+        }
         const std::string target = "/auth/session/create";
         grpc::auth::SessionCreateResponse res;
         x::errors::Error err;
@@ -240,10 +237,12 @@ public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
         std::unique_ptr<SessionDeleteClient> delete_client,
-        grpc::auth::Proof proof
+        grpc::auth::Proof proof,
+        std::unique_ptr<apikey::RotateClient> rotate_client = nullptr
     ):
         create_client(std::move(create_client)),
         delete_client(std::move(delete_client)),
+        rotate_client(std::move(rotate_client)),
         proof(std::move(proof)) {
         const auto header = std::make_shared<TokenHeader>([this] {
             return this->current_token();
@@ -252,10 +251,11 @@ public:
             this->delete_client->use(header);
             this->delete_client->use(std::make_shared<Deadline>(LOGOUT_TIMEOUT));
         }
+        if (this->rotate_client) this->rotate_client->use(header);
     }
 
     /// @brief opens a session with the proof provided when constructing the Synnax
-    /// client.
+    /// client, or the token of the last rotation.
     /// @param deadline the time at which the login gives up. Unset means no limit.
     /// @param canceler ends the login from another thread, which then returns
     /// x::errors::CANCELLED. Null means the login cannot be cancelled.
@@ -290,6 +290,38 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief gives the API key that the client logged in with a new secret, and
+    /// returns the key with its new token. The session stays open, and later logins
+    /// use the new token. The old token logs in until the new token does. The key
+    /// lasts as long as before, at most the Core's maximum key lifetime.
+    /// @param save runs with the new token before the client uses it. When it returns
+    /// an error, later logins keep the old token, and rotate_api_key returns the new
+    /// key and token with that error. Null means nothing runs.
+    /// Returns a validation error when the client did not log in with an API key, and
+    /// ERR_INVALID_CREDENTIALS when the key has expired.
+    std::pair<apikey::New, x::errors::Error> rotate_api_key(
+        const std::function<x::errors::Error(const std::string &token)> &save = nullptr
+    ) {
+        if (!this->authenticated)
+            if (const auto err = this->log_in({}, nullptr, true)) return {{}, err};
+        const auto sent = this->current_token();
+        grpc::auth::APIKeyRotateRequest req;
+        {
+            std::lock_guard lock(this->mu);
+            req.set_token(this->proof.key());
+        }
+        auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
+        if (err.matches(ENDED_ERRORS)) this->forget(sent);
+        if (err) return {{}, err};
+        auto [rotated, pb_err] = apikey::new_from_pb(res);
+        if (pb_err) return {{}, pb_err};
+        if (save)
+            if (const auto save_err = save(rotated.token)) return {rotated, save_err};
+        std::lock_guard lock(this->mu);
+        this->proof = api_key_proof(rotated.token);
+        return {rotated, x::errors::NIL};
+    }
+
     /// @brief ends the client's own session and forgets it. A later request logs in
     /// again. Does nothing when no session is open, and a session the Core already
     /// ended counts as logged out.
@@ -311,6 +343,12 @@ public:
     /// Synnax Core are appropriately authenticated.
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
+        return this->attempt(context, next, 0);
+    }
+
+private:
+    std::pair<freighter::Context, x::errors::Error>
+    attempt(freighter::Context context, freighter::Next &next, const int retries) {
         if (!this->authenticated)
             if (const auto err = this->log_in(context.deadline, context.canceler, true))
                 return {context, err};
@@ -323,9 +361,9 @@ public:
             this->forget(sent);
             return {res_ctx, err};
         }
-        if (err.matches(RETRY_ON_ERRORS)) {
+        if (err.matches(RETRY_ON_ERRORS) && retries < MAX_RETRIES) {
             this->forget(sent);
-            return this->operator()(context, next);
+            return this->attempt(context, next, retries + 1);
         }
         return {res_ctx, err};
     }

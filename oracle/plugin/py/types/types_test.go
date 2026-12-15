@@ -3913,6 +3913,81 @@ var _ = Describe("Python Union Generation", func() {
 	)
 
 	It(
+		"Should let an inline variant field with a keyword alias be set by name",
+		func() {
+			source := `
+			@py output "out"
+
+			XY struct {
+				x float64
+				y float64
+			}
+
+			Motion union on type {
+				move {
+					from XY
+					to   XY
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class MoveMotion(BaseModel):\n"+
+						"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    type: Literal["move"] = "move"`,
+					`from_: XY = Field(alias="from")`,
+					"from pydantic import ",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
+		"Should keep the wire name of a discriminator that a keyword escapes",
+		func() {
+			source := `
+			@py output "out"
+
+			Scale union on from {
+				linear { slope float64 }
+			}
+		`
+			resp := MustGenerate(source, "scale", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    from_: Literal["linear"] = Field(default="linear", alias="from")`,
+					`Field(discriminator="from_")`,
+				)
+		},
+	)
+
+	It(
+		"Should unprotect Pydantic namespaces on an inline variant field",
+		func() {
+			source := `
+			@py output "out"
+
+			Export union on type {
+				file {
+					model_dump_mode string
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class FileExport(BaseModel):\n"+
+						"    model_config = ConfigDict(protected_namespaces=())\n\n"+
+						`    type: Literal["file"] = "file"`,
+					"model_dump_mode: str",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
 		"Should flatten a base a variant omits a field from",
 		func() {
 			source := `

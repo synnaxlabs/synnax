@@ -12,9 +12,10 @@ import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
-/** WALL is the width of a pipe's wall, and of the walls of a part's body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** FACE is the thickness of one flange ring. */
 const FACE = 2.5;
 /** SEAM is the gap between the two rings of a flange pair, as wide as a ring. */
@@ -25,11 +26,7 @@ const HALF = FACE + SEAM / 2;
 export const FLANGE = 2 * FACE + SEAM;
 /** OUT is how far a flange ring stands out of the pipe's walls. */
 export const OUT = 3;
-/** TUBE is the width of the pipe a part draws for when no pipe holds it. */
-const TUBE = 10;
 
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
 /** LIGHT is the strength of the lighter marks inside a part, such as its vanes. */
 const LIGHT = 0.6;
 
@@ -70,9 +67,7 @@ const dot = (x: number, y: number, r: number): string =>
 
 /** fill fills d in the part's color, or in the ground when ground is true. */
 const fill = (d: string, ground: boolean = false): string =>
-  ground
-    ? `<path d="${d}" fill="${GROUND}" stroke="none" />`
-    : `<path class="pluto--solid" d="${d}" fill="${COLOR}" stroke="none" />`;
+  ground ? Sketch.fill(d, Sketch.GROUND) : Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 interface StrokeOptions {
   /** light draws the stroke at the strength of a part's lighter marks. */
@@ -88,7 +83,7 @@ const stroke = (
   w: number,
   { light = false, cap = "round", dots = false }: StrokeOptions = {},
 ): string =>
-  `<path d="${d}" fill="none" stroke="${COLOR}" ` +
+  `<path d="${d}" fill="none" stroke="${Sketch.COLOR}" ` +
   `stroke-width="${n(w)}" stroke-linecap="${cap}"` +
   `${light ? ` opacity="${LIGHT}"` : ""}${dots ? ' stroke-dasharray="0.01 2.2"' : ""} />`;
 
@@ -145,13 +140,13 @@ interface Extent {
 }
 
 /** Drawn is a part for one pipe width: its shapes, in pass order, and its extent. */
-export interface Drawn extends Extent {
+export interface Drawn extends Extent, Pick<Sketch.Sketch, "padding"> {
   shapes: string;
 }
 
 /** Part draws a part on a pipe of half width a, along x, with the pipe meeting it at
  * the origin. */
-type Part = (a: number) => Drawn;
+type Part = (a: number, px: number) => Drawn;
 
 const around = (a: number, x: number): Extent => ({
   x0: -x,
@@ -212,6 +207,7 @@ const arrestor =
       x1: L + (hood ? 3 : 1),
       y0: -3 * a - wall,
       y1: 3 * a + wall,
+      padding: { top: wall, bottom: wall, left: hood ? 2 : 0, right: 0 },
     };
   };
 
@@ -302,18 +298,21 @@ const PARTS = {
   },
   drain: (a) => ({
     shapes: stroke(`M3 ${n(-a - 3)}L8 ${n(-a + 1)}V${n(a - 1)}L3 ${n(a + 3)}`, WALL),
+    // The inlet reaches the origin. The drain itself starts three units past it.
+    padding: { left: 10, right: 0, top: 0, bottom: 0 },
     x0: -1,
     x1: 9,
     y0: -a - 4,
     y1: a + 4,
   }),
-  tap: (a) => {
+  tap: (a, px) => {
     const top = -a - 6;
+    const inside = -a + WALL / px;
     return {
       shapes:
         body(
-          box(-2.25, 2.25, top, -a + WALL),
-          box(-0.75, 0.75, top - 0.5, -a + WALL + 0.5),
+          box(-2.25, 2.25, top, inside),
+          box(-0.75, 0.75, top - 0.5, inside + 0.5 / px),
         ) +
         fill(box(-3.25, 3.25, top - 3.5, top, 0.75)) +
         fill(box(-1.5, -0.75, top - 3, top - 0.5), true) +
@@ -486,10 +485,11 @@ const PARTS = {
 
 function spectacle(a: number, closed: boolean): Drawn {
   const y = -a - 10;
-  const solid = closed ? "" : ' class="pluto--solid"';
+  const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
-    `<circle cx="0" cy="${n(y)}" r="4.25" fill="${closed ? GROUND : COLOR}" ` +
-    `stroke="${COLOR}" stroke-width="${WALL}"${solid} />`;
+    `<circle cx="0" cy="${n(y)}" r="4.25" ` +
+    `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
+    `stroke="${Sketch.COLOR}" stroke-width="${WALL}"${solid} />`;
   const shut = closed ? stroke(bar(0, -a + WALL, a - WALL), WALL) : "";
   return {
     shapes: `${flanges(0, a)}${shut}${stroke(bar(0, -a, y + 3), 3.2)}${paddle}`,
@@ -504,21 +504,11 @@ function spectacle(a: number, closed: boolean): Drawn {
 export type Kind = keyof typeof PARTS;
 
 /** shapesOf returns the shapes of a part of kind on a pipe of half width a, along x,
- * with the pipe meeting it at the origin, for a drawing that holds the part. */
-export const shapesOf = (kind: Kind, a: number): Drawn => PARTS[kind](a);
+ * with the pipe meeting it at the origin. px is the diagram pixels per drawing unit. */
+export const shapesOf = (kind: Kind, a: number, px = 1): Drawn => PARTS[kind](a, px);
 
 /** Port places a handle of a part on one side of its drawing. */
 export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];
-
-const POSITIONS = {
-  left: { x: 0, y: 0.5 },
-  right: { x: 1, y: 0.5 },
-  top: { x: 0.5, y: 0 },
-  bottom: { x: 0.5, y: 1 },
-} as const;
-
-// The drawing is in pixels, so it undoes the scale that built-in drawings take.
-const PIXELS = 1 / Primitive.BASE_SCALE;
 
 /**
  * draw returns a part of kind for a pipe of outer width tube. Its drawing centers on
@@ -528,24 +518,16 @@ const PIXELS = 1 / Primitive.BASE_SCALE;
 const draw = (
   kind: Kind,
   ports: readonly Port[],
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
+  scale?: number,
 ): schematic.symbol.Spec => {
-  const { shapes, x0, x1, y0, y1 } = PARTS[kind](tube / 2);
-  const X = Math.max(-x0, x1) + 1;
-  const Y = Math.max(-y0, y1) + 1;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(2 * X)} ${n(2 * Y)}">` +
-    `<g transform="translate(${n(X)} ${n(Y)})">${shapes}</g></svg>`;
-  return Custom.createBuiltin({
-    svg,
-    handles: ports.map(([key, side]) => ({
-      key,
-      position: POSITIONS[side],
-      orientation: side,
-    })),
-    scale: PIXELS,
-    ...(shapes.includes("pluto--solid") ? Custom.SOLID_SHAPES : {}),
-  });
+  // The tap and well stand on the pipe wall, which stays put as the part scales.
+  const px = kind === "tap" || kind === "well" ? Primitive.resolveScale(scale) : 1;
+  const sketch = shapesOf(kind, tube / (2 * px), px);
+  return Sketch.createBuiltin(
+    Sketch.layoutOnLine(sketch, ports, 1),
+    sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
+  );
 };
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */
@@ -571,10 +553,10 @@ export const specs = <L extends Line>(
  * given outer width. */
 export const sized = <L extends Line>(
   line: L,
-): Record<keyof L, (tube: number) => schematic.symbol.Spec> =>
+): Record<keyof L, (tube: number, scale?: number) => schematic.symbol.Spec> =>
   record.map(
     line,
     ([kind, ports]) =>
-      (tube: number) =>
-        draw(kind, ports, tube),
+      (tube: number, scale?: number) =>
+        draw(kind, ports, tube, scale),
   );

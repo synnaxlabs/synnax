@@ -418,6 +418,44 @@ var _ = Describe("Idempotency", func() {
 			Expect(entries.Idempotency().Get(db, "user", "a")).To(Equal(withData(1)))
 		})
 
+		Describe("ClearData", func() {
+			It("Should clear the data of the records that name one of the keys", func(
+				ctx SpecContext,
+			) {
+				recs := map[string]gorp.IdempotencyRecord[int32]{
+					"a": withData(1, 2),
+					"b": withData(2),
+					"c": withData(3),
+				}
+				idx := entries.Idempotency()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					for k, rec := range recs {
+						if err := idx.Set(ctx, tx, "user", k, rec); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return idx.ClearData(ctx, tx, []int32{2})
+				})).To(Succeed())
+				Expect(idx.Get(db, "user", "a")).To(Equal(record(1, 1, 2)))
+				Expect(idx.Get(db, "user", "b")).To(Equal(record(1, 2)))
+				Expect(idx.Get(db, "user", "c")).To(Equal(withData(3)))
+			})
+
+			It("Should do nothing for no keys", func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return entries.Idempotency().Set(ctx, tx, "user", "a", withData(1))
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return entries.Idempotency().ClearData(ctx, tx, nil)
+				})).To(Succeed())
+				Expect(entries.Idempotency().Get(db, "user", "a")).
+					To(Equal(withData(1)))
+			})
+		})
+
 		Describe("Failures", func() {
 			errFault := errors.New("fault")
 			deleteIn := func(ctx context.Context, tx gorp.Tx) error {

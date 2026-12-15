@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"bytes"
 	"context"
+	"iter"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap/zapcore"
@@ -132,31 +134,27 @@ func (b *blockingDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) 
 	return b.DB.OpenIterator(opts)
 }
 
-// failingCommitDB is a kv.DB whose transactions call during, when set, before they
-// commit. Once fail is set, each commit fails with it instead.
-type failingCommitDB struct {
-	kv.DB
+// commitHook calls during, when set, before each commit. Once fail is set, each commit
+// fails with it instead.
+type commitHook struct {
 	fail   error
 	during func()
 }
 
-type failingCommitTx struct {
-	kv.Tx
-	db *failingCommitDB
-}
-
-func (f *failingCommitDB) OpenTx() kv.Tx {
-	return failingCommitTx{Tx: f.DB.OpenTx(), db: f}
-}
-
-func (t failingCommitTx) Commit(ctx context.Context, opts ...any) error {
-	if t.db.during != nil {
-		t.db.during()
-	}
-	if t.db.fail == nil {
-		return t.Tx.Commit(ctx, opts...)
-	}
-	return t.db.fail
+func (h *commitHook) open() kv.DB {
+	return memkv.NewHooked(pebblekv.Config{OnCommit: func(
+		_ context.Context,
+		_ iter.Seq[[]byte],
+		commit func() error,
+	) error {
+		if h.during != nil {
+			h.during()
+		}
+		if h.fail == nil {
+			return commit()
+		}
+		return h.fail
+	}})
 }
 
 func wrapMsgpack(kvDB kv.DB) *gorp.DB {
@@ -245,8 +243,8 @@ var _ = Describe("Index", func() {
 	})
 
 	It("Should not find an entry through a commit that fails", func(ctx SpecContext) {
-		failing := &failingCommitDB{DB: memkv.New()}
-		db := wrapMsgpack(failing)
+		failing := &commitHook{}
+		db := wrapMsgpack(failing.open())
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		StartRun(db.Run)
 		nameIdx := gorp.NewLookupIndex(
@@ -293,8 +291,8 @@ var _ = Describe("Index", func() {
 	It(
 		"Should find an entry only by its stored value during a commit that updates it",
 		func(ctx SpecContext) {
-			store := &failingCommitDB{DB: memkv.New()}
-			db := DeferClose(wrapMsgpack(store))
+			store := &commitHook{}
+			db := DeferClose(wrapMsgpack(store.open()))
 			StartRun(db.Run)
 			nameIdx := gorp.NewLookupIndex(
 				"name", func(e *indexedEntry) string { return e.Name },

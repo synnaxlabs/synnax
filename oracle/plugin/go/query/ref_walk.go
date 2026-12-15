@@ -1442,7 +1442,6 @@ type referencesInfo struct {
 	GoName  string
 	KeyType string
 	Refs    []nestedRef
-	// entryForm is the form of an entry of the table.
 	entryForm
 }
 
