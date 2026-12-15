@@ -568,7 +568,7 @@ class PagesClient(ResourceClient):
                 text = resolve_channel_placeholders(self.client, f.read())
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(text)
-            self.layout.import_files(tmp_path, client=self.client)
+            self.layout.import_files(tmp_path)
             self.layout.get_tab(name).wait_for(state="visible", timeout=10000)
             if not self.exists(name):
                 raise AssertionError(

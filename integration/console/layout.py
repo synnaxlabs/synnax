@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import random
 import re
 import time
@@ -15,10 +14,12 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from playwright.sync_api import (
     Locator,
     Page,
+    Response,
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
@@ -125,14 +126,8 @@ _SPAN_UNITS = {
     "ns": sy.TimeSpan.NANOSECOND,
 }
 _SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|μs|ns|d|h|s)")
-
-
-def opens_import_dialog(client: sy.Synnax, path: str) -> bool:
-    """Report whether the Console opens the change dialog for the import of the file at
-    path: when the plan of the file lists a record or keeps one, as the Console checks.
-    """
-    plan = client.impact.plan(sy.impact.import_file(path))
-    return len(plan.entries) > 0 or plan.kept > 0
+# The route that applies an import. The Console sends it once for each file.
+IMPORT_APPLY_PATH = "/impact/import/apply"
 
 
 class LayoutClient:
@@ -232,28 +227,55 @@ class LayoutClient:
         )
         return self.page.get_by_role("dialog").filter(has=heading)
 
-    def import_files(self, path: str | list[str], *, client: sy.Synnax) -> None:
+    def import_files(self, path: str | list[str], *, timeout: int = 30000) -> None:
         """Import ``path`` through the "Import components" palette file chooser, and
-        press Import in the change dialog of each file whose plan lists a record.
+        press Import in the change dialog of each file that opens one.
 
         The Console imports the files one at a time, and imports a file whose plan
-        lists nothing with no dialog. Callers assert the import's outcome on their own
-        surface.
+        touches nothing with no dialog. Each import ends with an apply request, so the
+        helper counts them, and returns once every file applied and no modal is left.
+        A modal that waits for its first plan draws nothing but takes Escape, so a
+        caller that pressed Escape before then would cancel the import. Callers assert
+        the import's outcome on their own surface.
 
         :param path: Path, or list of paths, of the JSON file(s) to import.
-        :param client: The client that plans each file as the Console does.
+        :param timeout: Milliseconds to wait for each dialog and for every import.
+        :raises PlaywrightTimeoutError: If an import does not apply in time.
         """
-        paths = [path] if isinstance(path, str) else path
-        confirmed = [
-            os.path.basename(p) for p in paths if opens_import_dialog(client, p)
-        ]
-        self.choose_import_file(path)
-        for filename in confirmed:
-            dialog = self.import_dialog(filename)
-            dialog.get_by_role("button", name=re.compile(r"^Import")).last.click(
-                timeout=30000
-            )
-            dialog.wait_for(state="hidden", timeout=30000)
+        count = 1 if isinstance(path, str) else len(path)
+        applied = 0
+
+        def count_apply(response: Response) -> None:
+            nonlocal applied
+            if response.ok and urlparse(response.url).path.endswith(IMPORT_APPLY_PATH):
+                applied += 1
+
+        modal = self.page.locator("dialog[open]")
+        button = (
+            self.page.locator(self.MODAL_SELECTOR)
+            .get_by_role("button", name=re.compile(r"^Import"))
+            .last
+        )
+        self.page.on("response", count_apply)
+        try:
+            self.choose_import_file(path)
+            deadline = time.monotonic() + timeout / 1000
+            while time.monotonic() < deadline:
+                if applied >= count and modal.count() == 0:
+                    return
+                if button.count() > 0 and button.is_enabled():
+                    pressed = applied
+                    click_past(button)
+                    # The button stays enabled while the import applies.
+                    while applied == pressed and time.monotonic() < deadline:
+                        self.page.wait_for_timeout(100)
+                    continue
+                self.page.wait_for_timeout(100)
+        finally:
+            self.page.remove_listener("response", count_apply)
+        raise PlaywrightTimeoutError(
+            f"the Console applied {applied} of {count} imports within the timeout"
+        )
 
     def search_palette(self, query: str) -> None:
         """Search for a resource via the command palette (without > prefix)."""
