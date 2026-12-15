@@ -165,6 +165,73 @@ var _ = Describe("Restore", func() {
 	})
 
 	DescribeTable(
+		"Should change nothing while the disk of a store is missing, then restore",
+		func(ctx SpecContext, store, other string, mountPoint bool) {
+			openAt(ctx, dir, "0.59.0")
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			name := onlyBackup(dir)
+			target := filepath.Join(linkToDisk(dir, store), store)
+			Expect(os.Rename(target, target+".unmounted")).To(Succeed())
+			if mountPoint {
+				Expect(os.Mkdir(target, 0o700)).To(Succeed())
+			}
+			wayOn := ContainSubstring(
+				"To make the store again from the backup, move %s away",
+				filepath.Join(dir, "kv"),
+			)
+			if store != "kv" {
+				wayOn = Not(wayOn)
+			}
+			names, data := entries(dir), files(filepath.Join(dir, other))
+			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(SatisfyAll(
+				ContainSubstring("no data at %s: mount", filepath.Join(dir, store)),
+				wayOn,
+			)))
+			Expect(entries(dir)).To(Equal(names))
+			Expect(files(filepath.Join(dir, other))).To(Equal(data))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.RemoveAll(target)).To(Succeed())
+			Expect(os.Rename(target+".unmounted", target)).To(Succeed())
+			MustSucceed(newBackups(dir).Restore(name))
+			openAt(ctx, dir, "0.59.0")
+		},
+		Entry("the key-value store, with no mount point", "kv", "cesium", false),
+		Entry("the key-value store, with an empty mount point", "kv", "cesium", true),
+		Entry("the time-series engine, with no mount point", "cesium", "kv", false),
+	)
+
+	It("Should restore over a store in a format that this Core cannot open", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.59.0")
+		openAt(ctx, dir, "0.60.0")
+		writeFile(filepath.Join(dir, "kv", "marker.format-version.999999.999"), "")
+		Expect(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+		)).Error().To(beRefused())
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
+		openAt(ctx, dir, "0.59.0")
+	})
+
+	It("Should make the key-value store again when a person removed it", func(
+		ctx SpecContext,
+	) {
+		l := openLayer(ctx, dir, "0.59.0")
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		openAt(ctx, dir, "0.60.0")
+		Expect(os.RemoveAll(filepath.Join(dir, "kv"))).To(Succeed())
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
+		l = openLayer(ctx, dir, "0.59.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+	})
+
+	DescribeTable(
 		"Should not restore a backup that is not complete",
 		func(ctx SpecContext, name string) {
 			openAt(ctx, dir, "0.60.0")

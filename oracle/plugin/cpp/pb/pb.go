@@ -1697,10 +1697,10 @@ func dropUnknownElementConversion(
 	resolved resolution.Type,
 	data *templateData,
 ) (toPB, fromPB func(string) string) {
-	values := enumFuncNamespace(resolved, data) + naming.EnumValues(resolved.Name)
+	is := enumFuncNamespace(resolved, data) + naming.EnumIs(resolved.Name)
 	toPB = func(add string) string { return add + "(item);" }
 	fromPB = func(dst string) string {
-		return fmt.Sprintf("if (%s.contains(item)) %spush_back(item);", values, dst)
+		return fmt.Sprintf("if (%s(item)) %spush_back(item);", is, dst)
 	}
 	return toPB, fromPB
 }
