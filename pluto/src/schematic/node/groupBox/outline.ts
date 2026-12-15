@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { dimensions, xy } from "@synnaxlabs/x";
+import { type dimensions, xy } from "@synnaxlabs/x";
 
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -261,6 +261,125 @@ export const createOutlineSpec = (
     }),
     { looks: [] },
   );
+
+/**
+ * Ring is the closed line along the middle of a container's wall. A line crosses the
+ * wall where its path crosses the ring.
+ */
+export interface Ring {
+  /** points run around the ring, and the last joins the first. */
+  points: xy.XY[];
+  /** halves holds half the width of the wall along each segment, from each point to
+   * the next. */
+  halves: number[];
+}
+
+/**
+ * Trace is the drawn edge of a custom outline: a ring along each shape it draws, in the
+ * units of its drawing, and the size of the drawing, which stretches to its container.
+ */
+export interface Trace {
+  size: dimensions.Dimensions;
+  rings: Ring[];
+}
+
+/** CURVE_STEPS is how many segments a ring takes along a corner of the can. */
+const CURVE_STEPS = 8;
+
+// ring returns a ring through points with a wall of the same half width throughout,
+// without the points that repeat the one before them.
+const ring = (points: xy.XY[], half: number): Ring => {
+  const kept = points.filter((p, i) => i === 0 || !xy.equals(p, points[i - 1], 1e-6));
+  if (kept.length > 1 && xy.equals(kept[0], kept[kept.length - 1], 1e-6)) kept.pop();
+  return { points: kept, halves: kept.map(() => half) };
+};
+
+// roundedRing is the ring of the rectangle that Sketch.rounded draws, inset from each
+// edge of the box by half the width of its wall.
+const roundedRing = (
+  { width, height }: dimensions.Dimensions,
+  half: number,
+  r: number,
+): Ring => ring(roundedRun(half, half, width - half, height - half, r), half);
+
+// quad adds the points of the quadratic curve from a through control c to b to out.
+const quad = (a: xy.XY, c: xy.XY, b: xy.XY, out: xy.XY[]): void => {
+  for (let i = 1; i <= CURVE_STEPS; i++) {
+    const t = i / CURVE_STEPS;
+    const [u, v, w] = [(1 - t) * (1 - t), 2 * (1 - t) * t, t * t];
+    out.push({ x: u * a.x + v * c.x + w * b.x, y: u * a.y + v * c.y + w * b.y });
+  }
+};
+
+// canRing is the ring of the can: down its sides and round its bottom as canPath
+// draws them, then back across its top at top, where the wall is top half wide.
+const canRing = (
+  dims: dimensions.Dimensions,
+  side: number,
+  top: number,
+  topHalf: number,
+): Ring => {
+  const [x0, x1, y1] = [LIP, dims.width - LIP, dims.height - CAN_WALL / 2];
+  const r = Math.max(0, Math.min(CAN_RADIUS, (x1 - x0) / 2, y1 - PLATE));
+  const points: xy.XY[] = [
+    { x: x0, y: top },
+    { x: x0, y: y1 - r },
+  ];
+  quad({ x: x0, y: y1 - r }, { x: x0, y: y1 }, { x: x0 + r, y: y1 }, points);
+  points.push({ x: x1 - r, y: y1 });
+  quad({ x: x1 - r, y: y1 }, { x: x1, y: y1 }, { x: x1, y: y1 - r }, points);
+  points.push({ x: x1, y: top });
+  const out = ring(points, side);
+  // The last segment closes the ring across the top.
+  out.halves[out.halves.length - 1] = topHalf;
+  return out;
+};
+
+// ringOf returns the ring of a built-in outline that fills a container of the given
+// size, for a kind of wall.
+const ringOf = (
+  outline: Outline,
+  dims: dimensions.Dimensions,
+  kind: schematic.WallKind,
+): Ring => {
+  if (kind === "scope") {
+    const half = SCOPE_WIDTH / 2;
+    if (outline === "outline_can") return canRing(dims, half, PLATE, half);
+    const radius = outline === "outline_cabinet" ? CABINET_RADIUS : BOX_RADIUS;
+    return roundedRing(dims, half, radius);
+  }
+  if (outline === "outline_box") return roundedRing(dims, BOX_WALL / 2, BOX_RADIUS);
+  if (outline === "outline_cabinet")
+    return roundedRing(dims, CABINET_WALL / 2, CABINET_RADIUS);
+  // The top plate runs from 0.5 to 0.5 + PLATE, and its middle is the wall there.
+  return canRing(dims, CAN_WALL / 2, 0.5 + PLATE / 2, PLATE / 2);
+};
+
+/**
+ * boundaryOf returns the rings of a container's wall, with the container's top left at
+ * origin. A built-in outline gives the middle of the wall it draws, and a missing
+ * outline the box it draws instead. A custom outline gives the drawn edge of its shapes
+ * from its trace, stretched to the container, and no ring before it is traced.
+ */
+export const boundaryOf = (
+  { kind, outline, dimensions: dims }: schematic.Wall,
+  origin: xy.XY = xy.ZERO,
+  trace?: Trace,
+): Ring[] => {
+  if (outline.type === "custom") {
+    if (trace == null) return [];
+    const sx = dims.width / trace.size.width;
+    const sy = dims.height / trace.size.height;
+    return trace.rings.map(({ points, halves }) => ({
+      halves,
+      points: points.map((p) => ({ x: origin.x + p.x * sx, y: origin.y + p.y * sy })),
+    }));
+  }
+  const name =
+    outline.type === "builtin" && isOutline(outline.name) ? outline.name : null;
+  const local = ringOf(name ?? "outline_box", dims, kind);
+  return [{ ...local, points: local.points.map((p) => xy.translate(p, origin)) }];
+};
 
 /** BUILTINS maps the name of each built-in outline to its spec. */
 export const BUILTINS: Record<Outline, schematic.symbol.Spec> = {

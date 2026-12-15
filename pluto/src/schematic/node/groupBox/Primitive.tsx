@@ -81,16 +81,17 @@ export const Primitive = ({
   name = "",
   position,
   className,
+  nodeKey,
   ...rest
 }: PrimitiveProps): ReactElement =>
   wall == null ? (
-    <Fitted className={className} {...rest} />
+    <Fitted className={className} nodeKey={nodeKey} {...rest} />
   ) : (
     <div
       className={CSS.cls(className, CSS.B("group-box"))}
       style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
     >
-      <Wall wall={wall} nodeKey={rest.nodeKey} position={position} />
+      <Wall wall={wall} nodeKey={nodeKey} position={position} />
       {name !== "" && (
         <Text.Text level="h5" className={CSS.BE("group-box", "name")}>
           {name}

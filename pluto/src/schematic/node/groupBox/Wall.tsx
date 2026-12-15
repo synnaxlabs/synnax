@@ -24,6 +24,7 @@ import {
   isOutline,
 } from "@/schematic/node/groupBox/outline";
 import { shapesOf } from "@/schematic/node/groupBox/shapes";
+import { useTrace } from "@/schematic/node/groupBox/trace";
 import { Symbol } from "@/schematic/symbol";
 import { Backdrop } from "@/vis/backdrop";
 
@@ -66,7 +67,10 @@ const useDrawn = (
 
 export interface WallProps {
   wall: schematic.Wall;
-  /** nodeKey is the key of the container's node, which keys its face on the canvas. */
+  /**
+   * nodeKey is the key of the container's node. It keys the container's face on the
+   * canvas, and the schematic's lines read the trace of its custom outline by it.
+   */
   nodeKey?: string;
   /**
    * position is where the container sits in its diagram. With it, the wall fills its
@@ -165,7 +169,8 @@ const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
 /**
  * Wall draws the wall of a container at its size. A built-in outline draws for that
  * size, and a custom outline stretches to it, with its strokes at their own width. A
- * missing outline draws the box.
+ * missing outline draws the box. It traces what a custom outline draws for the lines
+ * that cross it.
  */
 export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
   const backed = nodeKey != null && position != null;
@@ -174,6 +179,7 @@ export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
   const setDrawing = Custom.useRender({ spec, paints, builtin });
   const theme = Theming.use();
   const svgRef = useRef<SVGSVGElement>(null);
+  useTrace(nodeKey, svgRef, spec, wall.outline.type === "custom" && spec != null);
   const [read, setRead] = useState<Read>(NO_READ);
   const { width, height } = wall.dimensions;
   // A custom outline's face is read as the page resolves its fills, once for each

@@ -566,6 +566,19 @@
   draws the box.
 - The parts inside a container draw over the face of its outline, so a tank's level
   shows inside a cabinet or a filled custom outline.
+- Where a line passes through a wall, the wall's kind sets the mark: a sealed wall draws
+  a port for a pipe and a feedthrough for a wire, an enclosure draws a port for a pipe
+  and a gland for a wire, and a shield and a scope draw none. A wire is an electric
+  signal or a data link. Every other line carries fluid, so it takes a port.
+- A port is a flange pair in gray l7 on the outside face of the wall. A feedthrough is a
+  stub with a gray l7 flange and an alumina insulator that the pins pass through; on a
+  plate it stands on the plate. A gland is a steel lock nut inside the wall, and a hex
+  body and a dome cap outside it. Wires that pass a wall side by side, closer than their
+  marks are wide, share one mark.
+- Marks are computed from the lines on each layout, never stored, so they stay on the
+  wall when a line or a container moves. A custom outline marks lines where they cross
+  the drawn edge of its shapes, which the schematic traces as the outline draws. A shape
+  inside another, such as a window in a hull, marks nothing.
 - The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
   They draw only as walls, so the symbols tab does not list them.
 - A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,
