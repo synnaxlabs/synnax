@@ -36,7 +36,7 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
           {name}
         </Text.Text>
         <Text.Text el="span" level="small" color={9} overflow="fade">
-          {address.port == null ? address.host : `${address.host}:${address.port}`}
+          {Device.formatAddress(address.host, address.port)}
         </Text.Text>
       </Flex.Box>
       <Status.Indicator status={status} tooltipLocation="left" />

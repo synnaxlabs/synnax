@@ -59,9 +59,10 @@ class Scaler:
     and no drain, start, stop, or delete is sent, but idle time keeps accruing and each
     decision is logged once, marked [DISABLED], so enabling clears whatever backlog
     built up. A runner this scaler drained is enabled again while disabled, so no drain
-    outlives the switch. A pool starts its spot instances before its on-demand ones. A
-    runner whose instance is still stopped RECOMMAND_DELAY after its start is not
-    started again for START_HOLD, so the pool starts its other instances.
+    outlives the switch. A pool starts its on-demand instances before its spot ones, so
+    a spot instance takes only the jobs the on-demand ones cannot. A runner whose
+    instance is still stopped RECOMMAND_DELAY after its start is not started again for
+    START_HOLD, so the pool starts its other instances.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -202,7 +203,7 @@ class Scaler:
             spare = offline.get(pool, [])
             startable = sorted(
                 (r for r in spare if r in ready and not self.holding(r, now=now)),
-                key=lambda r: r not in spot,
+                key=lambda r: r in spot,
             )
             covered = (
                 len(idle.get(pool, [])) + len(booting.get(pool, [])) + surplus(pool)
@@ -227,7 +228,7 @@ class Scaler:
                         and not self.holding(r, now=now)
                         and pool in labels.get(r, set())
                     ),
-                    key=lambda r: r not in spot,
+                    key=lambda r: r in spot,
                 )[: n - covered]
                 commands.update(dict.fromkeys(borrowed, True))
             self.announce(
