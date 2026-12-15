@@ -242,6 +242,7 @@ class TestPickle:
         ca = trustme.CA()
         ca.cert_pem.write_to_path(str(tmp_path / "ca.crt"))
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ca.issue_cert("127.0.0.1").configure_cert(ctx)
         core.socket = ctx.wrap_socket(core.socket, server_side=True)
         monkeypatch.chdir(tmp_path)
