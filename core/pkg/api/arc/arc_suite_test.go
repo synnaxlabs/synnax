@@ -106,6 +106,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
+	StartRun(svc.Arc.Run)
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	rackSvc = svc.Rack
@@ -142,7 +143,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: svc.Calculation,
 		RBAC:        rbacSvc,
-		DispatchChannel: bind.WritePreparedRetrievable(
+		DispatchChannel: bind.WritePrepared(
 			binder,
 			apiChannelSvc.PrepareDispatch,
 			apiChannelSvc.DispatchPrepared,

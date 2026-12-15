@@ -169,30 +169,6 @@ func WriteRetrievable[RQ, RS freighter.Payload](
 	return write(s, withRetrievable(s, apply), false)
 }
 
-// WritePreparedRetrievable returns a handler that runs prepare as WritePrepared does,
-// then runs apply with what prepare returns, as WriteRetrievable runs it.
-func WritePreparedRetrievable[RQ, RS freighter.Payload, P any](
-	s *Service,
-	prepare func(context.Context, RQ) (P, error),
-	apply func(context.Context, gorp.Tx, Retrievable, RQ, P) (RS, error),
-) freighter.UnaryHandler[RQ, RS] {
-	return func(ctx context.Context, req RQ) (RS, error) {
-		prepared, err := prepare(ctx, req)
-		if err != nil {
-			var zero RS
-			return zero, err
-		}
-		return WriteRetrievable(s, func(
-			ctx context.Context,
-			tx gorp.Tx,
-			allowed Retrievable,
-			req RQ,
-		) (RS, error) {
-			return apply(ctx, tx, allowed, req, prepared)
-		})(ctx, req)
-	}
-}
-
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
 // then rolls back every write. It returns the error that the write fails with, or nil
 // when the write would commit. Use it before work outside the transaction that a
