@@ -55,8 +55,7 @@ func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 
 // SetupTestServer creates a new arc LSP server with a MockClient for testing, and runs
 // it until the spec ends. If the supplied configs do not provide a NewRoot, a default
-// is
-// applied that builds an STL-populated root with no dynamic resolver.
+// is applied that builds an STL-populated root with no dynamic resolver.
 func SetupTestServer(cfgs ...lsp.Config) (*lsp.Server, uri.URI) {
 	ginkgo.GinkgoHelper()
 	cfgs = withDefaultNewRoot(cfgs)
