@@ -590,8 +590,10 @@ var _ = Describe("Undo", func() {
 		res := MustSucceed(newBackups(dir).Undo())
 		Expect(res.Backup.Version).To(Equal(storage.UnknownVersion))
 		Expect(filepath.Join(dir, "VERSION")).ToNot(BeAnExistingFile())
-		Expect(newBackups(dir).Undo()).Error().
+		again, err := newBackups(dir).Undo()
+		Expect(err).
 			To(MatchError(ContainSubstring("The last update is already undone")))
+		Expect(again).To(Equal(storage.Restored{Backup: res.Backup}))
 	})
 
 	It(
