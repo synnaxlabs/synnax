@@ -461,6 +461,7 @@ jobs:
       - go-bench
       - typescript-window
       - node-lines
+      - oldest-browsers
       - latest-runtimes
       - newest-python
       - newest-python-freighter
