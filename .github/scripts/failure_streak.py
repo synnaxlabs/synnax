@@ -28,6 +28,11 @@ script reads:
   runs since the last pass.
 
 A workflow that runs once a day posts each failure, since each failure starts a streak.
+A failure post names the failed jobs.
+
+The digest of triage_failures.py lists the failures of the workflows in DIGESTED, so a
+failed run of one posts here only when the digest would leave the run out: when it only
+had infra faults, known flakes, or failures that a digest just posted.
 
 When a later attempt of a run decides, the newest earlier attempt that passed or failed
 stands just before it. So a later attempt that passes after a failed attempt posts the
@@ -38,6 +43,7 @@ nothing when a newer run already decided.
 
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -45,7 +51,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import failed_jobs
 import gh
+import triage_failures
 
 Api = Callable[..., str]
 
@@ -55,6 +63,7 @@ QUIET = timedelta(hours=6)
 PAGE = 100
 # Ten pages hold about a week of a workflow that runs each 10 minutes.
 PAGES = 10
+DIGESTED = frozenset({".github/workflows/nightly.yaml"})
 
 
 @dataclass(frozen=True)
@@ -217,9 +226,52 @@ def message(api: Api, repo: str, run: dict[str, Any]) -> str:
     return decide(run["name"], run["html_url"], runs, complete)
 
 
+def digested(api: Api, repo: str, run: dict[str, Any]) -> bool:
+    """Returns True if the next digest of triage_failures.py lists a failure of the run.
+    It sorts the run as a dry run of that script does, and changes nothing."""
+    ended = datetime.fromisoformat(run["updated_at"])
+    if ended - parse(run).created >= triage_failures.CREATED:
+        # A sweep does not look for a run this old.
+        return False
+    flakes = Path(__file__).resolve().parents[1] / "flakes.json"
+    sweeper = triage_failures.Sweep(
+        api=api,
+        write=api,
+        repo=repo,
+        flakes=json.loads(flakes.read_text()),
+        dry_run=True,
+    )
+    # An empty window, so the sweep reads only this run.
+    result = triage_failures.sweep(sweeper, ended, ended, {run["id"]: 0})
+    triage_failures.repeats(result, triage_failures.posted(api, repo), ended)
+    return triage_failures.digest(result, ended, "") is not None
+
+
+def post(api: Api, repo: str, run: dict[str, Any]) -> str:
+    """Returns the text to post for the run attempt, or no text. When a read for the
+    digest or the job names fails, the failure still posts."""
+    text = message(api, repo, run)
+    if not text or not parse(run).failed:
+        return text
+    if run["path"] in DIGESTED:
+        try:
+            if digested(api, repo, run):
+                return ""
+        except subprocess.CalledProcessError as e:
+            print(f"Could not sort the run: {e}", file=sys.stderr)
+    attempt = int(run.get("run_attempt") or 1)
+    path = f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100"
+    try:
+        jobs = failed_jobs.line(failed_jobs.read(api, path))
+    except subprocess.CalledProcessError as e:
+        print(f"Could not read the jobs: {e}", file=sys.stderr)
+        jobs = ""
+    return f"{text}\n{jobs}" if jobs else text
+
+
 def main(argv: list[str]) -> None:
     run = json.loads(Path(argv[1]).read_text())
-    print(message(gh.api, os.environ["GITHUB_REPOSITORY"], run))
+    print(post(gh.api, os.environ["GITHUB_REPOSITORY"], run))
 
 
 if __name__ == "__main__":

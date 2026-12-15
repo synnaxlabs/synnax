@@ -122,6 +122,7 @@ jobs:
         if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.agent.result }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
@@ -130,7 +131,18 @@ jobs:
             --state all --limit 10 --json title,url,body \
             --jq "(map(select(.body | contains(\"$RUN_URL\")))[0] // empty)
               | \"<\(.url)|\(.title)>\"")
-          text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
+          if [ "$RESULT" = success ]; then
+            text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
+          else
+            text="Console QA: the run failed. <$RUN_URL|Run>"
+            if [ -n "$issue" ]; then text+=$'\n'"It filed $issue."; fi
+            jobs=$(python3 .github/scripts/failed_jobs.py --stopped "$GITHUB_RUN_ID") ||
+              jobs=""
+            if [ -z "$jobs" ]; then
+              jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || jobs=""
+            fi
+            if [ -n "$jobs" ]; then text+=$'\n'"$jobs"; fi
+          fi
           jq -n --arg text "$text" '{text: $text}' | curl --fail --silent \
             --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 

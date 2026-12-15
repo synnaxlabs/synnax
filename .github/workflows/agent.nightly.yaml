@@ -250,10 +250,12 @@ jobs:
             timeout 300 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
               --dir "$RUNNER_TEMP/posted" --pattern 'posted-prs-*' || true
           fi
+          stopped=$(python3 .github/scripts/failed_jobs.py --stopped \
+            "$GITHUB_RUN_ID") || stopped=""
           python3 -I .github/scripts/nightly_report.py --run-id "$GITHUB_RUN_ID" \
             --run-url "$RUN_URL" --themes "$THEMES" --prs "$RUNNER_TEMP/prs.json" \
             --reports "$RUNNER_TEMP/reports" --prompt-result "$PROMPT_RESULT" \
-            --since "$STARTED" --posted "$RUNNER_TEMP/posted" \
+            --since "$STARTED" --stopped "$stopped" --posted "$RUNNER_TEMP/posted" \
             --record "$RUNNER_TEMP/posted.json" --summary "$GITHUB_STEP_SUMMARY" |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \

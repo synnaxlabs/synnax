@@ -8,12 +8,24 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from failure_streak import PAGE, PAGES, Run, decide, enough, message, parse
+import triage_failures
+from failure_streak import (
+    DIGESTED,
+    PAGE,
+    PAGES,
+    Run,
+    decide,
+    enough,
+    message,
+    parse,
+    post,
+)
 
 URL = "https://github.com/o/r/actions/runs/9"
 # The start of a window, so the window of a run is its minutes over 360.
@@ -310,3 +322,146 @@ class TestRerun:
     def test_a_newer_run_in_progress_does_not_stop_the_rerun(self) -> None:
         api = FakeApi([*runs("P"), Run(START + 2 * TEN, "")], attempts="F")
         assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
+
+
+NIGHTLY = ".github/workflows/nightly.yaml"
+INFRA = "##[error]The job has exceeded the maximum execution time of 1h0m0s"
+
+
+class PostApi:
+    """Answers the reads of one failed run with no earlier runs. jobs maps the name of
+    each job to its conclusion. A call whose path holds a text of fail fails."""
+
+    def __init__(
+        self,
+        jobs: dict[str, str],
+        *,
+        annotation: str = "",
+        posted: dict[str, Any] | None = None,
+        fail: tuple[str, ...] = (),
+        run: dict[str, Any] | None = None,
+    ) -> None:
+        self.jobs = jobs
+        self.annotation = annotation
+        self.posted = posted
+        self.fail = fail
+        self.run = run
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(self, *args: str) -> str:
+        self.calls.append(args)
+        path = args[0]
+        if any(f in path for f in self.fail):
+            raise subprocess.CalledProcessError(1, path)
+        if "/workflows/42/" in path:
+            return json.dumps({"workflow_runs": []})
+        if "/workflows/report.ci-failures.yaml/" in path:
+            return "5\n" if self.posted else ""
+        if "/runs/5/jobs" in path:
+            return "50\n"
+        if "/check-runs/50/" in path:
+            return json.dumps(self.posted)
+        if "/runs/9/" in path:
+            rows = [
+                {
+                    "id": i + 1,
+                    "name": name,
+                    "conclusion": conclusion,
+                    "runner_id": 1,
+                    "html_url": f"{URL}/job/{i + 1}",
+                    "completed_at": "2026-12-10T01:00:00Z",
+                    "run_attempt": 1,
+                    "steps": [],
+                }
+                for i, (name, conclusion) in enumerate(self.jobs.items())
+            ]
+            return "\n".join(json.dumps(r) for r in rows)
+        if path.endswith("/runs/9"):
+            return json.dumps(self.run)
+        if "/annotations" in path:
+            return self.annotation
+        return ""
+
+
+def failed_run(path: str, hours: int = 1) -> dict[str, Any]:
+    return {
+        **attempt("failure", 0),
+        "path": path,
+        "event": "schedule",
+        "status": "completed",
+        "head_sha": "abc",
+        "updated_at": stamp(START + timedelta(hours=hours)),
+        "display_title": "Nightly",
+    }
+
+
+class TestPost:
+    """Tests the text of a failure with its jobs, and what the digest lists."""
+
+    RELAY = ".github/workflows/relay.queue.yaml"
+
+    def text(self, api: PostApi, path: str, hours: int = 1) -> str:
+        api.run = failed_run(path, hours)
+        return post(api, "o/r", api.run)
+
+    def test_a_failure_names_its_jobs(self) -> None:
+        jobs = dict.fromkeys(["CI / OK", "a", "b", "c", "d"], "failure")
+        assert self.text(PostApi(jobs), self.RELAY) == (
+            f"{FAILED}\nFailed jobs: a, b, c, and 1 more."
+        )
+
+    def test_a_failure_posts_when_its_jobs_cannot_be_read(self) -> None:
+        api = PostApi({"a": "failure"}, fail=("/attempts/",))
+        assert self.text(api, self.RELAY) == FAILED
+
+    def test_a_pass_names_no_job(self) -> None:
+        api = FakeApi(runs("PF"))
+        run = {**attempt("success", 2), "path": self.RELAY}
+        assert post(api, "o/r", run) == passes(1, "run")
+
+    def test_only_nightly_is_digested(self) -> None:
+        assert {NIGHTLY} == DIGESTED
+
+    def test_a_failure_that_the_digest_lists_stays_silent(self) -> None:
+        """Covers a failure with no failed test, such as a failed setup step."""
+        assert self.text(PostApi({"CI / Core": "failure"}), NIGHTLY) == ""
+
+    def test_the_digest_check_changes_nothing(self) -> None:
+        api = PostApi({"CI / Core": "failure"})
+        self.text(api, NIGHTLY)
+        writes = [c for c in api.calls if "-X" in c and c[c.index("-X") + 1] != "GET"]
+        assert writes == []
+
+    def test_a_timeout_that_the_digest_leaves_out_posts(self) -> None:
+        api = PostApi({"CI / Core": "failure"}, annotation=INFRA)
+        assert self.text(api, NIGHTLY) == f"{FAILED}\nFailed job: CI / Core."
+
+    def test_a_failure_that_a_digest_just_posted_posts(self) -> None:
+        jobs = {"CI / Core": "failure"}
+        probe = PostApi(jobs)
+        probe.run = failed_run(NIGHTLY)
+        key = digest_key(probe)
+        seen = {key: {"at": stamp(START - timedelta(hours=1)), "n": 1}}
+        assert self.text(PostApi(jobs, posted=seen), NIGHTLY) != ""
+
+    def test_a_run_too_old_for_a_sweep_posts(self) -> None:
+        api = PostApi({"CI / Core": "failure"})
+        assert self.text(api, NIGHTLY, hours=7) != ""
+
+    def test_a_run_that_the_digest_cannot_read_posts(self) -> None:
+        api = PostApi({"CI / Core": "failure"}, fail=("/runs/9/jobs",))
+        assert self.text(api, NIGHTLY) != ""
+        api = PostApi({"CI / Core": "failure"}, fail=("report.ci-failures",))
+        assert self.text(api, NIGHTLY) != ""
+
+
+def digest_key(api: PostApi) -> str:
+    """Returns the hash under which a digest keeps the one failure of the run."""
+    sweeper = triage_failures.Sweep(
+        api=api, write=api, repo="o/r", flakes=[], dry_run=True
+    )
+    result = triage_failures.sweep(sweeper, START, START, {9: 0})
+    digest = triage_failures.digest(result, START, "")
+    assert digest is not None
+    [key] = digest.sent
+    return key

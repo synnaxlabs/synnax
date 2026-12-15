@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 import yaml
 
+from failure_streak import DIGESTED
+
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 RELAY = "./.github/workflows/relay.failure.yaml"
 SELF_REPORTING = {
@@ -38,6 +40,8 @@ REQUEUED = {
     "Review - Sedosaur",
 }
 """Workflows whose jobs can stop at the usage limit of an agent login."""
+DIGESTED_NAMES = {"Nightly"}
+"""Workflows whose failures the digest of Report - CI failures lists."""
 
 
 def load(path: Path) -> dict[Any, Any]:
@@ -91,4 +95,12 @@ def test_the_relay_needs_every_other_job(workflow: dict[Any, Any]) -> None:
 
 def test_each_reported_workflow_starts_the_report_when_it_passes() -> None:
     [report] = [w for w in ALL if w["name"] == "Report - Failures"]
-    assert set(report[True]["workflow_run"]["workflows"]) == relayed("report")
+    reported = set(report[True]["workflow_run"]["workflows"])
+    assert reported == relayed("report") - DIGESTED_NAMES
+
+
+def test_a_digested_workflow_still_starts_the_report_when_it_fails() -> None:
+    """The report posts a failed run that the digest would leave out."""
+    paths = {f".github/workflows/{p.name}" for p in WORKFLOWS.glob("*.yaml")}
+    assert paths >= DIGESTED
+    assert relayed("report") >= DIGESTED_NAMES

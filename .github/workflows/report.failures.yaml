@@ -11,7 +11,9 @@
 # failure_streak.py decides from the earlier scheduled runs whether a run posts. A failed
 # scheduled run of a watched workflow starts this from its last job, through
 # relay.failure.yaml. A scheduled run that passes starts it through workflow_run. A
-# self-reporting workflow posts its own failures, so it starts neither.
+# self-reporting workflow posts its own failures, so it starts neither. The digest of
+# Report - CI failures lists the failures of Nightly, so a failed Nightly run posts here
+# only when that digest would leave it out, and a Nightly run that passes never posts.
 name: Report - Failures
 run-name: Report run ${{ inputs.run || github.event.workflow_run.id }}
 
@@ -36,7 +38,6 @@ on:
       - CodeQL
       - Dispatch - Agents
       - Fuzz - Go
-      - Nightly
       - Relay - Queue
       - Relay - Sweep
       - Report - Agents
@@ -48,8 +49,14 @@ on:
       - Warm - Windows
     types: [completed]
 
+# failure_streak.py reads the job logs, the annotations, and the flake issues of a failed
+# Nightly run, as the digest does.
 permissions:
   actions: read
+  checks: read
+  contents: read
+  issues: read
+  pull-requests: read
 
 jobs:
   report:
@@ -69,7 +76,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            .github/flakes.json
+          sparse-checkout-cone-mode: false
 
       - name: Read the passed run
         if: github.event_name == 'workflow_run'
