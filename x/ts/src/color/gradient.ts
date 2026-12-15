@@ -16,7 +16,7 @@ export interface Stop {
 }
 
 export const fromGradient = (gradient: Stop[], position: number): Color => {
-  // Hermes, the engine of React Native, has no toSorted.
+  // Hermes, the engine of React Native, has toReversed but no toSorted.
   const sorted = [...gradient].sort((a, b) => a.position - b.position);
   const first = sorted[0];
   const last = sorted.at(-1);

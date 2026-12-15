@@ -311,6 +311,31 @@ describe("http", () => {
       expect(err).toHaveProperty("message", PLAIN);
     });
 
+    test("throw a timeout with the raw failure, and send no probe", async () => {
+      const failure = browserFailure();
+      const targets: string[] = [];
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        timeout: TimeSpan.milliseconds(20),
+        connector: {
+          fetch: async (target, { signal }) => {
+            targets.push(target);
+            return await new Promise((_, reject) =>
+              signal?.addEventListener("abort", () => reject(failure)),
+            );
+          },
+          dial: async () => await Promise.reject(new Error("not used")),
+        },
+      });
+      const err = await c
+        .send("/echo", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(Timeout.matches(err)).toBe(true);
+      expect(err).toHaveProperty("cause", failure);
+      expect(targets).toEqual([ENDPOINT.child("/echo").toString()]);
+    });
+
     test("mark the request as possibly delivered", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
