@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -667,6 +668,33 @@ var _ = Describe("Layer", func() {
 			Expect(layer.Close(ctx)).To(Succeed())
 			Expect(layer.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should run the storage delete of a deleted channel", func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			StartRun(layer.Run)
+			ch := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
+					Error().To(MatchError(cesium.ErrChannelNotFound))
+				var pending []channel.PendingDrop
+				g.Expect(gorp.NewRetrieve[uuid.UUID, channel.PendingDrop]().
+					Entries(&pending).
+					Exec(ctx, node.DB)).To(Succeed())
+				g.Expect(pending).To(BeEmpty())
+			}).Should(Succeed())
 		})
 	})
 

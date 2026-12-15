@@ -17,18 +17,16 @@ import {
   type Behavior,
   draw,
   type KindName,
+  sized,
 } from "@/schematic/node/exchangers/drawing";
 
 /** Exchanger is the kind an exchanger draws and what it shows. */
 type Exchanger = readonly [kind: KindName, behavior: Behavior];
 
 /**
- * OLD maps the name of each exchanger that drew before this family to the kind it
- * draws, and the size of the box it had then, in the units of built-in drawings. Each
- * keeps its handles and that box, with its center where the middle of the box was.
+ * OLD holds the fixed drawings that keep their old boxes, in built-in drawing units.
  */
 const OLD = {
-  heat_exchanger_general: ["general", 66, 66],
   heat_exchanger_m: ["uTube", 66, 66],
   heat_exchanger_straight_tube: ["fixedTubeSheet", 199, 48],
 } as const satisfies Record<
@@ -36,15 +34,12 @@ const OLD = {
   readonly [kind: KindName, width: number, height: number]
 >;
 
-/** NEW maps the name of each exchanger that this family adds to the kind it draws and
- * what it shows. */
+/** NEW holds fixed drawings that keep their own boxes. */
 const NEW = {
   heat_exchanger_floating_head: ["floatingHead", "still"],
   heat_exchanger_kettle: ["kettle", "still"],
   heat_exchanger_plate: ["plates", "still"],
   heat_exchanger_plate_fin: ["plateFin", "still"],
-  heat_exchanger_spiral: ["spiral", "still"],
-  heat_exchanger_coil: ["bath", "still"],
   heat_exchanger_jacketed: ["jacketed", "still"],
   heat_exchanger_pipe_in_pipe: ["pipeInPipe", "still"],
   heat_exchanger_air_cooled: ["airCooled", "machine"],
@@ -60,24 +55,30 @@ export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof NEW>([
 const px = (units: number): number =>
   Math.round(units * Primitive.BASE_SCALE * 100) / 100;
 
+const PASSAGES = {
+  heat_exchanger_general: sized("general", { width: px(66), height: px(66) }),
+  heat_exchanger_spiral: sized("spiral"),
+  heat_exchanger_coil: sized("bath"),
+};
+
 /** BUILTINS maps the name of each built-in heat exchanger to its spec. */
 export const BUILTINS: Record<
-  keyof typeof OLD | keyof typeof NEW,
+  keyof typeof OLD | keyof typeof NEW | keyof typeof PASSAGES,
   schematic.symbol.Spec
 > = {
   ...record.map(OLD, ([kind]) => draw(kind, "still", true)),
   ...record.map(NEW, ([kind, behavior]: Exchanger) => draw(kind, behavior)),
+  ...record.map(PASSAGES, (s) => s.draw()),
 };
 
-/** SIZED maps the name of each exchanger that drew before this family to how it draws
- * inside the box it had then. */
-export const SIZED: Record<keyof typeof OLD, Custom.Sized> = record.map(
-  OLD,
-  ([, width, height], name) => ({
+/** SIZED holds exchangers that draw for their pipes or keep a previous box. */
+export const SIZED: Record<keyof typeof OLD | keyof typeof PASSAGES, Custom.Sized> = {
+  ...PASSAGES,
+  ...record.map(OLD, ([, width, height], name) => ({
     frame: { dimensions: { width: px(width), height: px(height) } },
     draw: () => BUILTINS[name],
-  }),
-);
+  })),
+};
 
 /** NAMES maps the name of each built-in heat exchanger to its names. */
 export const NAMES = {

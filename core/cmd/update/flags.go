@@ -23,15 +23,19 @@ func addFlags(cmd *cobra.Command) {
 	start.AddDataFlag(cmd)
 }
 
-// openBackups opens the backups of the data directory that the flags name, or of the
-// Core service's data directory when they name none. It also returns the directory.
-func openBackups(ins alamos.Instrumentation) (*storage.Backups, string, error) {
-	dir, err := service.DataDir()
-	if err != nil {
-		return nil, "", err
-	}
-	backups, err := storage.NewBackups(
-		storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
-	)
-	return backups, dir, err
+// withBackups runs f on the backups of the data directory dir, as the owner of dir.
+func withBackups(
+	ins alamos.Instrumentation,
+	dir string,
+	f func(*storage.Backups) error,
+) error {
+	return service.AsOwner(dir, func() error {
+		backups, err := storage.NewBackups(
+			storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
+		)
+		if err != nil {
+			return err
+		}
+		return f(backups)
+	})
 }
