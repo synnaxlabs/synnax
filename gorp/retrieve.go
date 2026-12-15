@@ -406,10 +406,10 @@ func (f *Filter[K, E]) read(
 ) (found, match bool, err error) {
 	encoded := s.reader.keyCodec.Encode(k)
 	value, closer, err := s.reader.snap.Get(encoded)
-	if errors.Is(err, query.ErrNotFound) {
-		return false, false, nil
-	}
 	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			err = nil
+		}
 		return false, false, err
 	}
 	match = s.reader.keyCodec.HasPrefix(k, prefix)

@@ -78,10 +78,10 @@ func (r *Reader[K, E]) get(
 
 func (r *Reader[K, E]) has(key K) (bool, error) {
 	_, closer, err := r.snap.Get(r.keyCodec.Encode(key))
-	if errors.Is(err, query.ErrNotFound) {
-		return false, nil
-	}
 	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			err = nil
+		}
 		return false, err
 	}
 	return true, closer.Close()
