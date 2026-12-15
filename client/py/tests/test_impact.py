@@ -326,7 +326,8 @@ class TestImpact:
         # JSON string is about 7.8 MB, and the file is 3.9 MB.
         path = self._log_file(tmp_path, kept.key, padding="\n" * 3_900_000)
         assert path.stat().st_size < 4 * 1024 * 1024
-        change = sy.impact.import_file(path)
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
         plan = client.impact.plan(change)
         assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
         applied = client.impact.apply(change, token=plan.token)

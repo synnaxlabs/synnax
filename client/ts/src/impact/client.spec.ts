@@ -383,9 +383,10 @@ describe("impact", () => {
 
     it("should send a Blob file again for each request", async () => {
       const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
       const change = impact.importFile(
         new Blob([logText([kept.key])], { type: "application/json" }),
-        { filename: "Pressures.json" },
+        { filename: "Pressures.json", parent: project.resourceID(proj.key) },
       );
       const plan = await client.impact.plan(change);
       expect(plan.entries.map(({ record }) => record)).toEqual([
@@ -403,7 +404,11 @@ describe("impact", () => {
         logText([kept.key], "\n".repeat(3_900_000)),
       );
       expect(file.byteLength).toBeLessThan(4 * 1024 * 1024);
-      const change = impact.importFile(file, { filename: "Pressures.json" });
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(file, {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+      });
       const plan = await client.impact.plan(change);
       expect(plan.entries.map(({ record }) => record)).toEqual([
         channel.resourceID(kept.key),

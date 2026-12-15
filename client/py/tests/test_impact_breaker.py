@@ -60,13 +60,12 @@ class FakeCore:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.client = sy.impact.Client(
-            HTTPClient(
-                url=URL(host="127.0.0.1", port=self.server.server_address[1]),
-                codec=JSONCodec(),
-                registry=create_registry(),
-            )
+        http = HTTPClient(
+            url=URL(host="127.0.0.1", port=self.server.server_address[1]),
+            codec=JSONCodec(),
+            registry=create_registry(),
         )
+        self.client = sy.impact.Client(http, http)
 
     def close(self) -> None:
         self.server.shutdown()

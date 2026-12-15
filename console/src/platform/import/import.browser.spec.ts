@@ -86,7 +86,7 @@ describe("import through the change dialog", () => {
         (await client.logs.retrieve({ projects: [proj.key] })).map(({ name }) => name),
       ).toEqual([original.name, original.name]),
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("should import a file that names each channel by path with no dialog", async () => {
@@ -97,7 +97,7 @@ describe("import through the change dialog", () => {
       { name: "Paths.json", text: logFile([pathOf(folder, ch)]) },
     ]);
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("should say what the import does while an import with no dialog is slow", async () => {
