@@ -75,8 +75,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is called on each rename. When nil, a rename changes only the source
-	// text.
+	// OnRename is called on each channel rename, and on each other rename that has text
+	// edits. When nil, a rename changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
