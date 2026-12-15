@@ -17,7 +17,7 @@ Before running this example:
 1. Start the mock MQTT plant (or use your own broker):
    uv run python examples/mqtt_sim/server.py
 
-2. Login to Synnax (if not already logged in):
+2. Log in to Synnax (if not already logged in):
    uv run sy login
 
 3. Run this script:

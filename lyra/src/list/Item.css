@@ -51,10 +51,6 @@
         border-bottom-right-radius: 0;
     }
 
-    &.lyra--dragging-over {
-        background: var(--pluto-gray-l4);
-    }
-
     /* A list prints its shortcuts as plain text, a step dimmer than the label. The
        extra .lyra-text outranks the chip and gap defaults. */
     & .lyra-shortcut__keys.lyra-text {

@@ -413,15 +413,19 @@ func (l *Log) refused(records []Record, err error) {
 	l.cfg.OnRefused(records, err)
 }
 
-// refuseFit refuses p, which did not fit, with err, or with failed when the flush of
-// the entries ahead of it failed. A refused fenced entry stops every later fenced entry
-// until the next log file.
+// refuseFit refuses p, which did not fit, with err and the last failure of the next log
+// file, if any. When the flush of the entries ahead of p failed, it refuses p with
+// failed alone. A refused fenced entry stops every later fenced entry until the next
+// log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
+	l.mu.Lock()
+	err = errors.Join(err, l.mu.prepareErr)
+	l.mu.Unlock()
 	l.refuse(p, err)
 }
 
