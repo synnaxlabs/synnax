@@ -184,7 +184,7 @@ func (c Config) controlled() Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotEmptySlice("keys", c.Keys)
 	v.Exec(func() error {
 		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
@@ -272,7 +272,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)

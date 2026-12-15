@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(186))
+		Expect(names).To(HaveLen(266))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -66,6 +66,8 @@ var _ = Describe("Builtins", func() {
 		Entry("a pneumatic globe", "globe_valve_pneumatic"),
 		Entry("a cryogenic three way ball", "three_way_ball_valve_cryogenic"),
 		Entry("a hand wheel on an angle", "angled_valve_manual"),
+		Entry("a piston on a globe", "globe_valve_piston"),
+		Entry("a positioner on a butterfly", "butterfly_valve_positioner"),
 	)
 
 	DescribeTable("Should ship the controllers as static symbols", func(name string) {
@@ -98,6 +100,58 @@ var _ = Describe("Builtins", func() {
 		Entry("olet tee", "olet_tee"),
 		Entry("block tee", "block_tee"),
 	)
+
+	DescribeTable("Should ship the test stand parts that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("injector", "injector"),
+		Entry("composite bottle", "composite_bottle"),
+		Entry("steel bottle", "steel_bottle"),
+		Entry("vent stack", "vent_stack"),
+	)
+
+	DescribeTable(
+		"Should ship the vacuum and cryogenic parts that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("vacuum chamber", "vacuum_chamber"),
+		Entry("cold trap", "cold_trap"),
+		Entry("radiation shield", "radiation_shield"),
+		Entry("dewar", "dewar"),
+		Entry("phase separator", "phase_separator"),
+	)
+
+	DescribeTable("Should ship the heat exchangers that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("general", "heat_exchanger_general"),
+		Entry("U tube, under its old name", "heat_exchanger_m"),
+		Entry("fixed tube sheet, under its old name", "heat_exchanger_straight_tube"),
+		Entry("floating head", "heat_exchanger_floating_head"),
+		Entry("kettle reboiler", "heat_exchanger_kettle"),
+		Entry("plate and frame", "heat_exchanger_plate"),
+		Entry("plate fin", "heat_exchanger_plate_fin"),
+		Entry("spiral", "heat_exchanger_spiral"),
+		Entry("coil in a bath", "heat_exchanger_coil"),
+		Entry("jacketed vessel", "heat_exchanger_jacketed"),
+		Entry("pipe in pipe", "heat_exchanger_pipe_in_pipe"),
+		Entry("ambient vaporizer", "heat_exchanger_ambient_vaporizer"),
+	)
+
+	It("Should ship the air cooler as a machine whose fan starts and stops", func() {
+		b := builtin("heat_exchanger_air_cooled")
+		Expect(b.States).To(HaveLen(1))
+		Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+	})
 
 	DescribeTable(
 		"Should keep every rule of the symbol model",
@@ -164,10 +218,37 @@ var _ = Describe("Builtins", func() {
 		Entry("torque sensor", "torque_sensor"),
 		Entry("current sensor", "current_sensor"),
 		Entry("voltage sensor", "voltage_sensor"),
+		Entry("vacuum gauge", "vacuum_gauge"),
 	)
 
 	DescribeTable(
-		"Should ship each switch that reports its contact with no command",
+		"Should ship each flowmeter with one number state that holds its flow",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+				BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+				Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+			}}}))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("general", "flowmeter_general"),
+		Entry("Coriolis", "flowmeter_coriolis"),
+		Entry("electromagnetic", "flowmeter_electromagnetic"),
+		Entry("turbine", "flowmeter_turbine"),
+		Entry("vortex, under its old name", "flowmeter_pulse"),
+		Entry("ultrasonic", "flowmeter_ultrasonic"),
+		Entry("thermal mass", "flowmeter_thermal_mass"),
+		Entry("oval gear, under its old name", "flowmeter_positive_displacement"),
+		Entry("ring piston", "flowmeter_ring_piston"),
+		Entry("rotameter, under its old name", "flowmeter_float_sensor"),
+		Entry("variable area", "flowmeter_variable_area"),
+		Entry("orifice", "flowmeter_orifice"),
+		Entry("flow nozzle", "flowmeter_nozzle"),
+		Entry("venturi", "flowmeter_venturi"),
+	)
+
+	DescribeTable(
+		"Should ship each part that reports a switch state with no command",
 		func(name string) {
 			b := builtin(name)
 			Expect(b.States).To(HaveLen(1))
@@ -177,7 +258,19 @@ var _ = Describe("Builtins", func() {
 		},
 		Entry("process switch", "process_switch"),
 		Entry("position switch", "position_switch"),
+		Entry("quick disconnect, on while mated", "quick_disconnect"),
+		Entry("flare stack, on while lit", "flare_stack"),
+		Entry("magnet, on while it carries current", "superconducting_magnet"),
 	)
+
+	It("Should hold the position of a linear actuator in one number state", func() {
+		b := builtin("linear_actuator")
+		Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+			BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}}))
+		Expect(b.Commands).To(BeEmpty())
+	})
 
 	DescribeTable(
 		"Should name the commands of each family",
@@ -218,11 +311,116 @@ var _ = Describe("Builtins", func() {
 			"thruster",
 			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
 		),
+		Entry(
+			"igniter",
+			"igniter",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"rocket motor",
+			"solid_rocket_motor",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"turbopump",
+			"turbopump",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry(
+			"machine on a test bed",
+			"dynamometer",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry(
+			"thermal test machine",
+			"environmental_chamber",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry("vacuum pump", "cryopump", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry("ion pump", "ion_pump", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry(
+			"leak detector",
+			"leak_detector",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry("cold head", "cold_head", shipped{enumeration.PumpKey, "Stop", "Start"}),
+		Entry(
+			"analyzer filament",
+			"residual_gas_analyzer",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"heater",
+			"bake_out_heater",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"stage heater",
+			"temperature_stage",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"heat switch",
+			"heat_switch",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"still heater",
+			"dilution_unit",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
 	)
 
 	It("Should give a static picture no state or command", func() {
 		b := builtin("t_junction")
 		Expect(b.States).To(BeEmpty())
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	DescribeTable(
+		"Should ship each control device with a switch state and no command",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			st, ok := b.States[0].Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			Expect(st.Key).To(Equal("active"))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.SwitchKey)))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("DAQ chassis, on while it runs", "daq_chassis"),
+		Entry("DAQ module", "daq_module"),
+		Entry("PLC", "plc"),
+		Entry("remote I/O node", "remote_io"),
+		Entry("network switch", "network_switch"),
+		Entry("computer", "computer"),
+		Entry("emergency stop, on while pressed", "emergency_stop"),
+		Entry("interlock, on while it trips", "interlock"),
+		Entry("arm switch, on while armed", "arm_switch"),
+		Entry("safety controller, on while it trips", "safety_controller"),
+		Entry("guard switch, on while its door is open", "guard_switch"),
+		Entry("horn, on while it sounds", "horn"),
+	)
+
+	It("Should give the beacon a light state and no command", func() {
+		b := builtin("beacon")
+		Expect(b.States).To(HaveLen(1))
+		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.LightKey)))
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	It("Should give each lamp of a stack light its own light state", func() {
+		b := builtin("stack_light")
+		keys := lo.Map(b.States, func(st symbol.State, _ int) string {
+			enum, ok := st.Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			return enum.Key
+		})
+		Expect(keys).To(Equal([]string{"red", "amber", "green"}))
+		for _, st := range b.States {
+			Expect(enumerationOf(st)).To(HaveValue(Equal(enumeration.LightKey)))
+		}
 		Expect(b.Commands).To(BeEmpty())
 	})
 

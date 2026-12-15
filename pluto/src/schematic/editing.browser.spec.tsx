@@ -3735,10 +3735,79 @@ describe("Schematic editing", () => {
   });
 
   describe("pipe ends", () => {
-    /** flanges returns the flange pairs that pipes draw where they meet symbols. */
-    const flanges = (): Element[] => [
-      ...document.querySelectorAll(`.${CSS.B("lines")} g[transform]`),
+    /** Piece is one subpath of a path that pipes draw over every line, measured on the
+     * screen and in the units of the diagram. */
+    interface Piece {
+      screen: DOMRect;
+      box: DOMRect;
+    }
+
+    /** passes returns the passes that the lines draw in, in paint order. */
+    const passes = (): Element[] => [
+      ...document.querySelectorAll(`.${CSS.B("lines")} > g:nth-of-type(2) > g`),
     ];
+
+    /** measure returns each subpath of paths. A pipe joins the shapes of both its ends
+     * into one path of each paint, so each subpath is measured on its own. */
+    const measure = (paths: SVGPathElement[]): Piece[] =>
+      paths.flatMap((path) =>
+        (path.getAttribute("d") ?? "")
+          .split(/(?=M)/)
+          .filter((d) => d !== "")
+          .map((d) => {
+            const probe = path.cloneNode() as SVGPathElement;
+            probe.setAttribute("d", d);
+            path.after(probe);
+            const piece = {
+              screen: probe.getBoundingClientRect(),
+              box: probe.getBBox(),
+            };
+            probe.remove();
+            return piece;
+          }),
+      );
+
+    /** pieces returns each subpath of the paths that pipes draw over every line where
+     * they meet symbols: the seams in the ground when ground is true, and the rings in
+     * the pipe's color when it is not. */
+    const pieces = (ground: boolean): Piece[] => {
+      const over = passes().at(-1);
+      if (over == null) return [];
+      const seam = CSS.BE("lines", "ground");
+      const sel = ground ? `path.${seam}` : `path:not(.${seam})`;
+      return measure([...over.querySelectorAll<SVGPathElement>(sel)]);
+    };
+
+    /** looks returns each look that pipes draw where they meet symbols, as the box on
+     * the screen that holds it. A look fills paths in the third pass, beside the
+     * stroked walls of the pipes, or in the pass over every line. The subpaths of one
+     * look touch, and the looks at the two ends of a pipe stand apart. */
+    const looks = (): box.Box[] => {
+      const all = passes();
+      const paths = [
+        ...(all[2]?.querySelectorAll<SVGPathElement>("path:not([stroke-width])") ?? []),
+        ...(all.at(-1)?.querySelectorAll<SVGPathElement>("path") ?? []),
+      ];
+      const touches = (a: box.Box, b: box.Box): boolean =>
+        box.left(a) <= box.right(b) &&
+        box.left(b) <= box.right(a) &&
+        box.top(a) <= box.bottom(b) &&
+        box.top(b) <= box.bottom(a);
+      let found: box.Box[] = [];
+      for (const { screen } of measure(paths)) {
+        const piece = box.construct(screen);
+        const near = found.filter((f) => touches(f, piece));
+        found = [
+          ...found.filter((f) => !near.includes(f)),
+          box.bound([piece, ...near]),
+        ];
+      }
+      return found;
+    };
+
+    /** flanges returns the flanges that pipes draw where they meet symbols, as the seam
+     * that each flange holds. */
+    const flanges = (): Piece[] => pieces(true);
     const setEnds = async (key: string, value: schematic.Ends): Promise<void> =>
       await act(async () => {
         await client.schematics.dispatch(key, schematic.set({ path: ["ends"], value }));
@@ -3813,10 +3882,12 @@ describe("Schematic editing", () => {
             const fillets = query(
               `.react-flow__node[data-id="a"] .pluto-nozzle__fillets`,
             ).getBoundingClientRect();
-            const looks = document.querySelectorAll(`.${CSS.B("lines")} [transform]`);
-            expect(looks).toHaveLength(1);
-            const look = looks[0].getBoundingClientRect();
-            const gap = up ? fillets.top - look.bottom : look.left - fillets.right;
+            const drawn = looks();
+            expect(drawn).toHaveLength(1);
+            const [look] = drawn;
+            const gap = up
+              ? fillets.top - box.bottom(look)
+              : box.left(look) - fillets.right;
             expect(gap).toBeCloseTo(2.5, 0);
           });
         },
@@ -3838,11 +3909,7 @@ describe("Schematic editing", () => {
         ],
         [pipe("p", ["a", "q"], ["b", "7"])],
       );
-      await waitFor(() =>
-        expect(
-          document.querySelectorAll(`.${CSS.B("lines")} [transform]`),
-        ).toHaveLength(1),
-      );
+      await waitFor(() => expect(looks()).toHaveLength(1));
     });
 
     it("should draw no pipe look at a nozzle whose own ends are flanged", async () => {
@@ -3860,14 +3927,14 @@ describe("Schematic editing", () => {
         ],
         [pipe("p", ["a", "q"], ["b", "7"])],
       );
-      await waitFor(() =>
+      await waitFor(() => {
         expect(
           document.querySelector(`.react-flow__node[data-id="a"] .pluto-nozzle__ring`),
-        ).not.toBeNull(),
-      );
-      expect(document.querySelectorAll(`.${CSS.B("lines")} [transform]`)).toHaveLength(
-        0,
-      );
+        ).not.toBeNull();
+        // The pipe's walls show that it drew, looks and all.
+        expect(passes()[2]?.querySelector("path[stroke-width]")).not.toBeNull();
+      });
+      expect(looks()).toHaveLength(0);
     });
 
     it("should draw no pipe look at a flanged tank, which draws its own flange", async () => {
@@ -3907,6 +3974,26 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
+    it("should draw no pipe look at the ports a plate exchanger flanges", async () => {
+      const plate = (key: string, position: xy.XY): NewNode => ({
+        key,
+        position,
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "heat_exchanger_plate" },
+        },
+      });
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), plate("b", { x: 400, y: 40 })],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      // The valve shows that the look has drawn: it mates its own ring. flanges() adds
+      // and removes nodes, so a waitFor that fails on it calls it again on each change.
+      await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
+      expect(flanges()).toHaveLength(1);
+    });
+
     /** flangeAt returns the count of rings and the width of the seam of the flange
      * that a pipe draws at a port, and where its seam and its first ring start on the
      * screen. */
@@ -3915,21 +4002,23 @@ describe("Schematic editing", () => {
       param: string,
     ): { rings: number; seam: number; from: number; ring: number } => {
       const at = port(node, param);
-      const origin = (g: Element): xy.XY => {
-        const o = new DOMPoint(0, 0).matrixTransform(
-          (g as SVGGElement).getScreenCTM()!,
-        );
-        return { x: o.x, y: o.y };
-      };
-      const g = flanges().reduce((a, b) =>
-        xy.distance(origin(a), at) <= xy.distance(origin(b), at) ? a : b,
+      const center = ({ screen: r }: Piece): xy.XY => ({
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+      });
+      const seam = flanges().reduce((a, b) =>
+        xy.distance(center(a), at) <= xy.distance(center(b), at) ? a : b,
       );
-      const [over, ground] = g.querySelectorAll<SVGPathElement>("path");
+      // The rings of the flange stand against its seam, well short of the other end of
+      // the pipe.
+      const rings = pieces(false).filter(
+        (r) => xy.distance(center(r), center(seam)) < 3 * seam.screen.width + 2,
+      );
       return {
-        rings: over.getAttribute("d")?.match(/M/g)?.length ?? 0,
-        seam: ground.getBBox().width,
-        from: ground.getBoundingClientRect().left,
-        ring: over.getBoundingClientRect().left,
+        rings: rings.length,
+        seam: seam.box.width,
+        from: seam.screen.left,
+        ring: Math.min(...rings.map(({ screen }) => screen.left)),
       };
     };
 
@@ -4052,13 +4141,17 @@ describe("Schematic editing", () => {
         }));
       };
 
-      /** faceAt returns how far out along a wall the box of the shape that el selects
-       * starts: the flange of a flanged nozzle, or a pipe's look. */
-      const faceAt = ({ from, out }: Wall, el: Element): number => {
-        const r = el.getBoundingClientRect();
+      /** faceAt returns how far out along a wall a shape starts: the flange of a
+       * flanged nozzle, given as its element, or a pipe's look, given as its box on the
+       * screen. */
+      const faceAt = ({ from, out }: Wall, shape: Element | box.Box): number => {
+        const b =
+          shape instanceof Element
+            ? box.construct(shape.getBoundingClientRect())
+            : shape;
         const near = {
-          x: out.x > 0 ? r.left : out.x < 0 ? r.right : from.x,
-          y: out.y > 0 ? r.top : out.y < 0 ? r.bottom : from.y,
+          x: out.x > 0 ? box.left(b) : out.x < 0 ? box.right(b) : from.x,
+          y: out.y > 0 ? box.top(b) : out.y < 0 ? box.bottom(b) : from.y,
         };
         return xy.dot(xy.sub(near, from), out);
       };
@@ -4176,7 +4269,14 @@ describe("Schematic editing", () => {
         );
         const color = await wallColor(1);
         const zoom = await zoomIn();
-        const weld = await waitFor(() => query(`.${CSS.B("lines")} g[transform]`));
+        const at = port("a", "q");
+        const weld = await waitFor(() => {
+          const found = looks();
+          expect(found).not.toHaveLength(0);
+          return found.reduce((a, b) =>
+            xy.distance(box.center(a), at) <= xy.distance(box.center(b), at) ? a : b,
+          );
+        });
         const walls = wallsOf();
         for (const [i, wall] of walls.entries()) {
           const face = faceAt(wall, weld);
@@ -4208,9 +4308,11 @@ describe("Schematic editing", () => {
       await setEnds(s.key, "flanged");
       await waitFor(() => {
         expect(flanges()).toHaveLength(2);
-        expect(document.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`)).toHaveLength(
-          2,
-        );
+        // The tank joins the rings of its flanges into one path.
+        const rings = [...document.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`)];
+        expect(
+          rings.flatMap((r) => r.getAttribute("d")?.match(/M/g) ?? []),
+        ).toHaveLength(2);
       });
     });
   });

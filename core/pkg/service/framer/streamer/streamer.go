@@ -75,7 +75,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("streamer.config")
+	v := validate.New()
 	v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0)
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
@@ -150,7 +150,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 }
 
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("streamer")
+	v := validate.New()
 	v.NotNil("calculation", cfg.Calculation)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("framer", cfg.Framer)

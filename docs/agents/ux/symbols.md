@@ -88,12 +88,20 @@
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
   above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
-  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  needle, angle, three way, and three way ball) takes each of the eight actuators, and
   each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
   and four way bodies take no actuator, and the mass flow controller takes only its own
   head.
 - Every actuator sits on the same stem. The solenoid is wider than tall. The
   proportional mark is one arrow across the coil, with its head out past the top corner.
+- The actuators are none, solenoid, pneumatic (a diaphragm), piston, positioner, motor,
+  proportional, cryogenic, and hand wheel.
+- A piston actuator is a barrel between two end caps. Its piston rides at the top of its
+  stroke, with air under it, while the valve is open, and at the bottom while it is
+  shut. Its air enters the side of the barrel under the piston.
+- A positioner is a box beside a diaphragm actuator. Its bar fills while the valve is
+  commanded open, a link carries air into the dome, and an arm feeds back the stem. Its
+  signal enters the left side of the box.
 - A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
   kind. A regulator's sense line leaves the side of its dome and meets the pipe past the
   body.
@@ -189,6 +197,189 @@
   above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
+
+## Test stands
+
+- A test stand part draws the real machine, simplified, at its real proportion: a thrust
+  chamber with a contraction ratio of 4.7 and an expansion ratio of 12, a composite
+  bottle at 1:3, a steel bottle at 1:6, and a stack at 1:21.
+- Steel is in the sensors' grays. The node's color shows only where a medium is inside:
+  propellant, gas, or a fluid. A part with two propellants fills both in that color.
+  Burning gas is in the theme's grays.
+- A line ends under the body. A port into a vessel's wall, such as an igniter's chamber
+  or a chiller's evaporator, opens it through 5 px fillets, as a pipe meets a tank. A
+  casing that is its pipe, such as a turbopump's housing, joins its pipe through 3 px
+  fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
+- The thruster keeps the box it had before, with its injector end and its axis where
+  they were, so a stored position keeps its meaning. The longer engine reaches past the
+  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+- The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
+  enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
+  plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
+  switch enumeration with no command, and its flame shows while lit.
+- A machine that runs reads the pump enumeration and clicks to start and stop, as a pump
+  does. While it runs, its moving part and its heater draw in the theme's brightest ink.
+  A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
+  its state and fills while it runs, as a pump's does.
+- A quick disconnect and an axial fan are line parts. A quick disconnect reads the
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
+  its poppets stand open. Demated, the halves stand apart and each poppet seals its
+  face.
+- A linear actuator holds its position in a number state. Its piston, rod, and rod eye
+  move 9 px each way from the middle with it.
+- Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
+- A vehicle, a thrust stand, a purge panel, an umbilical plate, a bank of bottles, and a
+  spray header are containers of built-ins, not built-ins.
+
+## Vacuum and cryogenics
+
+- A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
+  vacuum line, around an inside of gray l1, and its flanges take the same gray. The
+  node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
+  or the mixture in a dilution unit. A part with two media fills both in it.
+- Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
+  Frost is the theme's brightest ink at 20%.
+- A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
+  meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
+  px out of the wall to the seam of its blind flange, as a tank's does.
+- A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
+  and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
+  cells glow, and the leak detector's turbo and the cold head's displacer draw in the
+  brightest ink.
+- A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
+  dilution unit read the switch enumeration and click to turn on and off. While on, a
+  heater draws in the brightest ink, the analyzer's filament glows and its spectrum
+  lights, and helium fills a heat switch's gap and its capillary.
+- A superconducting magnet reads the switch enumeration with no command. While it
+  carries current, its field shows and its persistent switch's heater is lit.
+- A vacuum gauge holds its reading in a number state. Its display lights from the left
+  over the state's range. One gauge serves Pirani, ion, cold cathode, and capacitance.
+- A bake-out heater is a line part: its jacket wraps a pipe of any width.
+- Nothing moves yet: a displacer, a turbo, boiling nitrogen, and flow stay still.
+- A dilution refrigerator or another cryostat is a container of built-ins: stages, a
+  cold head, a heat switch, and a dilution unit. Its vacuum can is a sealed wall and its
+  stage cooled shields are shield walls. A chamber with its pumps is a container too.
+
+## Flowmeters
+
+- A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
+  part that measures, through 3 px fillets, and meet the walls of its pipe at any width
+  and scale while the body holds them. On a node scaled below that, the walls narrow to
+  what the body holds: below about 70% on a default pipe, or about 47% for the ring
+  piston and the venturi. Each kind reads by its inside: coils, a rotor, a bluff bar, a
+  sound path, a heated tube, oval gears, a ring piston, a float, a cone, or a
+  restriction.
+- Every meter but the rotameter carries the sensors' round steel head. Its display bar
+  fills from the left with the flow, a number state, over a quiet track. The orifice,
+  the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
+  under the head.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
+- A rotameter stands upright at the default orientation. Its pipe runs in at the bottom,
+  at handles 1 and 4, and out at the top, at handles 2 and 3. A rotation turns it as it
+  turns every symbol, so a float sensor stored with a rotation lies on its side until it
+  is turned back. Its float rises 22 px from its seat over the range of the flow. A
+  variable area meter's cone moves 7 px downstream over that range.
+- Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
+  until a rate state turns them.
+- A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
+  the orifice, with its pipe through the middle, so a stored position keeps its meaning.
+  The ultrasonic and thermal mass meters take the general meter's box. On a pipe wider
+  than 10 px a meter grows with the pipe, as a valve does.
+- The general, electromagnetic, turbine, vortex, ultrasonic, thermal mass, variable
+  area, and flow nozzle meters share one box and the ports of their pipe, handles 1 and
+  2, so a change of symbol between them moves no pipe on those handles. Every other
+  meter sets its own ports, so a change to or from it moves the pipe ends.
+- A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
+  pipe joins the meter with no seam.
+- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
+  the node's color. Steel is in the sensors' grays.
+- A meter has no flange face of its own. A flanged pipe draws the whole flange at a
+  meter, just past the fillets of its spool, as it does at every symbol but a valve.
+- `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
+  keep their names and draw a vortex, an oval gear, and a rotameter meter. The toolbar
+  calls them Vortex, Oval gear, and Rotameter, and calls the nozzle Flow nozzle.
+
+## Heat exchangers
+
+- An exchanger is cut open: one medium sits inside the other, and the outline names the
+  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+- A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
+  the shell side, with three U tubes or six straight tubes and four baffles inside. The
+  tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
+- Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
+  5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
+  gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
+  spiral's winding) tints its bore at 28%, as a pipe does.
+- Both media take the node's color, as a part with two media does elsewhere. The pipes
+  on the nozzles show which medium is on which side.
+- A plate and frame exchanger flanges its four ports itself, as the board draws them.
+  Its pipes draw no ends look there, and its node takes no ends.
+- A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
+  lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
+  state shows it boiling.
+- A spiral's two pipes to the center pass over the windings, which stop 3 px short of
+  each side of them. Each outer winding widens from 8 px to its 10 px pipe over 6 px.
+- A vaporizer's line is liquid up to the bend between its second and third legs, and gas
+  past it. Frost, the theme's brightest ink at 20%, covers the first leg and the top
+  half of the second.
+- An air cooler reads the pump enumeration and clicks to start and stop. While it runs,
+  its fan's blades draw in the brightest ink. Every other exchanger shows no state.
+- Steel is in the sensors' grays, and a part that holds no medium, such as a plate fin's
+  core or a spiral's rim, is Line gray.
+- `heat_exchanger_general`, `heat_exchanger_m`, and `heat_exchanger_straight_tube` keep
+  their handle keys and the boxes they had, 66 by 66 and 199 by 48 units, with the
+  center of the drawing in the middle of the box. `heat_exchanger_m` draws the U tube
+  with its head on the right, where the M's tubes met their pipes. A kept handle with no
+  nozzle on the drawing sits at the apex of a head, on its axis. The toolbar calls them
+  General, U tube, and Fixed tube sheet.
+
+## Control
+
+- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+  module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
+  stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
+- Hardware is solid steel, seen from the front at its real proportion, in the sensors'
+  grays. A module's face is a step lighter: gray l5 with a gray l7 edge and a gray l9
+  lit line.
+- Words on a face are part of it and keep their own type. What a device prints by a lamp
+  or a port, such as RUN, ERR, OP, or a module's AI, and a display, are in the code
+  face. A legend that names a choice or a service, such as SAFE and ARM, and the
+  interlock's I, are in the sans face, spaced out. The theme styles every text, so a
+  word sets its fill and type in its own style.
+- A wire ends in a jack on the steel, and each jack, terminal, and port is a handle.
+  Every jack draws its plug, since a built-in does not know which handles hold a line.
+- A lamp is gray l7 while off. Lit, it takes the color of IEC 60073: green is success,
+  amber is warning, and red is error. Safety paint keeps its standard colors in both
+  themes: the red of an emergency stop on safety yellow, and a safety controller's
+  yellow face.
+- Hardware reads the switch enumeration, on while it runs, and takes no command. While
+  on, its status lamps and display words light. The point lamps of a PLC and of a remote
+  I/O node stay dark, since they would show states that the device's state does not
+  hold.
+- A safety device reads the switch enumeration and takes no command. It is on while it
+  trips: an emergency stop while pressed, a guard switch while its door is open, and an
+  interlock or a safety controller while it trips. An arm switch is on while armed, and
+  a horn while it sounds. With no state, each draws its normal state.
+- An emergency stop is a red mushroom on a yellow collar, seen from the side. Released,
+  its head stands high over a green band. Pressed, it drops onto the collar.
+- A guard switch's door and tongue stand 14 px away while open. Its lamp is green while
+  closed and amber while open. An arm switch's key turns 45° to SAFE or to ARM, and the
+  chosen side is bright. An interlock and a safety controller are lit while they permit.
+- A stack light has red, amber, and green tiers from the top down, and each tier reads a
+  light state of its own. A dark tier shows its glass at 40% of its color.
+- The light is one tier of a stack light. Its glass is tinted in the color of its state
+  and glows while on. It keeps its 64 unit box, with its drawing centered in it, and its
+  four handles: the sides of its glass, the top of its cap, and its foot.
+- A beacon reads the light enumeration. While on, its amber dome glows and its reflector
+  shows. A horn's waves show while it sounds. Both stay still until a rate state can
+  move them.
+- A DAQ module draws 8 channels and a network switch 8 ports. A count of channels or
+  ports would need a stored property, so each has one size.
 
 ## Vessels
 

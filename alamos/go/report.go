@@ -32,7 +32,7 @@ var _ config.Config[ReporterConfig] = ReporterConfig{}
 
 // Validate implements config.Config.
 func (r ReporterConfig) Validate() error {
-	v := validate.New("alamos.reporter_config")
+	v := validate.New()
 	v.NotNil("filter", r.Filter)
 	return v.Error()
 }
