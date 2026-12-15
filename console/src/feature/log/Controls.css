@@ -9,6 +9,24 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-log-controls__new-lines {
-    font-variant-numeric: tabular-nums;
+/* Sits on the corner of the button, so it takes no width. */
+.console-log-controls__unread {
+    position: absolute;
+    top: -0.5rem;
+    right: -0.5rem;
+    width: round(1.25rem, 1px);
+    height: round(1.25rem, 1px);
+    border-radius: 50%;
+    background: var(--pluto-primary-z);
+    pointer-events: none;
+}
+
+/* The search covers lines of the log, so it hides what is under it. */
+.console-log__search {
+    border-radius: var(--pluto-border-radius);
+    background: var(--pluto-gray-l0);
+
+    & > :not(:first-child) {
+        padding: 0 1rem 0.5rem;
+    }
 }
