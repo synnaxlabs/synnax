@@ -1722,6 +1722,158 @@ Members = Member[2]
 			},
 			[]string{"Members(old)", "migrated[i]", "lo."},
 		),
+		Entry("routes a resized fixed-size array of an unchanged element to a "+
+			"hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
+		Entry("routes a resized fixed-size array of a primitive to a hand-written "+
+			"step",
+			"board",
+			`Pair = float64[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Pair = float64[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Pair = float64[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
+		Entry("routes a slice that becomes a fixed-size array to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
 		Entry("routes a map value of a resized fixed-size array to a hand-written "+
 			"step",
 			"board",

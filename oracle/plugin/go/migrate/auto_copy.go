@@ -1204,6 +1204,21 @@ func (c *collector) sliceFunc(
 	goName, oldTypeName, newTypeName string,
 	elemRef resolution.TypeRef,
 ) funcData {
+	oldSize := typeArraySize(typ, c.oldTable)
+	var newSize *int64
+	if newT, ok := c.newCounterpart(typ); ok {
+		newSize = typeArraySize(newT, c.newTable)
+	}
+	// Go cannot convert a fixed-size array to another size or to a slice, and a
+	// conversion from a slice to an array panics on a short slice and drops the items
+	// of a long one, so a hand-written step that the build requires carries it.
+	if !equalSize(oldSize, newSize) {
+		call := "migrate" + goName
+		return funcData{
+			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
+			Kind: "hand", HandCall: call, HandValue: c.valueSteps.Contains(call),
+		}
+	}
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
 		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
@@ -1220,21 +1235,6 @@ func (c *collector) sliceFunc(
 		return funcData{
 			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
 			Kind: "cast",
-		}
-	}
-	oldSize := typeArraySize(typ, c.oldTable)
-	var newSize *int64
-	if newT, ok := c.newCounterpart(typ); ok {
-		newSize = typeArraySize(newT, c.newTable)
-	}
-	// Go cannot convert a fixed-size array to another size or to a slice, and a copy
-	// would panic or pad with zero values, so a hand-written step that the build
-	// requires carries it.
-	if oldSize != nil && !equalSize(oldSize, newSize) {
-		call := "migrate" + goName
-		return funcData{
-			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "hand", HandCall: call, HandValue: c.valueSteps.Contains(call),
 		}
 	}
 	td, hasDiff := c.diff[elemResolved.QualifiedName]
