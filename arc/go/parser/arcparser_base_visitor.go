@@ -100,10 +100,6 @@ func (v *BaseArcParserVisitor) VisitBodyItem(ctx *BodyItemContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
-func (v *BaseArcParserVisitor) VisitInlineBody(ctx *InlineBodyContext) interface{} {
-	return v.VisitChildren(ctx)
-}
-
 func (v *BaseArcParserVisitor) VisitSingleInvocation(ctx *SingleInvocationContext) interface{} {
 	return v.VisitChildren(ctx)
 }

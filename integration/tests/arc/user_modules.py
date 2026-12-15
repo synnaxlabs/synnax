@@ -44,27 +44,14 @@ export sequence scaled(out chan i64, value i64) {
     }
 }
 
-export sequence quiet {
-    stage first {
-        1 -> um_copy_quiet
-    }
-    stage second {
-        2 -> um_copy_quiet
-    }
-}
-
 export plain_copy := plain
 export scaled_copy := scaled(um_copy_scaled, 5)
-export quiet_copy := quiet
-export inline_copy := scaled(um_copy_inline, 7)
 
-export sequence to_first {
-    stage wait {
-        um_copy_first_cmd => plain_copy.first
-    }
+export stage to_first(run sequence) {
+    um_copy_first_cmd => run.first
 }
 
-export to_first_copy := to_first
+export to_first_copy := to_first(plain_copy)
 
 export stage skip(run sequence) {
     um_param_skip => run.second
@@ -75,17 +62,15 @@ export stage follow(target stage) {
 }
 """
 
-# A flow of the variable of this module names a stage of a variable of the library.
+# The variable of this module passes a variable of the library to its stage.
 WATCHER_SOURCE = Template("""
 import $library
 
-export sequence watch {
-    stage wait {
-        um_copy_first_cmd => $library.scaled_copy.first
-    }
+export stage watch(run sequence) {
+    um_copy_first_cmd => run.first
 }
 
-export watch_copy := watch
+export watch_copy := watch($library.scaled_copy)
 """)
 
 # The function reads a channel, so its call node fires as the channel updates.
@@ -137,20 +122,13 @@ um_copy_skip_cmd => $library.scaled_copy.second
 um_start_cmd => $library.to_first_copy
 um_start_cmd => $watcher.watch_copy
 
-stage um_copy_holder {
-    inline $library.quiet_copy.second
-    inline $library.inline_copy.second
-}
-
-um_copy_inline_cmd => um_copy_holder
-
 um_param_copy := $library.scaled(um_param_scaled, 3)
 um_start_cmd => $library.skip(um_param_copy)
 
 sequence um_param_main {
     stage first {
         1 -> um_param_at
-        inline $library.follow(second)
+        $library.follow(second)
     }
     stage second {
         2 -> um_param_at
@@ -188,16 +166,14 @@ class UserModules(ArcCase):
        with no parameters and one of a sequence with parameters. The start trigger
        starts each copy, and a second trigger moves each copy to its ``second``
        stage.
-    9. An ``inline`` of an exported variable at ``second`` runs a new copy of the
-       body from that stage, with the arguments of the variable.
-    10. A variable of the library and a variable of a module that imports the
-        library each hold a flow that names the ``first`` stage of an exported
-        variable. A third trigger moves each running copy back to that stage.
-    11. The library exports a stage with a sequence parameter and a stage with a
+    9. A variable of the library and a variable of a module that imports the
+       library each pass an exported variable to a stage that names its ``first``
+       stage. A third trigger moves each running copy back to that stage.
+    10. The library exports a stage with a sequence parameter and a stage with a
         stage parameter. A call passes a variable of an exported sequence to the
         first, and a trigger starts the copy of the sequence of the variable at its
-        ``second`` stage. An inline call passes a stage of a sequence of the
-        automation to the second, and a trigger sends that sequence to the stage.
+        ``second`` stage. A call passes a stage of a sequence of the automation to
+        the second, and a trigger sends that sequence to the stage.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -212,8 +188,6 @@ class UserModules(ArcCase):
         "um_var_out",
         "um_copy_plain",
         "um_copy_scaled",
-        "um_copy_quiet",
-        "um_copy_inline",
         "um_param_scaled",
         "um_param_at",
     ]
@@ -228,14 +202,15 @@ class UserModules(ArcCase):
         create_virtual_channel(self.client, "um_text_out", data_type=sy.DataType.STRING)
         create_virtual_channel(self.client, "um_chain_out", data_type=sy.DataType.INT64)
         create_virtual_channel(self.client, "um_var_out", data_type=sy.DataType.INT64)
-        for name in ("um_copy_plain", "um_copy_quiet"):
-            create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
-        for name in ("um_copy_scaled", "um_copy_inline"):
-            create_virtual_channel(self.client, name, data_type=sy.DataType.INT64)
+        create_virtual_channel(
+            self.client, "um_copy_plain", data_type=sy.DataType.UINT8
+        )
+        create_virtual_channel(
+            self.client, "um_copy_scaled", data_type=sy.DataType.INT64
+        )
         for name in (
             self.start_cmd_channel,
             "um_copy_skip_cmd",
-            "um_copy_inline_cmd",
             "um_copy_first_cmd",
             "um_param_skip",
             "um_param_next",
@@ -369,10 +344,6 @@ class UserModules(ArcCase):
         self.writer.write("um_copy_skip_cmd", 1)
         self.wait_for_eq("um_copy_plain", 2, timeout=timeout)
         self.wait_for_eq("um_copy_scaled", 10, timeout=timeout)
-        self.log("Running an inline copy of each body from its second stage")
-        self.writer.write("um_copy_inline_cmd", 1)
-        self.wait_for_eq("um_copy_quiet", 2, timeout=timeout)
-        self.wait_for_eq("um_copy_inline", 14, timeout=timeout)
         self.log("Moving each exported copy of a body to its first stage from a module")
         self.writer.write("um_copy_first_cmd", 1)
         self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
@@ -385,7 +356,7 @@ class UserModules(ArcCase):
         self.log("Starting the copy of scaled that the call passes at its second stage")
         self.writer.write("um_param_skip", 1)
         self.wait_for_eq("um_param_scaled", 6, timeout=timeout)
-        self.log("Sending um_param_main to the stage that its inline call passes")
+        self.log("Sending um_param_main to the stage that its call passes")
         self.wait_for_eq("um_param_at", 1, timeout=timeout)
         self.writer.write("um_param_next", 1)
         self.wait_for_eq("um_param_at", 2, timeout=timeout)

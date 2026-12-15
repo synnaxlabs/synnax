@@ -60,8 +60,6 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
-	// A file written before inline was required has anonymous bodies with none.
-	a = v5.InlineArc(a, cfg)
 	// A file written before the paren rule can hold a space before a paren.
 	a = v5.TouchArc(a, cfg)
 	b := a.Base()

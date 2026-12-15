@@ -297,7 +297,7 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 			continue
 		}
 		d := codes.CircularCall.Atf(
-			site, "%s '%s' cannot hold an inline copy of itself",
+			site, "%s '%s' cannot hold a copy of itself",
 			nouns[cycle[0]], cycle[0],
 		)
 		if len(cycle) > 2 {
@@ -322,11 +322,11 @@ func bodyUses(
 		scope = declaredScope(scope, n)
 	case parser.IStageDeclarationContext:
 		scope = declaredScope(scope, n)
-	case parser.IInlineBodyContext:
+	case parser.ISingleInvocationContext:
 		if fn := n.Function(); fn != nil {
 			use = fn
-		} else if id := n.Identifier(); id != nil {
-			use = id
+		} else if expr := n.Expression(); expr != nil {
+			use = expr
 		}
 	case parser.ILocalVariableContext:
 		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
@@ -335,7 +335,7 @@ func bodyUses(
 		}
 	}
 	if use != nil {
-		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
+		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
 			visit(callee, use)
 		}
 	}
@@ -605,15 +605,13 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			function.Analyze(ctx.Child(funcDecl))
 		} else if flowStmt := item.FlowStatement(); flowStmt != nil {
 			flow.Analyze(ctx.Child(flowStmt))
-		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
+		} else if decl := parser.DeclarationOf(item); decl != nil {
 			switch decl := decl.(type) {
 			case parser.ISequenceDeclarationContext:
 				body.AnalyzeSequence(ctx.Child(decl))
 			case parser.IStageDeclarationContext:
 				body.AnalyzeTopLevelStage(ctx.Child(decl))
 			}
-		} else if inline := item.InlineBody(); inline != nil {
-			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
 			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {

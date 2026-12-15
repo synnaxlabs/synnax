@@ -20,24 +20,24 @@ from tests.arc.arc import ArcCase
 # separate so no single source fans out to two transitions. trigger_5 and
 # trigger_6 activate the lifecycle flows (blocking/wait race and
 # re-entry/deactivation) one at a time, separate from the trigger_1 bodies.
-ARC_INLINE_BODY_SOURCE = """
+ARC_BODIES_IN_PLACE_SOURCE = """
 // Flat stage: a multi-write body; all writes fire in parallel.
-trigger_1 => inline stage {
+trigger_1 => stage {
     1 -> stage_1
     2 -> stage_2
     3 -> stage_3
 }
 
 // Flat sequence: a multi-write body run as ordered steps.
-trigger_1 => inline sequence {
+trigger_1 => sequence {
     1 -> seq_1
     2 -> seq_2
     3 -> seq_3
 }
 
 // Nested stage: an inner stage body fires in the same cycle.
-trigger_1 => inline stage {
-    1 => inline stage {
+trigger_1 => stage {
+    1 => stage {
         1 -> nested_stage_out_1
         2 -> nested_stage_out_2
         3 -> nested_stage_out_3
@@ -45,8 +45,8 @@ trigger_1 => inline stage {
 }
 
 // Nested sequence: an inner sequence body fires in the same cycle.
-trigger_1 => inline sequence {
-    1 => inline sequence {
+trigger_1 => sequence {
+    1 => sequence {
         1 -> nested_seq_out_1
         2 -> nested_seq_out_2
         3 -> nested_seq_out_3
@@ -54,54 +54,54 @@ trigger_1 => inline sequence {
 }
 
 // Deep stage: four nested levels; the innermost fires in-cycle.
-trigger_1 => inline stage {
-    1 => inline stage {
-        1 => inline stage {
-            1 => inline stage { 1 -> deep_stage_out }
+trigger_1 => stage {
+    1 => stage {
+        1 => stage {
+            1 => stage { 1 -> deep_stage_out }
         }
     }
 }
 
 // Deep sequence: four nested levels; the innermost fires in-cycle.
-trigger_1 => inline sequence {
-    1 => inline sequence {
-        1 => inline sequence {
-            1 => inline sequence { 1 -> deep_seq_out }
+trigger_1 => sequence {
+    1 => sequence {
+        1 => sequence {
+            1 => sequence { 1 -> deep_seq_out }
         }
     }
 }
 
-// Mixed kind: a stage body routes into an inline sequence.
-trigger_1 => inline stage {
-    1 => inline sequence { 1 -> mixed_stage_seq_out }
+// Mixed kind, a stage body routes into an anonymous sequence.
+trigger_1 => stage {
+    1 => sequence { 1 -> mixed_stage_seq_out }
 }
 
-// Mixed kind: a sequence body routes into an inline stage.
-trigger_1 => inline sequence {
-    1 => inline stage { 1 -> mixed_seq_stage_out }
+// Mixed kind, a sequence body routes into an anonymous stage.
+trigger_1 => sequence {
+    1 => stage { 1 -> mixed_seq_stage_out }
 }
 
 // Alternating-kind nesting (stage outermost): the kind switches at each level.
-trigger_1 => inline stage {
-    1 => inline sequence {
-        1 => inline stage {
-            1 => inline sequence { 1 -> alt_nested_stage_out }
+trigger_1 => stage {
+    1 => sequence {
+        1 => stage {
+            1 => sequence { 1 -> alt_nested_stage_out }
         }
     }
 }
 
 // Alternating-kind nesting (sequence outermost): the kind switches at each level.
-trigger_1 => inline sequence {
-    1 => inline stage {
-        1 => inline sequence {
-            1 => inline stage { 1 -> alt_nested_seq_out }
+trigger_1 => sequence {
+    1 => stage {
+        1 => sequence {
+            1 => stage { 1 -> alt_nested_seq_out }
         }
     }
 }
 
 // Select into a multi-write stage branch; writes fire in parallel.
 trigger_1 -> select() -> {
-    true: inline stage {
+    true: stage {
         1 -> select_multi_stage_1
         2 -> select_multi_stage_2
         3 -> select_multi_stage_3
@@ -110,7 +110,7 @@ trigger_1 -> select() -> {
 
 // Select into a multi-write sequence branch; writes run as steps.
 trigger_1 -> select() -> {
-    true: inline sequence {
+    true: sequence {
         1 -> select_multi_seq_1
         2 -> select_multi_seq_2
         3 -> select_multi_seq_3
@@ -119,21 +119,21 @@ trigger_1 -> select() -> {
 
 // Single-branch select: a true-only stage branch.
 trigger_1 -> select() -> {
-    true: inline stage { 1 -> select_single_stage_out }
+    true: stage { 1 -> select_single_stage_out }
 }
 
 // Single-branch select: a true-only sequence branch.
 trigger_1 -> select() -> {
-    true: inline sequence { 1 -> select_single_seq_out }
+    true: sequence { 1 -> select_single_seq_out }
 }
 
 // Triple-nested select (stage): the innermost branch fires in-cycle.
 trigger_1 -> select() -> {
-    true: inline stage {
+    true: stage {
         true -> select() -> {
-            true: inline stage {
+            true: stage {
                 true -> select() -> {
-                    true: inline stage { 1 -> nested_select_stage_out }
+                    true: stage { 1 -> nested_select_stage_out }
                 }
             }
         }
@@ -142,11 +142,11 @@ trigger_1 -> select() -> {
 
 // Triple-nested select (sequence): the innermost branch fires in-cycle.
 trigger_1 -> select() -> {
-    true: inline sequence {
+    true: sequence {
         true -> select() -> {
-            true: inline sequence {
+            true: sequence {
                 true -> select() -> {
-                    true: inline sequence { 1 -> nested_select_seq_out }
+                    true: sequence { 1 -> nested_select_seq_out }
                 }
             }
         }
@@ -154,41 +154,39 @@ trigger_1 -> select() -> {
 }
 
 // Cross-nested: a flow stage body wrapping a select.
-trigger_1 => inline stage {
+trigger_1 => stage {
     true -> select() -> {
-        true: inline stage { 1 -> cross_flow_select_out }
+        true: stage { 1 -> cross_flow_select_out }
     }
 }
 
 // Cross-nested: a select wrapping a flow stage body.
 trigger_1 -> select() -> {
-    true: inline stage {
-        1 => inline stage { 1 -> cross_select_flow_out }
+    true: stage {
+        1 => stage { 1 -> cross_select_flow_out }
     }
 }
 
 // Cross-nested: a flow sequence body wrapping a select.
-trigger_1 => inline sequence {
+trigger_1 => sequence {
     true -> select() -> {
-        true: inline stage { 1 -> cross_seq_select_out }
+        true: stage { 1 -> cross_seq_select_out }
     }
 }
 
 // Cross-nested: a select wrapping a flow sequence body.
 trigger_1 -> select() -> {
-    true: inline sequence {
-        1 => inline sequence { 1 -> cross_select_seq_out }
+    true: sequence {
+        1 => sequence { 1 -> cross_select_seq_out }
     }
 }
 
-// Sibling transition: a multi-write inline stage then a multi-step inline
-// sequence body each write their outputs and advance main to the next sibling
-// stage, walking through to a third stage.
+// Each anonymous body writes its outputs, then moves main to the next stage.
 trigger_1 => main
 
 sequence main {
     stage first_stage {
-        1 => inline stage {
+        1 => stage {
             1 -> sibling_first_a
             1 -> sibling_first_b
             1 -> sibling_first_c
@@ -196,7 +194,7 @@ sequence main {
         }
     }
     stage second_stage {
-        1 => inline sequence {
+        1 => sequence {
             1 -> sibling_second_a
             1 -> sibling_second_b
             1 -> sibling_second_c
@@ -210,24 +208,24 @@ sequence main {
 
 // Select branch selection (stage): true fires the true branch, false the false.
 select_stage_flag -> select() -> {
-    true: inline stage { 1 -> select_stage_true_out },
-    false: inline stage { 1 -> select_stage_false_out }
+    true: stage { 1 -> select_stage_true_out },
+    false: stage { 1 -> select_stage_false_out }
 }
 
 // Select branch selection (sequence): same true/false routing.
 select_seq_flag -> select() -> {
-    true: inline sequence { 1 -> select_seq_true_out },
-    false: inline sequence { 1 -> select_seq_false_out }
+    true: sequence { 1 -> select_seq_true_out },
+    false: sequence { 1 -> select_seq_false_out }
 }
 
 // Single-branch select (false-only): the stage branch fires on a false input.
 select_stage_flag -> select() -> {
-    false: inline stage { 1 -> select_false_stage_out }
+    false: stage { 1 -> select_false_stage_out }
 }
 
 // Single-branch select (false-only): the sequence-branch variant.
 select_seq_flag -> select() -> {
-    false: inline sequence { 1 -> select_false_seq_out }
+    false: sequence { 1 -> select_false_seq_out }
 }
 
 // Select sibling transition: a select branch writes an output and advances the
@@ -237,7 +235,7 @@ trigger_2 => select_main
 sequence select_main {
     stage sel_first_stage {
         true -> select() -> {
-            true: inline stage {
+            true: stage {
                 1 -> select_sibling_first_a
                 1 -> select_sibling_first_b
                 1 -> select_sibling_first_c
@@ -247,7 +245,7 @@ sequence select_main {
     }
     stage sel_second_stage {
         true -> select() -> {
-            true: inline sequence {
+            true: sequence {
                 1 -> select_sibling_second_a
                 1 -> select_sibling_second_b
                 1 -> select_sibling_second_c
@@ -265,7 +263,7 @@ trigger_3 => select_gated_stage_main
 
 stage select_gated_stage_main {
     true -> select() -> {
-        true: inline stage { 1 -> select_gated_stage_out }
+        true: stage { 1 -> select_gated_stage_out }
     }
 }
 
@@ -275,7 +273,7 @@ trigger_4 => select_gated_seq_main
 
 sequence select_gated_seq_main {
     true -> select() -> {
-        true: inline sequence { 1 -> select_gated_seq_out }
+        true: sequence { 1 -> select_gated_seq_out }
     }
 }
 
@@ -288,21 +286,18 @@ sequence select_gated_seq_main {
 // a time, separate from the trigger_1-driven bodies.
 // ============================================================================
 
-// Blocking inline stages with a multi-exit race. The sequence pauses at each
-// inline stage until an exit fires. The first stage's condition exit beats its
-// wait backstop; the second stage's condition is unreachable, so the wait
-// backstop fires instead.
+// An anonymous stage holds the sequence until its condition or its wait ends it.
 trigger_5 => race_main
 
 sequence race_main {
     1 -> race_first_out
-    inline stage {
+    stage {
         race_cond < 15 => next
         wait(10s) => next
     }
     0 -> race_first_out
     1 -> race_second_out
-    inline stage {
+    stage {
         race_cond > 9000 => next
         wait(2s) => next
     }
@@ -311,14 +306,12 @@ sequence race_main {
 
 // ============================================================================
 
-// Inline sub-sequence running alongside a stage's reactive exit. Re-entering
-// the fire stage resets the sub-sequence (reentry_fire_out returns to 1); the
-// exit stage stops writing once left (reentry_exit_out must not re-apply).
+// A new start of fire starts its sequence again, and exit stops when it is left.
 trigger_6 => reentry_main
 
 sequence reentry_main {
     stage fire {
-        inline sequence {
+        sequence {
             1 -> reentry_fire_out
         }
         reentry_cond < 15 => exit
@@ -330,7 +323,7 @@ sequence reentry_main {
     }
 }
 
-// ──── inline named bodies ────
+// ──── named bodies ────
 
 stage mark_stage(out chan u8) {
     1 -> out
@@ -341,11 +334,13 @@ sequence mark_sequence(out chan u8) {
 }
 
 stage hold_sequence {
-    1 => inline mark_sequence(named_in_named_stage_out)
+    w := mark_sequence(named_in_named_stage_out)
+    1 => w
 }
 
 sequence hold_stage {
-    1 => inline mark_stage(named_in_named_seq_out)
+    1 => next
+    mark_stage(named_in_named_seq_out)
 }
 
 stage wait_for_low {
@@ -353,39 +348,41 @@ stage wait_for_low {
 }
 
 // An anonymous body holds a copy of a named body of the other kind.
-trigger_1 => inline stage {
-    1 => inline mark_sequence(named_in_stage_out)
+trigger_1 => stage {
+    w := mark_sequence(named_in_stage_out)
+    1 => w
 }
-trigger_1 => inline sequence {
-    1 => inline mark_stage(named_in_seq_out)
+trigger_1 => sequence {
+    1 => next
+    mark_stage(named_in_seq_out)
 }
 
-// A copy of a named body holds a copy of a second named body.
-trigger_1 => inline hold_sequence
-trigger_1 => inline hold_stage
+// A named body holds a copy of a second named body.
+trigger_1 => hold_sequence
+trigger_1 => hold_stage
 
 // A select branch is a copy of a named body.
 trigger_1 -> select() -> {
-    true: inline mark_stage(named_select_stage_out)
+    true: mark_stage(named_select_stage_out)
 }
 trigger_1 -> select() -> {
-    true: inline mark_sequence(named_select_seq_out)
+    true: mark_sequence(named_select_seq_out)
 }
 
-// A copy of a named stage is a step that holds its sequence until next ends it.
+// A named stage is a step that holds its sequence until next ends it.
 trigger_1 => named_step_main
 
 sequence named_step_main {
     1 -> named_step_out
-    inline wait_for_low
+    wait_for_low
     0 -> named_step_out
 }
 
 // ──── each form, holder, and start ────
 """
 
-# The text in front of an inline use for each way to start it.
-STARTS = {"bare": "", "true": "true => ", "trigger": "matrix_go == 1 => "}
+# The trigger of a use for each way to start it.
+STARTS = {"bare": "", "true": "true", "trigger": "matrix_go == 1"}
 
 
 def _marks(kind: str, out: str) -> str:
@@ -397,7 +394,7 @@ def _marks(kind: str, out: str) -> str:
 
 @dataclass(frozen=True)
 class Use:
-    """One inline use of a stage or sequence in a stage or sequence that holds it."""
+    """One use of a stage or sequence in a stage or sequence that holds it."""
 
     kind: str
     form: str
@@ -426,13 +423,20 @@ class Use:
 
     @property
     def line(self) -> str:
-        """The line of the holder that runs an inline copy of the body."""
+        """The lines of the holder that run the body in place."""
         text = {
             "named": self.body,
             "call": f"matrix_mark_{self.kind}({self.channel})",
             "anonymous": f"{self.kind} {_marks(self.kind, self.channel)}",
         }[self.form]
-        return f"{STARTS[self.start]}inline {text}"
+        trigger = STARTS[self.start]
+        if not trigger:
+            return text
+        if self.form == "anonymous":
+            return f"{trigger} => {text}"
+        if self.holder == "sequence":
+            return f"{trigger} => next\n{text}"
+        return f"w_{self.key} := {text}\n{trigger} => w_{self.key}"
 
 
 MATRIX = [
@@ -585,8 +589,8 @@ FLOAT_INPUTS = ["race_cond", "reentry_cond", "named_step_cond"]
 CREATE_CHANNELS = OUTPUTS + INPUTS
 
 
-class InlineBodies(ArcCase):
-    """Anonymous inline ``stage``/``sequence`` bodies used as routing targets,
+class BodiesInPlace(ArcCase):
+    """Anonymous ``stage``/``sequence`` bodies used as routing targets,
     exercised across module scope, nested bodies, sequence-scope sibling
     transitions, and ``select`` routing-table branches.
 
@@ -594,14 +598,14 @@ class InlineBodies(ArcCase):
 
     - Flat: a multi-write body per kind. A ``stage`` fires all writes in
       parallel; a ``sequence`` runs them as ordered steps.
-    - Nested: each body routes into an inner inline body of the same kind, which
+    - Nested: each body routes into an inner anonymous body of the same kind, which
       fires in the same cycle.
-    - Deep nesting: same-kind inline bodies nested several levels deep; the
+    - Deep nesting: same-kind anonymous bodies nested several levels deep; the
       innermost body fires in the same cycle.
-    - Mixed-kind nesting: a ``stage`` body routes into an inline ``sequence`` and
-      a ``sequence`` body into an inline ``stage``; the inner body fires in the
+    - Mixed-kind nesting: a ``stage`` body routes into an anonymous ``sequence`` and
+      a ``sequence`` body into an anonymous ``stage``; the inner body fires in the
       same cycle regardless of kind.
-    - Alternating-kind nesting: inline bodies nested several levels deep with the
+    - Alternating-kind nesting: anonymous bodies nested several levels deep with the
       kind switching at each level; the innermost body fires in the same cycle.
     - Select multi-write branch: a ``true`` value routed into a ``select`` fires
       a multi-write branch body — a ``stage`` writes all outputs in parallel, a
@@ -612,11 +616,11 @@ class InlineBodies(ArcCase):
       ``sequence`` bodies.
     - Nested select: a ``select`` branch body routes into a further ``select``,
       three deep; the innermost branch fires in the same cycle.
-    - Cross-nested flow/routing: an inline flow body wrapping a ``select`` and a
-      ``select`` wrapping an inline flow body — for both ``stage`` and
+    - Cross-nested flow/routing: an anonymous flow body wrapping a ``select`` and a
+      ``select`` wrapping an anonymous flow body — for both ``stage`` and
       ``sequence`` wrappers — each fire their innermost body in the same cycle.
-    - Sibling transition: inside a named ``sequence``, a multi-write inline
-      ``stage`` body (first stage) and a multi-step inline ``sequence`` body
+    - Sibling transition: inside a named ``sequence``, a multi-write anonymous
+      ``stage`` body (first stage) and a multi-step anonymous ``sequence`` body
       (second stage) each write their outputs and transition to the next sibling
       stage, walking the sequence through to a third stage.
     - Select branch selection: a bool routed into a ``select`` fires the
@@ -628,26 +632,25 @@ class InlineBodies(ArcCase):
       activation edge.
     - Gated select: a ``select`` inside a named scope fires only once that scope
       is activated, routing its constant into the matching branch body.
-    - Blocking / wait race: inside a named ``sequence``, an inline ``stage``
+    - Blocking / wait race: inside a named ``sequence``, an anonymous ``stage``
       blocks progression until an exit fires — a condition exit beats its
       ``wait()`` backstop, while an unreachable condition lets the backstop win.
-    - Re-entry / deactivation: an inline ``sequence`` inside a stage re-runs from
+    - Re-entry / deactivation: an anonymous ``sequence`` inside a stage re-runs from
       its first step when the parent stage is re-entered, and a stage stops
       applying its writes once it is left.
-    - Named: an inline copy of a named ``stage`` or ``sequence`` runs in an
+    - Named: a copy of a named ``stage`` or ``sequence`` runs in an
       anonymous body, in a second named body, and as a ``select`` branch.
-    - Named step: an inline copy of a named ``stage`` holds its sequence until
-      ``next`` ends the copy.
-    - Matrix: a ``stage`` and a ``sequence`` hold an inline copy of each kind of
-      body, a ``stage`` or a ``sequence``, with a name, with parameters, or
-      anonymous. Each one starts with no trigger, on ``true``, and on a trigger.
-      The holder keeps running.
+    - Named step: a named ``stage`` holds its sequence until ``next`` ends it.
+    - Matrix: a ``stage`` and a ``sequence`` hold each kind of body, a ``stage``
+      or a ``sequence``, with a name, with parameters, or anonymous. Each one
+      starts with no trigger, on ``true``, and on a trigger. The holder keeps
+      running.
 
     Every output holds its written value.
     """
 
-    arc_source = ARC_INLINE_BODY_SOURCE + _matrix_source()
-    arc_name_prefix = "ArcInlineBodies"
+    arc_source = ARC_BODIES_IN_PLACE_SOURCE + _matrix_source()
+    arc_name_prefix = "ArcBodiesInPlace"
     start_cmd_channel = "trigger_1"
     subscribe_channels = OUTPUTS
 
@@ -778,7 +781,7 @@ class InlineBodies(ArcCase):
         blocked = self.read_tlm("race_first_out")
         if blocked != 1:
             self.fail(
-                f"race_first_out={blocked} while race_cond=100; the inline stage "
+                f"race_first_out={blocked} while race_cond=100; the anonymous stage "
                 "should still be blocking the sequence"
             )
 
@@ -824,7 +827,7 @@ class InlineBodies(ArcCase):
             )
 
     def _verify_named_bodies(self) -> None:
-        self.log("Verifying inline copies of named bodies")
+        self.log("Verifying copies of named bodies")
         for out in NAMED_COPY_OUTS:
             self.wait_for_eq(out, 1)
 
@@ -832,17 +835,17 @@ class InlineBodies(ArcCase):
         self.log("Verifying a named stage as a step of a sequence")
         self.wait_for_eq("named_step_out", 1)
 
-        self.log("Holding named_step_cond high; the copy must keep the step")
+        self.log("Holding named_step_cond high; the stage must keep the step")
         self.writer.write("named_step_cond", 100.0)
         hold(0.5, reason="nothing may change")
         held = self.read_tlm("named_step_out")
         if held != 1:
             self.fail(
-                f"named_step_out={held} while named_step_cond=100; the copy of "
-                "the named stage should still hold the sequence"
+                f"named_step_out={held} while named_step_cond=100; the "
+                "named stage should still hold the sequence"
             )
 
-        self.log("Dropping named_step_cond low; next must end the copy")
+        self.log("Dropping named_step_cond low; next must end the stage")
         self.writer.write("named_step_cond", 10.0)
         self.wait_for_eq("named_step_out", 0)
 

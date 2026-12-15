@@ -215,8 +215,7 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {
-		// An export or a module has an error for no name that inline does not fix.
-		decl := declarationOf(ctx, item, item.EXPORT() == nil && !ctx.Module)
+		decl := parser.DeclarationOf(item)
 		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
 			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
 		}
@@ -235,7 +234,7 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 	var walk func(enclosing *symbol.Symbol, node antlr.Tree)
 	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
 		if fn, ok := node.(parser.IFlowNodeContext); ok {
-			if decl := declarationOf(ctx, fn, true); decl != nil {
+			if decl := parser.DeclarationOf(fn); decl != nil {
 				if synth := registerAnonymousBody(
 					ctx,
 					enclosing,
@@ -306,7 +305,7 @@ func collectBodies[T antlr.ParserRuleContext](
 	scope *symbol.Symbol,
 ) {
 	for _, item := range parser.BodyItems(body) {
-		decl := declarationOf(ctx, item, true)
+		decl := parser.DeclarationOf(item)
 		if nested := collectDecl(ctx, decl, scope); nested != nil {
 			collectBodies(ctx, decl.Body(), nested)
 		}
@@ -333,38 +332,6 @@ func namedFlowBody(decl parser.Declaration) diagnostics.Diagnostic {
 	return codes.NamedFlowBody.At(decl).WithEdits(
 		"Remove name", formatter.RemoveToken(decl.IDENTIFIER().GetSymbol()),
 	)
-}
-
-// declarationOf returns the stage or sequence that node declares, and reports it.
-func declarationOf[T antlr.ParserRuleContext](
-	ctx context.Context[T],
-	node interface {
-		StageDeclaration() parser.IStageDeclarationContext
-		SequenceDeclaration() parser.ISequenceDeclarationContext
-		InlineBody() parser.IInlineBodyContext
-	},
-	needsInline bool,
-) parser.Declaration {
-	decl, inline := parser.DeclarationOf(node)
-	if decl == nil {
-		return nil
-	}
-	named := decl.IDENTIFIER() != nil
-	if inline && named {
-		ctx.Diagnostics.Add(namedFlowBody(decl))
-		return nil
-	}
-	// A parameter list on a body with no name has an error of its own.
-	if !inline && !named && needsInline && decl.LPAREN() == nil {
-		noun := "sequence"
-		if _, ok := decl.(parser.IStageDeclarationContext); ok {
-			noun = "stage"
-		}
-		ctx.Diagnostics.Add(
-			flow.MissingInline(decl, "an anonymous %s needs inline", noun),
-		)
-	}
-	return decl
 }
 
 // AnalyzeAnonymous analyzes every synth anonymous scope in the tree; must run
@@ -564,15 +531,12 @@ func analyzeBody[T antlr.ParserRuleContext](
 				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
 			}
 		}
-		decl, _ := parser.DeclarationOf(item)
+		decl := parser.DeclarationOf(item)
 		switch decl := decl.(type) {
 		case parser.IStageDeclarationContext:
 			analyzeStage(ctx.Child(decl))
 		case parser.ISequenceDeclarationContext:
 			AnalyzeSequence(ctx.Child(decl))
-		}
-		if body := item.InlineBody(); body != nil {
-			flow.AnalyzeInline(ctx.Child(body))
 		}
 		if assign := item.Assignment(); assign != nil {
 			analyzeReactiveAssignment(ctx, assign)

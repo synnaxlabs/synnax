@@ -103,7 +103,7 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
-          "case": "arc/inline_bodies",
+          "case": "arc/bodies_in_place",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
