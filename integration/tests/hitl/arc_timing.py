@@ -49,16 +49,31 @@ _LOG_WARNINGS = ("Failed to set SCHED_FIFO", "failed to keep cores out of deep i
 
 @dataclass(frozen=True)
 class Bound:
-    """The furthest that the time between two fires of a timer may stray from its
-    period. Each fire is late by at least 0, so the bound is the worst lateness."""
+    """How far the time between two fires of a timer may stray from its period. Each
+    fire is late by at least 0, so the furthest stray is the worst lateness."""
 
     performance: Performance
     rate: sy.Rate
     max_us: float
+    """The limit on the furthest stray."""
+    p99_us: float | None = None
+    """The limit on the 99th percentile of the strays, or None for no limit."""
+
+    def check(self, strays_us: np.ndarray) -> str | None:
+        """Returns what is over a limit, or None if strays_us is within both."""
+        over: list[str] = []
+        p99, worst = np.percentile(strays_us, 99), strays_us.max()
+        if self.p99_us is not None and p99 > self.p99_us:
+            over.append(f"p99 {p99:.0f} µs, over the {self.p99_us:g} µs bound")
+        if worst > self.max_us:
+            over.append(f"worst {worst:.0f} µs, over the {self.max_us:g} µs bound")
+        if not over:
+            return None
+        return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"
 
 
 class _TimerSpacing(ArcCase):
-    """Runs a timer at each level and rate of bounds, and fails if the time between two
+    """Runs a timer at each level and rate of bounds, and fails if the time between
     fires strays from the period by more than the bound. The times come from the
     Driver's clock."""
 
@@ -82,7 +97,7 @@ class _TimerSpacing(ArcCase):
         self.verify_sequence_execution()
 
     def verify_sequence_execution(self) -> None:
-        self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'max':>8} {'bound':>8} (µs)")
+        self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'p99.9':>8} {'max':>8} (µs)")
         with self.background_load():
             results = [self._measure(bound) for bound in self.bounds]
         failures = [f for f in results if f is not None] + self.driver_warnings()
@@ -104,23 +119,20 @@ class _TimerSpacing(ArcCase):
         count = warmup + int(bound.rate * _DURATION.seconds)
         spacing = self._collect(count)
         self.stop_arc_task(self._arc(name).task)
-        deviation = np.abs(spacing[warmup:count] - period_us)
-        p99, worst = np.percentile(deviation, 99), deviation.max()
+        strays = np.abs(spacing[warmup:count] - period_us)
+        p99, p999 = np.percentile(strays, [99, 99.9])
+        worst = strays.max()
         key = f"{bound.performance}_{int(bound.rate)}hz"
         self.metrics[f"{key}_p99_us"] = float(p99)
+        self.metrics[f"{key}_p999_us"] = float(p999)
         self.metrics[f"{key}_max_us"] = float(worst)
+        failure = bound.check(strays)
         rate = f"{int(bound.rate)} Hz"
-        over = worst > bound.max_us
         self.log(
-            f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {worst:>8.1f} "
-            f"{bound.max_us:>8.0f}" + ("  over the bound" if over else "")
+            f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {p999:>8.1f} {worst:>8.1f}"
+            + ("  over the bound" if failure else "")
         )
-        if over:
-            return (
-                f"{bound.performance} at {rate} strayed {worst:.0f} µs, over the "
-                f"{bound.max_us:g} µs bound"
-            )
-        return None
+        return failure
 
     def _collect(self, count: int) -> np.ndarray:
         values: list[np.ndarray] = []
@@ -139,28 +151,31 @@ class _TimerSpacing(ArcCase):
         return np.concatenate(values)
 
 
-# Each bound is over the worst lateness in
+# Each worst bound is over the worst lateness in
 # site/docs/src/docs/reference/control/arc/timing.mdx and the worst on the station, with
-# headroom. Deep sleep makes the idle cores of server-2 wake 0.38 ms late.
+# headroom. server-2 stalls a core for about 0.1 ms now and then, with no Driver running.
+# One stall moves two spacings, so it passes p99 but not a tight bound on the worst.
+_STALL_US = 300
+# Deep sleep makes the idle cores of server-2 wake 0.38 ms late. High prevents it.
 _RT_IDLE = [
-    Bound("auto", 100 * sy.Rate.HZ, 500),
-    Bound("low", 100 * sy.Rate.HZ, 500),
-    Bound("medium", 100 * sy.Rate.HZ, 500),
-    Bound("high", 100 * sy.Rate.HZ, 50),
+    Bound("auto", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("low", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("medium", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("high", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
 ]
 _RT_LOADED = [
-    Bound("auto", 100 * sy.Rate.HZ, 100),
-    Bound("low", 100 * sy.Rate.HZ, 250),
-    Bound("medium", 100 * sy.Rate.HZ, 50),
-    Bound("high", 100 * sy.Rate.HZ, 50),
-    Bound("auto", 1000 * sy.Rate.HZ, 100),
-    Bound("low", 1000 * sy.Rate.HZ, 250),
-    Bound("medium", 1000 * sy.Rate.HZ, 1500),
-    Bound("high", 1000 * sy.Rate.HZ, 100),
-    Bound("auto", 10_000 * sy.Rate.HZ, 300),
-    Bound("low", 10_000 * sy.Rate.HZ, 300),
-    Bound("medium", 10_000 * sy.Rate.HZ, 300),
-    Bound("high", 10_000 * sy.Rate.HZ, 300),
+    Bound("auto", 100 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 100 * sy.Rate.HZ, 250, p99_us=25),
+    Bound("medium", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("high", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("auto", 1000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 1000 * sy.Rate.HZ, 250, p99_us=25),
+    Bound("medium", 1000 * sy.Rate.HZ, 1500, p99_us=10),
+    Bound("high", 1000 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("auto", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("medium", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("high", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=10),
 ]
 _WINDOWS_IDLE = [
     Bound("auto", 100 * sy.Rate.HZ, 500),
