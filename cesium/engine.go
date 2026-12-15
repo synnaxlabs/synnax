@@ -119,11 +119,10 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if old && len(r.heads) == 0 {
-		return nil, nil, errors.Wrap(
-			errors.ErrUnsupported,
-			"the pointer log cannot open a root of the old layout",
-		)
+	// pickHead removes each head that is not complete, and such a head can be all that
+	// shows that its log is lost.
+	if err = r.checkLogs(); err != nil {
+		return nil, nil, err
 	}
 	snapshot, err := r.pickHead()
 	if err != nil {
@@ -149,6 +148,12 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
+		if old {
+			return nil, nil, errors.Wrap(
+				errors.ErrUnsupported,
+				"the pointer log cannot open a root of the old layout",
+			)
+		}
 		if snapshot, err = e.create(o, r); err != nil {
 			return nil, nil, err
 		}
