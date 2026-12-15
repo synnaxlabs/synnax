@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,9 +47,7 @@ var _ = Describe("Orphan pass", func() {
 		Expect(stop()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 		// A channel file that fails its check leaves key 1, with no segment, torn.
-		f := MustSucceed(disk.Open("1/channel", os.O_RDWR))
-		MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-		Expect(f.Close()).To(Succeed())
+		damageChannelFile(disk, 1)
 		gate := rootListGateFS{
 			FS:      disk,
 			armed:   &atomic.Bool{},

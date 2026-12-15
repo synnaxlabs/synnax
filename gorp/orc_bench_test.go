@@ -177,7 +177,24 @@ func BenchmarkOrcTable(b *testing.B) {
 			b.Run("read", func(b *testing.B) { benchOrcReads(b, size.description) })
 			b.Run("write", func(b *testing.B) { benchOrcWrites(b, size.description) })
 			b.Run("migrate/n=10000", func(b *testing.B) {
-				benchOrcMigrate(b, size.description)
+				benchOrcMigrate(
+					b,
+					size.description,
+					migrate.NewEntry[int32, int32, orcEntry, orcEntry](
+						"bench",
+						func(_ context.Context, e orcEntry) (orcEntry, error) {
+							e.Group = (e.Group + 1) % 10
+							return e, nil
+						},
+					),
+				)
+			})
+			b.Run("codec/n=10000", func(b *testing.B) {
+				benchOrcMigrate(
+					b,
+					size.description,
+					migrate.Codec[int32, orcEntry]("bench"),
+				)
 			})
 			b.Run("open/n=100000", func(b *testing.B) {
 				benchOrcOpen(b, size.description)
@@ -239,6 +256,43 @@ func benchOrcReads(b *testing.B, description int) {
 	t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
 	benchOrcKeyReads(b, t, small)
 	benchOrcIndexReads(b, t)
+	benchOrcValueReads(b, t.db)
+}
+
+// benchOrcValueReads measures reads of one entry of a pointer table into a value, as a
+// generated Entry reads them.
+func benchOrcValueReads(b *testing.B, db *gorp.DB) {
+	b.Helper()
+	name := gorp.NewLookupIndex(
+		"name", func(e **orcEntry) string { return (*e).Name },
+	)
+	table, err := gorp.OpenTable(b.Context(), gorp.TableConfig[int32, *orcEntry]{
+		DB:      db,
+		Indexes: []gorp.Index[int32, *orcEntry]{name},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	middle := orcTableSize / 2
+	benchOrc(b, "value/keys=1", func(ctx context.Context) error {
+		var e orcEntry
+		return gorp.BindValue(
+			table.NewRetrieve().Where(gorp.MatchKeys[int32, *orcEntry](int32(middle))),
+			&e,
+		).Exec(ctx, db)
+	})
+	benchOrc(b, "value/lookup", func(ctx context.Context) error {
+		var e orcEntry
+		return gorp.BindValue(
+			table.NewRetrieve().Where(name.Filter(orcName(middle))),
+			&e,
+		).Exec(ctx, db)
+	})
 }
 
 // benchOrcKeyReads measures reads by key and scans of t and small.
@@ -406,18 +460,11 @@ func benchOrcUpdate(b *testing.B, keys []int32, description int) {
 	}
 }
 
-// benchOrcMigrate runs and commits a typed migration that rewrites each entry of a
+// benchOrcMigrate runs and commits m, a typed migration that rewrites each entry of a
 // table of 10,000.
-func benchOrcMigrate(b *testing.B, description int) {
+func benchOrcMigrate(b *testing.B, description int, m gorp.Migration) {
 	b.Helper()
 	db := openOrcDB(b, orcTableSize, description)
-	m := migrate.NewEntry[int32, int32, orcEntry, orcEntry](
-		"bench",
-		func(_ context.Context, e orcEntry) (orcEntry, error) {
-			e.Group = (e.Group + 1) % 10
-			return e, nil
-		},
-	)
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {

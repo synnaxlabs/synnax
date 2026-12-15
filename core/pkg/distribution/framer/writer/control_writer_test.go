@@ -448,14 +448,14 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							),
 						}
 						var res writer.Response
-						Eventually(out.Outlet()).Should(Receive(&res))
+						Eventually(ctx, out.Outlet()).Should(Receive(&res))
 						Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 						Expect(res.Authorized).To(BeTrue())
-						Eventually(out.Outlet()).Should(Receive(&res))
+						Eventually(ctx, out.Outlet()).Should(Receive(&res))
 						Expect(res.Command).To(Equal(writer.CommandWrite))
 						Expect(res.Authorized).To(BeTrue())
 						var rel relay.Response
-						Eventually(db.writes.Outlet()).Should(Receive(&rel))
+						Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
 						Expect(rel.Frame.Get(keys[1]).Series).To(HaveLen(1))
 						in.Close()
 						Expect(sCtx.Wait()).To(Succeed())
@@ -489,7 +489,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							},
 						}
 						var res writer.Response
-						Eventually(out.Outlet()).Should(Receive(&res))
+						Eventually(ctx, out.Outlet()).Should(Receive(&res))
 						Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 						Expect(res.Authorized).To(BeFalse())
 						Expect(res.Err).To(MatchError(validate.ErrValidation))
@@ -500,7 +500,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 								[]telem.Series{telem.NewSeriesV("start")},
 							),
 						}
-						Eventually(out.Outlet()).Should(Receive(&res))
+						Eventually(ctx, out.Outlet()).Should(Receive(&res))
 						Expect(res.Command).To(Equal(writer.CommandWrite))
 						Expect(res.Authorized).To(BeTrue())
 						Expect(res.Err).To(MatchError(validate.ErrValidation))
@@ -553,7 +553,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 								}
 							}
 						}()
-						Eventually(started).Should(BeClosed())
+						Eventually(ctx, started).Should(BeClosed())
 						w2 := MustSucceed(db.OpenWriter(ctx, storageConfig{
 							ControlSubject: testSubject,
 							Channels:       []cesium.ChannelKey{key},
@@ -567,7 +567,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							)))
 							MustSucceed(w2.Commit(ctx))
 						}
-						Eventually(stopped).Should(BeClosed())
+						Eventually(ctx, stopped).Should(BeClosed())
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 					},
@@ -720,7 +720,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							Authorities: []control.Authority{auth},
 						})).To(Succeed())
 					}
-					Eventually(done).Should(BeClosed())
+					Eventually(ctx, done).Should(BeClosed())
 					Expect(high.Close()).To(Succeed())
 					Expect(low.Close()).To(Succeed())
 				})
@@ -1380,7 +1380,7 @@ var _ = Describe("End domain while control moves", func() {
 				defer GinkgoRecover()
 				ended <- a.EndDomain(ctx, idx0, idx1)
 			}()
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			Expect(b.SetAuthority(storageConfig{
 				Channels:    []cesium.ChannelKey{data1},
 				Authorities: []control.Authority{20},
@@ -1388,7 +1388,7 @@ var _ = Describe("End domain while control moves", func() {
 			MustSucceed(b.Write(ctx, frameOf(idx1, data1)))
 			Expect(ended).ToNot(Receive())
 			fs.free()
-			Eventually(ended).Should(Receive(MatchError(control.ErrUnauthorized)))
+			Expect(receive(ctx, ended)).To(MatchError(control.ErrUnauthorized))
 			visible := func() int64 {
 				GinkgoHelper()
 				return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data1)).
@@ -1621,11 +1621,11 @@ var _ = Describe("Calls while control moves", func() {
 				defer GinkgoRecover()
 				written <- MustSucceed(low.Write(ctx, frameAt(11)))
 			}()
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			handed := handOff(high, highChannels()...)
-			Eventually(handed).Should(BeClosed())
+			Eventually(ctx, handed).Should(BeClosed())
 			fs.free()
-			Eventually(written).Should(Receive())
+			Eventually(ctx, written).Should(Receive())
 			Expect(high.Close()).To(Succeed())
 			MustSucceed(low.Commit(ctx))
 			expectFirstTwo(ctx, db)
@@ -1660,11 +1660,11 @@ var _ = Describe("Calls while control moves", func() {
 				defer GinkgoRecover()
 				committed <- MustSucceed(low.Commit(ctx))
 			}()
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			handed := handOff(high, idx, d1, d2)
-			Eventually(handed).Should(BeClosed())
+			Eventually(ctx, handed).Should(BeClosed())
 			fs.free()
-			Eventually(committed).Should(Receive())
+			Eventually(ctx, committed).Should(Receive())
 			expectFirstTwo(ctx, db)
 			Expect(high.Close()).To(Succeed())
 			Expect(low.Close()).To(Succeed())
@@ -1697,9 +1697,9 @@ var _ = Describe("Calls while control moves", func() {
 				defer GinkgoRecover()
 				lowWritten <- MustSucceed(low.Write(ctx, frameAt(11)))
 			}()
-			Eventually(lowFS.entered).Should(BeClosed())
+			Eventually(ctx, lowFS.entered).Should(BeClosed())
 			handed := handOff(high, idx, d1, d2)
-			Eventually(handed).Should(BeClosed())
+			Eventually(ctx, handed).Should(BeClosed())
 			highFS.armed.Store(true)
 			highWritten := make(chan cesium.Frame, 1)
 			go func() {
@@ -1715,10 +1715,10 @@ var _ = Describe("Calls while control moves", func() {
 			}()
 			Consistently(highFS.entered).ShouldNot(BeClosed())
 			lowFS.free()
-			Eventually(lowWritten).Should(Receive())
-			Eventually(highFS.entered).Should(BeClosed())
+			Eventually(ctx, lowWritten).Should(Receive())
+			Eventually(ctx, highFS.entered).Should(BeClosed())
 			highFS.free()
-			Eventually(highWritten).Should(Receive())
+			Eventually(ctx, highWritten).Should(Receive())
 			MustSucceed(high.Commit(ctx))
 			expectPaired(ctx, db, d1)
 			expectPaired(ctx, db, d2)
@@ -1819,7 +1819,7 @@ var _ = Describe("Control order", func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(open(ctx, "a", auth, c1, c2))
 			}()
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			return opened
 		}
 
@@ -1835,7 +1835,7 @@ var _ = Describe("Control order", func() {
 				afterOpen := transfers()
 				fs.free()
 				var a *storageWriter
-				Eventually(opened).Should(Receive(&a))
+				Eventually(ctx, opened).Should(Receive(&a))
 				afterA := transfers()
 				Expect(b.Close()).To(Succeed())
 				Expect(a.Close()).To(Succeed())
@@ -1857,7 +1857,7 @@ var _ = Describe("Control order", func() {
 				authorized := write(b)
 				fs.free()
 				var a *storageWriter
-				Eventually(opened).Should(Receive(&a))
+				Eventually(ctx, opened).Should(Receive(&a))
 				Expect(a.Close()).To(Succeed())
 				Expect(b.Close()).To(Succeed())
 				Expect(authorized).To(BeTrue())
@@ -1911,11 +1911,11 @@ var _ = Describe("Control order", func() {
 				fs.armed.Store(true)
 				closed := make(chan error, 1)
 				go func() { closed <- a.Close() }()
-				Eventually(fs.entered).Should(BeClosed())
+				Eventually(ctx, fs.entered).Should(BeClosed())
 				afterRelease := transfers()
 				authorized := write(b)
 				fs.free()
-				Eventually(closed).Should(Receive(BeNil()))
+				Expect(receive(ctx, closed)).To(Succeed())
 				Expect(b.Close()).To(Succeed())
 				Expect(afterRelease).To(Equal([]string{"c1: a->b"}))
 				Expect(authorized).To(BeTrue())

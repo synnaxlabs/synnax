@@ -220,7 +220,7 @@ const detectRequestStreams = (): boolean => {
 // Browsers implement streaming request bodies but send them only over HTTP/2 or HTTP/3,
 // and the negotiated protocol is unknowable before the request goes out. Everywhere
 // else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
-const STREAMS_REQUEST_BODIES = !runtime.usesBrowserNetwork() && detectRequestStreams();
+const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
   if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
@@ -293,6 +293,8 @@ export class HTTPClient
    * @throws {NoTLS} if the request uses TLS and the target does not.
    * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
+   * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
+   * mode refuses the handshake.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -435,7 +437,12 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
-      const tls = asTLSFailure(err, url, this.connector.proxied === true);
+      const tls = asTLSFailure(
+        err,
+        url,
+        this.connector.proxied === true,
+        this.connector.missingGroups,
+      );
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
       if (!answered && isBrowserFetchFailure(err)) {

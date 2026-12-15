@@ -66,7 +66,38 @@ const BLOCKED = ["mousedown", "mouseup", "click", "dblclick"] as const;
 /** BRANCH is the key of the point a branch leaves its pipe from while it is drawn. */
 const BRANCH = "pluto-pen-branch";
 
-type Target = Edge.Lines.End & { param: string };
+/** Target is the handle a line ends on. A target on the wall of a tank is the pen's to
+ * join, since a tank's handles take no connection of their own. */
+type Target = Edge.Lines.End & {
+  param: string;
+  /** wall is true for a target on the wall of a tank. */
+  wall?: boolean;
+  /** nozzle is the nozzle that forms where the line ends, absent on a handle. */
+  nozzle?: schematic.Nozzle;
+};
+
+/** Join is what a line dropped at the cursor joins: a handle, or a pipe in a tee. */
+interface Join {
+  target: Target | null;
+  tap: tee.Tap | null;
+}
+
+/** Aimed is a join, the node it joins on, and how far from the cursor the handle, pipe,
+ * or wall it aims at lies. */
+interface Aimed extends Join {
+  node?: string;
+  d: number;
+}
+
+const NOTHING: Join = { target: null, tap: null };
+
+/** closer returns the join on a tank's wall unless the join off the wall lies nearer
+ * the cursor. The wall stands for the handles of its own tank. */
+const closer = (wall: Aimed | null, off: Aimed | null): Join => {
+  if (wall == null) return off ?? NOTHING;
+  if (off == null || off.node === wall.node || wall.d <= off.d) return wall;
+  return off;
+};
 
 /** Connection is a line a person drags out of a handle before they let go. */
 interface Connection {
@@ -76,6 +107,8 @@ interface Connection {
   cursor: xy.XY;
   /** target is the handle under the cursor. */
   target: Target | null;
+  /** valid is true when React Flow joins the line to target once it is let go. */
+  valid: boolean;
 }
 
 /** connectionOf returns the line a person drags out of a handle, in schematic space, or
@@ -98,6 +131,7 @@ const connectionOf = (c: ConnectionState): Connection | null => {
             handle: { position: c.to, orientation: c.toPosition },
             param,
           },
+    valid: c.isValid === true,
   };
 };
 
@@ -151,6 +185,8 @@ interface Preview {
  * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
  * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
  * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * A line that ends on the wall of a tank forms a nozzle there, snapped to the middle of
+ * the side and to the grid, unless a handle of the tank sits where it would form.
  * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
  * a handle that holds one pipe, redraws that end, and letting go of it on empty canvas
  * puts it back. Backspace takes back the last click, Space flips which part of a bend
@@ -160,6 +196,7 @@ export const usePen = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
+  snapRef: RefObject<Base.snap.State | undefined>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -347,14 +384,140 @@ export const usePen = (
       });
     };
 
-    const takenNear = (s: Session): tee.Tap | null => {
-      const taken = handleNear(s, false);
-      return taken == null ? null : joinAt(s, taken);
+    // offWall returns what a line dropped at the cursor joins away from a tank's wall:
+    // the free handle, else a tee on the pipe that holds the handle in use, else a tee
+    // on a pipe it touches.
+    const offWall = (
+      s: Session,
+      free: Target | null,
+      taken: Target | null,
+    ): Aimed | null => {
+      const from = (p: xy.XY): number => xy.distance(p, s.cursor);
+      if (free != null) {
+        // React Flow connects no handle of a tank, so the pen joins one as it joins the
+        // wall, from the handle's own point: React Flow ends a line it refuses at the
+        // cursor.
+        const internals =
+          tankOf(free.node) == null ? undefined : nodes().get(free.node)?.internals;
+        const handle =
+          internals == null ? null : Base.resolveEndpoint(internals, free.param);
+        const target: Target = handle == null ? free : { ...free, handle, wall: true };
+        return { target, tap: null, node: free.node, d: from(target.handle.position) };
+      }
+      const held = taken == null ? null : joinAt(s, taken);
+      if (held != null && taken != null)
+        return {
+          target: null,
+          tap: held,
+          node: taken.node,
+          d: from(taken.handle.position),
+        };
+      const tap = tapNear(s);
+      return tap == null ? null : { target: null, tap, d: from(tap.at) };
+    };
+
+    // moving returns the handle that the end a person pulls leaves, if they pull one.
+    const moving = (s: Session): schematic.Handle | null => {
+      if (s.edit == null) return null;
+      const { pipe, reversed } = s.edit;
+      return reversed ? pipe.source : pipe.target;
+    };
+
+    const tankOf = (node: string): schematic.TankNodeConfig | null => {
+      const config = configs.current.get(node);
+      return config?.variant === "tank" ? config : null;
+    };
+
+    // wallNear returns what a line dropped at the cursor joins on the wall of a tank:
+    // a nozzle that forms there, else a handle of the tank where the nozzle would form,
+    // or the pipe that holds that handle in a tee. It returns null away from a wall.
+    const wallNear = (s: Session): Aimed | null => {
+      const halfOf = (e: schematic.Edge): number =>
+        Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
+      // The line takes the width of the pipe it redraws or branches from.
+      const kin = s.edit?.pipe ?? s.origin?.pipe;
+      const half = kin == null ? width / 2 : halfOf(kin);
+      const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
+      let nearest = Infinity;
+      let found: { node: string; spot: Node.Tank.Spot; at: xy.XY } | null = null;
+      for (const node of nodes().values()) {
+        const config = tankOf(node.id);
+        if (config == null || node.id === s.source.node) continue;
+        // The node's border holds the tank, so its handles sit inside the border.
+        const { width: inner } = config.dimensions;
+        const border = Math.max(0, ((node.measured.width ?? inner) - inner) / 2);
+        const origin = xy.translate(node.internals.positionAbsolute, border);
+        const spot = Node.Tank.spot({
+          outline: config,
+          cursor: xy.sub(s.cursor, origin),
+          origin,
+          grid,
+          pull: scale(PULL),
+          reach: scale(REACH),
+          half,
+        });
+        if (spot == null) continue;
+        const at = xy.translate(origin, spot.point);
+        const d = xy.distance(at, s.cursor);
+        if (d >= nearest) continue;
+        nearest = d;
+        found = { node: node.id, spot, at };
+      }
+      if (found == null) return null;
+      const { node, spot, at } = found;
+      const d = nearest;
+      const internals = nodes().get(node)?.internals;
+      const stored = tankOf(node)?.nozzles ?? {};
+      const leaving = moving(s);
+      // A handle that goes away once the line forms its nozzle, a default point with
+      // no pipe or a nozzle the pulled end leaves, holds the line only where it sits.
+      // Any other keeps the new nozzle clear of its fillets.
+      let best: { at: Base.Port; free: boolean; d: number } | null = null;
+      const ports = internals == null ? [] : Base.portsOf(internals);
+      for (const p of ports) {
+        const h = { node, param: p.param };
+        const free = port.free(
+          edges.current,
+          s.source.node,
+          h,
+          ports,
+          s.edit?.pipe.key,
+        );
+        const left = leaving?.node === node && leaving.param === p.param;
+        const goes =
+          free &&
+          (Object.keys(stored).length === 0 ||
+            (left && stored[p.param]?.blind !== true));
+        // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
+        const holder = edges.current.find(
+          (e) =>
+            (e.source.node === node && e.source.param === p.param) ||
+            (e.target.node === node && e.target.param === p.param),
+        );
+        const held = holder == null ? half : halfOf(holder);
+        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, held);
+        const d = xy.distance(p.position, at);
+        if (d <= radius && (best == null || d < best.d)) best = { at: p, free, d };
+      }
+      if (best == null) {
+        const handle = { position: at, orientation: spot.nozzle.edge };
+        return {
+          target: { node, handle, param: "", wall: true, nozzle: spot.nozzle },
+          tap: null,
+          node,
+          d,
+        };
+      }
+      const { param, ...handle } = best.at;
+      const target: Target = { node, handle, param, wall: true };
+      if (best.free) return { target, tap: null, node, d };
+      return { target: null, tap: joinAt(s, target), node, d };
     };
 
     const aim = (s: Session): void => {
-      s.target = handleNear(s, true);
-      s.tap = s.target == null ? (takenNear(s) ?? tapNear(s)) : null;
+      const free = handleNear(s, true);
+      const taken = free == null ? handleNear(s, false) : null;
+      ({ target: s.target, tap: s.tap } = closer(wallNear(s), offWall(s, free, taken)));
       if (s.origin == null || s.placed[s.placed.length - 1].length > 0) return;
       const facing = tee.side(s.origin, s.cursor);
       if (facing != null) s.source.handle.orientation = facing;
@@ -397,6 +560,33 @@ export const usePen = (
       return deep.equal(shape(now), shape(pipe)) ? now : null;
     };
 
+    // form returns the actions that place nozzle on the wall of tank under key. The
+    // first nozzle of a tank also keeps each default point that holds a pipe, but not
+    // the one that the pulled end leaves.
+    const form = (
+      s: Session,
+      tank: string,
+      key: string,
+      nozzle: schematic.Nozzle,
+    ): schematic.Action[] => {
+      const config = tankOf(tank);
+      if (config == null) return [];
+      const held = new Set(
+        edges.current.flatMap((e) => {
+          let ends = [e.source, e.target];
+          if (e.key === s.edit?.pipe.key)
+            ends = [s.edit.reversed ? e.target : e.source];
+          return ends.filter((h) => h.node === tank).map((h) => h.param);
+        }),
+      );
+      const nozzles = Node.Tank.add(config.nozzles, held, key, nozzle);
+      return schematic.setChanged({
+        key: tank,
+        base: config,
+        next: { ...config, nozzles },
+      });
+    };
+
     const finish = (s: Session): void => {
       const origin = s.origin == null ? null : fresh(s.origin.pipe);
       const edited = s.edit == null ? null : fresh(s.edit.pipe);
@@ -408,7 +598,12 @@ export const usePen = (
       const actions: schematic.Action[] = [];
       let target: schematic.Handle;
       const line = lines.line(Edge.Lines.DRAFT);
-      if (s.target != null) target = { node: s.target.node, param: s.target.param };
+      if (s.target?.nozzle != null) {
+        const key = id.create();
+        actions.push(...form(s, s.target.node, key, s.target.nozzle));
+        target = { node: s.target.node, param: key };
+      } else if (s.target != null)
+        target = { node: s.target.node, param: s.target.param };
       else if (tap != null) {
         const before = line?.points.at(-2);
         const from = before == null ? null : tee.side(tap, before);
@@ -683,6 +878,7 @@ export const usePen = (
         param: fixed.param,
         cursor: toFlow(e),
         target: null,
+        valid: false,
       };
       session = { ...start(c, { pipe, reversed: end === "source" }), holding: true };
       attach();
@@ -699,9 +895,14 @@ export const usePen = (
         const free =
           c.target != null &&
           port.free(edges.current, c.source.node, c.target, portsOf(c.target.node));
-        drag.target = free ? c.target : null;
-        drag.tap =
-          c.target == null ? tapNear(drag) : free ? null : joinAt(drag, c.target);
+        // React Flow joins a line to a handle it finds valid on the same move, so the
+        // pen gives way to it.
+        ({ target: drag.target, tap: drag.tap } = c.valid
+          ? { target: c.target, tap: null }
+          : closer(
+              wallNear(drag),
+              offWall(drag, free ? c.target : null, free ? null : c.target),
+            ));
         settle(drag);
         show(drag);
         return;
@@ -709,9 +910,10 @@ export const usePen = (
       const last = drag;
       drag = null;
       if (last == null) return;
-      // A new pipe released on a handle connects through the diagram.
-      if (last.target != null) return clear();
-      if (preview(last).tap != null) return finish(last);
+      // A new pipe released on a handle connects through the diagram, except on a tank,
+      // whose wall the pen joins.
+      if (last.target != null && last.target.wall !== true) return clear();
+      if (last.target != null || preview(last).tap != null) return finish(last);
       const moved =
         xy.distance(
           last.cursor,
@@ -747,5 +949,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
 };

@@ -333,7 +333,7 @@ var _ = Describe("Session", func() {
 					}),
 				}
 				var res writer.Response
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
 				in.Inlet() <- writer.Request{
 					Command: writer.CommandSetAuthority,
@@ -341,7 +341,7 @@ var _ = Describe("Session", func() {
 						Authorities: []control.Authority{200},
 					},
 				}
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 				Expect(res.Authorized).To(BeTrue())
 				Expect(res.Err).To(MatchError(validate.ErrValidation))

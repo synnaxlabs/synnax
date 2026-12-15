@@ -15,18 +15,22 @@ import * as arc from "@/arc/types.gen";
 import { task } from "@/task";
 
 export const PERFORMANCES = ["auto", "low", "medium", "high"] as const;
-export const performanceZ = z.enum(PERFORMANCES);
+const performanceZSchema = z.enum(PERFORMANCES);
+type PerformanceZSchema = typeof performanceZSchema;
+export interface PerformanceZ extends PerformanceZSchema {}
+export const performanceZ: PerformanceZ = performanceZSchema;
 export type Performance = z.infer<typeof performanceZ>;
 
-export const configZ = task.persistConfigZ.extend({
+const configZSchema = task.persistConfigZ.extend({
   arcKey: arc.keyZ,
   hash: z.string().default(""),
   performance: performanceZ.default("auto"),
 });
+type ConfigZSchema = typeof configZSchema;
+export interface ConfigZ extends ConfigZSchema {}
+export const configZ: ConfigZ = configZSchema;
 export interface Config extends z.infer<typeof configZ> {}
-
-/** Scope is a top-level sequence or stage of the program that runs. */
-export const scopeZ = z.object({
+const scopeZSchema = z.object({
   /**
    * path is the key of a top-level sequence or stage, then the key of each active step
    * below it, down to a step that is not a sequence.
@@ -36,11 +40,17 @@ export const scopeZ = z.object({
     .array()
     .default(() => []),
 });
+type ScopeZSchema = typeof scopeZSchema;
+export interface ScopeZ extends ScopeZSchema {}
+/** Scope is a top-level sequence or stage of the program that runs. */
+export const scopeZ: ScopeZ = scopeZSchema;
 export interface Scope extends z.infer<typeof scopeZ> {}
-
-/** StatusData is the status data of an Arc task. */
-export const statusDataZ = z.object({
+const statusDataZSchema = z.object({
   /** scopes are the top-level scopes that run, in program order. */
   scopes: scopeZ.array().default(() => []),
 });
+type StatusDataZSchema = typeof statusDataZSchema;
+export interface StatusDataZ extends StatusDataZSchema {}
+/** StatusData is the status data of an Arc task. */
+export const statusDataZ: StatusDataZ = statusDataZSchema;
 export interface StatusData extends z.infer<typeof statusDataZ> {}

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
@@ -90,6 +91,27 @@ var _ = Describe("Enumeration references", func() {
 		))
 		Expect(enumSvc.Uses(ctx, db, other.Key)).To(BeEmpty())
 	})
+
+	It("Should list once a schematic whose select and valve both use the enumeration",
+		func(ctx SpecContext) {
+			s := schematic.Schematic{
+				Name:    "select and valve",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{
+					node("select", schematic.SelectNodeConfig{Enumeration: &other.Key}),
+					node("valve", schematic.SymbolNodeConfig{
+						Spec: builtinRef("valve"),
+						States: []schematic.StateBinding{
+							{Key: "active", Enumeration: &other.Key},
+						},
+					}),
+				},
+			}
+			createSchematic(ctx, &s)
+			Expect(enumSvc.Uses(ctx, db, other.Key)).
+				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
+		},
+	)
 
 	It("Should refuse the delete of an enumeration that a select uses", func(
 		ctx SpecContext,

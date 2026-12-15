@@ -954,7 +954,7 @@ describe("queries", () => {
       await waitFor(() => expect(types()).toEqual(["min"]));
     });
 
-    it("should refuse a save over a changed expression and show the stored one", async () => {
+    it("should save over an expression that another client set during the edit", async () => {
       const source = await createSource();
       const calc = await client.calculations.create({
         name: id.create(),
@@ -965,14 +965,12 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      act(() => result.current.form.set(cpath.expression, `return ${source.name} * 3`));
-      const remote = `return ${source.name} * 5`;
-      await createTestClient().calculations.setExpression(calc.key, remote);
-      await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      expect(result.current.variant).toEqual("error");
-      expect(result.current.form.value().expression).toEqual(remote);
-      const edited = `return ${source.name} * 7`;
+      const edited = `return ${source.name} * 3`;
       act(() => result.current.form.set(cpath.expression, edited));
+      await createTestClient().calculations.setExpression(
+        calc.key,
+        `return ${source.name} * 5`,
+      );
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });

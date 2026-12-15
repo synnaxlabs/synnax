@@ -129,9 +129,22 @@ a transient or interrupted Core error never ends `read`.
 
 ### 3.3 The spool
 
+RFC 0120 §4.9 amends this section: the spool records the keys that the authority filter
+dropped, the drainer opens on the present keys of each frame, with auto commit off, and
+moves its read offset only after a commit, which then persists, returns, and it retries
+each storage error of the Core with backoff, setting aside only a segment that fails its
+own checks.
+
 `spool::Spool` (NEW) is one per Driver, in the state directory
 (`driver/rack/state.h:17-28`), capped at 10 GB by default in the Driver config. A full
-spool refuses new frames and counts them, so each segment stays contiguous. A segment
+spool refuses new frames, so each segment stays contiguous. A frame that the spool
+refuses because it is full or its disk fails goes back to the front of the forwarder
+queue with the frames after it, and the forwarder tries the spool again at its next
+backoff, and the task status shows the refusal with what to do, such as free disk. A
+queued frame that neither the spool nor the Core takes is dropped and counted once: when
+the task stops, or when a permanent Core error stops the forwarder. While the queue
+budget is full, the forwarder refuses new writes and counts them as drops. A frame that
+the spool can never take, as it is too large, is dropped and counted at once. A segment
 holds one forwarder's outage: a header with the cluster key, the subject, and the
 channels with their data types, then the frames as `driver.spool.pb.Frame` records
 without data types, and a close record when its writer closes. A writer starts a new
@@ -139,9 +152,9 @@ segment at 1 GiB, so space frees as segments drain. The spool syncs each second 
 64 MB. A reader of a closed segment treats any damage as corrupt. At open, the spool
 cuts the damaged tail of a segment without a close record, syncs it, and closes it. The
 cap, a 1 GB free-space floor, the segment size, and both sync limits are Driver config
-settings. The forwarder spools `states->filter(fr, subject)`, the frame the bus
-publishes, and drops virtual calculated channels
-(`core/pkg/service/channel/writer.go:407-408`).
+settings. The forwarder spools the channels of a frame that the task held at its write,
+as the route of the write gives them, so a hand-off after the write does not drop them.
+It spools virtual channels too.
 
 The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
 with a magic for its kind, a format version, flags, a random salt, the sync size and
@@ -158,7 +171,10 @@ The spool's own drainer thread sends segments whenever the Core is reachable, so
 segment survives its task stopping, a config change, a second outage, and a restart. For
 each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
 commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4).
+a commit succeeds (RFC 0095 §4.0 and §4.4). It sends the segments in the order of their
+next frames. A spill segment has a smaller key than the outage segment of its run but
+newer frames, so the drainer sends the older segment first, and a task that claims its
+run during the drain gets only the newer one.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
@@ -212,6 +228,8 @@ to the `arc.Program` the Driver runs
 (`core/pkg/service/channel/calculation/compiler/compile.go:106-241`). The Arc task runs
 each module on its base inputs and streams those inputs instead. Inputs from another
 Driver go stale during an outage. The Core keeps computing the channel for the Console.
+RFC 0120 §4.9 amends this section: the Driver pairs inputs through a C++ twin of the
+join node, and running operations keep `main`'s behavior.
 
 The modules run on the control task's streamer thread, before the frame reaches the
 runtime, at the C++ Arc runtime's cost of about 0.37 µs per sample per module. A
@@ -289,7 +307,7 @@ repeat is allowed.
 | `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                      | All counts and samples arrive, less the gap                                 |
 | `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                     | The coil follows the second; the Core gets the commands of both in order    |
 | `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                       | The stage moves; the status and range arrive with outage times; no loss     |
-| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Samples missing after the spool fills equal the refused count               |
+| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Missing samples equal the frames the task status counts as dropped          |
 | `driver/outage_restart`    | Driver restart during the outage                                                              | No task runs until the Core returns; the spool and outbox drain             |
 | `driver/outage_new_minor`  | Release-stamped Driver on the dev Core, then a Core one minor up on the same data             | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
 
@@ -329,6 +347,14 @@ Running control logic offline needs no new model, because Arc already runs in th
 
 Phases 1 and 2 help today on their own. After phases 3 and 5, tasks run through an
 outage and offline data is dropped with a count; phase 7 keeps it.
+
+Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
+of these phases take their blockers from this table too.
+
+| Phase    | Waits for                                                                                                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 7        | RFC 0121 Phase 6, whose commit with auto commit off returns only once it persists; it takes item 2 of RFC 0120 §4.9, Amendments to RFC 0113, and RFC 0120 Phase 31 follows it |
+| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                                                          |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |

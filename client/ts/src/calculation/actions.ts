@@ -47,8 +47,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a calculation in order. Path actions edit the expression, the
- * operations, the primary, and the reads. A set of the expression ignores its base,
- * which only the Core checks.
+ * operations, the primary, and the reads.
  * @throws {Error} if the calculation cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

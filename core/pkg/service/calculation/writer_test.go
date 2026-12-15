@@ -437,49 +437,6 @@ var _ = Describe("Writer", func() {
 					)),
 				),
 			),
-			Entry(
-				"on a base that differs from the expression",
-				func(c calculation.Calculation) calculation.Action {
-					return calculation.NewSetExpressionAction(
-						calculation.SetExpressionPayload{
-							Expression: "return 4",
-							Base:       new("return 1"),
-						},
-					)
-				},
-				SatisfyAll(
-					BeAssignableToTypeOf(calculation.ExpressionChangedError{}),
-					MatchError("the expression changed after the edit started"),
-					HaveField("Expression", "return 2"),
-				),
-			),
-		)
-
-		It("Should store the expression as sent, so it is the base of the next set",
-			func(ctx SpecContext) {
-				out := createVirtual(ctx, "doubled")
-				c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
-				Expect(create(ctx, &c)).To(Succeed())
-				setFrom := func(expression, base string) error {
-					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := svc.NewWriter(tx).Apply(
-							ctx,
-							c.Key,
-							calculation.NewSetExpressionAction(
-								calculation.SetExpressionPayload{
-									Expression: expression,
-									Base:       &base,
-								},
-							),
-						)
-						return err
-					})
-				}
-				Expect(setFrom("return   4 // four\n", "return 2")).To(Succeed())
-				Expect(setFrom("return 5", "return   4 // four\n")).To(Succeed())
-				Expect(retrieve(ctx, out.Key())).
-					To(ConsistOf(HaveField("Expression", "return 5")))
-			},
 		)
 	})
 

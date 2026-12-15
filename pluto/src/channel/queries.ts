@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the status schema types of the client.
 import {
   AccessDeniedError,
   actions,
   calculation,
   channel,
   DataType,
-  ExpressionChangedError,
   group,
   query,
+  type status as _status,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
@@ -370,22 +371,15 @@ const cachedCalculatedFormValues = (
 
 /**
  * @returns the actions that save the expression and the operations of values to the
- * calculation. The set of the expression carries the stored expression that its edit
- * started from, so the Core refuses it when the stored expression changed since.
+ * calculation.
  */
 const calculationEdits = (
   stored: CalculatedFormValues | undefined,
-  base: CalculatedFormValues | undefined,
   values: CalculatedFormValues,
 ): calculation.Action[] => {
   const edits: calculation.Action[] = [];
   if (stored?.expression !== values.expression)
-    edits.push(
-      calculation.setExpression({
-        expression: values.expression,
-        base: base?.expression,
-      }),
-    );
+    edits.push(calculation.setExpression({ expression: values.expression }));
   if (!sameOperations(stored?.operations ?? [], values.operations))
     edits.push(
       calculation.set({
@@ -401,8 +395,6 @@ const updateCalculatedForm = async ({
   set,
   value,
   stored,
-  base,
-  discard,
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
   values.description = descriptionZ.parse(values.description);
@@ -418,23 +410,19 @@ const updateCalculatedForm = async ({
     set(calculatedFormPath.key, calc.output);
     return;
   }
-  const edits = calculationEdits(stored, base, values);
+  const edits = calculationEdits(stored, values);
   const channelEdits: channel.Action[] = actions.diffFields(
     channel.payloadZ,
     stored,
     values,
     ["description"],
   );
-  // The channel edits carry no base, so when the calculation edit after them fails, no
-  // base that the Core no longer holds stays in the form.
   if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   if (edits.length === 0) return;
   const key = calculationOf(values.calculation);
   try {
     await client.calculations.dispatch(key, edits);
   } catch (e) {
-    if (e instanceof ExpressionChangedError)
-      discard(calculatedFormPath.expression, e.expression);
     throw errors.fromUnknown(e);
   }
 };

@@ -10,7 +10,7 @@
 import { mqtt, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -28,6 +29,22 @@ import { Session } from "@/session";
 import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
+
+const renderBroker = async (broker: mqtt.broker.Broker) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.mqtt.brokers,
+          { where: { key: { eq: broker.key } } },
+          Tree.toResource("mqtt_broker"),
+        ),
+      ]),
+      ...MQTT.TREE_ITEMS,
+    },
+  });
 
 const renderBrokerMenu = async (broker: mqtt.broker.Broker) => {
   const { ContextMenu } = MQTT.TREE_ITEMS.mqtt_broker;
@@ -46,20 +63,7 @@ describe("MQTT broker tree context menu", async () => {
 
   it("should open the connect form from Edit connection", async () => {
     const broker = await createTypedBroker(client, rack.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.mqtt.brokers,
-            { where: { key: { eq: broker.key } } },
-            Tree.toResource("mqtt_broker"),
-          ),
-        ]),
-        ...MQTT.TREE_ITEMS,
-      },
-    });
+    await renderBroker(broker);
     await openTreeRowContextMenu(broker.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => {
@@ -116,5 +120,18 @@ describe("MQTT broker tree context menu", async () => {
     const edge = await client.tasks.retrieve({ key: tab.resource.key });
     expect(edge.type).toBe(MQTT.Task.EDGE_TYPE);
     expect(edge.config).toMatchObject({ device: broker.key });
+  });
+});
+
+describe("MQTT broker tree row", async () => {
+  const rack = await createRack(client);
+
+  it("should bracket an IPv6 host before the port", async () => {
+    const broker = await createTypedBroker(client, rack.key, {
+      address: { host: "fe80::1", port: 1883 },
+    });
+    await renderBroker(broker);
+    const row = await findTreeRow(broker.name);
+    await waitFor(() => expect(row.textContent).toContain("[fe80::1]:1883"));
   });
 });

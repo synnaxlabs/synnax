@@ -74,6 +74,27 @@ func RemovedMembers(typ Type) map[string][]string {
 	return removed
 }
 
+// DropsUnknown reports whether typ is an enum with `@unknown drop`. A reader of an
+// array of such an enum drops each value that no member has, so a newer writer can add
+// a member that an older reader does not know.
+func DropsUnknown(typ Type) bool {
+	_, ok := typ.Domains["unknown"].Expressions.Find("drop")
+	return ok
+}
+
+// DropUnknownElem returns the element enum of ref when ref is a list written as T[] and
+// the enum drops unknown values.
+func DropUnknownElem(ref TypeRef, table *Table) (Type, bool) {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return Type{}, false
+	}
+	elem, _, ok := Dealias(ref.TypeArgs[0], table)
+	if !ok || !DropsUnknown(elem) {
+		return Type{}, false
+	}
+	return elem, true
+}
+
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
 // Generated field names and docs use it and its plural in place of the type name.
 func RetrieveNoun(typ Type) (string, bool) {
@@ -655,6 +676,16 @@ func refSize(ref TypeRef, limit int) int {
 func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
 	collection, ok := Collection(ref, table)
 	return collection.Name, ok
+}
+
+// ArrayElement returns the element type of the array that ref ultimately resolves to,
+// as Collection resolves it. ok is false when ref is not an array.
+func ArrayElement(ref TypeRef, table *Table) (TypeRef, bool) {
+	collection, ok := Collection(ref, table)
+	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
+		return TypeRef{}, false
+	}
+	return collection.TypeArgs[0], true
 }
 
 // ArraySize returns the size of the fixed-size array that ref ultimately resolves to,

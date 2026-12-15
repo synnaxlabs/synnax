@@ -45,18 +45,21 @@ in 24 phases over five levels. Phase 1 changes the stored bus shape and must lan
 ### 1.0 Where CAN stands
 
 - **Linux only**: `can::socketcan::open` is the one backend, and
-  `//driver/can:socketcan` links only on Linux (`driver/can/BUILD.bazel:76-91`,
-  `driver/rack/BUILD.bazel:102-108`). A Windows or macOS Driver refuses a CAN task as a
-  type no integration runs (`driver/rack/factories.h:75-77`).
+  `//driver/can:socketcan` links only on Linux (`driver/can/BUILD.bazel:76-91` at
+  `11c7a1ef638`, `driver/rack/BUILD.bazel:102-108`). Phase 2 makes it the
+  `can::socketcan::Backend` port backend (§4.2). A Windows or macOS Driver refuses a CAN
+  task as a type no integration runs (`driver/rack/factories.h:75-77`).
 - **A Linux-shaped record**: `can_bus.interface` is "the name of the network interface
   ... such as can0", and `Backend` has one value, `socketcan`
   (`schemas/synnax/can_bus.oracle:26-32`, `125-132` at `11c7a1ef638`). Phase 1 moves
   `interface` into the `adapter` union (§4.0).
 - **No bus health**: the CAN factory sets `connectionless = true`, so the Driver writes
-  no bus status (`driver/can/factory.cpp:81`, `driver/bus/factory.h:125-133`). Bus-off
-  and a missing interface show only as a task warning that retries.
+  no bus status (`driver/can/factory.cpp:81` at `11c7a1ef638`,
+  `driver/bus/factory.h:125-133`). Bus-off and a missing interface show only as a task
+  warning that retries.
 - **One socket per task**: "Each task opens a socket of its own"
-  (`driver/can/can.h:48-50`).
+  (`driver/can/can.h:48-50` at `11c7a1ef638`). Phase 2 shares one session per bus
+  (§4.1).
 - **Single frames only**: the ICD check caps a CAN message at 8 bytes, or 64 with CAN FD
   (`core/pkg/service/icd/check.go:32-33`), and DBC import marks any message over 8 bytes
   as CAN FD (`core/pkg/service/icd/dbc.go:612`). A multi-frame J1939 message cannot be
@@ -192,10 +195,13 @@ write task C ─┘      │  one open           └─ sends from C, in order
 The Driver keeps one session per bus key, in `driver/can`, as `driver/ethercat/engine`
 keeps one engine per network. The first task opens it and the last closes it. One
 receive loop reads each batch and gives each frame to every task whose filters match.
-Each task reads from a bounded queue of its own: a slow task loses only its own frames,
-and its task status counts them, so the receive loop never waits on a task. Sends go
-through one queue in order. The session owns the bus state, the counters, recovery, and
-the clock alignment, so it is the one writer of the bus status.
+Each task reads from a bounded queue of its own, so the receive loop never waits on a
+task. A slow task loses only its own frames, and its task status warns of the loss.
+Sends go through one queue in order. A port also reads the frames that it sends, after
+the adapter sends them, so a read task records the frames of a write task on its bus. A
+backend turns this on in its adapter, or adds the frame itself when the adapter cannot.
+The session owns the bus state, the counters, recovery, and the clock alignment, so it
+is the one writer of the bus status.
 
 Each session claims its adapter interface while it is open, as `serial::Ports` claims a
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
@@ -223,10 +229,10 @@ creates masters, and `master::Master`, which SOEM and IgH each implement
 (`driver/ethercat/master/master.h:144-145`, `254-255`). A `Frame` holds the identifier,
 the extended, FD, bitrate switch, and remote flags, up to 64 bytes, a time, and the
 clock it came from. It no longer holds the SocketCAN byte layout
-(`driver/can/frame.h:56-69`). Each vendor backend loads its library through
-`x::lib::Lazy` over `x::lib::Shared` (principle 6), from one file per platform that
-Bazel `select()` picks. A missing library gives `driver::errors::missing_lib` with the
-vendor's download URL. The prototype branch
+(`driver/can/frame.h:56-69` at `11c7a1ef638`). Each vendor backend loads its library
+through `x::lib::Lazy` over `x::lib::Shared` (principle 6), from one file per platform
+that Bazel `select()` picks. A missing library gives `driver::errors::missing_lib` with
+the vendor's download URL. The prototype branch
 `sy-4971-add-a-shared-codec-and-serial-tcp-udp-and-can-integrations` holds a first
 version of each backend, tested only against mock libraries. Each phase rebuilds its
 backend from that branch and tests it on a real adapter.
@@ -278,7 +284,8 @@ does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy s
   it, the status gives the `ip link` command.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
-  SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160`).
+  SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
+  `11c7a1ef638`).
 - **Loss**: the session counts host drops (`SO_RXQ_OVFL` and vendor queue overruns) and
   adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart.
 - **Full send queue**: a write waits and retries within its deadline. A SocketCAN

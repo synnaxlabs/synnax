@@ -12,5 +12,8 @@
 import * as z from "zod";
 
 export const LEVELS = ["h1", "h2", "h3", "h4", "h5", "p", "small", "tiny"] as const;
-export const levelZ = z.enum(LEVELS);
+const levelZSchema = z.enum(LEVELS);
+type LevelZSchema = typeof levelZSchema;
+export interface LevelZ extends LevelZSchema {}
+export const levelZ: LevelZ = levelZSchema;
 export type Level = z.infer<typeof levelZ>;

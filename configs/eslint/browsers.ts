@@ -10,18 +10,21 @@
 import { features } from "web-features";
 
 /**
- * The oldest version of each browser that the published packages support. The client
- * docs list the same versions.
+ * The oldest version of each browser that the published packages support, by its
+ * Browserslist name and its web-features key. The client docs list the same versions.
  */
-const MINIMUMS: [browser: "chrome" | "firefox" | "safari", version: string][] = [
-  ["chrome", "122"],
-  ["firefox", "127"],
-  ["safari", "17.4"],
+const MINIMUMS: [browserslist: string, webFeatures: string, version: string][] = [
+  ["chrome", "chrome", "122"],
+  ["and_chr", "chrome_android", "122"],
+  ["edge", "edge", "122"],
+  ["firefox", "firefox", "127"],
+  ["safari", "safari", "17.4"],
+  ["ios_saf", "safari_ios", "17.4"],
 ];
 
 /** The minimum browsers as a Browserslist query. */
 export const BROWSERS = MINIMUMS.map(
-  ([browser, version]) => `${browser} >= ${version}`,
+  ([browser, , version]) => `${browser} >= ${version}`,
 ).join(", ");
 
 /** Every feature that became Baseline in this year or before runs in the minimums. */
@@ -50,8 +53,8 @@ export const NEWER_SUPPORTED_FEATURES = Object.entries(features)
     const { baseline_low_date: date, support } = feature.status;
     if (date != null && Number(date.replace("≤", "").slice(0, 4)) <= BASELINE_YEAR)
       return false;
-    return MINIMUMS.every(([browser, min]) => {
-      const version = support[browser];
+    return MINIMUMS.every(([, browser, min]) => {
+      const version = support[browser as keyof typeof support];
       return version != null && atMost(version, min);
     });
   })

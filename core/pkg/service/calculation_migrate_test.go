@@ -246,7 +246,6 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			To(Equal("return 2"))
 		set := calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
 			Expression: "return 5",
-			Base:       new("return 2"),
 		})
 		Expect(bind.WriteRetrievable(binder, apiCalculations.Dispatch)(
 			authed,

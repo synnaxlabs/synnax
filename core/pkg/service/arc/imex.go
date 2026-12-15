@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
@@ -41,15 +42,53 @@ func (*Service) Match(body map[string]any) bool {
 	return hasGraph && (hasMode || hasText)
 }
 
+// RequiresLinks reports false: an Arc compiles with no channel in a node input, and the
+// import keeps an input that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
+
+// Export retrieves the Arc identified by id from snap and serializes it, stamping
+// versions.Latest. Each channel input of a graph node that holds a channel key holds it
+// as a channel.Key, so the channel link options of an export write its path. It returns
+// query.ErrNotFound if no Arc has id.Key.
+func (s *Service) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+) (imex.Envelope, error) {
+	key, err := uuid.Parse(id.Key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	var a Arc
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&a).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	s.prepareExport(&a)
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
+	}
+	if err = env.Encode(a); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
+}
+
 // Decode decodes env into an Arc that its Write persists. The key on the wire is
-// discarded so every import mints a new resource. An unknown envelope version is a
-// path-scoped validation error.
+// discarded so every import mints a new resource. Each channel input of a graph node
+// decodes with the envelope's decode options, so a path in the file reads as the key
+// of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores opts: the writer puts every new Arc in the root directory.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	a, err := versions.DecodeImExEnvelope(ctx, env, cfg)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
 		return nil, err
 	}
 	return func(
