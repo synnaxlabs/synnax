@@ -151,6 +151,18 @@ class AnsweringStream final : public WriterStream {
     bool held = true;
     bool closed = false;
     bool answered = false;
+    std::size_t reads = 0;
+
+    bool next(grpc::framer::WriterResponse &res) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] {
+            return (!this->held && !this->responses.empty()) || this->closed;
+        });
+        if (this->held || this->responses.empty()) return false;
+        res = this->responses.front();
+        this->responses.pop_front();
+        return true;
+    }
 
 public:
     std::size_t refused = 0;
@@ -169,25 +181,28 @@ public:
         return this->sent;
     }
 
+    /// @brief the calls to read that have started. Only wait() calls read.
+    [[nodiscard]] std::size_t read_count() const {
+        std::lock_guard lock(this->mu);
+        return this->reads;
+    }
+
     std::pair<grpc::framer::WriterResponse, x::errors::Error> receive() override {
         if (!this->answered) {
             this->answered = true;
             return {grpc::framer::WriterResponse(), x::errors::NIL};
         }
         grpc::framer::WriterResponse res;
-        if (!this->read(res)) return {res, freighter::ERR_EOF};
+        if (!this->next(res)) return {res, freighter::ERR_EOF};
         return {res, x::errors::NIL};
     }
 
     bool read(grpc::framer::WriterResponse &res) override {
-        std::unique_lock lock(this->mu);
-        this->cv.wait(lock, [this] {
-            return (!this->held && !this->responses.empty()) || this->closed;
-        });
-        if (this->held || this->responses.empty()) return false;
-        res = this->responses.front();
-        this->responses.pop_front();
-        return true;
+        {
+            std::lock_guard lock(this->mu);
+            this->reads++;
+        }
+        return this->next(res);
     }
 
     x::errors::Error send(grpc::framer::WriterRequest &req) const override {
@@ -350,6 +365,7 @@ TEST(WriterStream, WaitSkipsResponseOfUnackedSetAuthority) {
     auto *stream = answering->opened;
     std::thread waiter([&writer] { writer.wait(); });
     ASSERT_NIL(writer.set_authority({}, {100}, false));
+    ASSERT_EVENTUALLY_GE(stream->read_count(), 1);
     auto acked = std::async(std::launch::async, [&writer] {
         return writer.set_authority({}, {50}, true);
     });

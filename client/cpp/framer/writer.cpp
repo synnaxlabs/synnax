@@ -174,13 +174,13 @@ void Writer::wait() {
 
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
-    {
+    if (ack) {
         std::lock_guard ack_lock(this->pending->mu);
-        if (ack) {
-            this->pending->command = req.command();
-            this->pending->res.reset();
-        } else if (req.command() == command(WriterCommand::SetAuthority))
-            this->pending->unacked++;
+        this->pending->command = req.command();
+        this->pending->res.reset();
+    } else if (req.command() == command(WriterCommand::SetAuthority)) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->unacked++;
     }
     x::defer::defer clear([this, ack] {
         if (!ack) return;
