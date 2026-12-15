@@ -76,7 +76,6 @@ const NAMED: Partial<Record<`${GridBody}.${GridActuator}`, string>> = {
   "butterfly.none": "butterfly_valve_one",
 };
 
-/** nameOf returns the built-in name of the valve with the body and the actuator. */
 const nameOf = (body: GridBody, actuator: GridActuator): string =>
   NAMED[`${body}.${actuator}`] ??
   (actuator === "none" ? BASES[body] : `${BASES[body]}_${actuator}`);
@@ -122,7 +121,6 @@ export const ALIASES: Record<string, string> = {
   angled_spring_loaded_relief_valve: "angled_relief_valve",
 };
 
-// PAIRS holds the pair that each name of the grid draws, its aliases included.
 const PAIRS: ReadonlyMap<string, Pair> = new Map([
   ...GRID_PAIRS,
   ...Object.entries(ALIASES).flatMap(([alias, name]): [string, Pair][] => {
