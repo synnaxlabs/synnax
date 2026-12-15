@@ -46,22 +46,23 @@ const NODE = {
   },
 } as unknown as InternalNode;
 
-/** pipeOn returns a thin pipe from a pump that ends on the handle param of the tank. */
-const pipeOn = (param: string): schematic.Edge => ({
-  key: "p",
+/** pipeOn returns a pipe from a pump, strokeWidth wide, that ends on the handle param
+ * of the tank. */
+const pipeOn = (param: string, strokeWidth: number = 1): schematic.Edge => ({
+  key: `${param}-${strokeWidth}`,
   source: { node: "pump", param: "1" },
   target: { node: TANK, param },
   zIndex: 0,
-  config: { ...Edge.REGISTRY.pipe.defaultConfig(), strokeWidth: 1 },
+  config: { ...Edge.REGISTRY.pipe.defaultConfig(), strokeWidth },
 });
 
-/** nearestAt returns where a wide pipe end from a valve joins the tank's wall, from a
- * point 2 units outside the wall, distance below POINT. */
-const nearestAt = (pipe: schematic.Edge, half: number, distance: number) =>
+/** nearestAt returns where a pipe end from a valve, half wide on each side, joins the
+ * tank's wall, from a point 2 units outside the wall, distance below POINT. */
+const nearestAt = (pipes: schematic.Edge[], half: number, distance: number) =>
   wall.nearest({
     nodes: [NODE],
     configs: new Map([[TANK, CONFIG]]),
-    edges: [pipe],
+    edges: pipes,
     source: "valve",
     cursor: { x: POINT.x - 2, y: POINT.y + distance },
     zoom: 1,
@@ -78,7 +79,7 @@ describe("nearest", () => {
     it.each(["a", "b"])(
       "should form a new nozzle past the thin pipe's clearance when it ends on %s",
       (param) => {
-        const near = nearestAt(pipeOn(param), half, clear + 3);
+        const near = nearestAt([pipeOn(param)], half, clear + 3);
         expect(near?.tank).toBe(TANK);
         expect(near?.handle).toBeNull();
       },
@@ -87,10 +88,33 @@ describe("nearest", () => {
     it.each(["a", "b"])(
       "should join the pipe within its clearance when it ends on %s",
       (param) => {
-        const near = nearestAt(pipeOn(param), half, clear - 3);
+        const near = nearestAt([pipeOn(param)], half, clear - 3);
         expect(near?.handle?.free).toBe(false);
         expect(near?.handle?.port.position).toEqual(POINT);
       },
     );
+  });
+
+  // An old or pasted schematic can hold a pipe on each handle at one point.
+  describe("near a port that a thin and a wide pipe hold", () => {
+    const thin = pipeOn("a");
+    const wide = pipeOn("b", 13);
+    const half = wall.halfOf(thin);
+    const between =
+      (Node.Tank.clearance(half, wall.halfOf(thin)) +
+        Node.Tank.clearance(half, wall.halfOf(wide))) /
+      2;
+
+    it("should keep a new nozzle clear of the wide pipe, whatever the order", () => {
+      expect(wall.halfOf(wide) - wall.halfOf(thin)).toBeGreaterThan(4);
+      [
+        [thin, wide],
+        [wide, thin],
+      ].forEach((pipes) => {
+        const near = nearestAt(pipes, half, between);
+        expect(near?.handle?.free).toBe(false);
+        expect(near?.handle?.port.position).toEqual(POINT);
+      });
+    });
   });
 });

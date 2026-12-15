@@ -130,9 +130,9 @@ export const nearest = ({
     const goes =
       free &&
       (Object.keys(stored).length === 0 || (left && stored[p.param]?.blind !== true));
-    // A new nozzle keeps clear of the fillets of the pipe that holds the handle's port.
-    const [holder] = port.endsAt(edges, handle, ports);
-    const held = holder == null ? half : halfOf(holder.pipe);
+    // A new nozzle keeps clear of the fillets of the widest pipe at the handle's port.
+    const holders = port.endsAt(edges, handle, ports).map(({ pipe }) => halfOf(pipe));
+    const held = holders.length === 0 ? half : Math.max(...holders);
     const radius = goes ? pull : Node.Tank.clearance(half, held);
     const d = xy.distance(p.position, wall.at);
     if (d <= radius && (best == null || d < best.d)) best = { port: p, free, d };
