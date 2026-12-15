@@ -12,8 +12,8 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { bounds, box, color, location, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
 
 import { color as aetherColor } from "@/color/aether";
-import { card } from "@/lineplot/card/aether";
 import type { text } from "@/text/aether";
+import { card } from "@/vis/card/aether";
 import type { draw2d } from "@/vis/draw2d";
 
 /** @returns the color with its OKLCH lightness set, keeping its chroma and hue. */
