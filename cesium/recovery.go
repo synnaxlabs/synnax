@@ -779,9 +779,8 @@ func (r *recovery) rewriteLog() error {
 }
 
 // writeHeaders writes both header copies of the log of r.gen to f, and syncs the first
-// copy before it writes the second, which it does not sync. A power cut can tear each
-// copy written since the last sync, so a copy that fails its check goes first: a copy
-// that passes is never torn while it is the only one.
+// before it writes the second, which it does not sync. A copy that fails its check goes
+// first, so a power cut never tears the only copy that passes.
 func (r *recovery) writeHeaders(f xfs.File) error {
 	first, second := uint64(0), uint64(log.HeaderCopy)
 	b := make([]byte, log.HeaderSize)
