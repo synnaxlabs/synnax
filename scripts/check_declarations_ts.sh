@@ -16,8 +16,8 @@
 # installed in <directory> by pack_ts.sh, as a strict consumer with skipLibCheck off
 # sees them. It checks a browser consumer with the bundler and nodenext module
 # resolutions, and a Node.js consumer without the DOM lib, each with every supported
-# TypeScript minor. With --window, it only fails if those minors are not the ones less
-# than two years old.
+# TypeScript minor. With --window, it only fails if those versions are not the newest
+# patch of each minor less than two years old.
 
 set -euo pipefail
 
@@ -28,24 +28,24 @@ versions=(5.8.3 5.9.3 6.0.3 7.0.2)
 if [ "${1:-}" = --window ]; then
     # The window of a minor starts at its first stable release.
     curl -fsS https://registry.npmjs.org/typescript | node -e '
-const minor = (v) => v.replace(/\.\d+$/, "");
-const tested = process.argv.slice(1).map(minor);
 const time = JSON.parse(require("fs").readFileSync(0)).time;
 const start = new Date();
 start.setUTCFullYear(start.getUTCFullYear() - 2);
-const released = {};
-for (const [v, date] of Object.entries(time)) {
-  if (!/^\d+\.\d+\.\d+$/.test(v)) continue;
-  const at = new Date(date);
-  if (!(released[minor(v)] <= at)) released[minor(v)] = at;
+const parse = (v) => v.split(".").map(Number);
+const stable = Object.keys(time)
+  .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+  .map(parse)
+  .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+const minors = Map.groupBy(stable, ([major, minor]) => `${major}.${minor}`);
+const want = [...minors.values()]
+  .filter(([first]) => new Date(time[first.join(".")]) >= start)
+  .map((patches) => patches.at(-1).join("."))
+  .join(" ");
+const versions = process.argv.slice(1).join(" ");
+if (versions !== want) {
+  console.error(`The check uses TypeScript ${versions}: change versions to ${want}`);
+  process.exit(1);
 }
-const supported = Object.keys(released).filter((m) => released[m] >= start);
-const missing = supported.filter((m) => !tested.includes(m));
-const stale = tested.filter((m) => !supported.includes(m));
-for (const m of missing) console.error(`TypeScript ${m} is supported: add it to versions`);
-for (const m of stale)
-  console.error(`TypeScript ${m} is past the two-year window: remove it from versions`);
-if (missing.length + stale.length > 0) process.exit(1);
 ' "${versions[@]}"
     exit
 fi
