@@ -71,7 +71,7 @@ type Task struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Task) Validate() error {
-	v := validate.New("Task")
+	v := validate.New()
 	v.NotEmptyString("name", t.Name)
 	return v.Error()
 }

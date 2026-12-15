@@ -39,7 +39,7 @@ type Grant struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g Grant) Validate() error {
-	v := validate.New("Grant")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(g.Subject.Validate(), "subject") })
 	return v.Error()
 }
