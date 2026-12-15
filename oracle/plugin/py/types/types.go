@@ -137,7 +137,7 @@ func generatePyFile(
 	// union. Aliases that only reference primitives or imported (cross-namespace)
 	// types have no same-file forward-reference hazard and keep their existing
 	// position: distinct primitive aliases (e.g. Key = uuid) up-front, other
-	// aliases (e.g. Status = status.Status[...]) topologically sorted with structs.
+	// aliases topologically sorted with structs.
 	aliasTypeDefs, trailingTypeDefs, err := partitionTypeDefs(typeDefs, table, data)
 	if err != nil {
 		return nil, err
@@ -419,10 +419,11 @@ func processEnum(typ resolution.Type, data *templateData) enumData {
 
 // typeDefRefsSameNamespaceType reports whether a type alias's target references a
 // type declared in the same namespace (and therefore the same generated file).
-// Array and map wrappers are followed to their element/value types. Only these
-// aliases carry a same-file forward-reference hazard: an eagerly-evaluated
-// list[...] / dict[...] assignment names a class that may be defined later in the
-// file. References to primitives or to imported (cross-namespace) types are safe.
+// Array and map wrappers and the type arguments of a reference are followed. Only
+// these aliases carry a same-file forward-reference hazard: an eagerly-evaluated
+// list[...] / dict[...] / Base[...] assignment names a class that may be defined
+// later in the file. References to primitives or to imported (cross-namespace) types
+// are safe.
 func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) bool {
 	var refs func(ref resolution.TypeRef) bool
 	refs = func(ref resolution.TypeRef) bool {
@@ -436,7 +437,10 @@ func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) b
 		if !ok {
 			resolved, ok = table.Lookup(td.Namespace, ref.Name)
 		}
-		return ok && outputOf(resolved, table) == outputOf(td, table)
+		if ok && outputOf(resolved, table) == outputOf(td, table) {
+			return true
+		}
+		return slices.ContainsFunc(ref.TypeArgs, refs)
 	}
 	switch form := td.Form.(type) {
 	case resolution.AliasForm:
@@ -473,6 +477,9 @@ func structHasForwardRef(
 		if !ok {
 			resolved, ok = table.Lookup(typ.Namespace, ref.Name)
 		}
+		if slices.ContainsFunc(ref.TypeArgs, refs) {
+			return true
+		}
 		if !ok || outputOf(resolved, table) != outputOf(typ, table) {
 			return false
 		}
@@ -507,7 +514,7 @@ func processTypeDef(
 		data.imports.addTyping("TypeAlias")
 		return typeDefData{
 			Name:       getPyName(typ),
-			BaseType:   typeDefBaseToPython(form.Base, table, data),
+			BaseType:   typeToPython(form.Base, table, data),
 			IsDistinct: false,
 		}, nil
 	case resolution.AliasForm:
@@ -654,31 +661,6 @@ func constraintToPython(
 			)
 		}
 		return getPyName(resolved)
-	}
-	data.imports.addTyping("Any")
-	return "Any"
-}
-
-func typeDefBaseToPython(
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-) string {
-	if resolution.IsPrimitive(typeRef.Name) {
-		return primitiveToPython(typeRef.Name, data)
-	}
-	if pyType, ok := collectionToPython(typeRef, table, data); ok {
-		return pyType
-	}
-	resolved, ok := typeRef.Resolve(table)
-	if !ok {
-		data.imports.addTyping("Any")
-		return "Any"
-	}
-	switch resolved.Form.(type) {
-	case resolution.DistinctForm, resolution.AliasForm:
-		pyName := importLocalHand(resolved, getPyName(resolved), data)
-		return importedName(resolved, pyName, table, data)
 	}
 	data.imports.addTyping("Any")
 	return "Any"
