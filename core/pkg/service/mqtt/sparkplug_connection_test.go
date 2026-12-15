@@ -117,7 +117,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					BeNumerically(">=", before),
 					BeNumerically("<=", int64(telem.Now()/telem.MillisecondTS)),
 				))
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				offline := retainedState()
 				Expect(offline.Online).To(BeFalse())
 				Expect(offline.Timestamp).To(BeNumerically(">=", online.Timestamp))
@@ -135,7 +135,7 @@ var _ = Describe("Sparkplug B host session", func() {
 			))
 			Eventually(broker.subscriptions).Should(Equal(1))
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
-			Expect(configured.Stop()).To(Succeed())
+			Expect(configured.Stop(ctx)).To(Succeed())
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
@@ -382,7 +382,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(first.Stop()).To(Succeed())
+				Expect(first.Stop(ctx)).To(Succeed())
 				Expect(broker.clientCount()).To(Equal(1))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,

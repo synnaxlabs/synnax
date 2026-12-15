@@ -453,13 +453,14 @@ func (l *Layer) Run(ctx context.Context) error {
 	return g.Wait()
 }
 
-// Close shuts down the service layer, returning any error encountered. Call it after
-// Run returns: while Run runs, Close returns an error and closes nothing.
-func (l *Layer) Close(context.Context) error {
+// Close shuts down the service layer, returning any error encountered. ctx limits how
+// long it waits for the tasks of the Driver to stop. Call it after Run returns: while
+// Run runs, Close returns an error and closes nothing.
+func (l *Layer) Close(ctx context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}
-	return l.closer.Close()
+	return errors.Combine(l.Driver.StopTasks(ctx), l.closer.Close())
 }
 
 func revokePasswordSessions(
