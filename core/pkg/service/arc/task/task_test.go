@@ -1197,7 +1197,7 @@ var _ = Describe("Task", func() {
 			arcTask = newTask(ctx, newGraphFactory(simpleGraph(ch.Key())))
 		})
 
-		AfterEach(func() {
+		AfterEach(func(ctx SpecContext) {
 			if arcTask != nil {
 				Expect(arcTask.Stop(ctx)).To(Succeed())
 			}
@@ -1217,7 +1217,7 @@ var _ = Describe("Task", func() {
 			Expect(arcTask.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 		})
 
-		It("Should be idempotent on stop", func() {
+		It("Should be idempotent on stop", func(ctx SpecContext) {
 			Expect(arcTask.Stop(ctx)).To(Succeed())
 			Expect(arcTask.Stop(ctx)).To(Succeed())
 		})
