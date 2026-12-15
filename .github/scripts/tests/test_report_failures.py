@@ -27,6 +27,7 @@ REQUEUED = {
     "Agent - Bug hunt",
     "Agent - Console QA",
     "Agent - Flake",
+    "Agent - Issue",
     "Agent - Lint",
     "Agent - Nightly",
     "Agent - Recording triage",

@@ -167,6 +167,14 @@ failure to avoid is a branch that grows for days and lands as one PR nobody can 
 - Mechanical changes (renames, formatting, lint, regenerated code) ship alone as
   `review/bot` PRs. A fix and the refactor it needed are two PRs; the refactor first.
 
+## Agents on GitHub issues
+
+Add the `agent/start` label to a GitHub issue to start an agent on it. Only a person
+with write access can start one. Read the issue first, since anyone can file one, and
+the label gives its text to an agent that can push a branch. The agent opens a
+`review/human` PR, or comments with what stops a fix. To start another agent, remove the
+label and add it again.
+
 ## Issue priority
 
 Priority means when we act.
