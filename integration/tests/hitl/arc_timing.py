@@ -64,9 +64,9 @@ class Bound:
         over: list[str] = []
         p99, worst = np.percentile(strays_us, 99), strays_us.max()
         if self.p99_us is not None and p99 > self.p99_us:
-            over.append(f"p99 {p99:.0f} µs, over the {self.p99_us:g} µs bound")
+            over.append(f"p99 {p99:.1f} µs, over the {self.p99_us:g} µs bound")
         if worst > self.max_us:
-            over.append(f"worst {worst:.0f} µs, over the {self.max_us:g} µs bound")
+            over.append(f"worst {worst:.1f} µs, over the {self.max_us:g} µs bound")
         if not over:
             return None
         return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"

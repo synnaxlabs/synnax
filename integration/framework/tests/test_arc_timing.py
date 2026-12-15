@@ -33,18 +33,23 @@ class TestCheck:
 
     def test_should_fail_one_stall_over_the_worst_bound(self) -> None:
         assert _BOUND.check(_strays(785)) == (
-            "high at 100 Hz strayed worst 785 µs, over the 300 µs bound"
+            "high at 100 Hz strayed worst 785.0 µs, over the 300 µs bound"
         )
 
     def test_should_fail_when_more_than_one_percent_of_fires_stray(self) -> None:
         assert _BOUND.check(_strays(*[50] * 10)) == (
-            "high at 100 Hz strayed p99 50 µs, over the 10 µs bound"
+            "high at 100 Hz strayed p99 50.0 µs, over the 10 µs bound"
+        )
+
+    def test_should_show_a_stray_just_over_its_bound(self) -> None:
+        assert _BOUND.check(np.full(_FIRES, 10.3)) == (
+            "high at 100 Hz strayed p99 10.3 µs, over the 10 µs bound"
         )
 
     def test_should_name_both_bounds_when_both_are_over(self) -> None:
         assert _BOUND.check(_strays(*[400] * 10)) == (
-            "high at 100 Hz strayed p99 400 µs, over the 10 µs bound and "
-            "worst 400 µs, over the 300 µs bound"
+            "high at 100 Hz strayed p99 400.0 µs, over the 10 µs bound and "
+            "worst 400.0 µs, over the 300 µs bound"
         )
 
     def test_should_not_check_p99_without_a_bound_on_it(self) -> None:
