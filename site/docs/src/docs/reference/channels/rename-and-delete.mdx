@@ -23,7 +23,9 @@ remove it and all of its data.
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Rename**.
+Right-click the channel in the channels toolbar and select **Rename**. Type the new name
+and press **Enter**. When the rename changes other records, such as the text of an Arc
+automation, a dialog lists them. Click **Rename** to apply the change.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -98,8 +100,15 @@ keeps its old name.
 
   <Fragment slot="console">
 
-Select one or more channels in the channels toolbar. Right-click the selection, select
-**Delete**, and confirm.
+Select one or more channels in the channels toolbar. Right-click the selection and
+select **Delete**. A dialog lists the records that the delete touches, such as the
+channels that it deletes too and the text that still names the channel. Click **Delete**
+to apply the change.
+
+A record that blocks the delete shows under **Blocks the delete**. Check **Delete too**
+to delete a blocking record in the same step. For a task, select **Remove from task** to
+keep the task without the entries that use the channel, or **Delete task** to delete the
+task too. A running task stops first.
 
 <Video id="client/channels/delete" label="Delete a channel in the channels toolbar" />
 
@@ -153,7 +162,8 @@ matches no channel throws no error.
   it. To delete both, delete the data channels first, or delete all of them in one call.
   See [the error](/reference/channels/reference#index-in-use).
 - **Hardware tasks** -> Synnax does not delete a channel that a hardware task reads or
-  writes. Remove the channel from the task, or delete the task, first. See
+  writes. Remove the channel from the task, or delete the task, first. The Console can
+  do this in the delete dialog. See
   [the error](/reference/channels/reference#task-uses-channel).
 - **Open channels** -> Synnax does not delete a channel while a writer or a reader has
   it open. Stop the tasks and scripts that use the channel first.
