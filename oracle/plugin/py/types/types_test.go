@@ -3841,6 +3841,26 @@ var _ = Describe("Python Union Generation", func() {
 	)
 
 	It(
+		"Should keep the wire name of a discriminator that a keyword escapes",
+		func() {
+			source := `
+			@py output "out"
+
+			Scale union on from {
+				linear { slope float64 }
+			}
+		`
+			resp := MustGenerate(source, "scale", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    from_: Literal["linear"] = Field(default="linear", alias="from")`,
+					`Field(discriminator="from_")`,
+				)
+		},
+	)
+
+	It(
 		"Should flatten a base a variant omits a field from",
 		func() {
 			source := `
