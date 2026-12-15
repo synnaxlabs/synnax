@@ -779,15 +779,22 @@ func (r *recovery) rewriteLog() error {
 }
 
 // writeHeaders writes both header copies of the log of r.gen to f, and syncs the first
-// before it writes the second, which it does not sync. A copy that fails its check goes
-// first, so a power cut never tears the only copy that passes.
+// before it writes the second, which it does not sync. A copy that fails its check on
+// two reads goes first, so a power cut never tears the only copy that passes.
 func (r *recovery) writeHeaders(f xfs.File) error {
 	first, second := uint64(0), uint64(log.HeaderCopy)
 	b := make([]byte, log.HeaderSize)
-	if _, err := f.ReadAt(b, int64(second)); err != nil {
-		return err
+	passes := false
+	for range 2 {
+		if _, err := f.ReadAt(b, int64(second)); err != nil {
+			return err
+		}
+		if _, err := log.DecodeHeader(b, r.db, r.gen, second); err == nil {
+			passes = true
+			break
+		}
 	}
-	if _, err := log.DecodeHeader(b, r.db, r.gen, second); err != nil {
+	if !passes {
 		first, second = second, first
 	}
 	if _, err := f.WriteAt(r.logHeader.Encode(first), int64(first)); err != nil {

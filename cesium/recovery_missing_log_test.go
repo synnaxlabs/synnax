@@ -394,7 +394,13 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(g)))).
 			To(Equal(make([]byte, minLogFileSize)))
 		reads := &atomic.Int64{}
-		fs = wrongReadFS{FS: fs, name: log.Name(g), n: n, reads: reads}
+		fs = wrongReadFS{
+			FS:    fs,
+			name:  log.Name(g),
+			end:   minLogFileSize,
+			n:     n,
+			reads: reads,
+		}
 		return func() {
 			GinkgoHelper()
 			Expect(reads.Load()).To(BeNumerically(">=", n))
@@ -465,7 +471,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	DescribeTable(
 		"Should open with no loss after a power cut stopped an open that wrote the "+
 			"headers of a log with no frame again",
-		func(ctx SpecContext, passed, torn, kept int, change func()) {
+		func(ctx SpecContext, passed, torn, kept int, change func(), wrong int) {
 			commitTo(ctx, 2)
 			// A stop after the switch and the prepare of log 3, before head 2, leaves
 			// log 2 with its headers and no frame.
@@ -484,12 +490,18 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			want := count(ctx)
 			faults := &syncFaults{}
 			faults.lose.Store(true)
-			fs = cutSyncFS{
-				FS:     syncFaultFS{FS: disk, faults: faults},
-				g:      2,
-				passed: int64(passed),
-				syncs:  &atomic.Int64{},
-				faults: faults,
+			fs = wrongReadFS{
+				FS: cutSyncFS{
+					FS:     syncFaultFS{FS: disk, faults: faults},
+					g:      2,
+					passed: int64(passed),
+					syncs:  &atomic.Int64{},
+					faults: faults,
+				},
+				name:  log.Name(2),
+				end:   log.HeaderCopy + log.HeaderSize,
+				n:     int64(wrong),
+				reads: &atomic.Int64{},
 			}
 			Expect(open(ctx)).Error().To(MatchError(errSyncFault))
 			fs = disk
@@ -499,14 +511,24 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			Expect(b[kept : kept+log.HeaderSize]).ToNot(Equal(zeros))
 			Expect(count(ctx)).To(Equal(want))
 		},
-		Entry("at the sync of the copy at 0", 0, 0, log.HeaderCopy, func() {}),
-		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0, func() {}),
+		Entry("at the sync of the copy at 0", 0, 0, log.HeaderCopy, func() {}, 0),
+		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0, func() {}, 0),
 		Entry(
 			"at the first sync, of the second copy, which failed its check",
 			0,
 			log.HeaderCopy,
 			0,
 			func() { write(log.Name(2), log.HeaderCopy, make([]byte, log.HeaderSize)) },
+			0,
+		),
+		Entry(
+			"at the first sync, of the copy at 0, which failed its check, after a "+
+				"wrong read of the second copy",
+			0,
+			0,
+			log.HeaderCopy,
+			func() { write(log.Name(2), 0, make([]byte, log.HeaderSize)) },
+			1,
 		),
 	)
 
@@ -698,10 +720,11 @@ func (f headReadFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// wrongReadFS wraps an FS so that read n of the end of the file name is wrong.
+// wrongReadFS wraps an FS so that read n that ends at end of the file name is wrong.
 type wrongReadFS struct {
 	xfs.FS
 	name  string
+	end   int64
 	n     int64
 	reads *atomic.Int64
 }
@@ -730,7 +753,7 @@ type wrongReadFile struct {
 
 func (f wrongReadFile) ReadAt(p []byte, off int64) (int, error) {
 	n, err := f.File.ReadAt(p, off)
-	if off+int64(n) == minLogFileSize && f.fs.reads.Add(1) == f.fs.n {
+	if off+int64(n) == f.fs.end && f.fs.reads.Add(1) == f.fs.n {
 		p[n-1] ^= 1
 	}
 	return n, err
