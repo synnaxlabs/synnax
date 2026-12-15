@@ -259,6 +259,125 @@ log-file-max-size: 50
 				}
 			})
 
+			// home returns a directory that only root can change, and in it a directory
+			// of nobody, as /var/lib holds /var/lib/synnax.
+			serviceHome := func() (base, home string) {
+				GinkgoHelper()
+				base = GinkgoT().TempDir()
+				Expect(os.Chmod(base, 0o755)).To(Succeed())
+				home = filepath.Join(base, "home")
+				Expect(os.Mkdir(home, 0o700)).To(Succeed())
+				Expect(os.Chown(home, nobody, nobody)).To(Succeed())
+				return base, home
+			}
+			// mkdirMode makes the directory path of the user uid, with the mode mode.
+			mkdirMode := func(path string, uid int, mode os.FileMode) {
+				GinkgoHelper()
+				Expect(os.Mkdir(path, 0o700)).To(Succeed())
+				Expect(os.Chown(path, uid, uid)).To(Succeed())
+				Expect(os.Chmod(path, mode)).To(Succeed())
+			}
+			mkdirOf := func(path string, uid int) { mkdirMode(path, uid, 0o700) }
+
+			DescribeTable(
+				"Should run the function as the first user other than root on the way "+
+					"to the data directory",
+				func(place func(base, data string)) {
+					base, home := serviceHome()
+					data := filepath.Join(home, "data")
+					place(base, data)
+					var euid int
+					Expect(service.AsOwner(data, func() error {
+						euid = os.Geteuid()
+						return nil
+					})).To(Succeed())
+					Expect(euid).To(Equal(nobody))
+				},
+				Entry("for a data directory of root", func(_, data string) {
+					mkdirOf(data, 0)
+				}),
+				Entry("for a link to a directory of root", func(base, data string) {
+					disk := filepath.Join(base, "disk")
+					mkdirOf(disk, 0)
+					Expect(os.Symlink(disk, data)).To(Succeed())
+				}),
+				Entry(
+					"for a link to a directory of another user",
+					func(base, data string) {
+						disk := filepath.Join(base, "disk")
+						mkdirOf(disk, 4242)
+						Expect(os.Symlink("../disk", data)).To(Succeed())
+					},
+				),
+			)
+
+			DescribeTable(
+				"Should run no function on a data directory that other users can change",
+				func(place func(base string) string, message string) {
+					base := GinkgoT().TempDir()
+					Expect(os.Chmod(base, 0o755)).To(Succeed())
+					data := place(base)
+					Expect(service.AsOwner(data, func() error {
+						Fail("the function ran")
+						return nil
+					})).To(MatchError(ContainSubstring(message)))
+				},
+				Entry(
+					"in a directory that any user can change",
+					func(base string) string {
+						open := filepath.Join(base, "open")
+						mkdirMode(open, 0, 0o777)
+						data := filepath.Join(open, "data")
+						mkdirOf(data, 0)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry("of root that any user can change", func(base string) string {
+					data := filepath.Join(base, "data")
+					mkdirMode(data, 0, 0o777|os.ModeSticky)
+					return data
+				}, "users other than its owner can change "),
+				Entry("of root that holds a directory of another user",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						mkdirOf(filepath.Join(data, "kv"), nobody)
+						return data
+					},
+					"nobody can change ",
+				),
+				Entry("of root with a link to a directory of another user",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						disk := filepath.Join(base, "disk")
+						mkdirOf(disk, nobody)
+						Expect(
+							os.Symlink(disk, filepath.Join(data, "kv")),
+						).To(Succeed())
+						return data
+					},
+					"nobody can change ",
+				),
+			)
+
+			It("Should name the command for a data directory below two directories "+
+				"of the owner", func() {
+				_, home := serviceHome()
+				data := filepath.Join(home, "synnax", "data")
+				mkdirOf(filepath.Dir(data), nobody)
+				mkdirOf(data, nobody)
+				lock := filepath.Join(data, "LOCK")
+				Expect(os.WriteFile(lock, nil, 0o600)).To(Succeed())
+				Expect(service.AsOwner(data, func() error {
+					_, err := os.ReadFile(filepath.Clean(lock))
+					return err
+				})).To(MatchError(ContainSubstring(
+					"Run `chown -R nobody " + data + "` as root, then",
+				)))
+			})
+
 			DescribeTable(
 				"Should name the command that gives the owner what root owns",
 				func(find func(dir, disk string) (string, string)) {
