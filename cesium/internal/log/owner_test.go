@@ -49,6 +49,7 @@ type durables struct {
 	seqs    []uint64
 	records [][]log.Record
 	refused []error
+	failed  []error
 	covered []uint64
 }
 
@@ -74,6 +75,18 @@ func (d *durables) refusals() []error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]error(nil), d.refused...)
+}
+
+func (d *durables) onFailed(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failed = append(d.failed, err)
+}
+
+func (d *durables) failures() []error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]error(nil), d.failed...)
 }
 
 func (d *durables) on(seq uint64, records []log.Record) {
@@ -315,6 +328,7 @@ var _ = Describe("Log", func() {
 					OnDurable:     hook.on,
 					OnRefused:     hook.onRefused,
 					OnCovered:     hook.onCovered,
+					OnFailed:      hook.onFailed,
 					Prepare:       func(next uint64) { prepare(next) },
 					OnSwitched:    func(uint64) {},
 					DB:            db,
@@ -520,6 +534,32 @@ var _ = Describe("Log", func() {
 					Eventually(ran).Should(Receive(BeNil()))
 				},
 			)
+
+			It("Should hand a failed sync of an idle mark to OnFailed once, with no "+
+				"entry to refuse", func() {
+				start(logSize, 5)
+				ctx, cancel := context.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				ran = make(chan error, 1)
+				go func() { ran <- l.Run(ctx) }()
+				fault := errors.New("disk fault")
+				release := fs.Hold()
+				acked := l.Append(of(&log.Drop{Key: 1}))
+				Eventually(fs.Held()).Should(Receive())
+				// The held sync of the frame already passed its fault check, so only
+				// the mark after it fails.
+				fs.FailSync(logName, fault)
+				fs.Unhold()
+				release <- struct{}{}
+				Expect(acked.Wait()).To(Equal(uint64(5)))
+				failed := SatisfyAll(MatchError(fault), MatchError(log.ErrSyncFailed))
+				Eventually(hook.failures).Should(ConsistOf(failed))
+				Expect(hook.refusals()).To(BeEmpty())
+				cancel()
+				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+				Expect(hook.failures()).To(ConsistOf(failed))
+				Expect(l.Close()).To(MatchError(fault))
+			})
 
 			It("Should run each step of the owner on its executor", func() {
 				open(logSize)
@@ -922,6 +962,7 @@ var _ = Describe("Log", func() {
 				go func() { ran <- l.Run(ctx) }()
 				cancel()
 				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+				Expect(hook.failures()).To(ConsistOf(MatchError(context.Canceled)))
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
 					To(MatchError(context.Canceled))
 				Expect(l.Close()).To(MatchError(context.Canceled))

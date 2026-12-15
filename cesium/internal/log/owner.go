@@ -109,6 +109,11 @@ type Config struct {
 	// sequence after each sync, on the step of the owner, and must not block on the
 	// log. A nil OnCovered gets nothing.
 	OnCovered func(sequence uint64)
+	// OnFailed gets the error that fails the log, once, when the log fails: a failed
+	// sync, or the end of the context of Run. It also gets a failure that no entry
+	// waits for. It runs on the step of the owner or on Run, and must return at once. A
+	// nil OnFailed gets nothing.
+	OnFailed func(err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
 	//
@@ -659,10 +664,12 @@ func (l *Log) failure() error {
 	return l.mu.err
 }
 
-// fail fails the log with err and every queued entry.
+// fail fails the log with err and every queued entry. Only the first failure reaches
+// OnFailed.
 func (l *Log) fail(err error) {
 	l.mu.Lock()
-	if l.mu.err == nil {
+	first := l.mu.err == nil
+	if first {
 		l.mu.err = errors.Wrapf(
 			err,
 			"log %d failed, and no entry is durable until a restart",
@@ -672,6 +679,9 @@ func (l *Log) fail(err error) {
 	failed, queue := l.mu.err, l.mu.queue
 	l.mu.queue = nil
 	l.mu.Unlock()
+	if first && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(failed)
+	}
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}

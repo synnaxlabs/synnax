@@ -383,17 +383,19 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("that the disk lost", true, []int64{10, 11, 12}),
 	)
 
+	// failedSyncs counts the errors of the error handler that report a failed log sync.
+	failedSyncs := func() int {
+		return logs.Filter(func(e observer.LoggedEntry) bool {
+			return strings.Contains(
+				fmt.Sprint(e.ContextMap()["error"]),
+				"the log failed a sync",
+			)
+		}).Len()
+	}
+
 	It("Should log a failed log sync once, and a full log disk not at all", func(
 		ctx SpecContext,
 	) {
-		failedSyncs := func() int {
-			return logs.Filter(func(e observer.LoggedEntry) bool {
-				return strings.Contains(
-					fmt.Sprint(e.ContextMap()["error"]),
-					"the log failed a sync",
-				)
-			}).Len()
-		}
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		faults.logFull.Store(true)
 		Expect(write(ctx, 20, 21)).To(MatchError(syscall.ENOSPC))
@@ -407,6 +409,27 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
 	})
+
+	It("Should log a failed sync of an idle log mark once, before the next write",
+		func(ctx SpecContext) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			faults.markSyncs.Store(true)
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries([]telem.TimeStamp{10 * telem.SecondTS}),
+				telem.NewSeries([]int64{10}),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Eventually(failedSyncs).Should(Equal(1))
+			Expect(w.Close()).To(MatchError(errSyncFault))
+			faults.markSyncs.Store(false)
+			Expect(failedSyncs()).To(Equal(1))
+			Expect(shut()).To(MatchError(errSyncFault))
+			open(ctx)
+		})
 
 	DescribeTable("Should fail only the write that a full disk refuses, and write "+
 		"again with no restart once space frees", func(
@@ -580,10 +603,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // file, before its fault, while it holds an armed syncHold. logHold does the same for
 // the first log file.
 type syncFaults struct {
-	dirs, logSyncs, segmentSyncs, headSyncs, lose     atomic.Bool
-	segmentsFull, logFull, segmentRemoves, logRemoves atomic.Bool
-	synced                                            atomic.Int64
-	segmentHold, logHold                              atomic.Pointer[syncHold]
+	dirs, logSyncs, markSyncs, segmentSyncs, headSyncs, lose atomic.Bool
+	segmentsFull, logFull, segmentRemoves, logRemoves        atomic.Bool
+	synced                                                   atomic.Int64
+	segmentHold, logHold                                     atomic.Pointer[syncHold]
 }
 
 type syncFaultFS struct {
@@ -620,11 +643,12 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 	switch {
 	case strings.HasSuffix(name, ".log"):
 		sf := &syncFaultFile{
-			File:  file,
-			sync:  &f.faults.logSyncs,
-			lose:  &f.faults.lose,
-			full:  &f.faults.logFull,
-			marks: true,
+			File:     file,
+			sync:     &f.faults.logSyncs,
+			markSync: &f.faults.markSyncs,
+			lose:     &f.faults.lose,
+			full:     &f.faults.logFull,
+			marks:    true,
 		}
 		// The checkpointer fills the next log file from Run's start, so only log 1
 		// takes the hold.
@@ -657,15 +681,15 @@ func (f syncFaultFS) Remove(name string) error {
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
-// Sync first waits for the syncHold of hold. lose, full, and hold may be nil. With
-// marks set, a Sync of marks alone succeeds: the log writes a mark after it acks a
-// frame, so a spec that sets sync after a write would otherwise fail the mark of that
-// write, not the frame of the next one.
+// Sync first waits for the syncHold of hold. lose, full, markSync, and hold may be nil.
+// With marks set, a Sync of marks alone fails only while markSync is set: the log
+// writes a mark after it acks a frame, so a spec that sets sync after a write would
+// otherwise fail the mark of that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
-	sync, lose, full *atomic.Bool
-	hold             *atomic.Pointer[syncHold]
-	marks            bool
+	sync, markSync, lose, full *atomic.Bool
+	hold                       *atomic.Pointer[syncHold]
+	marks                      bool
 	// unsynced holds the offsets and lengths of the writes since the last Sync.
 	unsynced [][2]int64
 }
@@ -685,7 +709,11 @@ func (f *syncFaultFile) Sync() error {
 			h.wait()
 		}
 	}
-	if f.sync == nil || !f.sync.Load() || f.onlyMarks() {
+	fault := f.sync
+	if f.onlyMarks() {
+		fault = f.markSync
+	}
+	if fault == nil || !fault.Load() {
 		f.unsynced = f.unsynced[:0]
 		return f.File.Sync()
 	}
