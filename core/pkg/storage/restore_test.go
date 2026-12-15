@@ -46,8 +46,8 @@ var (
 	errUnlock = errors.New("unlock failed")
 )
 
-// removeFailFS fails each Remove of name after the first. A restore removes the folder
-// that it unpacks a backup into before it unpacks the backup, and again after.
+// removeFailFS fails each Remove of name after the first. A restore removes the
+// directory that it unpacks a backup into before and after it unpacks the backup.
 type removeFailFS struct {
 	xfs.FS
 	name    string
