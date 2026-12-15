@@ -33,4 +33,5 @@ export const spec: Spec<"tank", schematic.TankNodeConfig> = {
   zIndex: 2,
   needsPosition: true,
   colorFallbacks: Scale.colorFallbacks,
+  labelInside: true,
 };

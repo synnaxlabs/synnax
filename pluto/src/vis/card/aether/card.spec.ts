@@ -11,7 +11,7 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, location, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { card } from "@/lineplot/card/aether";
+import { card } from "@/vis/card/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
 const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);

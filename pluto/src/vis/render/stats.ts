@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { GLBufferController } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import type { BufferGL } from "@/vis/render/buffers";
 import { type RenderReason, renderReasonZ } from "@/vis/render/controller";
 import type { GPUTimer } from "@/vis/render/gpu";
 
@@ -315,48 +315,41 @@ export class Stats {
   }
 }
 
-/**
- * Wraps gl in a buffer controller that counts each buffer it creates, uploads to, and
- * deletes in stats.
- * @param generation - Returns the generation of the context that owns gl.
- */
-export const createBufferController = (
+/** @returns the buffer calls of gl, each counted in stats. */
+export const createCountedGL = (
   stats: Stats,
   gl: WebGL2RenderingContext,
-  generation: () => number,
-): GLBufferController => ({
-  gl: {
-    createBuffer: () => {
-      stats.addCreate();
-      return gl.createBuffer();
-    },
-    bufferData: (
-      target: number,
-      data: AllowSharedBufferSource | number,
-      usage: number,
-    ): void => {
-      if (typeof data === "number") {
-        stats.addUpload(data);
-        gl.bufferData(target, data, usage);
-        return;
-      }
-      stats.addUpload(data.byteLength);
-      gl.bufferData(target, data, usage);
-    },
-    bufferSubData: (target, offset, data) => {
-      stats.addUpload(data.byteLength);
-      gl.bufferSubData(target, offset, data);
-    },
-    bindBuffer: (target, buffer) => gl.bindBuffer(target, buffer),
-    deleteBuffer: (buffer) => {
-      stats.addDelete();
-      gl.deleteBuffer(buffer);
-    },
-    ARRAY_BUFFER: gl.ARRAY_BUFFER,
-    STATIC_DRAW: gl.STATIC_DRAW,
-    DYNAMIC_DRAW: gl.DYNAMIC_DRAW,
+): BufferGL => ({
+  createBuffer: () => {
+    stats.addCreate();
+    return gl.createBuffer();
   },
-  get generation() {
-    return generation();
+  bufferData: (
+    target: number,
+    data: AllowSharedBufferSource | number,
+    usage: number,
+  ): void => {
+    if (typeof data === "number") {
+      stats.addUpload(data);
+      gl.bufferData(target, data, usage);
+      return;
+    }
+    stats.addUpload(data.byteLength);
+    gl.bufferData(target, data, usage);
+  },
+  bufferSubData: (target: number, offset: number, data: AllowSharedBufferSource) => {
+    stats.addUpload(data.byteLength);
+    gl.bufferSubData(target, offset, data);
+  },
+  bindBuffer: (target, buffer) => gl.bindBuffer(target, buffer),
+  deleteBuffer: (buffer) => {
+    stats.addDelete();
+    gl.deleteBuffer(buffer);
+  },
+  get ARRAY_BUFFER() {
+    return gl.ARRAY_BUFFER;
+  },
+  get STATIC_DRAW() {
+    return gl.STATIC_DRAW;
   },
 });
