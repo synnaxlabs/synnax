@@ -240,13 +240,15 @@ std::vector<std::string> check_integrations(
     const auto built = built_integrations();
     const auto join = [](const auto &list) {
         std::string joined;
-        for (const auto &i: list)
-            joined += (joined.empty() ? "" : ", ") + i;
+        for (const auto &i: list) {
+            if (!joined.empty()) joined += ", ";
+            joined += i;
+        }
         return joined;
     };
     std::vector<std::string> runs;
     for (const auto &v: values)
-        if (!::synnax::rack::INTEGRATION_VALUES.contains(v))
+        if (!::synnax::rack::is_integration(v))
             parser.field_err(
                 field,
                 "\"" + v + "\" is not an integration. Valid: " +
