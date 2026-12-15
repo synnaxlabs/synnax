@@ -497,14 +497,14 @@ jobs:
           PACKAGE: ${{ inputs.package }}
           SHARD: ${{ matrix.shard }}
         # Each shard runs other spec files, so it keeps its own shaders. Mesa keys each
-        # shader by its source, so a shard with no cache yet takes that of another shard.
+        # shader by its source, so a shard with no cache can use the cache of another.
         run: |
-          package=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
-          prefix=$package$SHARD-
+          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
+          shard_prefix=$package_prefix$SHARD-
           {
-            echo "package=$package"
-            echo "prefix=$prefix"
-            echo "key=$prefix$(date -u +%F)"
+            echo "package_prefix=$package_prefix"
+            echo "shard_prefix=$shard_prefix"
+            echo "key=$shard_prefix$(date -u +%F)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore the shader cache
@@ -517,8 +517,8 @@ jobs:
             ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
           restore-keys: |
-            ${{ steps.shaders.outputs.prefix }}
-            ${{ steps.shaders.outputs.package }}
+            ${{ steps.shaders.outputs.shard_prefix }}
+            ${{ steps.shaders.outputs.package_prefix }}
 
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
