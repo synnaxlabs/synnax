@@ -120,6 +120,15 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
             role=role.key,
         )
     )
+    # A streamer drops each status that its subject cannot retrieve.
+    client.access.policies.create(
+        sy.Policy(
+            name="statuses",
+            objects=[sy.status.TYPE_RESOURCE_ID],
+            actions=["retrieve"],
+            role=role.key,
+        )
+    )
     username = str(uuid4())
     create_user(client, username, "command", role.key)
     return sy.Synnax(
