@@ -73,7 +73,7 @@ sequence main() {
            check +
            R"(
     }
-    stage shutdown() {
+    stage shutdown {
         900 -> %step%
     }
 }
@@ -196,11 +196,11 @@ public:
     }
 };
 
-const std::string COUNTER_CHECK = "%sensor% -> low_for_50() => shutdown()";
+const std::string COUNTER_CHECK = "%sensor% -> low_for_50() => shutdown";
 const std::string STABLE_PER_SAMPLE_CHECK =
-    "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown()";
+    "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown";
 const std::string
-    STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown()";
+    STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown";
 
 /// @brief expects the sequence of check to drop a batch stamped before the stage
 /// entry, and to abort on a low batch stamped inside the stage.

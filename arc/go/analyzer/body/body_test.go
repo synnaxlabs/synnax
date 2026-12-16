@@ -115,6 +115,16 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			}
 		`),
+		Entry("a variable that declares its sequence", `
+			main := sequence {
+				stage start {
+				}
+			}
+		`),
+		Entry("a variable that declares its stage", `
+			hold := stage {
+			}
+		`),
 	)
 
 	Describe("Transitions", func() {
@@ -929,6 +939,10 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, `a stage or sequence cannot have a name here`),
+			Entry("named stage that a variable declares", `
+				hold := stage my_stage {
+				}
+			`, `a stage or sequence cannot have a name here`),
 		)
 
 		DescribeTable("Should report an item that needs inline",
@@ -1594,6 +1608,15 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: cannot reassign parameter 'limit'"),
+		Entry("an assignment to a variable that declares its stage", `
+			sequence main() {
+				hold := stage {
+				}
+				stage press {
+					hold = 1.0
+				}
+			}
+		`, "invalid assignment: cannot assign to 'hold', a variable of a stage"),
 		Entry("a flow into a value parameter", `
 			sequence main(limit f64) {
 				stage press {

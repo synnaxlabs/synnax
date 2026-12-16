@@ -125,7 +125,7 @@ std::string counter_chain_src(const int n) {
                 (i == 0 ? std::string("1") : "a" + std::to_string(i - 1)) + " -> " + v +
                 "\n";
     }
-    return "\n    sequence main {\n" + decls + "        stage s {\n" + body +
+    return "\n    sequence main() {\n" + decls + "        stage s {\n" + body +
            "            a" + std::to_string(n - 1) + " -> %out%\n" +
            "        }\n    }\n    %start_cmd% => main()";
 }

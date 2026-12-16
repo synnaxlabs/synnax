@@ -1719,12 +1719,12 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
         client,
         "sequence main() {\n    p := " + c.declared +
             R"(
-    stage run() {
+    stage run {
         time.interval(period=p) -> %a%
         time.wait(duration=p) -> %b%
-        1 => faster()
+        1 => faster
     }
-    stage faster() {
+    stage faster {
         p = )" +
             c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
@@ -1852,11 +1852,11 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
         client,
         "sequence main() {\n    p := " + c.declared +
             R"(
-    stage run() {
+    stage run {
         time.interval(period=p) -> %a%
-        1 => faster()
+        1 => faster
     }
-    stage faster() {
+    stage faster {
         p = )" +
             c.reassigned + "\n    }\n}\ntrue => main()\n"
     );

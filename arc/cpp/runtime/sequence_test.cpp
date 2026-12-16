@@ -4676,7 +4676,7 @@ void stops(const Form &form, const std::string &line) {
         line + R"(
             %start_b% == 1 => next
         }
-        stage after() {
+        stage after {
             1 -> %valve_b%
         }
     }
@@ -5402,17 +5402,17 @@ TEST(ParametersTest, RunsABodyInsideTheStageThatHoldsIt) {
     forms.push_back({
         "a stage declared in the stage",
         "",
-        "stage watch() {\n%tank% + 10 -> %out_a%\n}",
+        "stage watch {\n%tank% + 10 -> %out_a%\n}",
     });
     forms.push_back({
         "a sequence declared in the stage",
         "",
-        "sequence watch() {\nstage run {\n%tank% + 10 -> %out_a%\n}\n}",
+        "sequence watch {\nstage run {\n%tank% + 10 -> %out_a%\n}\n}",
     });
     for (const auto &form: forms) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
-            form.declaration + "\nstage main {\n" + form.use +
+            form.declaration + "\nstage main() {\n" + form.use +
             "\n%tank% -> %out_b%\n}\n%start_a% == 1 => main()"
         );
         h.trigger("start_a");
@@ -5430,7 +5430,7 @@ TEST(ParametersTest, RunsABodyAsAStepOfTheSequenceThatHoldsIt) {
     for (const auto &form: starts(both(WATCH))) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
-            form.declaration + "\nsequence main {\n" + form.use +
+            form.declaration + "\nsequence main() {\n" + form.use +
             "\n1 -> %valve_b%\n}\n%start_a% == 1 => main()"
         );
         h.trigger("start_a");
@@ -5541,12 +5541,12 @@ TEST(ParametersTest, MovesASequenceToItsNextStepWhenABodyCompletes) {
     using namespace parameters;
     const auto waits = forms(
         "sequence",
-        "stage hold() {\n%tank% > limit => next\n}\n1 -> %valve_a%"
+        "stage hold {\n%tank% > limit => next\n}\n1 -> %valve_a%"
     );
     for (const auto &form: starts(waits)) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
-            form.declaration + "\nsequence main {\n" + form.use +
+            form.declaration + "\nsequence main() {\n" + form.use +
             "\n1 -> %valve_b%\n}\n%start_a% == 1 => main()"
         );
         h.trigger("start_a");
@@ -5568,7 +5568,7 @@ TEST(ParametersTest, MovesASequenceToItsNextStepOnNextInAStage) {
     for (const auto &form: starts(forms("stage", "%tank% > limit => next"))) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
-            form.declaration + "\nsequence main {\n" + form.use +
+            form.declaration + "\nsequence main() {\n" + form.use +
             "\n1 -> %valve_b%\n}\n%start_a% == 1 => main()"
         );
         h.trigger("start_a");
@@ -5587,7 +5587,7 @@ TEST(ParametersTest, EndsABodyOnNextAndKeepsItsStageActive) {
     for (const auto &form: starts(both(WATCH + "\n%tank% > limit * 2 => next"))) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
-            form.declaration + "\nstage main {\n" + form.use +
+            form.declaration + "\nstage main() {\n" + form.use +
             "\n%tank% -> %out_b%\n}\n%start_a% == 1 => main()"
         );
         h.trigger("start_a");

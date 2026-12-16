@@ -3663,3 +3663,67 @@ var _ = Describe("Unit checks", func() {
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
 	)
 })
+
+var _ = Describe("A variable that declares its stage or sequence", func() {
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, symbol.Symbol{
+			Name: "start",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   1,
+		}))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Should declare a top-level variable for the one copy",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			a := MustSucceed(ctx.Scope.Resolve(bCtx, "a"))
+			Expect(a.NamesBodyCopy()).To(BeTrue())
+			Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+		},
+		Entry("a stage", "a := stage {\n}\nstart => a"),
+		Entry("a sequence", "a := sequence {\n stage open {\n }\n}\nstart => a"),
+	)
+
+	DescribeTable("Should declare a variable in a stage or sequence",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		},
+		Entry("a stage in a stage",
+			"stage holder() {\n w := stage {\n }\n start => w\n}"),
+		Entry("a sequence in a sequence",
+			"sequence holder() {\n w := sequence {\n stage open {\n }\n }\n"+
+				" stage run {\n start => w\n }\n}"),
+	)
+
+	DescribeTable("Should report one error for a wrong declaration",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(ContainSubstring(message))
+		},
+		Entry("a call of the variable",
+			"a := stage {\n}\nb := a()",
+			codes.NotCallable.Code,
+			"'a' names a variable of a stage and takes no arguments"),
+		Entry("a stage with a name",
+			"a := stage named {\n}",
+			codes.NamedFlowBody.Code,
+			"a stage or sequence cannot have a name here"),
+		Entry("a stage in a function",
+			"func f() f64 {\n a := stage {\n }\n return 1.0\n}",
+			codes.BodyDeclaration.Code,
+			"a function cannot declare a stage or sequence"),
+	)
+})
