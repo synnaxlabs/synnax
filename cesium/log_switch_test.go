@@ -54,7 +54,7 @@ var _ = Describe("Timed switch of the pointer log", func() {
 				telem.NewSeriesV[int64](1),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		count := func(dir, suffix string) int {
 			GinkgoHelper()

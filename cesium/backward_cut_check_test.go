@@ -36,9 +36,9 @@ var _ = Describe(
 					}, opts...)...,
 				))
 				stop := StartRun(db.Run)
-				DeferCleanup(func() {
+				DeferCleanup(func(ctx SpecContext) {
 					stop()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
@@ -63,7 +63,7 @@ var _ = Describe(
 						telem.NewSeries(values),
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)

@@ -70,7 +70,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(1, 5)
 					write(10, 19)

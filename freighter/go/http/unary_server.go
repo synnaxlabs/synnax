@@ -143,24 +143,29 @@ func (s *unaryServer[RQ, RS]) resolveRequestDecoder(
 	return nil, false
 }
 
-// ServeHTTP implements http.Handler. It reads the request body only after every
-// middleware passes.
+// ServeHTTP implements http.Handler. It decodes the request body only after every
+// middleware passes, and discards the body of a request that it refuses.
 func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	decoder, ok := s.resolveRequestDecoder(r.Header.Get(headerContentType))
 	if !ok {
+		s.discardBody(r, false)
 		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
 		return
 	}
 	i, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
 	if !ok {
+		s.discardBody(r, false)
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
 	}
 	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
 	oCtx, err := s.Exec(parseRequest(r, address.Address(r.URL.Path), false), call)
 	res := call.res
-	if err != nil && s.writeCallError(w, r, err, res, call.handled) {
-		return
+	if err != nil {
+		s.discardBody(r, call.reading)
+		if s.writeCallError(w, r, err, res, call.handled) {
+			return
+		}
 	}
 	h := w.Header()
 	setResponseHeaders(h, oCtx)
@@ -181,12 +186,18 @@ type unaryCall[RQ, RS freighter.Payload] struct {
 	r       *nethttp.Request
 	decoder http.Decoder
 	res     RS
+	// reading is true once the server starts to read the body.
+	reading bool
 	handled bool
 }
 
 // Finalize implements middleware.Finalizer.
 func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, error) {
 	oCtx := freighter.Context{Protocol: ctx.Protocol, Params: make(freighter.Params)}
+	if limit := c.server.bodyLimit; c.r.ContentLength > limit {
+		return oCtx, &nethttp.MaxBytesError{Limit: limit}
+	}
+	c.reading = true
 	body, err := readBody(c.w, c.r, c.server.bodyLimit)
 	if err != nil {
 		return oCtx, err
@@ -208,9 +219,9 @@ const minDeclaredContentLength = 2048
 // client cannot make the Core hold a large buffer with only a Content-Length header.
 const initialBodyBuffer = 64 * 1024
 
-// readBody reads the body of r up to limit bytes. A small body of known length is read
-// into one buffer of that size. Reading goes on to the end of the body, so the body
-// sees io.EOF.
+// readBody reads the body of r up to limit bytes. The caller refuses a declared length
+// past limit. A small body of known length is read into one buffer of that size.
+// Reading goes on to the end of the body, so the body sees io.EOF.
 func readBody(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
@@ -218,9 +229,6 @@ func readBody(
 ) ([]byte, error) {
 	if r.ContentLength < 0 {
 		return io.ReadAll(nethttp.MaxBytesReader(w, r.Body, limit))
-	}
-	if r.ContentLength > limit {
-		return nil, &nethttp.MaxBytesError{Limit: limit}
 	}
 	size := int(r.ContentLength) + 1
 	buf := make([]byte, min(size, initialBodyBuffer))
@@ -243,6 +251,28 @@ func readBody(
 		grown := make([]byte, len(buf)+min(len(buf), size-len(buf)))
 		copy(grown, buf)
 		buf = grown
+	}
+}
+
+// maxDiscardedBody is the most bytes of a refused body that discardBody reads.
+const maxDiscardedBody = 64 << 20
+
+// discardBody reads what is left of the body of a request that the server refuses.
+// net/http closes an HTTP/1 connection that has much of its body unread, which resets
+// it while the client still sends. Windows then drops the response before the client
+// reads it. The read deadline of the net/http server bounds the time this takes.
+// reading reports whether the server already read from the body.
+func (s *unaryServer[RQ, RS]) discardBody(r *nethttp.Request, reading bool) {
+	// HTTP/2 ends only the stream. A client that expects a 100 Continue holds its body
+	// back until the first read, which sends the 100 Continue.
+	if r.ProtoMajor != 1 ||
+		r.ContentLength > maxDiscardedBody ||
+		(!reading && r.Header.Get("Expect") != "") {
+		return
+	}
+	_, err := io.CopyN(io.Discard, r.Body, maxDiscardedBody)
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.L.Debug("failed to discard request body", zap.Error(err))
 	}
 }
 

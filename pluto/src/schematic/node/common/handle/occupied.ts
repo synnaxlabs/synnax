@@ -41,6 +41,17 @@ const [Context, useContext] = context.create<Occupied>({
 /** OccupiedProvider tells each handle which line holds it. */
 export const OccupiedProvider = Context;
 
+export const useTubes = (): ((node: string) => ReadonlyMap<string, number>) => {
+  const occupied = useContext();
+  return (node: string): ReadonlyMap<string, number> => {
+    const tubes = new Map<string, number>();
+    occupied.get(node)?.forEach(({ tube }, key) => {
+      if (tube != null) tubes.set(key, tube.width);
+    });
+    return tubes;
+  };
+};
+
 const widthOf = (held: Held | undefined): number => held?.tube?.width ?? 0;
 
 /**

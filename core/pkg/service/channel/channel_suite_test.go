@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -121,7 +122,11 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: versions.NewMigrations(1, parser.Config{}),
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
+	Expect(
+		gorp.WrapWriter[channel.Key, *channel.Channel](
+			db,
+		).Set(ctx, lo.ToSlicePtr(channels)...),
+	).
 		To(Succeed())
 }
 
@@ -139,7 +144,9 @@ func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: chain[:upgrade],
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+	Expect(
+		gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, lo.ToSlicePtr(channels)...),
+	).
 		To(Succeed())
 }
 

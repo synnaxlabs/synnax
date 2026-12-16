@@ -100,7 +100,7 @@ func (g Groups[K, A]) createGroup(
 		Parent: parent,
 		Scope:  resource.TypeDevice,
 	}
-	gomega.Expect(gorp.NewCreate[group.Key, group.Group]().
+	gomega.Expect(gorp.NewCreate[group.Key, *group.Group]().
 		Entry(&gr).
 		Exec(ctx, g.Tx)).To(gomega.Succeed())
 	return gr.Key

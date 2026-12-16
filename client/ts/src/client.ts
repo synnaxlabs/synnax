@@ -583,7 +583,7 @@ export default class Synnax extends framer.Client {
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,
-      address: `${host}:${Number(port)}`,
+      address: url.formatAddress(host, Number(port)),
       name: parsedParams.name,
       clockSkewThreshold: new TimeSpan(clockSkewThreshold).abs(),
       requiresStream: parsedParams.cache,
@@ -716,6 +716,7 @@ export default class Synnax extends framer.Client {
     this.impact = new impact.Client({
       unary,
       unaryNoRetry: this.transport.unaryNoRetry,
+      file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
     this.racks = new rack.Client({

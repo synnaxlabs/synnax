@@ -118,7 +118,7 @@ func (c *scanCase) session(ctx context.Context, from, to int) {
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // pointReads reads sample i and returns the reads of the data segments that it made.

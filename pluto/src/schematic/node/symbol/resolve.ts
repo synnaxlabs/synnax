@@ -12,6 +12,8 @@ import type { schematic } from "@synnaxlabs/client";
 import { BUILTINS, FRAMED, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
+import { Exchangers } from "@/schematic/node/exchangers";
+import { Sensors } from "@/schematic/node/sensors";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
@@ -31,17 +33,23 @@ export const resolveBuiltin = (
   name: string,
   tubes?: Custom.Tubes,
   scale?: number,
+  config?: schematic.SymbolNodeConfig,
 ): Resolved => {
   const framed = FRAMED.get(name);
   const base = BUILTINS.get(name);
   const tube = Custom.widest(tubes);
-  const sized = tube == null ? undefined : PARTS.get(name);
-  let spec = sized == null || tube == null ? base : sized(tube, scale);
+  const sized = PARTS.get(name);
+  let spec = base;
   let frame: Custom.Frame | undefined;
   if (framed != null) {
-    spec = framed.draw(tubes, scale);
+    spec = framed.draw(tubes, scale, config);
     frame = framed.frame;
-  } else if (spec !== base && base != null) {
+  } else if (config != null && name === "immersion_coil")
+    spec = Exchangers.coil(config, tubes, scale);
+  else if (config?.probeDepth != null && Sensors.isProbe(name))
+    spec = Sensors.drawProbe(name, config, tube, scale);
+  else if (sized != null && tube != null) spec = sized(tube, scale);
+  if (frame == null && spec !== base && base != null) {
     const dimensions = Region.measure(base.drawing.markup);
     if (dimensions != null) frame = { dimensions };
   }
@@ -64,11 +72,12 @@ export const useResolved = (
   ref: schematic.symbol.Ref,
   tubes?: Custom.Tubes,
   scale?: number,
+  config?: schematic.SymbolNodeConfig,
 ): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin":
-      return resolveBuiltin(ref.name, tubes, scale);
+      return resolveBuiltin(ref.name, tubes, scale, config);
     case "custom": {
       const spec = custom.symbol?.data;
       // The check parses the markup, so it runs here, where it is cached on the spec.

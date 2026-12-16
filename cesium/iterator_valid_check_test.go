@@ -71,7 +71,7 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 							), nil))
 							MustSucceed2(w.Commit(ctx, nil))
 						}
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					config := cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,

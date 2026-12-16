@@ -45,8 +45,8 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 				{Type: channelv1.OperationTypeMax, ResetChannel: unissued},
 			},
 		}
-		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-			Set(ctx, windowed)).To(Succeed())
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, &windowed)).To(Succeed())
 
 		l := MustOpenContext(layer.Open(ctx, n))
 
@@ -78,8 +78,8 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 				Expression:  "return 3",
 				Operations:  []channelv1.Operation{{Duration: telem.Second}},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, untyped)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &untyped)).To(Succeed())
 
 			l := MustOpenContext(layer.Open(ctx, n))
 

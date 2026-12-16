@@ -185,6 +185,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
+	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[

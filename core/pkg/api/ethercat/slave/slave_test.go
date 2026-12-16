@@ -130,12 +130,12 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := newSlave(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[slave.Key, slave.Slave]().
-					Where(gorp.MatchKeys[slave.Key, slave.Slave](s.Key)).
+				return gorp.NewDelete[slave.Key, *slave.Slave]().
+					Where(gorp.MatchKeys[slave.Key, *slave.Slave](s.Key)).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		})

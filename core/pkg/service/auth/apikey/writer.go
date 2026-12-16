@@ -134,6 +134,6 @@ func (w Writer) dropPrevious(ctx context.Context, token string) error {
 // create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[Key, APIKey](keys...)).
+		Where(gorp.MatchKeys[Key, *APIKey](keys...)).
 		Exec(ctx, w.tx)
 }

@@ -97,7 +97,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		if len(stopped) > 0 {
 			closed = SatisfyAll(stopped...)
 		}
-		DeferCleanup(func() { Expect(d.Close()).To(closed) })
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(closed) })
 		db, stop = d, StartRun(d.Run, stopped...)
 	}
 	create := func(ctx context.Context, dt telem.DataType) {
@@ -180,7 +180,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				Eventually(got).Should(SatisfyAll(taken(idx), taken(data)))
 				// A failed file is never synced again, and the close reports it.
 				failing.Store(false)
-				Expect(w.Close()).To(MatchError(errTakeBackSync))
+				Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 			},
 			Entry("when the sync of a segment fails", ".seg"),
 			Entry("when the sync of the log fails", ".log",
@@ -318,9 +318,9 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 			check(ctx, sealed)
 			failing.Store(false)
-			Expect(w.Close()).To(MatchError(errTakeBackSync))
+			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx, fs, capped)
 			check(ctx, sealed)
 		})

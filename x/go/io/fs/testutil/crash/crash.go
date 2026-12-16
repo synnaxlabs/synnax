@@ -52,7 +52,7 @@ type Engine interface {
 	// Recovered returns the commits that the engine holds, in commit order.
 	Recovered(ctx context.Context) ([]Record, error)
 	// Close stops the engine.
-	Close() error
+	Close(ctx context.Context) error
 }
 
 var errNoFault = errors.New("crash: no fault of the profile fired")
