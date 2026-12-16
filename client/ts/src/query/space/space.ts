@@ -784,6 +784,7 @@ export class Space<
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(
       (keys) => {
+        query.retries.reset();
         if (this.deletedWhileFetched(keys)) {
           this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
           throw new NotFoundError(`${this.config.name} was deleted`);
@@ -818,23 +819,18 @@ export class Space<
    */
   private fetchUncovered(query: Query<P, K, D, V>): void {
     if (query.state.variant === "loading") return;
-    this.fetch(query).then(
-      () => query.retries.reset(),
-      (exc: unknown) => {
-        const key = this.config.keyOf?.(query.params);
-        const deleted = key != null && this.config.table.status(key) === "tombstoned";
-        if (deleted && NotFoundError.matches(exc)) return;
-        const wait = NotFoundError.matches(exc)
-          ? undefined
-          : this.retryWait(query, exc);
-        if (wait == null) return this.report(exc);
-        query.retrying = true;
-        query.refetchTimer = setTimeout(() => {
-          query.refetchTimer = undefined;
-          this.fetchUncovered(query);
-        }, wait.milliseconds);
-      },
-    );
+    this.fetch(query).catch((exc: unknown) => {
+      const key = this.config.keyOf?.(query.params);
+      const deleted = key != null && this.config.table.status(key) === "tombstoned";
+      if (deleted && NotFoundError.matches(exc)) return;
+      const wait = NotFoundError.matches(exc) ? undefined : this.retryWait(query, exc);
+      if (wait == null) return this.report(exc);
+      query.retrying = true;
+      query.refetchTimer = setTimeout(() => {
+        query.refetchTimer = undefined;
+        this.fetchUncovered(query);
+      }, wait.milliseconds);
+    });
   }
 
   /**
@@ -892,7 +888,15 @@ export class Space<
         this.refetchDeferred(query);
         return;
       }
+      // An answer that a failed fetch left in error, such as an uncovered record,
+      // keeps its retries when a change refetches it during a retry wait.
+      const failed = query.state.variant === "error";
       query.state = { variant: "error", error };
+      if (failed) {
+        if (this.retryRefetch(query, reason)) return;
+        if (!this.closed && query.teardown != null && !isOffline(reason))
+          this.report(reason);
+      }
       this.refetchDeferred(query);
       return;
     }
