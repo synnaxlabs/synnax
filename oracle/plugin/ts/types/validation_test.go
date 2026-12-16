@@ -204,6 +204,30 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should type a fixed-size array default that holds struct literals as a prefault",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Panel struct<K = string> {
+				key  K
+				pair Tab[2] = [{ name = "a" }, { name = "b" }]
+			}
+
+			Tab struct {
+				name  string
+				size  int64 = 5
+				panel Panel?
+			}
+		`, "panel", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"get pair(): z.ZodPrefault<z.ZodTuple<[typeof tabZ, typeof tabZ]>> {",
+				`return z.tuple([tabZ, tabZ]).prefault([{ name: "a" }, { name: "b" }]);`,
+			)
+		},
+	)
+
+	It(
 		"Should write number literals for an int64 type with a ts type override",
 		func() {
 			resp := MustGenerate(`
