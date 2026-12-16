@@ -79,6 +79,10 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   environment per Python. In each, it imports every module, checks that `Synnax()` with
   no Core raises `Unreachable`, runs `sy --help`, and runs strict mypy on a script that
   uses the installed `synnax`. It runs on Linux, macOS, and Windows.
+- `check_frozen_py.sh <dir> <python>` — run after `check_wheels_py.sh` with the same
+  `<dir>`. It builds a PyInstaller app that uses the wheels, with no flags. The app
+  checks the client version, the keyring backends, and that `Synnax()` with no Core
+  raises `Unreachable`. It runs on Linux, macOS, and Windows.
 
 ## Copyright headers
 

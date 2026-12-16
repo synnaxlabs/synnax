@@ -9,7 +9,7 @@
 
 # Builds the Python packages that Release publishes, the same way it does, and checks
 # the distributions before a release can ship them. A full run also installs the wheels
-# on macOS and Windows.
+# and builds a PyInstaller app on macOS and Windows.
 
 name: Test - Python packages
 
@@ -64,6 +64,10 @@ jobs:
           scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" 3.14 3.14t \
             "$(cat .python-version)"
 
+      - &check_frozen
+        name: Check a PyInstaller app that uses the wheels
+        run: scripts/check_frozen_py.sh "$RUNNER_TEMP/wheels" "$(cat .python-version)"
+
       # W002 flags files with the same content, which every __init__.py that holds only
       # the copyright header is.
       - name: Check wheel contents
@@ -116,6 +120,7 @@ jobs:
       - *checkout
       - *install_uv
       - *check_wheels
+      - *check_frozen
 
   # The versions are the oldest supported Python and the newest. The images in this file
   # come from Google's mirror of Docker Hub, since Docker Hub can refuse the pulls of
