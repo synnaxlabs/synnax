@@ -15,8 +15,8 @@ import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
-import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { haulItems } from "@/platform/device/haul";
+import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
 import { Group } from "@/platform/group";

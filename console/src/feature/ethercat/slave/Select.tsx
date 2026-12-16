@@ -16,7 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -88,15 +88,31 @@ const SelectList = ({
   const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
   const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
   const master = firstSlave?.master;
+  const client = Synnax.use();
+  const handleError = Status.useErrorHandler();
   const { items: hauled } = Haul.useDraggingState();
   const draggedKeys = Haul.filterByType(TYPE, hauled).map(({ key }) => String(key));
   const { data: dragged } = useRetrieveByKeys(master == null ? [] : draggedKeys);
-  // The list may not hold a dragged slave, so a drop reads the slave's master.
-  const canDropItem =
-    master == null
-      ? undefined
-      : ({ key }: Haul.Item) =>
-          dragged?.some((s) => s.key === key && s.master === master) === true;
+  const onBus = (slave: ethercat.slave.Slave) => slave.master === master;
+  // A slave still loading may drop, and the drop then reads its master.
+  const canDropItem = ({ key }: Haul.Item) =>
+    dragged?.some((s) => s.key === key && onBus(s)) ?? true;
+  const handleDrop: Haul.OnDrop = ({ items }) => {
+    const dropped = Haul.filterByType(TYPE, items).filter(canDropItem);
+    handleError(async () => {
+      if (client == null) return;
+      const slaves = await Promise.all(
+        dropped.map(
+          async ({ key }) =>
+            await client.ethercat.slaves.retrieve({ key: String(key) }),
+        ),
+      );
+      const next = slaves.find((s) => onBus(s) && s.key !== value);
+      if (next != null) onChange(next.key, { clicked: next.key });
+    }, "Failed to read the dropped EtherCAT slave");
+    return dropped;
+  };
+  const busProps = master == null ? {} : { canDropItem, onDrop: handleDrop };
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ethercat.slave.RetrieveRequest,
     ethercat.slave.Slave,
@@ -123,7 +139,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, canDropItem, ...triggerProps }}
+      triggerProps={{ renderEndContent: renderStatus, ...busProps, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -133,6 +149,7 @@ const SelectList = ({
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
   type: TYPE,
+  typeName: "EtherCAT slave",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });

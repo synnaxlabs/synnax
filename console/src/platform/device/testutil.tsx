@@ -324,13 +324,13 @@ RackProbe.displayName = "RackProbe";
 
 const DRAG_HANDLE = "drag the device";
 
-export interface DragSourceProps {
+interface DragSourceProps {
   /** The haul items of the dragged tree row. */
   items: Haul.Item[];
 }
 
 /** Stands in for a device tree row. Mount it inside a Haul.Provider. */
-export const DragSource = ({ items }: DragSourceProps): ReactElement => {
+const DragSource = ({ items }: DragSourceProps): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "tree" });
   return (
     <button

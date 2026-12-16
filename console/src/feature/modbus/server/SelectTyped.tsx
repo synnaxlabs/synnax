@@ -47,6 +47,7 @@ const SelectList = Device.createTypedList<
  */
 export const TYPED_SOURCE: Device.SelectSource = {
   type: "modbus_server",
+  typeName: "Modbus server",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.modbus.servers.retrieve({ key });

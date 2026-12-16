@@ -51,6 +51,7 @@ const createSources = (
   return {
     select: {
       type: "modbus_server",
+      typeName: "Modbus server",
       retrieve,
       List: ({ visible, onChange }) => (
         <>

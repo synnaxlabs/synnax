@@ -9,6 +9,7 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Form } from "@synnaxlabs/lyra/form";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
@@ -27,6 +28,7 @@ const client = createTestClient();
 const renderSelect = async (
   onConfigure: (key: string) => void,
   dragged: Haul.Item[] = [],
+  mode?: Form.Mode,
 ) =>
   await renderSelectInForm(
     {
@@ -34,7 +36,7 @@ const renderSelect = async (
       onConfigure,
       source: Modbus.Server.TYPED_SOURCE,
     },
-    { client, dragged },
+    { client, dragged, mode },
   );
 
 const CURSOR = { x: 1, y: 1 };
@@ -118,6 +120,34 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
       await act(async () => fireDragEvent(trigger, "drop", CURSOR));
       expect(screen.queryByText(`rack:${rack.key}`)).toBeNull();
       expect(trigger.textContent).not.toContain(other.name);
+    });
+
+    it("should show the type name when the selected device is dragged", async () => {
+      const server = await create(tcp("127.0.0.1"));
+      await renderSelect(vi.fn());
+      fireEvent.click(await search(server.name));
+      await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
+      await act(async () => {
+        fireEvent.dragStart(await findDialogTrigger(), {
+          dataTransfer: new DataTransfer(),
+        });
+      });
+      const layer = (): string | null | undefined =>
+        document.querySelector(".lyra-haul__layer")?.textContent;
+      await waitFor(() => expect(layer()).toContain("Modbus server"));
+      expect(layer()).toContain(server.name);
+    });
+
+    it("should refuse a device in a read-only form", async () => {
+      const server = await create(tcp("127.0.0.1"));
+      const res = Tree.toResource("modbus_server")(server);
+      const items = Modbus.TREE_ITEMS.modbus_server.haulItems(res, client);
+      await renderSelect(vi.fn(), items, "preview");
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      expect(dropHighlight(trigger)).toBe("none");
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      expect(trigger.textContent).not.toContain(server.name);
     });
   });
 });
