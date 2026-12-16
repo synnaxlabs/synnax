@@ -707,6 +707,27 @@ TEST(stateTests, ReportsNoticesByHealth) {
     EXPECT_EQ(with_notices(warning, {notice}).description, "");
 }
 
+/// @brief it should add the description of each later notice to the first one, so that
+/// one notice hides no other.
+TEST(stateTests, ReportsEveryNotice) {
+    const auto first = std::make_shared<Alert>();
+    const auto second = std::make_shared<Alert>();
+    for (const auto &[notice, text]: {std::pair{first, "one"}, {second, "two"}})
+        notice->raise(
+            Health{
+                .variant = synnax::status::VARIANT_WARNING,
+                .message = text,
+                .description = std::string(text) + ".",
+            }
+        );
+    const auto both = with_notices(Health{}, {first, second});
+    EXPECT_EQ(both.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(both.message, "one");
+    EXPECT_EQ(both.description, "one. two.");
+    first->clear();
+    EXPECT_EQ(with_notices(Health{}, {first, second}).message, "two");
+}
+
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
 /// return to its health once the skew is back under it.
 TEST(stateTests, WarnsOnClockSkew) {
