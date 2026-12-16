@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
@@ -73,24 +72,6 @@ int abort_after(
 bool is_data(const int flags) {
     return (flags & (CURLWS_TEXT | CURLWS_BINARY)) != 0;
 }
-}
-
-x::json::json Config::to_json() const {
-    return {
-        {"url", this->url},
-        {"headers", this->headers},
-        {"tls",
-         {
-             {"verification_disabled", this->tls.verification_disabled},
-             {"certificate_authority", this->tls.certificate_authority},
-             {"certificate", this->tls.certificate},
-             {"private_key", this->tls.private_key},
-         }},
-        {"max_message_size", this->max_message_size},
-        {"connect_timeout", this->connect_timeout.nanoseconds()},
-        {"ping_interval", this->ping_interval.nanoseconds()},
-        {"pong_timeout", this->pong_timeout.nanoseconds()},
-    };
 }
 
 Client::Client(Config cfg): cfg(std::move(cfg)) {}

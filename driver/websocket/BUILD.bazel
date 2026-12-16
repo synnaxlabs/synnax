@@ -19,7 +19,6 @@ cc_library(
         "//driver/curl",
         "//driver/transport",
         "//x/cpp/errors",
-        "//x/cpp/json",
         "//x/cpp/telem",
         "@curl",
     ],
