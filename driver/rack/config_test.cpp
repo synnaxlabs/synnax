@@ -349,6 +349,21 @@ TEST_F(RackConfigTest, EnrollSavedRack) {
     ASSERT_EQ(state["conn_params"]["api_key"], cfg.connection.api_key);
 }
 
+/// @brief it should enroll a new rack when the saved one was deleted.
+TEST_F(RackConfigTest, EnrollReplacesADeletedRack) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("deleted rack"));
+    const auto cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(client.connectivity->check().cluster_key)
+    );
+    ASSERT_NIL(client.racks.del(rack.key));
+    save_unenrolled_remote_info(rack.key, cluster_key.to_string());
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_NE(cfg.rack.key, 0);
+    ASSERT_NE(cfg.rack.key, rack.key);
+    ASSERT_NIL_P(client.racks.retrieve(cfg.rack.key));
+}
+
 /// @brief it should log in as the saved rack that needs enrollment, so the Driver keeps
 /// the rack after an upgrade.
 TEST_F(RackConfigTest, LoginKeepsSavedRack) {

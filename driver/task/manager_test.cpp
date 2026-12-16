@@ -4766,7 +4766,8 @@ protected:
     CorePipe pipe{test_client_config().port};
 
     /// @returns a client that canceler cancels, through pipe when piped.
-    std::shared_ptr<synnax::Synnax> cancellable_client(const bool piped) const {
+    [[nodiscard]] std::shared_ptr<synnax::Synnax>
+    cancellable_client(const bool piped) const {
         auto conn = test_client_config();
         conn.canceler = this->canceler;
         if (piped) {
@@ -4821,10 +4822,11 @@ protected:
             synnax::task::RetrieveOptions{.include_status = true}
         ));
         ASSERT_EQ(tasks.size(), 1);
-        ASSERT_TRUE(tasks[0].status.has_value());
-        EXPECT_EQ(tasks[0].status->message, "Failed to start task");
+        const auto &status = tasks[0].status;
+        ASSERT_TRUE(status.has_value());
+        EXPECT_EQ(status.value().message, "Failed to start task");
         EXPECT_EQ(
-            tasks[0].status->description,
+            status.value().description,
             "The Driver stopped while the task was starting. Start the task again."
         );
     }

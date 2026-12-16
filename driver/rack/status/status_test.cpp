@@ -107,8 +107,8 @@ public:
     std::atomic<int> beats = 0;
     std::atomic<int> task_writes = 0;
 
-    FailedBeatSetClient(synnax::resource::ID rack, x::errors::Error err):
-        rack(std::move(rack)), err(std::move(err)) {}
+    FailedBeatSetClient(synnax::resource::ID rack, const x::errors::Error &err):
+        rack(std::move(rack)), err(err) {}
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
@@ -284,8 +284,11 @@ std::shared_ptr<driver::task::SynnaxContext> create_context(
 
 /// @brief returns a T that the status client of client writes through, as the rack.
 template<typename T, typename... Args>
-std::shared_ptr<T>
-route_statuses(synnax::Synnax &client, const synnax::rack::Key rack, Args... args) {
+std::shared_ptr<T> route_statuses(
+    synnax::Synnax &client,
+    const synnax::rack::Key rack,
+    const Args &...args
+) {
     auto transport = std::make_shared<T>(synnax::rack::resource_id(rack), args...);
     client.statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
     return transport;
