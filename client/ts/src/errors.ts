@@ -11,6 +11,7 @@ import {
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -29,6 +30,36 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  * the request, or for an HTTP 413 from the Core or a proxy on the way.
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
+
+type Subject = "change" | "file";
+
+const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
+  if (size == null || limit == null)
+    return `the Core or a proxy on the way refused the ${subject} as too large`;
+  if (subject === "change")
+    return "the change is larger than the Core takes in one request";
+  return (
+    `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
+    `${limit.toLocaleString("en-US")}`
+  );
+};
+
+/**
+ * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
+ * request because of its size.
+ */
+export const sizeChecked = async <T>(
+  send: () => Promise<T>,
+  subject: Subject,
+): Promise<T> => {
+  try {
+    return await send();
+  } catch (e) {
+    if (e instanceof RequestTooLarge)
+      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
+    throw errors.fromUnknown(e);
+  }
+};
 
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];

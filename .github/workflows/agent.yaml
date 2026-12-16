@@ -196,6 +196,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The jobs of a seat share its disk, and a job that fills it loses its work. The
+      # Go build cache entries used in the last 5 hours stay, since a go command of
+      # another job can still read them. A cold Core build takes about 25 GB. The trim
+      # aims 2 GB above the floor, since the other jobs write while it runs.
+      - name: Free the disk
+        run: |
+          scripts/runners/go-cache-floor.sh 32 300
+          free=$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')
+          if [ "$free" -lt 30 ]; then
+            echo "::error::The disk has $free GB free, under the floor of 30 GB."
+            exit 1
+          fi
+
       # A PR branch can predate the wrapper, so the job runs this revision's copy.
       - name: Keep the wrapper
         run: cp -R scripts/agent "$RUNNER_TEMP/agent"
