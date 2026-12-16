@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { caseconv, DataType } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -167,8 +167,13 @@ const stage = <B extends Binding>(
     const replaced = next.filter((b) => b.channel === w.channel || conflicts(b, w));
     actions.push(
       ...replaced.map(({ key }) => modbus.server.remove({ path: [path], key })),
-      // No entry has an empty key, so the binding goes last.
-      modbus.server.insert({ path: [path], value: w, after: "" }),
+      // The value takes the snake_case form that the Core stores. No entry has an empty
+      // key, so the binding goes last.
+      modbus.server.insert({
+        path: [path],
+        value: caseconv.camelToSnake(w),
+        after: "",
+      }),
     );
     next = [...next.filter((b) => !replaced.includes(b)), w];
   }
