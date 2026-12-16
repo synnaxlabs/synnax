@@ -81,8 +81,9 @@ jobs:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
 
+      # The step that runs the report job again needs the scripts on every path.
       - name: Check out the scripts
-        if: steps.run.outputs.requeue == 'true'
+        if: always()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

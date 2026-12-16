@@ -303,7 +303,8 @@ jobs:
       contents: read
     timeout-minutes: 10
     steps:
-      # The post goes out without the job names when this fails.
+      # The post goes out without the job names when this fails, and goes out even when
+      # the check for an earlier post fails.
       - name: Check out the scripts
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -331,7 +332,7 @@ jobs:
           done
           echo "posted=$posted" >> "$GITHUB_OUTPUT"
       - name: Post the failure to Slack
-        if: steps.posted.outputs.posted != 'true'
+        if: ${{ !cancelled() && steps.posted.outputs.posted != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
