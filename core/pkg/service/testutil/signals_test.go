@@ -107,6 +107,7 @@ var _ = Describe("ItPublishesEntries", Ordered, func() {
 		svc *device.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		env = testutil.OpenSignals(ctx)
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:      env.Node.DB,
