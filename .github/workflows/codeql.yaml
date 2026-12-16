@@ -257,14 +257,15 @@ jobs:
             /language:rust
 
   # A bot's pull request gets its review request only once this gate passes, so a pass
-  # starts Check - Review again.
+  # starts Check - Review again. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of the gate.
   review:
     name: Relay the pass
     needs: gate
     if:
-      ${{ success() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      ${{ !cancelled() && needs.gate.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: [self-hosted, control]
     permissions:
       actions: write
@@ -291,7 +292,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [changes, analyze, gate, shepherd]
+    needs: [changes, analyze, gate, shepherd, review]
     if:
       always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
     permissions:

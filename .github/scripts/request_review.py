@@ -20,15 +20,17 @@ check of the head green, no open review thread, and no request for changes from 
 person. It asks REVIEWER only while nobody was ever asked to review the pull request or
 reviewed it, so a push after the request asks nobody again, and a request stays when the
 pull request stops being ready. A pull request that a person opened gets no request,
-since its author asks. With --waiting, it prints the number of each pull request in
-<pulls.json> that waits for its first request, one per line; Relay - Sweep writes that
+since its author asks. With --waiting, it prints the number of each Dependabot pull request
+in <pulls.json> that waits for its first request, one per line; Relay - Sweep writes that
 file.
 Environment: GH_TOKEN, GITHUB_REPOSITORY, and REVIEWER without --waiting.
 """
 
 import json
 import os
+import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,9 @@ HUMAN = "review/human"
 GATE = "Review gate"
 # The conclusions that GitHub accepts for a required check.
 GREEN = ("success", "skipped", "neutral")
+DEPENDABOT = "dependabot[bot]"
+MERGEABLE_READS = 3
+MERGEABLE_WAIT = 5.0
 
 Api = Callable[..., str]
 
@@ -52,7 +57,9 @@ QUERY = """query($owner: String!, $name: String!, $pr: Int!) {
   } } }"""
 
 
-def read_pull(api: Api, repo: str, number: int) -> dict[str, Any]:
+def read_pull(
+    api: Api, repo: str, number: int, *, sleep: Callable[[float], None]
+) -> dict[str, Any]:
     owner, name = repo.split("/")
 
     def read() -> dict[str, Any]:
@@ -73,8 +80,11 @@ def read_pull(api: Api, repo: str, number: int) -> dict[str, Any]:
         return pull
 
     pull = read()
-    # GitHub computes mergeable on the first read, so read it again once.
-    if pull["state"] == "OPEN" and pull["mergeable"] == "UNKNOWN":
+    # GitHub computes mergeable in the background after the first read.
+    for _ in range(MERGEABLE_READS - 1):
+        if pull["state"] != "OPEN" or pull["mergeable"] != "UNKNOWN":
+            break
+        sleep(MERGEABLE_WAIT)
         pull = read()
     return pull
 
@@ -174,11 +184,18 @@ def engaged(events: list[dict[str, Any]]) -> bool:
 
 
 def request(
-    api: Api, write: Api, repo: str, *, number: int, sha: str, reviewer: str
+    api: Api,
+    write: Api,
+    repo: str,
+    *,
+    number: int,
+    sha: str,
+    reviewer: str,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     """Requests a review from reviewer when the pull request is ready and nobody is
     engaged. Returns the decision."""
-    pull = read_pull(api, repo, number)
+    pull = read_pull(api, repo, number, sleep=sleep)
     if pull["state"] != "OPEN" or pull["headRefOid"] != sha:
         return "unchanged: " + ", ".join(blockers(pull, sha=sha, checks={}))
     checks = {
@@ -201,26 +218,20 @@ def request(
 
 
 def waiting(api: Api, repo: str, pulls: list[dict[str, Any]]) -> list[int]:
-    """Returns each review/human pull request of the repository that a bot opened, that
-    asks no reviewer, and that no person reviewed. CI of Dependabot cannot start Check -
-    Review, so Relay - Sweep sends these to it whatever their age."""
+    """Returns each review/human pull request of Dependabot that nobody was ever asked
+    to review and no person reviewed. CI of Dependabot cannot start Check - Review, so
+    Relay - Sweep sends these to it whatever their age. The CI of other bots starts it
+    on each pass."""
     out = []
     for p in pulls:
         if (
             p["isCrossRepository"]
-            or p["authorType"] != "Bot"
+            or p["author"] != DEPENDABOT
             or HUMAN not in p["labels"]
             or p["requested"]
         ):
             continue
-        reviewers = json.loads(
-            api(
-                f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100",
-                "--jq",
-                "[.[].user.type]",
-            )
-        )
-        if all(kind == "Bot" for kind in reviewers):
+        if not engaged(timeline(api, repo, p["number"])):
             out.append(p["number"])
     return out
 
@@ -233,7 +244,12 @@ def main() -> None:
     if sys.argv[1] == "--waiting":
         pulls = json.loads(Path(sys.argv[2]).read_text())
         repo = os.environ["GITHUB_REPOSITORY"]
-        print("\n".join(str(n) for n in waiting(gh.api, repo, pulls)))
+        try:
+            numbers = waiting(gh.api, repo, pulls)
+        except subprocess.CalledProcessError as e:
+            # Keeps the status of gh_api.sh, so a caller can tell a GitHub fault (75).
+            sys.exit(e.returncode)
+        print("\n".join(str(n) for n in numbers))
         return
     reviewer = os.environ.get("REVIEWER", "").strip()
     if not reviewer:

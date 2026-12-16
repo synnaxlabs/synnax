@@ -2101,14 +2101,15 @@ jobs:
 
   # A bot's pull request gets its review request only once CI passes, so a pass starts
   # Check - Review again. Dependabot gets a token that cannot dispatch, so Relay - Sweep
-  # starts it for Dependabot.
+  # starts it for Dependabot. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of OK.
   review:
     name: Relay the pass
     needs: ok
     if:
-      ${{ success() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      ${{ !cancelled() && needs.ok.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: [self-hosted, control]
     permissions:
       actions: write

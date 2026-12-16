@@ -16,7 +16,16 @@ from typing import Any
 import pytest
 import yaml
 
-from request_review import GATE, HUMAN, blockers, engaged, request, waiting
+from request_review import (
+    GATE,
+    HUMAN,
+    MERGEABLE_READS,
+    MERGEABLE_WAIT,
+    blockers,
+    engaged,
+    request,
+    waiting,
+)
 
 REPO = "synnaxlabs/synnax"
 SHA = "abc"
@@ -54,6 +63,7 @@ class Fake:
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[str, ...]] = []
         self.reads: list[str] = []
+        self.sleeps: list[float] = []
 
     def api(self, *args: str) -> str:
         jq = args[args.index("--jq") + 1] if "--jq" in args else "."
@@ -91,7 +101,13 @@ class Fake:
 
     def request(self) -> str:
         return request(
-            self.api, self.write, REPO, number=5, sha=SHA, reviewer="someone"
+            self.api,
+            self.write,
+            REPO,
+            number=5,
+            sha=SHA,
+            reviewer="someone",
+            sleep=self.sleeps.append,
         )
 
 
@@ -150,8 +166,16 @@ class TestRequest:
     def test_reads_mergeable_again_when_github_has_not_computed_it(
         self, fake: Fake
     ) -> None:
-        fake.pulls = [pull(mergeable="UNKNOWN"), pull()]
+        """Should wait between reads, since GitHub computes mergeable in the
+        background."""
+        fake.pulls = [pull(mergeable="UNKNOWN"), pull(mergeable="UNKNOWN"), pull()]
         assert fake.request() == "requested someone"
+        assert fake.sleeps == [MERGEABLE_WAIT, MERGEABLE_WAIT]
+
+    def test_stops_reading_mergeable_after_a_bound(self, fake: Fake) -> None:
+        fake.pulls = [pull(mergeable="UNKNOWN")] * MERGEABLE_READS
+        assert fake.request() == "not ready: mergeable unknown"
+        assert len(fake.sleeps) == MERGEABLE_READS - 1
 
     @pytest.mark.parametrize(
         "event",
@@ -249,7 +273,7 @@ def listed(number: int, **fields: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "number": number,
         "isCrossRepository": False,
-        "authorType": "Bot",
+        "author": "dependabot[bot]",
         "labels": [HUMAN],
         "requested": 0,
     }
@@ -257,42 +281,61 @@ def listed(number: int, **fields: Any) -> dict[str, Any]:
 
 
 class TestWaiting:
-    """Tests the choice of the bot pull requests that Relay - Sweep sends to Check -
-    Review, since CI of Dependabot cannot."""
+    """Tests the choice of the Dependabot pull requests that Relay - Sweep sends to
+    Check - Review, since CI of Dependabot cannot."""
 
-    def reviews(self, kinds: dict[int, list[str]]) -> Callable[..., str]:
-        def api(path: str, *args: str) -> str:
-            number = int(path.split("/pulls/")[1].split("/")[0])
-            assert path.endswith("/reviews?per_page=100")
-            assert args == ("--jq", "[.[].user.type]")
-            return json.dumps(kinds.get(number, []))
+    def timelines(self, events: dict[int, list[dict[str, Any]]]) -> Callable[..., str]:
+        def api(*args: str) -> str:
+            assert args[0] == "--paginate"
+            number = int(args[1].split("/issues/")[1].split("/")[0])
+            assert args[1].endswith("/timeline?per_page=100")
+            jq = args[args.index("--jq") + 1]
+            return subprocess.run(
+                ["jq", "-c", jq],
+                input=json.dumps(events.get(number, [])),
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
 
         return api
 
-    def test_sends_a_bot_pull_request_that_waits_for_its_first_request(self) -> None:
-        assert waiting(self.reviews({}), REPO, [listed(7)]) == [7]
+    def test_sends_a_pull_request_that_waits_for_its_first_request(self) -> None:
+        assert waiting(self.timelines({}), REPO, [listed(7)]) == [7]
 
     def test_counts_a_bot_review_as_no_review(self) -> None:
-        assert waiting(self.reviews({7: ["Bot"]}), REPO, [listed(7)]) == [7]
+        events = {7: [{"event": "reviewed", "user": {"type": "Bot"}}]}
+        assert waiting(self.timelines(events), REPO, [listed(7)]) == [7]
 
     @pytest.mark.parametrize(
         "fields",
         [
             {"requested": 1},
-            {"authorType": "User"},
+            {"author": "synnax-claude-code[bot]"},
+            {"author": "someone"},
             {"labels": ["review/bot"]},
             {"isCrossRepository": True},
         ],
     )
-    def test_skips_a_pull_request_that_needs_no_request(
+    def test_skips_a_pull_request_that_needs_no_sweep(
         self, fields: dict[str, Any]
     ) -> None:
-        assert waiting(self.reviews({}), REPO, [listed(7, **fields)]) == []
+        """Should leave an agent's pull request to the dispatch of its own CI."""
+        assert waiting(self.timelines({}), REPO, [listed(7, **fields)]) == []
 
-    def test_skips_a_pull_request_that_a_person_reviewed(self) -> None:
-        """Should stop sending a pull request once a person reviewed it, though the
-        review cleared the request."""
-        assert waiting(self.reviews({7: ["Bot", "User"]}), REPO, [listed(7)]) == []
+    @pytest.mark.parametrize(
+        "event",
+        [
+            {"event": "review_requested", "user": {"type": "User"}},
+            {"event": "reviewed", "user": {"type": "User"}},
+        ],
+    )
+    def test_skips_a_pull_request_once_anyone_was_asked_or_reviewed(
+        self, event: dict[str, Any]
+    ) -> None:
+        """Should stop sending a pull request after its first request, even one a
+        person removed, as request does."""
+        assert waiting(self.timelines({7: [event]}), REPO, [listed(7)]) == []
 
 
 class TestSweepWorkflow:
@@ -302,9 +345,17 @@ class TestSweepWorkflow:
         path = Path(__file__).resolve().parents[2] / "workflows" / "relay.sweep.yaml"
         steps = yaml.safe_load(path.read_text())["jobs"]["sweep"]["steps"]
         script = "\n".join(s.get("run", "") for s in steps)
-        for field in ("authorType:", "requested:", "isCrossRepository:", "labels:"):
+        for field in ("author:", "requested:", "isCrossRepository:", "labels:"):
             assert field in script
         assert "request_review.py --waiting" in script
+
+    def test_warns_on_a_github_fault(self) -> None:
+        """Should treat status 75 of the review request step as a warning, like the
+        other steps."""
+        path = Path(__file__).resolve().parents[2] / "workflows" / "relay.sweep.yaml"
+        steps = yaml.safe_load(path.read_text())["jobs"]["sweep"]["steps"]
+        (step,) = [s for s in steps if "--waiting" in s.get("run", "")]
+        assert "== 75" in step["run"]
 
 
 class TestEngaged:
