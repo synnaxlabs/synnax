@@ -32,6 +32,7 @@ extern "C" {
 // U8[644].
 typedef void *SynnaxOptions;
 typedef void *SynnaxClient;
+typedef void *SynnaxWriterOptions;
 typedef void *SynnaxWriter;
 typedef void *SynnaxError;
 
@@ -104,20 +105,72 @@ SYNNAX_EXPORT int32_t synnax_channel_create(
     uint8_t *err
 );
 
-SYNNAX_EXPORT int32_t synnax_writer_open(
-    SynnaxClient client,
-    int64_t start,
+SYNNAX_EXPORT SynnaxWriterOptions synnax_writer_options_new(void);
+
+SYNNAX_EXPORT void synnax_writer_options_free(SynnaxWriterOptions options);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_channels(
+    SynnaxWriterOptions options,
     const uint32_t *channels,
     uint64_t channel_count,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_start(
+    SynnaxWriterOptions options,
+    int64_t start,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_authorities(
+    SynnaxWriterOptions options,
     const uint8_t *authorities,
     uint64_t authority_count,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_name(
+    SynnaxWriterOptions options,
     const char *subject_name,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_group(
+    SynnaxWriterOptions options,
     uint32_t subject_group,
-    int32_t mode,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t
+synnax_writer_options_set_mode(SynnaxWriterOptions options, int32_t mode, uint8_t *err);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_err_on_unauthorized(
+    SynnaxWriterOptions options,
     int32_t err_on_unauthorized,
-    int32_t enable_auto_commit,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_commit(
+    SynnaxWriterOptions options,
+    int32_t auto_commit,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
+    SynnaxWriterOptions options,
     int64_t auto_index_persist_interval,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index(
+    SynnaxWriterOptions options,
     int32_t auto_index,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_open(
+    SynnaxClient client,
+    SynnaxWriterOptions options,
     SynnaxWriter *out_writer,
     uint8_t *err
 );
