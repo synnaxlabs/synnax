@@ -32,7 +32,7 @@ Driver that restarts while the Core is down still starts with no tasks.
   no storage.
 - **The Driver gives up**: After about 2.8 hours it stops every task and exits
   (`driver/rack/rack.h:340-346`, `driver/rack/rack.cpp:72`). A Core on a new minor makes
-  it restart and refuse every integration (`driver/rack/remote.cpp:197-220`).
+  it restart and refuse every integration (`driver/rack/remote.cpp:231-249`).
 
 ## 2 Principles
 
@@ -315,7 +315,7 @@ interrupted enrollment is not sent again, since a rack create is not safe to sen
 On reconnect the task manager deploys again only tasks whose config changed
 (`driver/task/manager.cpp:714-724`).
 
-When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:209-218`), the
+When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the
 Core as unreachable except for one rack status: "Driver needs an update", whose
 description says the Console cannot stop its tasks until the Driver restarts, and keeps
