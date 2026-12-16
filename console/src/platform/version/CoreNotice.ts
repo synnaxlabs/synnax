@@ -70,3 +70,4 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
   );
   return null;
 };
+
