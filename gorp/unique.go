@@ -255,27 +255,61 @@ func (u *UniqueIndex[K, E, V]) holder(
 	return NewTarget(u.table, k), true, nil
 }
 
-// stored implements uniqueMember.
+// stored implements uniqueMember. It reads the entries with the keys that the index
+// maps
+// to v, with no query and no binding, since it returns only a key.
 func (u *UniqueIndex[K, E, V]) stored(
 	ctx context.Context,
 	snap Snapshot,
 	v V,
 ) (Target, bool, error) {
-	r := NewRetrieve[K, E]()
-	r.keyPrefix = u.prefix
-	// One allocation holds the bound slice and the room for its one entry.
-	b := &struct {
-		held []E
-		one  [1]E
-	}{}
-	b.held = b.one[:0]
-	if err := r.
-		Where(u.FilterFunc(func(Context) ([]V, error) { return []V{v}, nil })).
-		Entries(&b.held).
-		Exec(ctx, snap); err != nil || len(b.held) == 0 {
+	keys, err := probe(ctx, u.store, snap, []V{v})
+	if err != nil {
+		if errors.Is(err, ErrIndexInvalid) {
+			return u.scanStored(ctx, snap, v)
+		}
 		return Target{}, false, err
 	}
-	return NewTarget(u.table, b.held[0].GorpKey()), true, nil
+	if len(keys) == 0 {
+		return Target{}, false, nil
+	}
+	var (
+		gorpCtx = newContext(ctx, snap)
+		all     Filter[K, E]
+		s       = sink[K, E]{reader: wrapReader[K, E](snap, u.prefix)}
+	)
+	for _, k := range keys {
+		found, _, err := all.read(gorpCtx, k, nil, &s)
+		if err != nil {
+			return Target{}, false, err
+		}
+		// A commit in flight can fail, so its key need not hold v.
+		if !found {
+			continue
+		}
+		if held, ok := u.value(s.cur); ok && held == v {
+			return NewTarget(u.table, k), true, nil
+		}
+	}
+	return Target{}, false, nil
+}
+
+// scanStored is stored for an index that failed to populate: it checks every entry.
+func (u *UniqueIndex[K, E, V]) scanStored(
+	ctx context.Context,
+	snap Snapshot,
+	v V,
+) (Target, bool, error) {
+	var held []E
+	r := NewRetrieve[K, E]()
+	r.keyPrefix = u.prefix
+	if err := r.
+		Where(u.FilterFunc(func(Context) ([]V, error) { return []V{v}, nil })).
+		Entries(&held).
+		Exec(ctx, snap); err != nil || len(held) == 0 {
+		return Target{}, false, err
+	}
+	return NewTarget(u.table, held[0].GorpKey()), true, nil
 }
 
 // spaceName implements checkedIndex.

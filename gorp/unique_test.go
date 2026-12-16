@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -385,6 +386,87 @@ var _ = Describe("UniqueIndex", func() {
 				itemIndex.Holder(ctx, db, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeFalse())
+		})
+
+		It("Should fail when the entry does not decode", func(ctx SpecContext) {
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			corrupt[uint32, *uniqueItem](ctx, db, 1)
+			Expect(itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"})).Error().
+				To(HaveOccurred())
+		})
+
+		It("Should fail on a transaction that ended", func(ctx SpecContext) {
+			tx := db.OpenTx()
+			Expect(tx.Close()).To(Succeed())
+			Expect(itemIndex.Holder(ctx, tx, uniqueSibling{Name: "pt"})).Error().
+				To(HaveOccurred())
+		})
+
+		Describe("On a DB that another writer shares", func() {
+			var (
+				kvs   kv.DB
+				other *gorp.DB
+			)
+			write := func(ctx SpecContext, i *uniqueItem) {
+				GinkgoHelper()
+				Expect(gorp.NewCreate[uint32, *uniqueItem]().Entry(i).Exec(ctx, other)).
+					To(Succeed())
+			}
+			openShared := func(ctx SpecContext, store kv.DB) {
+				db = gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+				StartRun(db.Run)
+				itemIndex = newItemIndex()
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
+					DB:      db,
+					Name:    "item",
+					Indexes: []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				}))
+			}
+			// The index of db does not see the writes of other.
+			BeforeEach(func(ctx SpecContext) {
+				kvs = DeferClose(memkv.New())
+				other = gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+				write(ctx, &uniqueItem{Key: 1, Name: "pt"})
+			})
+
+			It("Should scan the table when the index failed to populate", func(
+				ctx SpecContext,
+			) {
+				openShared(
+					ctx,
+					&failOnceDB{DB: kvs, err: errors.New("populate failed")},
+				)
+				tx := db.OpenTx()
+				Expect(itemIndex.Key(ctx, tx, uniqueSibling{Name: "pt"})).
+					Error().To(MatchError(gorp.ErrIndexInvalid))
+				Expect(tx.Close()).To(Succeed())
+				holder, found := MustSucceed2(
+					itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"}),
+				)
+				Expect(found).To(BeTrue())
+				Expect(holder).To(Equal(itemTarget(1)))
+				_, found = MustSucceed2(
+					itemIndex.Holder(ctx, db, uniqueSibling{Name: "free"}),
+				)
+				Expect(found).To(BeFalse())
+			})
+
+			It("Should skip an indexed entry that storage no longer holds", func(
+				ctx SpecContext,
+			) {
+				openShared(ctx, kvs)
+				pt := uniqueSibling{Name: "pt"}
+				_, found := MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeTrue())
+				write(ctx, &uniqueItem{Key: 1, Name: "new"})
+				_, found = MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeFalse())
+				Expect(gorp.NewDelete[uint32, *uniqueItem]().
+					Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
+					Exec(ctx, other)).To(Succeed())
+				_, found = MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeFalse())
+			})
 		})
 	})
 

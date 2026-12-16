@@ -325,6 +325,9 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 				n = min(n, s.left)
 			}
 		}
+		if n == 1 {
+			return reflect.New(reflect.TypeFor[E]().Elem()).Elem()
+		}
 		s.block = newBlock(reflect.TypeFor[E]().Elem(), n)
 		s.used = 0
 	}
