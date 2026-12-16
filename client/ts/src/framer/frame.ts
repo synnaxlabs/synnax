@@ -509,7 +509,7 @@ export class Frame {
    */
   get digest(): Digest {
     const digest: Digest = {};
-    this.keys.forEach((k, i) => {
+    this.columns.forEach((k, i) => {
       const sd = this.series[i].digest;
       if (k in digest) digest[k].push(sd);
       else digest[k] = [sd];
