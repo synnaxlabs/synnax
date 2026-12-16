@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[1] / "download_run_artifacts.sh"
 
 EGRESS = "error downloading core: HTTP 503: 503 Egress is over the account limit."
@@ -54,14 +56,9 @@ cat "$CLOCK"
 def download(
     tmp_path: Path, errors: list[str], download_seconds: int = 0
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": GH, "sleep": SLEEP, "date": DATE})
     clock = tmp_path / "clock"
     clock.write_text("1000\n")
-    for name, body in (("gh", GH), ("sleep", SLEEP), ("date", DATE)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
     errors_file = tmp_path / "errors"
     errors_file.write_text("".join(f"{error}\n" for error in errors))
     log = tmp_path / "log"

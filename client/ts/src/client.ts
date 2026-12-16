@@ -583,7 +583,7 @@ export default class Synnax extends framer.Client {
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,
-      address: `${host}:${Number(port)}`,
+      address: url.formatAddress(host, Number(port)),
       name: parsedParams.name,
       clockSkewThreshold: new TimeSpan(clockSkewThreshold).abs(),
       requiresStream: parsedParams.cache,

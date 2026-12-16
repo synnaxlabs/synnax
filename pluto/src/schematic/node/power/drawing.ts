@@ -126,8 +126,6 @@ const word = (
   `font-weight: ${weight}; line-height: 1; font-family: ${family}">` +
   `<tspan class="${GLOW}">${s}</tspan></text>`;
 
-// ---- IEC 60617 marks
-
 /** Mark is a mark drawn in strokes: those that end round, and those that end square. */
 interface Mark {
   round: string;
@@ -258,8 +256,6 @@ const across = (reach: number, y: number = 0): Sketch.Handle[] => [
   ["1", "left", [-reach, y]],
   ["2", "right", [reach, y]],
 ];
-
-// ---- Battery and test electronics
 
 const BATTERY = { w: 46, h: 24, cells: 4 };
 
@@ -494,8 +490,6 @@ const bank = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
 };
 
-// ---- Switching and protection
-
 /**
  * SWITCH is the case of a switch: its size, its window, where its blade hinges and
  * meets its fixed contact, and how far the blade swings open, in degrees. The blade is
@@ -665,8 +659,6 @@ const fuse = (): Sketch.Sketch => {
     );
   return sketch(shapes, [-l, -r - 1, l, r + 1], across(l));
 };
-
-// ---- Sources and distribution
 
 /**
  * transformer draws the IEC two winding transformer: two overlapping circles, each
@@ -868,8 +860,6 @@ const imd = (): Sketch.Sketch => {
     ],
   );
 };
-
-// ---- Specs
 
 /**
  * Behavior names what a device shows: a state of the switch enumeration that it

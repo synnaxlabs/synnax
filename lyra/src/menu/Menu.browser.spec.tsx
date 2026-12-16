@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
-import { Labels } from "@/menu/testutil";
+import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
@@ -50,28 +50,6 @@ const FocusMenu = (): ReactElement => {
   );
 };
 
-const ChooseMenu = ({
-  onChoose,
-}: {
-  onChoose: (focused: Element | null) => void;
-}): ReactElement => {
-  const ctx = Menu.useContextMenu();
-  return (
-    <Menu.ContextMenu
-      menu={() => (
-        <Menu.Menu>
-          <Menu.Item itemKey="edit" onClick={() => onChoose(document.activeElement)}>
-            Edit
-          </Menu.Item>
-        </Menu.Menu>
-      )}
-      {...ctx}
-    >
-      <button onContextMenu={ctx.open}>Opener</button>
-    </Menu.ContextMenu>
-  );
-};
-
 interface SubChooseMenuProps {
   onChoose: (focused: Element | null) => void;
   onCreate: (name: string) => void;
@@ -84,19 +62,7 @@ const SubChooseMenu = ({ onChoose, onCreate }: SubChooseMenuProps): ReactElement
     <Menu.ContextMenu
       menu={() => (
         <Menu.Menu>
-          <Menu.Sub itemKey="move" textValue="Move">
-            <Menu.SubTrigger>Move</Menu.SubTrigger>
-            <Menu.Dialog aria-label="Move">
-              <Menu.Menu>
-                <Menu.Item
-                  itemKey="up"
-                  onClick={() => onChoose(document.activeElement)}
-                >
-                  Up
-                </Menu.Item>
-              </Menu.Menu>
-            </Menu.Dialog>
-          </Menu.Sub>
+          <MoveSub onChoose={onChoose} />
           <Labels
             data={["alpha"]}
             value={value}

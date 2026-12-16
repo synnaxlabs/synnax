@@ -2969,7 +2969,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				store := &storage.Layer{
 					KV:   kv,
 					Gorp: gorp.Wrap(kv),
-					TS: DeferClose(MustSucceed(cesium.Open(
+					TS: DeferCloseContext(MustSucceed(cesium.Open(
 						ctx,
 						"",
 						cesium.WithFS(xfs.NewMem()),
@@ -3234,7 +3234,9 @@ var _ = Describe("Read failure", func() {
 		store := &storage.Layer{
 			KV:   kv,
 			Gorp: gorp.Wrap(kv),
-			TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty)))),
+			TS: DeferCloseContext(
+				MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty))),
+			),
 		}
 		StartRun(store.Run)
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})

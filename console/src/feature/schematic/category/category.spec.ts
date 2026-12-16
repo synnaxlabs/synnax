@@ -9,6 +9,7 @@
 
 import { type color, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import { border } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
@@ -76,6 +77,115 @@ describe("Category", () => {
       expect(
         Category.paste(createValve(), createValue(2), ["style"]),
       ).not.toHaveProperty("scale");
+    });
+
+    describe("symbol dimensions", () => {
+      const symbol = (
+        name: string,
+        fields: Partial<schematic.SymbolNodeConfig> = {},
+      ): schematic.SymbolNodeConfig =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+          ...fields,
+        });
+
+      it("pastes only dimensions that both drawings use in a mixed selection", () => {
+        const source = symbol("two_impeller_agitator", {
+          shaftLength: 90,
+          impellerDiameter: 60,
+          impellerSpacing: 25,
+        });
+        const targets = [
+          symbol("two_impeller_agitator"),
+          symbol("anchor_agitator"),
+          createValve(),
+          symbol("humidity_transmitter", { probeDepth: 7 }),
+        ];
+        const [pair, anchor, valve, probe] = targets.map((target) =>
+          Category.paste(source, target, ["style"]),
+        );
+        expect(pair).toMatchObject({
+          shaftLength: 90,
+          impellerDiameter: 60,
+          impellerSpacing: 25,
+        });
+        expect(anchor).toMatchObject({ shaftLength: 90, impellerDiameter: 60 });
+        expect(anchor).not.toHaveProperty("impellerSpacing");
+        expect(valve).not.toHaveProperty("shaftLength");
+        expect(valve).not.toHaveProperty("impellerDiameter");
+        expect(valve).toMatchObject({ label: { label: "V-1" } });
+        expect(probe).toMatchObject({ probeDepth: 7 });
+        expect(probe).not.toHaveProperty("shaftLength");
+        expect(Category.paste(anchor, pair, ["style"])).toMatchObject({
+          impellerSpacing: 25,
+        });
+      });
+
+      it("pastes probe depth across probe types, including an implicit depth", () => {
+        const source = symbol("temperature_transmitter", { probeDepth: 13 });
+        const target = symbol("humidity_transmitter", { probeDepth: 8 });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          probeDepth: 13,
+        });
+        expect(
+          Category.paste(symbol("temperature_transmitter"), target, ["style"]),
+        ).not.toHaveProperty("probeDepth");
+        expect(Category.paste(source, createValve(), ["style"])).not.toHaveProperty(
+          "probeDepth",
+        );
+      });
+
+      it("copies coil winding only to coils and keeps room for a full turn", () => {
+        const source = symbol("immersion_coil", { turns: 3, tubeSize: 2 });
+        const other = symbol("immersion_coil");
+        expect(Category.paste(source, other, ["style"])).toMatchObject({
+          turns: 3,
+          tubeSize: 2,
+        });
+        const valve = Category.paste(source, createValve(), ["style"]);
+        expect(valve).not.toHaveProperty("turns");
+        expect(valve).not.toHaveProperty("tubeSize");
+        expect(
+          Category.paste(symbol("valve", { scale: 0.05 }), source, ["style"]),
+        ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
+      });
+
+      it("pastes coverage only between jackets and preserves each level channel", () => {
+        const plain = schematic.tankNodeConfigZ.parse({
+          variant: "tank",
+          shape: "horizontal",
+          borderRadius: border.constructRadius({ x: 8, y: 6 }),
+          channel: 7,
+        });
+        const jacket = schematic.tankNodeConfigZ.parse({
+          variant: "tank",
+          jacketCoverage: 70,
+          channel: 9,
+          shape: "vertical",
+          borderRadius: border.constructRadius({ x: 3, y: 5 }),
+        });
+        const second = { ...jacket, jacketCoverage: 80, channel: 11 };
+        expect(Category.paste(jacket, second, ["style"])).toMatchObject({
+          jacketCoverage: 70,
+          channel: 11,
+        });
+        expect(Category.paste(plain, jacket, ["style"])).toMatchObject({
+          jacketCoverage: 70,
+          channel: 9,
+          shape: jacket.shape,
+          dimensions: jacket.dimensions,
+          borderRadius: jacket.borderRadius,
+        });
+        const tank = Category.paste(jacket, plain, ["style"]);
+        expect(tank).not.toHaveProperty("jacketCoverage");
+        expect(tank).toMatchObject({
+          channel: 7,
+          shape: "horizontal",
+          dimensions: plain.dimensions,
+          borderRadius: plain.borderRadius,
+        });
+      });
     });
 
     it("should paste a tank's shape and heads onto a tank, and turn its box", () => {

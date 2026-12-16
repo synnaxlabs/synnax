@@ -153,7 +153,7 @@ var _ = Describe("Service", func() {
 				Ports:      device.Ports{Variant: device.T7Ports{}},
 				ReadIndex:  read,
 			}
-			return gorp.NewCreate[device.Key, device.Device]().Entry(&d).Exec(ctx, tx)
+			return gorp.NewCreate[device.Key, *device.Device]().Entry(&d).Exec(ctx, tx)
 		}
 
 		It("Should keep a channel that a device binds from being deleted", func(
@@ -179,7 +179,7 @@ var _ = Describe("Service", func() {
 					Model:      device.ModelT7,
 					Ports:      device.Ports{Variant: ports(ch, channels[1])},
 				}
-				Expect(gorp.NewCreate[device.Key, device.Device]().
+				Expect(gorp.NewCreate[device.Key, *device.Device]().
 					Entry(&d).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).

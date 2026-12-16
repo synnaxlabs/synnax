@@ -53,7 +53,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(369))
+		Expect(names).To(HaveLen(370))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -144,6 +144,7 @@ var _ = Describe("Builtins", func() {
 		Entry("plate fin", "heat_exchanger_plate_fin"),
 		Entry("spiral", "heat_exchanger_spiral"),
 		Entry("coil in a bath", "heat_exchanger_coil"),
+		Entry("immersion coil", "immersion_coil"),
 		Entry("jacketed vessel", "heat_exchanger_jacketed"),
 		Entry("pipe in pipe", "heat_exchanger_pipe_in_pipe"),
 		Entry("ambient vaporizer", "heat_exchanger_ambient_vaporizer"),

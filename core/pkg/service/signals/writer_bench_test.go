@@ -24,16 +24,20 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// BenchmarkRun measures a commit of one entry whose change Run writes to a channel.
-// TestMain records every allocation, so pass -memprofilerate 524288 for real times.
-func BenchmarkRun(b *testing.B) {
+// openBenchProvider opens a Provider on a new Node, and returns the closer of both.
+func openBenchProvider(
+	b *testing.B,
+) (node testutil.Node, sigs *signals.Provider, closer io.MultiCloser) {
+	b.Helper()
 	gomega.RegisterTestingT(b)
 	msgpack.RegisterUUID()
 	ctx := b.Context()
-	node := testutil.OpenNode(ctx)
+	node = testutil.OpenNode(ctx)
 	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
@@ -48,14 +52,21 @@ func BenchmarkRun(b *testing.B) {
 		Status:  statuses,
 		Group:   groups,
 	}))
-	table := MustSucceed(gorp.OpenTable(
-		ctx, gorp.TableConfig[uuid.UUID, testUUIDEntry]{DB: node.DB},
-	))
-	closer := io.MultiCloser{node, statuses, groups, channels, table}
-	sigs := MustSucceed(signals.New(signals.Config{
+	return node, MustSucceed(signals.New(signals.Config{
 		DB: node.DB, Channel: channels, Framer: node.Framer,
-	}))
-	if err := sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+	})), io.MultiCloser{node, statuses, groups, channels}
+}
+
+// BenchmarkRun measures a commit of one entry whose change Run writes to a channel.
+// TestMain records every allocation, so pass -memprofilerate 524288 for real times.
+func BenchmarkRun(b *testing.B) {
+	ctx := b.Context()
+	node, sigs, closer := openBenchProvider(b)
+	table := MustSucceed(gorp.OpenTable(
+		ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{DB: node.DB},
+	))
+	closer = append(closer, table)
+	if err := sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 		Changes:    table.Changes,
 		Resource:   testResource[uuid.UUID],
 		SetName:    "bench_set",
@@ -76,6 +87,34 @@ func BenchmarkRun(b *testing.B) {
 	}
 	b.StopTimer()
 	if err := errors.Join(stop(), sigs.Close(), closer.Close()); err != nil {
+		b.Error(err)
+	}
+}
+
+// BenchmarkPublishFromObservable measures one change through the pipeline of
+// PublishFromObservable while Run runs. The pipeline holds at most a few hundred
+// changes, so over many changes a Notify takes as long as the write of one.
+func BenchmarkPublishFromObservable(b *testing.B) {
+	ctx := b.Context()
+	_, sigs, closer := openBenchProvider(b)
+	obs := observe.New[[]signals.Change]()
+	publisher := MustSucceed(sigs.PublishFromObservable(
+		ctx,
+		signals.ObservablePublisherConfig{
+			Observable: obs,
+			SetChannel: channel.Channel{Name: "bench_set", DataType: telem.Uint64T},
+		},
+	))
+	stop := GoRun(ctx, sigs.Run)
+	changes := []signals.Change{{Sample: telem.NewSeriesV[uint64](1).Data}}
+	b.ReportAllocs()
+	for b.Loop() {
+		obs.Notify(ctx, changes)
+	}
+	b.StopTimer()
+	if err := errors.Join(
+		publisher.Close(), stop(), sigs.Close(), closer.Close(),
+	); err != nil {
 		b.Error(err)
 	}
 }

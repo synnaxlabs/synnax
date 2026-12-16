@@ -299,7 +299,7 @@ var _ = Describe("storage", func() {
 			telem.NewSeriesV[int64](1, 2, 3),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		dir := path.Join("data", "cesium", "2")
 		var segs []string
 		for _, e := range MustSucceed(tsFS.List(dir)) {
@@ -334,9 +334,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.Run)
 			// A table with indexes opens only once Run runs the Gorp DB.
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },
@@ -363,9 +363,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.TS.Run)
 			Expect(l.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },

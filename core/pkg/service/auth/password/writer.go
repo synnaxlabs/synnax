@@ -61,8 +61,8 @@ func (w Writer) Set(
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Username = username
 			p.Hash = h.value
 			p.Created = next(p.Created)
@@ -84,8 +84,8 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Hash = h.value
 			p.Created = next(p.Created)
 			return p
@@ -115,8 +115,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](key)).
-		Change(func(gorp.Context, Password) Password { return changed }).
+		Where(gorp.MatchKeys[Key, *Password](key)).
+		Change(func(gorp.Context, *Password) *Password { return &changed }).
 		Exec(ctx, w.tx)
 }
 

@@ -57,7 +57,7 @@ var _ = Describe("Nested search", func() {
 		`, "messages Message[]"), "foo", loader, p)
 		ExpectContent(resp, "retrieve.gen.go").
 			ToPreserveOrder(
-				"search: gorp.NewWeightedSearchIndex[uuid.UUID, Foo](",
+				"search: gorp.NewWeightedSearchIndex[uuid.UUID, *Foo](",
 				"func(e *Foo) []string {",
 				"return []string{e.Name}",
 				"},",
@@ -80,7 +80,7 @@ var _ = Describe("Nested search", func() {
 			resp := MustGenerate(foo(types, field), "foo", loader, p)
 			ExpectContent(resp, "retrieve.gen.go").
 				ToPreserveOrder(append([]string{
-					"search: gorp.NewSearchIndex[uuid.UUID, Foo](",
+					"search: gorp.NewSearchIndex[uuid.UUID, *Foo](",
 					"func(e *Foo) []string {",
 					"texts := []string{e.Name}",
 				}, append(lines, "return texts")...)...).

@@ -184,7 +184,7 @@ func NewTargets(cfg TargetsConfig) *Targets { return &Targets{cfg: cfg} }
 // stored it, for configs to reference.
 func (t *Targets) CreateDevice(ctx context.Context, key device.Key) error {
 	return t.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, device.Device{
+		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &device.Device{
 			Key:      key,
 			Rack:     t.cfg.Rack,
 			Name:     key,

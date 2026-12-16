@@ -92,19 +92,6 @@ std::optional<synnax::auth::apikey::APIKey> Renewer::own_key() {
 
 std::optional<synnax::auth::apikey::APIKey>
 Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
-    const auto refused = [this] {
-        LOG(ERROR) << "[api_key] the Core no longer accepts the API key";
-        this->set_health(
-            status::Health{
-                .variant = synnax::status::VARIANT_ERROR,
-                .message = "API key not accepted",
-                .description = "The Core no longer accepts the Driver's API key. The "
-                               "key expired, was deleted, or was rotated by another "
-                               "client. " +
-                               LOGIN_HINT,
-            }
-        );
-    };
     for (size_t failures = 1; this->breaker.running(); failures++) {
         // The client logs in with the old key until the save, so a crash before it
         // leaves a saved key that works.
@@ -113,7 +100,18 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
         );
         if (!this->breaker.running()) return std::nullopt;
         if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
-            refused();
+            LOG(ERROR) << "[api_key] the Core no longer accepts the API key";
+            this->set_health(
+                status::Health{
+                    .variant = synnax::status::VARIANT_ERROR,
+                    .message = "API key not accepted",
+                    .description =
+                        "The Core no longer accepts the Driver's API key. The "
+                        "key expired, was deleted, or was rotated by another "
+                        "client. " +
+                        LOGIN_HINT,
+                }
+            );
             return std::nullopt;
         }
         if (err) {

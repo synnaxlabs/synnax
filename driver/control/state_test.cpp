@@ -129,45 +129,6 @@ TEST(StatesTest, FilterAllUnauthorized) {
     ASSERT_TRUE(filtered.empty());
 }
 
-TEST(StatesTest, MoveFilterAllPass) {
-    States states;
-    acquire(states, ARC, 200);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_EQ(filtered.size(), 2);
-    ASSERT_FLOAT_EQ(filtered.at<float>(1, 0), 42.0f);
-    ASSERT_FLOAT_EQ(filtered.at<float>(2, 0), 99.0f);
-}
-
-TEST(StatesTest, MoveFilterPartialPass) {
-    States states;
-    acquire(states, OPERATOR, 250);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_EQ(filtered.size(), 1);
-    ASSERT_FLOAT_EQ(filtered.at<float>(2, 0), 99.0f);
-}
-
-TEST(StatesTest, MoveFilterNonePass) {
-    States states;
-    acquire(states, OPERATOR, 250);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_TRUE(filtered.empty());
-}
-
-TEST(StatesTest, MoveFilterEmptyFrame) {
-    States states;
-    x::telem::Frame frame;
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_TRUE(filtered.empty());
-}
-
 TEST(StatesTest, ApplyIncreaseUpdatesState) {
     States states;
     states.set_authority(ARC, 1, 1, 200);

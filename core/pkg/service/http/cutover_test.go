@@ -85,7 +85,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -151,13 +151,13 @@ var _ = Describe("DeviceMigration", func() {
 			Parent: new(racks.EmbeddedKey.ResourceID()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[group.Key, group.Group]().
+			if err := gorp.NewCreate[group.Key, *group.Group]().
 				Entry(&g).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
 			dev.Group = &g.Key
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
@@ -351,7 +351,7 @@ var _ = Describe("DeviceMigration", func() {
 			Message: "Connected",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		run(ctx)
 		var got server.Status
@@ -372,7 +372,7 @@ var _ = Describe("DeviceMigration", func() {
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 			Expect(devices.NewRetrieve().
-				Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
@@ -421,7 +421,7 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		MustSucceed(retrieve(ctx, dev))
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 
@@ -429,7 +429,7 @@ var _ = Describe("DeviceMigration", func() {
 		GinkgoHelper()
 		cfg := http.ReadConfig{Device: srv}
 		cfg.SetKey(uuid.New())
-		Expect(gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 			Entry(&cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
@@ -438,9 +438,8 @@ var _ = Describe("DeviceMigration", func() {
 	readServer := func(ctx SpecContext, key uuid.UUID) *server.Key {
 		GinkgoHelper()
 		var cfg http.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg.Device
 	}
@@ -455,7 +454,7 @@ var _ = Describe("DeviceMigration", func() {
 		var write http.WriteConfig
 		write.Device = new(device.TypedKey(gone.Key))
 		write.SetKey(uuid.New())
-		Expect(gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *http.WriteConfig]().
 			Entry(&write).
 			Exec(ctx, db)).To(Succeed())
 		run(ctx)
@@ -463,9 +462,8 @@ var _ = Describe("DeviceMigration", func() {
 			To(HaveValue(Equal(device.TypedKey(moved.Key))))
 		Expect(readServer(ctx, cleared.Key)).To(BeNil())
 		var got http.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](write.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.WriteConfig](write.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Device).To(BeNil())
 	})

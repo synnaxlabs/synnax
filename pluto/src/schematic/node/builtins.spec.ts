@@ -680,6 +680,36 @@ describe("Schematic.Node.changeBuiltin", () => {
     expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
   });
 
+  it("should keep only the dimensions the new built-in uses", () => {
+    const original = createConfig("two_impeller_agitator", {
+      shaftLength: 65,
+      impellerDiameter: 30,
+      impellerSpacing: 20,
+    });
+    const single = Node.changeBuiltin(original, "anchor_agitator");
+    expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
+    expect(single.impellerSpacing).toBeUndefined();
+    expect(original.impellerSpacing).toBe(20);
+    const probe = Node.changeBuiltin(single, "temperature_transmitter");
+    expect(probe.shaftLength).toBeUndefined();
+    expect(probe.impellerDiameter).toBeUndefined();
+    const humid = Node.changeBuiltin(
+      { ...probe, probeDepth: 8 },
+      "humidity_transmitter",
+    );
+    expect(humid.probeDepth).toBe(8);
+    expect(
+      Node.changeBuiltin(humid, "pressure_transmitter").probeDepth,
+    ).toBeUndefined();
+  });
+
+  it("should drop coil settings when changing to a valve", () => {
+    const coil = createConfig("immersion_coil", { turns: 5, tubeSize: 3 });
+    const valve = Node.changeBuiltin(coil, "gate_valve");
+    expect(valve.turns).toBeUndefined();
+    expect(valve.tubeSize).toBeUndefined();
+  });
+
   it("should keep each binding whose state the new symbol has", () => {
     const config = createConfig("solenoid_valve", { states: [ACTIVE] });
     expect(Node.changeBuiltin(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
