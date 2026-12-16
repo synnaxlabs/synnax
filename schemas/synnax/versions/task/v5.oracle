@@ -13,7 +13,7 @@ import "schemas/synnax/versions/status/v2"
 Key = v2.Key
 
 StatusDetails struct<Data? = record> {
-    running     bool     {
+    running     bool      {
         @doc value "is true if the task is currently executing."
     }
     cmd         string = "" {
@@ -32,7 +32,7 @@ StatusDetails struct<Data? = record> {
         """
         @validate min 1
     }
-    data        Data?    {
+    data        Data?     {
         @doc value "contains task-specific status data."
     }
 
@@ -50,7 +50,7 @@ Task struct<
         @doc value "is the unique identifier for this task."
         @key
     }
-    rack        rack.Key? {
+    rack        rack.Key?           {
         @doc value    """
             is the key of the rack this task deploys to. Absent for a draft that has not
             been assigned a rack; required to start.
