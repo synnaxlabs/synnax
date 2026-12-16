@@ -328,6 +328,26 @@ var _ = Describe("Factory", func() {
 			Expect(factory.Run(ctx)).To(MatchError(ContainSubstring("twice")))
 		})
 
+		It(
+			"Should stop a connect that the broker never answers",
+			func(ctx SpecContext) {
+				stop := StartRun(factory.Run)
+				dev := createBroker(ctx, rackKey, startSilentServer())
+				started := startRead(ctx, configureRead(ctx, dev))
+				Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+				stopped := make(chan struct{})
+				go func() {
+					defer close(stopped)
+					stop()
+				}()
+				// The connect waits up to the 10 s operation timeout unless the stop
+				// closes
+				// its network connection.
+				Eventually(stopped, 2*time.Second).Should(BeClosed())
+				Eventually(started).Should(Receive())
+			},
+		)
+
 		It("Should stop each connection when its ctx ends", func(ctx SpecContext) {
 			stop := StartRun(factory.Run)
 			dev := createBroker(ctx, rackKey, broker.port)
