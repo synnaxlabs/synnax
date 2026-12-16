@@ -109,7 +109,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
+	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -458,7 +458,7 @@ type Layer struct {
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
 	// closer is for properly shutting down the service layer.
-	closer io.MultiCloser
+	closer xio.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -1440,7 +1440,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
-	ok(nil, io.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
+	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1799,7 +1799,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	reportLimit(ctx)
-	ok(nil, io.NoFailCloserFunc(l.License.OnChange(
+	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
 		func(ctx context.Context, _ string) { reportLimit(ctx) },
 	)))
 	return l, nil
