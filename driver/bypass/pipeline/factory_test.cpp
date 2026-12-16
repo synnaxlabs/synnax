@@ -212,16 +212,12 @@ std::vector<float> stored_values(
     const x::telem::TimeRange &bounds
 ) {
     std::vector<float> values;
-    auto [iter, err] = client.telem.open_iterator(
-        {.channels = {data.key}, .bounds = bounds}
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator({.channels = {data.key}, .bounds = bounds})
     );
-    EXPECT_NIL(err);
-    auto [ok, s_err] = iter.seek_ge(bounds.start);
-    EXPECT_NIL(s_err);
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
     while (ok) {
-        auto [read, n_err] = iter.next();
-        EXPECT_NIL(n_err);
-        ok = read;
+        ok = ASSERT_NIL_P(iter.next());
         for (size_t i = 0; i < iter.value.size(); i++) {
             // The iterator also reads the index of data.
             if (iter.value.channels->at(i) != data.key) continue;
