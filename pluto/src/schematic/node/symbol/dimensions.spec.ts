@@ -136,6 +136,23 @@ describe("Schematic.Node.dimensionsOf", () => {
   });
 
   it.each(["vent_stack", "flare_stack"])(
+    "should keep the foot of %s below a wide pipe at small scale",
+    (name) => {
+      const scale = 0.25;
+      const config = createConfig(name, { scale, stackHeight: 1 });
+      const tubes = new Map([["1", 20]]);
+      const [grip] = Node.dimensionsOf(config, tubes);
+      expect(grip.value).toBe(grip.min);
+      const { spec } = resolveBuiltin(name, tubes, scale, config);
+      const size = Region.measure(spec!.drawing.markup)!;
+      const inlet = spec!.handles[0].position;
+      // Both plates together stand 15 units tall with half a unit of padding.
+      const foot = size.height * (1 - inlet.y) - 15.5;
+      expect(foot * scale).toBeGreaterThanOrEqual(10);
+    },
+  );
+
+  it.each(["vent_stack", "flare_stack"])(
     "changes the height of %s above the inlet without moving it",
     (name) => {
       const tubes = new Map([["1", 20]]);
