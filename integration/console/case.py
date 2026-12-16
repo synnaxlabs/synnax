@@ -16,9 +16,9 @@ from playwright.sync_api import (
     Browser,
     BrowserContext,
     BrowserType,
+    Error as PlaywrightError,
     Page,
     Playwright,
-    TimeoutError as PlaywrightTimeoutError,
     sync_playwright,
 )
 
@@ -176,8 +176,8 @@ class ConsoleCase(TestCase):
         if self._cleanup_pages:
             try:
                 self.console.pages.delete_many(self._cleanup_pages)
-            except PlaywrightTimeoutError:
-                pass
+            except PlaywrightError as e:
+                self.log(f"Failed to delete pages {self._cleanup_pages}: {e}")
         project = self._project
         if project is not None:
             try:
