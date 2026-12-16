@@ -142,7 +142,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.NewWriter(tx).SyncKinds(ctx)
+		// A plot from before the x1 kind keeps its bounds, as they hold for its
+		// channel.
+		return s.NewWriter(tx).syncKinds(ctx, false)
 	}); !ok(err, nil) {
 		return nil, err
 	}

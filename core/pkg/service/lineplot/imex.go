@@ -73,7 +73,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		lp.Group, lp.Project = opts.Group, &proj
 		w := s.NewWriter(tx)
 		if env.Version < versions.Latest {
-			if lp, err = w.withSyncedKind(ctx, lp); err != nil {
+			if lp, _, err = w.synced(ctx, lp, false); err != nil {
 				return resource.ID{}, err
 			}
 		}

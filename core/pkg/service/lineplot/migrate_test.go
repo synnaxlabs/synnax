@@ -213,6 +213,8 @@ var _ = Describe("Stored v7 line plots", func() {
 			Channels: lineplot.Channels{X1: &x},
 		}
 		stored.Axes.SetDefaults()
+		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
@@ -231,5 +233,9 @@ var _ = Describe("Stored v7 line plots", func() {
 		Expect(got.Axes.X1.Kind).To(Equal(
 			lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}},
 		))
+		By("Keeping the bounds, as they hold for the channel")
+		Expect(got.Axes.X1.Bounds).To(Equal(&spatial.ClosedBounds{Lower: 1, Upper: 2}))
+		Expect(got.Axes.X1.ManualBounds).
+			To(Equal(lineplot.ManualBounds{Lower: true, Upper: true}))
 	})
 })

@@ -161,3 +161,16 @@ class TestClient:
         assert retrieved.axes.x1.kind == lineplot.TimeXAxisKind()
         client.line_plots.set_x_channel(p.key)
         assert client.line_plots.retrieve(key=p.key).channels.x1 is None
+
+    def test_set_x_channel_keeps_time_mode(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should keep the time mode of a plot when the channel is a timestamp."""
+        idx, _ = create_indexed(client, sy.DataType.FLOAT32)
+        p = sy.LinePlot(name="Relative", project=project.key)
+        p.axes.x1.kind = lineplot.TimeXAxisKind(mode="relative")
+        p = client.line_plots.create(p)
+        client.line_plots.set_x_channel(p.key, idx.key)
+        retrieved = client.line_plots.retrieve(key=p.key)
+        assert retrieved.channels.x1 == idx.key
+        assert retrieved.axes.x1.kind == lineplot.TimeXAxisKind(mode="relative")

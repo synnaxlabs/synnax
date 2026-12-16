@@ -1836,7 +1836,7 @@ describe("LinePlot", () => {
         );
         await drop(xAxis);
         expect(lastDropped()).toEqual([]);
-        expect(getByTestId("x1").textContent).toBe("0");
+        expect(getByTestId("x1").textContent).toBe("");
       });
 
       it("should add a dropped channel to the first Y axis", async () => {
@@ -1929,7 +1929,7 @@ describe("LinePlot", () => {
           const rendered = await renderPlot([Channel.createHaulItem(json().key)]);
           await rendered.drop(rendered[target]);
           expect(rendered.lastDropped()).toBeUndefined();
-          expect(rendered.getByTestId("x1").textContent).toBe("0");
+          expect(rendered.getByTestId("x1").textContent).toBe("");
           expect(rendered.getByTestId("y1").textContent).toBe("");
         },
       );

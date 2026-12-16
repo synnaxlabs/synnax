@@ -186,14 +186,21 @@ class Client:
 
     def set_x_channel(self, key: Key, channel: channel_.Key | None = None) -> None:
         """Plot the lines of a line plot against a channel, or against time when the
-        channel is None. A timestamp channel plots against absolute time, and any other
-        channel plots against its values. The x-axis bounds return to auto.
+        channel is None. A timestamp channel plots against time in the time mode the
+        plot has, or absolute time when the plot does not plot against time. Any other
+        channel plots against its values. A change of the channel or of what the plot
+        plots against returns the x-axis bounds to auto.
 
         :param key: The key of the line plot.
         :param channel: The key of the x channel, or None to plot against time.
         :raises NotFoundError: If no channel has the key.
         """
-        kind: XAxisKind = TimeXAxisKind()
+        current = self.retrieve(key=key).axes.x1.kind
+        kind: XAxisKind = (
+            TimeXAxisKind(mode=current.mode)
+            if isinstance(current, TimeXAxisKind)
+            else TimeXAxisKind()
+        )
         if channel is not None:
             found = self._channels.retrieve(channel)
             if len(found) == 0:

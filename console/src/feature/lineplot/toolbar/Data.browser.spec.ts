@@ -645,7 +645,7 @@ describe("lineplot/toolbar/Data", () => {
     fireEvent.click(await screen.findByLabelText(`Clear ${index.name}`));
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
     expect(screen.queryByLabelText(`Clear ${index.name}`)).toBeNull();
   });
@@ -695,7 +695,7 @@ describe("lineplot/toolbar/Data", () => {
     );
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
   });
 });

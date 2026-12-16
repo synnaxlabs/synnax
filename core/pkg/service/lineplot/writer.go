@@ -141,8 +141,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // moves the line plot into the project that holds the group, and a move into another
 // project moves it out of its group. Apply attaches the actions of each such color and
 // move after acts and returns them. It returns a validation error, and stores nothing,
-// if the actions leave the line plot invalid or its x1 kind does not match the data
-// type of its x1 channel.
+// if the actions leave the line plot invalid, or change its x1 channel or kind to a
+// kind that does not match the data type of the channel.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *LinePlot](key)).
@@ -177,8 +177,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = next.Validate(); err != nil {
 				return nil, err
 			}
-			if err = w.checkKind(ctx, next); err != nil {
-				return nil, err
+			if xChanged(*prev, next) {
+				if err = w.checkKind(ctx, next); err != nil {
+					return nil, err
+				}
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

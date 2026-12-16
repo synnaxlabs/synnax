@@ -11,6 +11,7 @@ package lineplot
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -21,11 +22,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// KindOf returns the x-axis kind for an x channel of data type dt, with absent as no
+// kindOf returns the x-axis kind for an x channel of data type dt, with absent as no
 // channel. A timestamp channel or no channel plots against time and keeps the time
 // mode of prev, or absolute when prev is not time. Any other channel plots against its
 // values.
-func KindOf(dt *telem.DataType, prev XAxisKind) XAxisKind {
+func kindOf(dt *telem.DataType, prev XAxisKind) XAxisKind {
 	if dt != nil && *dt != telem.TimestampT {
 		return XAxisKind{Variant: ValueXAxisKind{}}
 	}
@@ -80,39 +81,55 @@ func (w Writer) checkKind(ctx context.Context, lp LinePlot) error {
 	return nil
 }
 
-// syncKind returns the action that makes the x1 kind of lp match the data type of its
-// x1 channel, or false when it already matches. A missing x1 channel becomes no
-// channel.
-func (w Writer) syncKind(ctx context.Context, lp LinePlot) (Action, bool, error) {
-	ch := lp.Channels.X1
-	dt, err := w.xDataType(ctx, lp)
-	if errors.Is(err, query.ErrNotFound) {
-		ch, dt, err = nil, nil, nil
-	}
-	if err != nil {
-		return Action{}, false, err
-	}
-	kind := KindOf(dt, lp.Axes.X1.Kind)
-	if ch == lp.Channels.X1 && kind.Type() == lp.Axes.X1.Kind.Type() {
-		return Action{}, false, nil
-	}
-	return NewSetXChannelAction(SetXChannelPayload{Channel: ch, Kind: kind}), true, nil
+// xChanged reports whether next has another x1 channel or kind than prev.
+func xChanged(prev, next LinePlot) bool {
+	return !reflect.DeepEqual(prev.Channels.X1, next.Channels.X1) ||
+		!reflect.DeepEqual(prev.Axes.X1.Kind, next.Axes.X1.Kind)
 }
 
-// withSyncedKind returns lp with the x1 kind that matches the data type of its x1
-// channel. A missing x1 channel becomes no channel.
-func (w Writer) withSyncedKind(ctx context.Context, lp LinePlot) (LinePlot, error) {
-	a, changed, err := w.syncKind(ctx, lp)
-	if err != nil || !changed {
-		return lp, err
+// synced returns lp with the x1 kind that matches the data type of its x1 channel, and
+// whether that changed lp. A missing x1 channel becomes no channel with absolute time
+// and auto bounds. A kind change resets the x1 bounds to auto when resetBounds is true.
+func (w Writer) synced(
+	ctx context.Context,
+	lp LinePlot,
+	resetBounds bool,
+) (LinePlot, bool, error) {
+	dt, err := w.xDataType(ctx, lp)
+	if errors.Is(err, query.ErrNotFound) {
+		detachChannel(&lp, *lp.Channels.X1)
+		return lp, true, nil
 	}
-	return Reduce(lp, a)
+	if err != nil {
+		return lp, false, err
+	}
+	x := &lp.Axes.X1
+	kind := kindOf(dt, x.Kind)
+	if reflect.DeepEqual(kind, x.Kind) {
+		return lp, false, nil
+	}
+	x.Kind = kind
+	if resetBounds {
+		x.Bounds = nil
+		x.ManualBounds = ManualBounds{}
+	}
+	return lp, true, nil
 }
 
 // SyncKinds sets the x1 kind of each line plot whose x1 channel is among keys, or of
-// every line plot when keys is empty, to match the data type of the channel. A missing
-// x1 channel becomes no channel.
+// every line plot when keys is empty, to match the data type of the channel, and
+// resets the x1 bounds of each plot whose kind changes. A missing x1 channel becomes no
+// channel. SyncKinds runs none of the other checks of a write, so a plot that an older
+// rule allowed still syncs.
 func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
+	return w.syncKinds(ctx, true, keys...)
+}
+
+func (w Writer) syncKinds(
+	ctx context.Context,
+	resetBounds bool,
+	keys ...channel.Key,
+) error {
 	var plots []*LinePlot
 	if err := w.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, p *LinePlot) (bool, error) {
@@ -126,16 +143,21 @@ func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
 		return err
 	}
 	for _, p := range plots {
-		a, changed, err := w.syncKind(ctx, *p)
+		next, changed, err := w.synced(ctx, *p, resetBounds)
 		if err != nil {
 			return err
 		}
 		if !changed {
 			continue
 		}
-		if _, err = w.Apply(ctx, p.Key, a); err != nil {
+		if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 			return err
 		}
+		w.dispatcher.Attach(
+			w.tx,
+			next.Key,
+			NewCreateAction(CreatePayload{LinePlot: next}),
+		)
 	}
 	return nil
 }

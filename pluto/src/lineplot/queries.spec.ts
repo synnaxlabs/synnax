@@ -1014,7 +1014,7 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.count).toEqual(1));
     });
 
-    it("useXAxisKeys / useYAxisKeys reflect the displayed axes", async () => {
+    it("useXAxisKeys keeps x1 as useYAxisKeys adds y2", async () => {
       const y = await createChannel();
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
