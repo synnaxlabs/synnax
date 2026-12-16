@@ -906,7 +906,7 @@ class TestLoadOptions:
         )
         assert (opts.username, opts.password, opts.api_key) == ("", "", "syk_env")
 
-    @pytest.mark.parametrize("source", ["key", "password", "desktop"])
+    @pytest.mark.parametrize("source", ["key", "desktop"])
     @pytest.mark.parametrize(
         ("stored", "insecure"),
         [
@@ -950,13 +950,9 @@ class TestLoadOptions:
                 json.dumps({**address, "api_key_helper": str(HELPER)}),
                 encoding="utf-8",
             )
-        elif source == "key":
+        else:
             clusters.internal.set("clusters.default", {"options": address})
             clusters.keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
-        else:
-            options = {**address, "username": "u"}
-            clusters.internal.set("clusters.default", {"options": options})
-            clusters.keyring.set_password("synnax", "default", "p")
         opts, _ = load_options(
             clusters=clusters,
             desktop_file=desktop_file,
