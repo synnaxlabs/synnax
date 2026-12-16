@@ -12,8 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, UnaryClient
+from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, imex
+from synnax.exceptions import TooLargeError, _too_large
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -151,13 +152,18 @@ class Client:
 
         :param source: The path of the bundle. It must have a ``.zip`` extension.
         :returns: The created project.
+        :raises TooLargeError: If the client, the Core or a proxy refuses the file
+            because of its size.
         :raises ValidationError: If the manifest is missing, malformed, or of another
             bundle kind, if two member names collide, or if a member cannot be
             imported.
         """
-        return self._file_transport.upload(
-            "/project/import", source, _ImportResponse
-        ).project
+        try:
+            return self._file_transport.upload(
+                "/project/import", source, _ImportResponse
+            ).project
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("file", e)) from e
 
     @overload
     def retrieve(
