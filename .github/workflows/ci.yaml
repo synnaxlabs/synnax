@@ -1101,7 +1101,7 @@ jobs:
         run: |
           set +e
           # shellcheck disable=SC2086
-          "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
+          "$RUNNER_TEMP/exports" -goos linux,windows -base "$RUNNER_TEMP/base" \
             -gates .github/exports-go.json -pending .github/exports-go \
             -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
