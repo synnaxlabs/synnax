@@ -723,6 +723,23 @@ class TestSymbolClient:
         client.schematics.symbols.rename(s.key, "After Rename")
         assert client.schematics.symbols.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, parent_group: group.Group) -> None:
+        """Should apply actions to a symbol."""
+        s = client.schematics.symbols.create(_symbol("Before", parent_group))
+        markup = "<svg><circle r='1'/></svg>"
+        client.schematics.symbols.dispatch(
+            s.key,
+            [
+                symbol.set(symbol.SetPayload(path=["name"], value="After")),
+                symbol.set(
+                    symbol.SetPayload(path=["data", "drawing", "markup"], value=markup)
+                ),
+            ],
+        )
+        got = client.schematics.symbols.retrieve(key=s.key)
+        assert got.name == "After"
+        assert got.data.drawing == symbol.SVGDrawing(markup=markup)
+
     def test_delete(self, client: sy.Synnax, parent_group: group.Group) -> None:
         """Should delete symbols."""
         s1, s2 = client.schematics.symbols.create(
