@@ -123,6 +123,18 @@ const enterError = (
   details: { ...prev.details, ...details },
 });
 
+// The title follows the latest error, so it changes when a busy Core goes down or an
+// unreachable one comes back busy.
+const enterUnreachable = (
+  prev: Status,
+  details: Partial<StatusDetails> = {},
+): ErrorStatus => {
+  const error = details.error ?? prev.details.error;
+  const cause = { ...details, reason: "unreachable" as const };
+  if (BusyError.matches(error)) return enterError(prev, BUSY, cause, BUSY_DESCRIPTION);
+  return enterError(prev, UNREACHABLE, cause, error?.message);
+};
+
 export const isSelfHealing = (reason: Reason): boolean => reason !== "auth";
 
 // A 0.0 major.minor marks a development build, which pairs with anything.
@@ -271,9 +283,7 @@ const reduceCheckFailure = (
     return reduceAuthFailure(prev, error);
   const escalating = prev.variant === "loading";
   if (escalating && attempt >= config.escalateAfter)
-    return BusyError.matches(error)
-      ? enterError(prev, BUSY, { reason: "unreachable", error }, BUSY_DESCRIPTION)
-      : enterError(prev, UNREACHABLE, { reason: "unreachable", error }, error.message);
+    return enterUnreachable(prev, { error });
   // an unlicensed or incompatible Core that stops answering is unreachable
   if (
     prev.variant === "success" ||
@@ -282,6 +292,8 @@ const reduceCheckFailure = (
       (prev.details.reason === "unlicensed" || prev.details.reason === "incompatible"))
   )
     return enter(prev, "loading", RECONNECTING, { error });
+  if (prev.variant === "error" && prev.details.reason === "unreachable")
+    return enterUnreachable(prev, { error });
   return update(prev, { error });
 };
 
@@ -305,12 +317,7 @@ const reduceStreamDrop = (prev: Status, error?: Error): Status => {
 
 const reduceRetryExhausted = (prev: Status): Status => {
   if (prev.variant !== "loading") return update(prev, { retry: null });
-  return enterError(
-    prev,
-    UNREACHABLE,
-    { reason: "unreachable", retry: null },
-    prev.details.error?.message,
-  );
+  return enterUnreachable(prev, { retry: null });
 };
 
 /**
