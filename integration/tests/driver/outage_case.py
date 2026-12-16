@@ -15,8 +15,9 @@ through a stall.
 """
 
 import dataclasses
+import re
 import socket
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 
@@ -153,6 +154,35 @@ def check_gap(
     if length > bound:
         raise AssertionError(f"{channel} has a gap of {length} at {at}, over {bound}")
     return length
+
+
+def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
+    """Runs check until it passes, as the Driver delivers the outage data to the Core.
+
+    :raises AssertionError: The last failure of check, if it does not pass within
+        timeout.
+    """
+    last: AssertionError | None = None
+
+    def passed() -> bool | None:
+        nonlocal last
+        try:
+            check()
+        except AssertionError as e:
+            last = e
+            return None
+        return True
+
+    if sy.poll(passed, timeout=timeout, interval=1) is None:
+        assert last is not None
+        raise last
+
+
+def dropped(status: sy.task.Status | None) -> int:
+    """Returns the frames that a task status reports as dropped."""
+    if status is None or status.message != "Dropped frames":
+        return 0
+    return sum(int(n) for n in re.findall(r"Dropped (\d+) frame", status.description))
 
 
 class OutageCase(TestCase):
