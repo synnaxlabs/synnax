@@ -24,31 +24,6 @@ struct SynnaxOptions {
 };
 
 namespace {
-/// @brief runs set on options, and turns a NULL options or a thrown exception into an
-/// error on err.
-template<typename F>
-int32_t set_option(SynnaxOptions *options, SynnaxError *err, const F &set) {
-    clear_err(err);
-    if (options == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null options");
-        return CODE_INTERNAL;
-    }
-    try {
-        return set(*options);
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
-}
-
-int32_t validation_err(SynnaxError *err, const std::string &message) {
-    set_err(err, CODE_INTERNAL, "sy.validation", message);
-    return CODE_INTERNAL;
-}
-
 std::optional<std::string> optional_str(const char *s) {
     if (s == nullptr) return std::nullopt;
     return std::string(s);
@@ -198,8 +173,8 @@ int32_t synnax_client_open(
                 "give either an API key or a username and password, not both"
             );
         if (const auto tls_err = c.tls().second) {
-            set_err(err, CODE_INTERNAL, tls_err.type(), tls_err.data());
-            return CODE_INTERNAL;
+            set_err(err, CODE_VALIDATION, tls_err.type(), tls_err.data());
+            return CODE_VALIDATION;
         }
 
         auto wrapper = std::make_unique<SynnaxClient>(c);

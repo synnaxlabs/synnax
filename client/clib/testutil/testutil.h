@@ -27,6 +27,15 @@ inline Options new_options() {
     return {synnax_options_new(), &synnax_options_free};
 }
 
+/// @brief owns options for synnax_writer_open and frees them on destruction.
+using WriterOptions = std::
+    unique_ptr<SynnaxWriterOptions, decltype(&synnax_writer_options_free)>;
+
+/// @brief allocates writer options with every option at its default.
+inline WriterOptions new_writer_options() {
+    return {synnax_writer_options_new(), &synnax_writer_options_free};
+}
+
 /// @brief allocates options for the Core of the test config, logging in as the default
 /// user.
 inline Options new_test_options() {

@@ -90,7 +90,7 @@ TEST(ClibOptions, FreeOnNullIsSafe) {
 TEST(ClibOptions, SetOnNullOptionsReturnsValidationError) {
     SynnaxError err;
     const int32_t code = synnax_options_set_host(nullptr, "localhost", &err);
-    EXPECT_EQ(code, SYNNAX_CODE_INTERNAL);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_EQ(err.code, code);
     EXPECT_STREQ(err.type, "sy.validation");
 }
@@ -102,7 +102,7 @@ TEST(ClibOptions, SetPortOutOfRangeReturnsValidationError) {
         SynnaxError err;
         EXPECT_EQ(
             synnax_options_set_port(options.get(), port, &err),
-            SYNNAX_CODE_INTERNAL
+            SYNNAX_CODE_VALIDATION
         );
         EXPECT_STREQ(err.type, "sy.validation");
     }
@@ -115,7 +115,7 @@ TEST(ClibOptions, SetPortOutOfRangeReturnsValidationError) {
 TEST(ClibOptions, SetEmptyHostReturnsValidationError) {
     const auto options = new_options();
     SynnaxError err;
-    EXPECT_EQ(synnax_options_set_host(options.get(), "", &err), SYNNAX_CODE_INTERNAL);
+    EXPECT_EQ(synnax_options_set_host(options.get(), "", &err), SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
@@ -126,7 +126,7 @@ TEST(ClibOptions, SetNonPositiveClockSkewThresholdReturnsValidationError) {
         SynnaxError err;
         EXPECT_EQ(
             synnax_options_set_clock_skew_threshold(options.get(), threshold, &err),
-            SYNNAX_CODE_INTERNAL
+            SYNNAX_CODE_VALIDATION
         );
         EXPECT_STREQ(err.type, "sy.validation");
     }
@@ -137,7 +137,7 @@ TEST(ClibClient, OpenWithNullOptionsReturnsValidationError) {
     SynnaxError err;
     SynnaxClient *client = nullptr;
     const int32_t code = synnax_client_open(nullptr, &client, &err);
-    EXPECT_EQ(code, SYNNAX_CODE_INTERNAL);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_EQ(client, nullptr);
     EXPECT_STREQ(err.type, "sy.validation");
 }
@@ -146,7 +146,7 @@ TEST(ClibClient, OpenWithNullOptionsReturnsValidationError) {
 TEST(ClibClient, testOpenWithNullOutClientReturnsValidationError) {
     SynnaxError err;
     const int32_t code = synnax_client_open(new_options().get(), nullptr, &err);
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_EQ(err.code, code);
     EXPECT_STREQ(err.type, "sy.validation");
 }
@@ -213,7 +213,7 @@ TEST(ClibClient, OpenWithAPIKeyAndPasswordReturnsValidationError) {
     SynnaxError err;
     SynnaxClient *client = nullptr;
     const int32_t code = synnax_client_open(options.get(), &client, &err);
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_EQ(client, nullptr);
     EXPECT_STREQ(err.type, "sy.validation");
 }
@@ -270,7 +270,7 @@ TEST(ClibClient, OpenWithCACertAndNoTLSReturnsValidationError) {
     SynnaxError err;
     SynnaxClient *client = nullptr;
     const int32_t code = synnax_client_open(options.get(), &client, &err);
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_EQ(client, nullptr);
     EXPECT_EQ(err.type, x::errors::VALIDATION.type());
 }
