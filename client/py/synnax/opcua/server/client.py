@@ -105,6 +105,7 @@ class Client:
 
         :param keys: The key of the record to move, or a list of keys.
         :param group: The key of the group to move the OPC UA servers into.
+        :raises ValidationError: If the group does not exist.
         """
         group_member.set_group(self._client, "/opcua/server/dispatch", keys, group)
 

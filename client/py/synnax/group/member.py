@@ -26,6 +26,7 @@ def set_group[K](
     :param endpoint: The dispatch endpoint of the records, such as ``/log/dispatch``.
     :param keys: The key of the record to move, or a list of keys.
     :param group: The key of the group to move the records into.
+    :raises ValidationError: If the group does not exist.
     """
     value = None if group is None else str(group)
     action = SetAction(set=patch.Set(path=["group"], value=value))

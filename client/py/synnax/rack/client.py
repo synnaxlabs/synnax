@@ -113,6 +113,7 @@ class Client:
 
         :param keys: The key of the rack to move, or a list of keys.
         :param group: The key of the group to move the racks into.
+        :raises ValidationError: If the group does not exist.
         """
         group_member.set_group(self._client, "/rack/dispatch", keys, group)
 
