@@ -152,6 +152,7 @@ func (o NameOrder[K]) page(ctx ginkgo.SpecContext, prefix string, descending boo
 		}
 		last := res[len(res)-1]
 		keys = append(keys, last.Key)
+		gomega.Expect(len(keys)).To(gomega.BeNumerically("<=", len(q.Names)))
 		q.After, q.AfterName = &last.Key, &last.Name
 	}
 }
