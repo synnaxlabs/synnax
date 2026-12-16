@@ -200,26 +200,27 @@ func (cfg clientConfig) equal(other clientConfig) bool {
 // stops, it publishes the offline STATE on ctx before the client leaves.
 func (c *connection) run(ctx context.Context, lp *loop) {
 	defer lp.end()
-	c.connect(lp.connectContext(ctx), lp.cfg, lp.settle, func(client paho.Client) {
-		c.publishOffline(ctx, client, lp.cfg.hostID)
-	})
+	client, disconnect := c.connect(lp.connectContext(ctx), lp.cfg, lp.settle)
+	if client == nil {
+		return
+	}
+	defer disconnect()
+	c.publishOffline(ctx, client, lp.cfg.hostID)
 }
 
 // connect keeps one client connected to the broker of cfg until ctx is cancelled, and
-// then calls stopped with the client that is still connected. Paho can connect again
-// on its own, but its backoff sleeps cannot be interrupted, so a stopped connection
-// would hold its goroutines for up to the maximum interval. connect calls settle when
-// its first attempt ends.
+// returns what reconnect returns. Paho can connect again on its own, but its backoff
+// sleeps cannot be interrupted, so a stopped connection would hold its goroutines for
+// up to the maximum interval. connect calls settle when its first attempt ends.
 func (c *connection) connect(
 	ctx context.Context,
 	cfg clientConfig,
 	settle func(),
-	stopped func(paho.Client),
-) {
+) (client *session, disconnect func()) {
 	// The offline STATE in the last will and the online STATE that follows the
 	// connect carry the same timestamp.
 	var stateStamp telem.TimeStamp
-	reconnect(ctx, c.ins, reconnectHooks{
+	return reconnect(ctx, c.ins, reconnectHooks{
 		newClient:         c.newClient,
 		operationTimeout:  c.operationTimeout,
 		reconnectInterval: c.reconnectInterval,
@@ -246,8 +247,7 @@ func (c *connection) connect(
 			c.serve(ctx, client, lost)
 			c.clearClient()
 		},
-		stopped: stopped,
-		failed:  settle,
+		failed: settle,
 	})
 }
 
@@ -276,16 +276,18 @@ type reconnectHooks struct {
 	options func() *paho.ClientOptions
 	// serve uses one connected client until ctx is cancelled or lost fires.
 	serve func(ctx context.Context, client paho.Client, lost <-chan error)
-	// stopped runs after serve returns on a cancelled ctx, before the client
-	// disconnects. Optional.
-	stopped func(client paho.Client)
 	// failed runs after an attempt that could not connect. Optional.
 	failed func()
 }
 
 // reconnect connects with a backoff until ctx is cancelled, and connects again after
-// each connection that drops.
-func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectHooks) {
+// each connection that drops. When ctx ends while serve uses a client, it returns that
+// client, and the caller must call disconnect. Otherwise both results are nil.
+func reconnect(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	hooks reconnectHooks,
+) (client *session, disconnect func()) {
 	brk, err := breaker.NewBreaker(breaker.Config{
 		BaseInterval: hooks.reconnectInterval,
 		Scale:        2,
@@ -294,17 +296,17 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 	})
 	if err != nil {
 		ins.L.DPanic("invalid reconnect breaker", zap.Error(err))
-		return
+		return nil, nil
 	}
 	for {
-		client, disconnect, err := open(
+		client, disconnect, err = open(
 			ctx, ins, hooks.newClient, hooks.options(), hooks.operationTimeout,
 		)
 		if ctx.Err() != nil {
 			if err == nil {
 				disconnect()
 			}
-			return
+			return nil, nil
 		}
 		if err != nil {
 			ins.L.Warn("failed to connect to the MQTT broker", zap.Error(err))
@@ -312,15 +314,15 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 				hooks.failed()
 			}
 			if !brk.Wait(ctx) {
-				return
+				return nil, nil
 			}
 			continue
 		}
 		connectedAt := time.Now()
 		ins.L.Info("connected to the MQTT broker")
 		hooks.serve(ctx, client, client.lost)
-		if ctx.Err() != nil && hooks.stopped != nil {
-			hooks.stopped(client)
+		if ctx.Err() != nil {
+			return client, disconnect
 		}
 		disconnect()
 		// A connection that held is healthy again. One that did not keeps its backoff,
@@ -329,7 +331,7 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 			brk.Reset()
 		}
 		if !brk.Wait(ctx) {
-			return
+			return nil, nil
 		}
 	}
 }
