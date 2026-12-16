@@ -214,7 +214,7 @@ export const attach = (
   nodes: readonly schematic.Node[],
   edges: readonly schematic.Edge[],
 ): schematic.Action[] => {
-  if (kind === "coil" && !fitsCoil(tank.config.dimensions)) return [];
+  if (kind === "coil" && !fitsCoil(tank.config)) return [];
   const owner = ownerOf(tank, nodes);
   if (owner != null && nodes.some((n) => n.parent === owner && kindOf(n) === kind))
     return [];

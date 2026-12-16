@@ -209,6 +209,9 @@ export const bodyInFrame = ({
 const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
 
+// A reading copies the spec. Memoize the measurement by markup alone.
+const useDimensions = (markup: string) => Region.measure(markup);
+
 /**
  * Draws a custom symbol and its handles from a spec, inside a Primitive.Div or a
  * Toggle.Button. It draws nothing when the markup does not parse. A spec whose looks
@@ -253,7 +256,7 @@ export const Drawing = ({
   const hostRef = useCombinedRefs(setDrawing, ref, groupRef);
   // A drawing sized to its pipe can spill over its node, and lines keep clear of it.
   Keepout.useRemeasure(groupRef, frame == null ? null : spec);
-  const dims = Region.measure(spec.drawing.markup);
+  const dims = useDimensions(spec.drawing.markup);
   if (dims == null) return null;
   const placed = place(dims, spec, { frame, scale, orientation, mirrored });
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
@@ -265,8 +268,9 @@ export const Drawing = ({
   const source = drawingAnchor(frame, spec);
   // Measure each handle from the point where the drawing attaches to its frame.
   const placeHandle = ({ x, y }: xy.XY): xy.XY => ({
-    x: anchor.x + ((x - source.x) * dims.width) / box.width,
-    y: anchor.y + ((y - source.y) * dims.height) / box.height,
+    x: (x * dims.width + (anchor.x * box.width - source.x * dims.width)) / box.width,
+    y:
+      (y * dims.height + (anchor.y * box.height - source.y * dims.height)) / box.height,
   });
   const svg = (
     <Primitive.SVG

@@ -110,11 +110,11 @@ export const reflow = (
       continue;
     }
     let [tank] = hosts;
-    if (
-      !fitsCoil(tank.config.dimensions) &&
-      members.some((m) => kindOf(m) === "coil")
-    ) {
-      const config = { ...tank.config, dimensions: fitCoil(tank.config.dimensions) };
+    if (!fitsCoil(tank.config) && members.some((m) => kindOf(m) === "coil")) {
+      const config = {
+        ...tank.config,
+        dimensions: fitCoil(tank.config.dimensions, tank.config.shape),
+      };
       out.push(
         ...schematic.setChanged({ key: tank.key, base: tank.config, next: config }),
       );

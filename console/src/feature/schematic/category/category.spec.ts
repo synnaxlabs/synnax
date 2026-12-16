@@ -9,6 +9,7 @@
 
 import { type color, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import { border } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
@@ -154,6 +155,7 @@ describe("Category", () => {
         const plain = schematic.tankNodeConfigZ.parse({
           variant: "tank",
           shape: "horizontal",
+          borderRadius: border.constructRadius({ x: 8, y: 6 }),
           channel: 7,
         });
         const jacket = schematic.tankNodeConfigZ.parse({
@@ -161,6 +163,7 @@ describe("Category", () => {
           jacketCoverage: 70,
           channel: 9,
           shape: "vertical",
+          borderRadius: border.constructRadius({ x: 3, y: 5 }),
         });
         const second = { ...jacket, jacketCoverage: 80, channel: 11 };
         expect(Category.paste(jacket, second, ["style"])).toMatchObject({
@@ -172,6 +175,7 @@ describe("Category", () => {
           channel: 9,
           shape: jacket.shape,
           dimensions: jacket.dimensions,
+          borderRadius: jacket.borderRadius,
         });
         const tank = Category.paste(jacket, plain, ["style"]);
         expect(tank).not.toHaveProperty("jacketCoverage");
@@ -179,6 +183,7 @@ describe("Category", () => {
           channel: 7,
           shape: "horizontal",
           dimensions: plain.dimensions,
+          borderRadius: plain.borderRadius,
         });
       });
     });

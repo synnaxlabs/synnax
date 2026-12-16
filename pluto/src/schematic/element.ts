@@ -84,7 +84,12 @@ export const takesStyle = (config: ElementConfig, field: ConfigField): boolean =
   if (field === "jacketCoverage")
     return config.variant === "tank" && config.jacketCoverage != null;
   if (config.variant === "tank" && config.jacketCoverage != null)
-    return field !== "shape" && field !== "heads" && field !== "supports";
+    return (
+      field !== "shape" &&
+      field !== "heads" &&
+      field !== "supports" &&
+      field !== "borderRadius"
+    );
   const dimension = DIMENSION_KEYS.find((key) => key === field);
   return (
     dimension == null ||

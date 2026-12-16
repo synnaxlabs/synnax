@@ -24,7 +24,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { useHasCoil } from "@/schematic/assembly/coilHosts";
-import { COIL_MIN_HEIGHT, COIL_MIN_WIDTH } from "@/schematic/assembly/geometry";
+import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
 import { Ends } from "@/schematic/ends";
 import { Border } from "@/schematic/node/common/border";
 import { Form } from "@/schematic/node/common/form";
@@ -325,6 +325,7 @@ export const TankForm = ({
   showFillTab = false,
 }: TankFormProps): ReactElement => {
   const hasCoil = useHasCoil(nodeKey);
+  const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
   const sizeProps = (lower: number) =>
     hasCoil
       ? {
@@ -374,7 +375,7 @@ export const TankForm = ({
           <Base.NumericField
             path={path.dimensions.width}
             label="Width"
-            inputProps={sizeProps(COIL_MIN_WIDTH)}
+            inputProps={sizeProps(coilMinWidth(shape))}
           />
           <Base.NumericField
             path={path.dimensions.height}

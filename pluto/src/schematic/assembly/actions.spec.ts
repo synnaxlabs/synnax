@@ -171,6 +171,20 @@ describe("Tank assembly", () => {
     );
   });
 
+  it("should keep a sphere square when a coil limits its diameter", () => {
+    const sphere = edit(add(initial(), "coil"), [
+      schematic.set({ path: ["nodes", "t", "config", "shape"], value: "sphere" }),
+      schematic.set({
+        path: ["nodes", "t", "config", "dimensions"],
+        value: { width: 35, height: 35 },
+      }),
+    ]);
+    expect(sphere.nodes.find((n) => n.key === "t")?.config).toMatchObject({
+      shape: "sphere",
+      dimensions: { width: 44, height: 44 },
+    });
+  });
+
   it("should leave a small tank unchanged on add and keep the coil drawable on a later resize", () => {
     const tiny = [
       schematic.set({

@@ -96,7 +96,7 @@ const Body = ({
             ? Math.round((width * tank.height) / tank.width)
             : height - below,
         };
-        const size = hasCoil ? fitCoil(next) : next;
+        const size = hasCoil ? fitCoil(next, shape) : next;
         onConfigChange({ dimensions: size });
         return { width: size.width, height: size.height + below };
       }}

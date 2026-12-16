@@ -15,11 +15,7 @@ import {
   attach,
   isHost,
 } from "@/schematic/assembly/actions";
-import {
-  COIL_MIN_HEIGHT,
-  COIL_MIN_WIDTH,
-  fitsCoil,
-} from "@/schematic/assembly/geometry";
+import { COIL_MIN_HEIGHT, coilMinWidth, fitsCoil } from "@/schematic/assembly/geometry";
 import { Group } from "@/schematic/group";
 import {
   useAllEdges,
@@ -54,8 +50,8 @@ export const useAccessories = (tankKey: string) => {
     hasJacket: parts?.hasJacket ?? false,
     hasCoil: parts?.hasCoil ?? false,
     coilHint:
-      tank != null && isHost(tank) && !fitsCoil(tank.config.dimensions)
-        ? `A coil needs a tank at least ${COIL_MIN_WIDTH} × ${COIL_MIN_HEIGHT} px.`
+      tank != null && isHost(tank) && !fitsCoil(tank.config)
+        ? `A coil needs a tank at least ${coilMinWidth(tank.config.shape)} × ${COIL_MIN_HEIGHT} px.`
         : undefined,
     hasAgitator: parts?.hasAgitator ?? false,
     canMount: parts?.canMount ?? false,

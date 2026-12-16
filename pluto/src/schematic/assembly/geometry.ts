@@ -20,19 +20,25 @@ export const COIL_HEIGHT = 128;
 export const COIL_HEIGHT_RATIO = 0.8;
 export const COIL_MIN_SCALE =
   (2 * (Tube.SMALL + Tube.WALL) + Math.max(...Tube.WIDTHS)) / COIL_HEIGHT;
-export const COIL_MIN_WIDTH = Math.ceil(COIL_WIDTH * COIL_MIN_SCALE);
+const COIL_MIN_WIDTH = Math.ceil(COIL_WIDTH * COIL_MIN_SCALE);
 export const COIL_MIN_HEIGHT = Math.ceil(
   (COIL_HEIGHT * COIL_MIN_SCALE) / COIL_HEIGHT_RATIO,
 );
 
-export const fitsCoil = ({
-  width,
-  height,
-}: schematic.TankNodeConfig["dimensions"]): boolean =>
-  width >= COIL_MIN_WIDTH && height >= COIL_MIN_HEIGHT;
+export const coilMinWidth = (shape: schematic.TankNodeConfig["shape"]): number =>
+  shape === "sphere" ? Math.max(COIL_MIN_WIDTH, COIL_MIN_HEIGHT) : COIL_MIN_WIDTH;
 
-export const fitCoil = ({ width, height }: schematic.TankNodeConfig["dimensions"]) => ({
-  width: Math.max(width, COIL_MIN_WIDTH),
+export const fitsCoil = ({
+  dimensions: { width, height },
+  shape,
+}: schematic.TankNodeConfig): boolean =>
+  width >= coilMinWidth(shape) && height >= COIL_MIN_HEIGHT;
+
+export const fitCoil = (
+  { width, height }: schematic.TankNodeConfig["dimensions"],
+  shape: schematic.TankNodeConfig["shape"],
+) => ({
+  width: Math.max(width, coilMinWidth(shape)),
   height: Math.max(height, COIL_MIN_HEIGHT),
 });
 
