@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type MultiSeries, sleep, TimeSpan } from "@synnaxlabs/x";
+import { DataType, errors, type MultiSeries, sleep, TimeSpan } from "@synnaxlabs/x";
 import { onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
@@ -126,9 +126,9 @@ export const recordStream = async (
       try {
         return await poll;
       } catch (exc) {
-        if (!(exc instanceof Error)) throw exc;
-        exc.message = `${exc.message}\n${await report()}`;
-        throw exc;
+        const error = errors.fromUnknown(exc);
+        error.message = `${error.message}\n${await report()}`;
+        throw error;
       }
     },
   };
