@@ -37,7 +37,7 @@ const QUOTE_REGEX = /["\t,\r\n]|^\s|\s$/;
 
 const FORMULA_PREFIXES = "=+-@\t\r";
 
-const NUMBER_REGEX = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER_REGEX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const isFormula = (field: string): boolean =>
   field.length > 0 &&
