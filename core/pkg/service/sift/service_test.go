@@ -14,6 +14,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Service", func() {
@@ -38,5 +40,12 @@ var _ = Describe("Service", func() {
 			WithTransform(config.Store.Type, Equal(sift.ScanTaskType)),
 			WithTransform(config.Store.Type, Equal(sift.StreamTaskType)),
 		))
+	})
+
+	It("Should lower an imported scan rate above 1 GHz", func(ctx SpecContext) {
+		out := MustSucceed(MustSucceed(siftSvc.Scan.Decode(
+			ctx, siftSvc.Scan.Version(), msgpack.EncodedJSON{"rate": 1e10},
+		)).Normalize(ctx, db))
+		Expect(out["rate"]).To(BeNumerically("==", 1e9))
 	})
 })

@@ -604,4 +604,11 @@ var _ = Describe("Service", func() {
 		Entry("zero", 0.0),
 		Entry("negative", -1.0),
 	)
+
+	It("Should lower an imported scan rate above 1 GHz", func(ctx SpecContext) {
+		out := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), msgpack.EncodedJSON{"rate": 1e10},
+		)).Normalize(ctx, db))
+		Expect(out["rate"]).To(BeNumerically("==", 1e9))
+	})
 })

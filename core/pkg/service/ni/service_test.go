@@ -635,4 +635,25 @@ var _ = Describe("Service", func() {
 			"execution_rate: must be less than or equal to 1e+09",
 		),
 	)
+
+	DescribeTable("Should lower an imported rate above 1 GHz",
+		func(ctx SpecContext, store func() config.Store, field string) {
+			s := store()
+			out := MustSucceed(MustSucceed(s.Decode(
+				ctx, s.Version(), msgpack.EncodedJSON{field: 1e10},
+			)).Normalize(ctx, db))
+			Expect(out[field]).To(BeNumerically("==", 1e9))
+		},
+		Entry("scan rate", func() config.Store { return svc.Scanner }, "rate"),
+		Entry(
+			"digital write state rate",
+			func() config.Store { return svc.DigitalWrite },
+			"state_rate",
+		),
+		Entry(
+			"digital write execution rate",
+			func() config.Store { return svc.DigitalWrite },
+			"execution_rate",
+		),
+	)
 })

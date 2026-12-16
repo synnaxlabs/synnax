@@ -269,4 +269,11 @@ var _ = Describe("Service", func() {
 			"sampling":    map[string]any{"type": "array", "size": 1},
 		})).Error().ToNot(HaveOccurred())
 	})
+
+	It("Should lower an imported scan rate above 1 GHz", func(ctx SpecContext) {
+		out := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), msgpack.EncodedJSON{"rate": 1e10},
+		)).Normalize(ctx, db))
+		Expect(out["rate"]).To(BeNumerically("==", 1e9))
+	})
 })
