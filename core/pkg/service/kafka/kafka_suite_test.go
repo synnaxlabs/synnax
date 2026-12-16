@@ -99,7 +99,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	hookedKV = DeferClose(hookkv.New())
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))))
+	tsDB := DeferCloseContext(
+		MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+	)
 	StartRun(tsDB.Run)
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)

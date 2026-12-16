@@ -214,7 +214,7 @@ func BenchmarkOpenPointerLog(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err = db.Close(); err != nil {
+		if err = db.Close(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -268,7 +268,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		file.Close(),
 		w.Close(b.Context()),
 		stop(),
-		db.Close(),
+		db.Close(b.Context()),
 	); err != nil {
 		b.Fatal(err)
 	}

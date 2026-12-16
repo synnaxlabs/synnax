@@ -203,11 +203,11 @@ var _ = Describe("Pointer log replay breaker", func() {
 		// removal, so each run logs it at the same point.
 		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", other)))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = open()
 		stop = StartRun(db.Run)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		serial.stop()
 		files := map[string][]byte{}
 		brkFiles(fs, "", files)

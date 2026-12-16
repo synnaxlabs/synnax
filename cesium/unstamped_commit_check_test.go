@@ -77,14 +77,14 @@ var _ = Describe(
 			fs = xfs.NewMem()
 			opts = append([]cesium.Option{cesium.WithErrorHandler(record)}, o...)
 			db = openDBOnFS(ctx, fs, opts...)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(closeWriters)
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 		}
 		reopen := func(ctx SpecContext) {
 			GinkgoHelper()
 			closeWriters(ctx)
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, opts...)
 		}
 		open := func(

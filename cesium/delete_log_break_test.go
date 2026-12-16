@@ -35,7 +35,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -139,7 +139,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	It("Should refuse a range that starts after it ends, as the old layout does",
 		func(ctx SpecContext) {
 			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem())))
-			DeferCleanup(func() { Expect(old.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(old.Close(ctx)).To(Succeed()) })
 			Expect(old.CreateChannel(
 				ctx,
 				cesium.Channel{

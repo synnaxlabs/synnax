@@ -105,7 +105,7 @@ func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	stop := StartRun(db.Run)
 	closeDB := sync.OnceFunc(func() {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 	DeferCleanup(closeDB)
 	return db, closeDB

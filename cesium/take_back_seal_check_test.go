@@ -195,7 +195,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
 			}
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			re := mustOpenDBOnFS(ctx, image, cesium.WithPointerLog())
 			stamps := func() []telem.TimeStamp {
 				GinkgoHelper()

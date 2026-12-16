@@ -208,10 +208,8 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *crashEngine) Close(
-	context.Context,
-) error {
-	return errors.Combine(e.stop(), e.db.Close())
+func (e *crashEngine) Close(ctx context.Context) error {
+	return errors.Combine(e.stop(), e.db.Close(ctx))
 }
 
 // skipped reports if err is the error of a retrieve of a key whose directory Open

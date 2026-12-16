@@ -2385,7 +2385,7 @@ func (p *Plugin) generateNestedArrayConversion(
 	data *templateData,
 	goField, pbField string,
 ) (forward, backward string, hasError, hasBackwardError bool) {
-	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
+	wrapperName := arrays.NestedWrapperName(typeRef, data.Namespace, data.table)
 
 	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
 	// which keep each element's error (e.g., Strata []Members). Any other inner array

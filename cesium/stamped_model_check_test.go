@@ -209,7 +209,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			return db, func() {
 				GinkgoHelper()
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 		}
 		db, closeDB := open()

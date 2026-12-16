@@ -2741,7 +2741,7 @@ var _ = Describe("Writer Behavior", func() {
 									},
 								)),
 							).To(Succeed())
-							Expect(subDB.Close()).To(Succeed())
+							Expect(subDB.Close(ctx)).To(Succeed())
 
 							subDB = openDBOnFS(ctx, subFS)
 							f := MustSucceed(
@@ -2754,7 +2754,7 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(
 								f.Get(data).Series[0].Unmarshal[string](),
 							).To(Equal([]string{"p1", "p2", "p3"}))
-							Expect(subDB.Close()).To(Succeed())
+							Expect(subDB.Close(ctx)).To(Succeed())
 						},
 					)
 					Specify(
@@ -3374,7 +3374,7 @@ var _ = Describe("Writer Behavior", func() {
 					Specify(
 						"Alignment holds across a rollover and a second writer of the domain",
 						func(ctx SpecContext) {
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(40*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -3455,7 +3455,7 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					Specify("With a commit after each write", func(ctx SpecContext) {
-						db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+						db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 							cesium.WithFS(fs),
 							cesium.WithFileSizeCap(40*telem.Byte),
 							cesium.WithInstrumentation(PanicLogger()),
@@ -3593,7 +3593,7 @@ var _ = Describe("Writer Behavior", func() {
 					Specify(
 						"With a commit after each write: should not commit a tiny domain",
 						func(ctx SpecContext) {
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(80*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -3736,9 +3736,9 @@ var _ = Describe("Writer Behavior", func() {
 
 							By("Closing an reopening the db")
 							stopDB2()
-							Expect(db2.Close()).To(Succeed())
+							Expect(db2.Close(ctx)).To(Succeed())
 
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(64*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -3841,7 +3841,7 @@ var _ = Describe("Writer Behavior", func() {
 					Specify(
 						"With a commit after several writes",
 						func(ctx SpecContext) {
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(40*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -3979,7 +3979,7 @@ var _ = Describe("Writer Behavior", func() {
 					It(
 						"Should not break when committing after writes to some of the channels",
 						func(ctx SpecContext) {
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(40*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -4054,7 +4054,7 @@ var _ = Describe("Writer Behavior", func() {
 						"Should move the samples past the stamps of the index to the "+
 							"next file at a file switch, and read every sample back",
 						func(ctx SpecContext, sample func(i int) telem.Series) {
-							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
 								cesium.WithFileSizeCap(40*telem.Byte),
 								cesium.WithInstrumentation(PanicLogger()),
@@ -5751,7 +5751,7 @@ var _ = Describe("Writer Behavior", func() {
 								},
 							),
 						).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 						Expect(subDB.OpenWriter(
 							ctx,
 							cesium.WriterConfig{
@@ -5779,7 +5779,7 @@ var _ = Describe("Writer Behavior", func() {
 							},
 						),
 					).To(Succeed())
-					Expect(subDB.Close()).To(Succeed())
+					Expect(subDB.Close(ctx)).To(Succeed())
 					Expect(write(
 						ctx, subDB,
 						0,
@@ -6162,7 +6162,7 @@ var _ = Describe("Writer on each layout", func() {
 	DescribeTable("Should write through a writer that lists a key twice, and free the "+
 		"key at its close",
 		func(ctx SpecContext, clock bool, opts ...cesium.Option) {
-			db := DeferClose(openDBOnFS(ctx, fs.NewMem(), opts...))
+			db := DeferCloseContext(openDBOnFS(ctx, fs.NewMem(), opts...))
 			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
@@ -6188,7 +6188,7 @@ var _ = Describe("Writer on each layout", func() {
 			Expect(values.Series).To(HaveLen(1))
 			Expect(values.Series[0]).To(MatchSeriesDataV[int64](1, 2))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("a data key on the old layout", false),
 		Entry("the clock on the old layout", true),

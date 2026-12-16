@@ -47,7 +47,7 @@ var _ = Describe("Writer on the pointer log", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -60,7 +60,7 @@ var _ = Describe("Writer on the pointer log", func() {
 	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -522,7 +522,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			fs = image
 			open(ctx)
 			Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
@@ -779,7 +779,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			stop()
 			if closeDB {
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 			for _, b := range []*atomic.Bool{
 				&faults.dirs,
@@ -796,7 +796,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			for _, k := range keys {
 				Expect(files.openUnder(strconv.Itoa(int(k)))).To(BeEmpty())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("before the DB closes", false, false),
 		Entry("after the DB closes", true, false),
@@ -937,7 +937,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 	// of the clock, and the few samples of a spec fill none of the data.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -1002,7 +1002,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 	stored := func(ctx context.Context) []uint8 {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()
 	}
@@ -1310,10 +1310,10 @@ var _ = Describe("Delete on the pointer log", func() {
 		cancel()
 		fs.freeRemoves()
 		Eventually(ran).Should(Receive(Succeed()))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(fs.counts()).To(HaveEach(1))
 		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeFalse())
-		db = DeferClose(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
+		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", clock)))
 	})
 })
@@ -1339,7 +1339,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		// The context of a setup node ends with the node, so Run takes the spec's.
 		stop = GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
@@ -1398,7 +1398,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			)
 			stop = GoRun(ctx, db.Run)
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: clock, IsIndex: true, DataType: telem.TimestampT,
@@ -1414,7 +1414,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Expect(stop()).To(Succeed())
 		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(mem.Exists(dir + "/channel")).To(BeTrue())
 
 		gate := &logGate{pass: make(chan struct{}), release: make(chan struct{})}
@@ -1451,7 +1451,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		Eventually(stopped).Should(Receive(Succeed()))
 		Expect(mem.Exists(dir)).To(BeTrue())
 
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
 			cesium.Open(
 				ctx,
@@ -1519,7 +1519,7 @@ var _ = Describe("Close on the pointer log", func() {
 		closed := make(chan error, 1)
 		go func() {
 			runErr := <-ran
-			closed <- xerrors.Join(runErr, db.Close())
+			closed <- xerrors.Join(runErr, db.Close(ctx))
 		}()
 		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
 		fs.freeRemoves()
@@ -1625,7 +1625,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			runCtx, cancel = context.WithCancel(ctx)
 			stop           = GoRun(runCtx, db.Run)
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
 		DeferCleanup(fail)
@@ -1653,7 +1653,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			)),
 		)))
 
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
 			cesium.Open(
 				ctx,
@@ -1703,7 +1703,7 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			stop := GoRun(ctx, db.Run)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: key, IsIndex: true, DataType: telem.TimestampT,
@@ -1749,7 +1749,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := GoRun(ctx, db.Run)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: key, IsIndex: true, DataType: telem.TimestampT,
@@ -1986,7 +1986,7 @@ var _ = Describe("WithExecutor", func() {
 		ctx SpecContext,
 	) {
 		var ran atomic.Int64
-		db := MustOpen(cesium.Open(
+		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),

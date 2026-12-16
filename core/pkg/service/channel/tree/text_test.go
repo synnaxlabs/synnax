@@ -818,6 +818,38 @@ var _ = Describe("Text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
 		})
+
+		// The Kelvin sign is not ASCII, so Arc cannot read it, but its NFC is "K".
+		It("Should edit the text below a renamed folder to the name it stores in NFC",
+			func(ctx SpecContext) {
+				f := createFolder(ctx, UniqueChannelName(), nil)
+				ch := createIn(ctx, &f)
+				a := createArc(ctx, fn(f.Name+"."+ch.Name))
+				name := "\u212A" + UniqueChannelName()
+				planned := renameFolder(ctx, f, name)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).
+					To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+			},
+		)
+
+		It("Should edit the text below a folder that a dispatch renames to the name "+
+			"it stores in NFC", func(ctx SpecContext) {
+			f := createFolder(ctx, UniqueChannelName(), nil)
+			ch := createIn(ctx, &f)
+			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			name := "\u212A" + UniqueChannelName()
+			act := group.NewSetAction(group.SetPayload{
+				Path:  []string{"name"},
+				Value: name,
+			})
+			pass := MustSucceed(svc.PrepareDispatchGroup(ctx, f.Key, act))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.DispatchGroup(ctx, tx, "dk", f.Key, pass, act)
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).
+				To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+		})
 	})
 
 	It("Should list no text entry for a folder delete, even when text names a "+

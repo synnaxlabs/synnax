@@ -50,7 +50,9 @@ var _ = Describe(
 					handled = nil
 					fsys = openFS()
 					db = openDBOnFS(ctx, fsys, report)
-					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+					DeferCleanup(
+						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+					)
 				})
 				DescribeTable(
 					"Should store the samples of the first writer at their "+
@@ -126,7 +128,7 @@ var _ = Describe(
 						)
 						Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 						By("Keeping the same samples after a reopen")
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						db = openDBOnFS(ctx, fsys, report)
 						stored()
 					},

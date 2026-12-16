@@ -51,7 +51,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				)...,
 			),
 		)
-		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(Succeed()) })
 		db, stop = d, StartRun(d.Run)
 	}
 	// setup opens a database on a disk in memory whose segment syncs fail while failing
@@ -165,7 +165,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(full).To(Equal(first))
 			Expect(w.Close(ctx)).To(refused)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(read(ctx)).To(Equal(first))
 		},
