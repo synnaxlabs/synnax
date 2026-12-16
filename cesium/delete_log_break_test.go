@@ -113,18 +113,18 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
 			To(Succeed())
 		Expect(segments(data)).To(HaveLen(2))
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
 			To(Equal([]int64{10, 11}))
-		Expect(iter.SeekGE(100 * telem.SecondTS)).To(BeFalse())
+		Expect(iter.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
 		// The unlink also waits for the log to cover the Tombstone.
 		Eventually(func() []string { return segments(data) }).Should(HaveLen(1))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
 			To(Equal([]int64{20, 21, 22}))
 		Expect(iter.Close()).To(Succeed())
@@ -132,7 +132,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter2.SeekFirst()).To(BeTrue())
+		Expect(iter2.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter2.Close()).To(Succeed())
 	})
 

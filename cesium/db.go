@@ -197,10 +197,10 @@ func (db *DB) Read(
 		return frame, err
 	}
 	defer func() { err = errors.Combine(err, iter.Close()) }()
-	if !iter.SeekFirst() {
+	if !iter.SeekFirst(ctx) {
 		return frame, err
 	}
-	for iter.Next(telem.TimeSpanMax) {
+	for iter.Next(ctx, telem.TimeSpanMax) {
 		frame = frame.Extend(iter.Value())
 	}
 	return frame, err
@@ -266,6 +266,12 @@ func (db *DB) Run(ctx context.Context) error {
 // DeleteTimeRange in progress, but neither Run's return nor Close waits for open
 // writers and iterators. After Run returns, make no call on them but Close: the Close
 // of a writer then returns ErrDBClosed at once, and only closes its own files.
+//
+// The end of ctx does not cut Close short. Each file removal in progress ends before
+// Close returns, with no bound on the wait, as a removal that outlives Close could
+// delete the directory of a new channel with the same key. Close itself waits on the
+// old layout and for a DB that never ran. On the pointer log layout, Run's return
+// waits, also for the read calls in progress.
 func (db *DB) Close(ctx context.Context) error {
 	db.guard.check()
 	first, err := db.run.Close()

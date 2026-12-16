@@ -146,6 +146,11 @@ ssl_credentials(const std::string &ca_cert) {
 /// @brief the default Pool::unary_timeout.
 const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 
+/// @brief the longest wait of a channel between two tries to connect, give or take 20%.
+/// A call in that wait fails at once, so it must be shorter than the time between the
+/// tries of a caller. The gRPC default grows to two minutes over a long outage.
+const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+
 class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
@@ -220,6 +225,10 @@ public:
         // A stream that only receives sends no data, so its keepalive pings must not
         // wait for a budget of pings without data.
         args.SetInt(GRPC_ARG_HTTP2_MAX_PINGS_WITHOUT_DATA, 0);
+        args.SetInt(
+            GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
+            static_cast<int>(MAX_RECONNECT_BACKOFF.count())
+        );
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};

@@ -214,8 +214,8 @@ var _ = Describe("Delete", func() {
 							i := iterate()
 							Expect(db.Delete([]cesium.ChannelKey{uChannelKey})).
 								To(Succeed())
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 							Expect(i.Value().Get(uChannelKey).Len()).
 								To(BeEquivalentTo(3))
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
@@ -1260,8 +1260,8 @@ var _ = Describe("Delete", func() {
 								),
 							)
 
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(10 * telem.Second)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 							Expect(
 								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
@@ -1273,8 +1273,8 @@ var _ = Describe("Delete", func() {
 									(8 * telem.SecondTS).Range(11*telem.SecondTS),
 								),
 							).To(Succeed())
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(10 * telem.Second)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 							Expect(
 								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](11, 12, 13).Data))
@@ -1596,6 +1596,22 @@ var _ = Describe("Background removal", func() {
 			Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
 		},
 	)
+
+	It("Should wait in Close for a removal after the ctx of Close ends", func(
+		ctx SpecContext,
+	) {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close(ended) }()
+		Consistently(closed).ShouldNot(Receive())
+		release()
+		Eventually(closed).Should(Receive(BeNil()))
+		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
+	})
 
 	It("Should serve Metrics while Close waits for a removal", func(ctx SpecContext) {
 		removing, release := holdRemoval()

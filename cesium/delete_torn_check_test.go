@@ -209,7 +209,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
 		Expect(mem.Exists(dir)).To(BeTrue())

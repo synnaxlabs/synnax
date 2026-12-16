@@ -76,8 +76,8 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
