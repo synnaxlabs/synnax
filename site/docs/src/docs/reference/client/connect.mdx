@@ -274,7 +274,8 @@ Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a lo
 0.62 saved keeps working. The next save writes the config folder, which then hides
 `~/.synnax/config.json`. The client never changes `~/.synnax`. It saves the API key in
 the keychain of your operating system, under the name `synnax.api_key`. It does not save
-your username or password, and it deletes a password that an older version saved. In the
+your username or password, and it deletes a password that an older version saved. A
+login that a version before 0.61 saved does not connect: run `sy login` again. In the
 Console, the key shows in **Manage sign-in** for your user. When the login fails, the
 command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
 the values.

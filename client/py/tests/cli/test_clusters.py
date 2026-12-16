@@ -132,18 +132,34 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == Options(host="h", port=1, api_key="syk_secret")
 
-    def test_get_ignores_legacy_password(
+    def test_set_deletes_password(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
-        """Should read no credentials from a login that a CLI older than 0.61 saved."""
+        """Should delete a password an older CLI saved."""
         save_legacy_password(
             clusters,
             keyring,
             Options(host="h", port=1, username="u", password="p"),
         )
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="k")))
+        assert ("synnax", "default") not in keyring.values
+        assert "username" not in clusters.internal.get("clusters.default.options")
+
+    def test_get_after_interrupted_migration(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should connect with a saved key even when the config file still holds the
+        old username and the keyring the old password.
+        """
+        save_legacy_password(
+            clusters,
+            keyring,
+            Options(host="h", port=1, username="u", password="p"),
+        )
+        keyring.set_password("synnax.api_key", "default@h:1", "syk_secret")
         got = clusters.get()
         assert got is not None
-        assert got.options == Options(host="h", port=1)
+        assert got.options == Options(host="h", port=1, api_key="syk_secret")
 
     def test_set_new_address(self, clusters: Clusters, keyring: MemoryKeyring) -> None:
         """Should delete the key of the old address once the new one is saved."""
@@ -163,6 +179,18 @@ class TestClustersConfig:
         got = clusters.get()
         assert got is not None
         assert got.options == Options(host="a", port=1, api_key="ka")
+
+    def test_set_failed_write_keeps_password(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should keep a password an older CLI saved when the config write fails."""
+        opts = Options(host="h", port=1, username="u", password="p")
+        save_legacy_password(clusters, keyring, opts)
+        block_config_writes(clusters)
+        with pytest.raises((IsADirectoryError, PermissionError)):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="k")))
+        assert keyring.values == {("synnax", "default"): "p"}
+        assert clusters.get() is None
 
     @pytest.mark.parametrize("insecure", [True, False])
     def test_set_saves_both_tls_fields(
@@ -184,6 +212,14 @@ class TestClustersConfig:
         got = clusters.get()
         assert got is not None
         assert got.options == opts
+
+    def test_get_ignores_legacy_password(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should read no login from a password that a CLI before 0.61 saved."""
+        opts = Options(host="h", port=1, username="u", password="p")
+        save_legacy_password(clusters, keyring, opts)
+        assert clusters.get() is None
 
 
 def delete_new_keys(client: sy.Synnax, before: set[UUID]) -> None:
@@ -213,6 +249,7 @@ class TestLogin:
         assert saved is not None
         assert saved.options.api_key.startswith("syk_")
         assert saved.options.username == ""
+        assert ("synnax", "default") not in keyring.values
         delete_new_keys(client, before)
 
     def test_key_never_expires_without_a_limit(
@@ -346,21 +383,28 @@ class TestLogin:
         )
         assert clusters.get() is None
 
-    def test_deletes_new_key_when_save_fails(
+    def test_keeps_password_when_save_fails(
         self,
         clusters: Clusters,
         keyring: MemoryKeyring,
         login_info: tuple[str, int, str, str],
         client: sy.Synnax,
     ) -> None:
-        """Should delete the new key when the config write fails."""
+        """Should keep the saved password and delete the new key when the config write
+        fails.
+        """
         host, port, username, password = login_info
         before = {k.key for k in client.auth.api_keys.retrieve()}
+        save_legacy_password(
+            clusters,
+            keyring,
+            Options(host=host, port=port, username=username, password=password),
+        )
         block_config_writes(clusters)
         scripted = Scripted(host, port, username, password, "y")
         assert not connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().startswith("Cannot save the API key:")
-        assert keyring.values == {}
+        assert keyring.values == {("synnax", "default"): password}
         assert {k.key for k in client.auth.api_keys.retrieve()} == before
 
     def test_keeps_saved_key_when_cleanup_fails(
@@ -369,18 +413,22 @@ class TestLogin:
         login_info: tuple[str, int, str, str],
         client: sy.Synnax,
     ) -> None:
-        """Should keep the saved key on the Core when the key of the old address
-        cannot be deleted.
+        """Should keep the saved key on the Core when the old password cannot be
+        deleted.
         """
         host, port, username, password = login_info
         before = {k.key for k in client.auth.api_keys.retrieve()}
         keyring = UndeletableKeyring()
         clusters = Clusters(File(config_dir=tmp_path), keyring)
-        clusters.set(Cluster(options=Options(host="old", port=1, api_key="syk_old")))
+        save_legacy_password(
+            clusters,
+            keyring,
+            Options(host=host, port=port, username=username, password=password),
+        )
         scripted = Scripted(host, port, username, password, "y")
         assert connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().startswith(
-            "Saved the API key, but cannot delete the key of the old address: locked"
+            "Saved the API key, but cannot delete the old password: locked"
         )
         saved = clusters.get()
         assert saved is not None
@@ -452,6 +500,17 @@ class TestDelete:
         got = clusters.get("other")
         assert got is not None
         assert got.options == opts
+
+    def test_deletes_legacy_password(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should delete a password that an older CLI saved."""
+        save_legacy_password(
+            clusters, keyring, Options(host="h", port=1, username="u", password="p")
+        )
+        assert clusters.delete() == "h:1"
+        assert clusters.get() is None
+        assert keyring.values == {}
 
     def test_nothing_saved(self, tmp_path: Path) -> None:
         """Should return None without using the keychain when nothing is saved."""
