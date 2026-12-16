@@ -66,7 +66,12 @@ const Labels = ({ statusKey, value, preview }: LabelsProps): ReactElement | null
       <Label.SelectMultiple
         value={value}
         onChange={handleChange}
-        triggerProps={{ variant: "shadow", size: "small", "aria-label": "Labels" }}
+        triggerProps={{
+          variant: "shadow",
+          size: "small",
+          className: CSS.BE("status", "list-item-tags"),
+          "aria-label": "Labels",
+        }}
       />
     </span>
   );

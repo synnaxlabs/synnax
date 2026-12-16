@@ -35,3 +35,14 @@
         flex-shrink: 0;
     }
 }
+
+/* The trigger fills its parent, so it takes the width of its tags instead. */
+.console-status__list-item-labels {
+    display: flex;
+    min-width: 0;
+
+    & .console-status__list-item-tags {
+        width: var(--lyra-tags-full);
+        max-width: 100%;
+    }
+}
