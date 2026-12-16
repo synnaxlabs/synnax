@@ -66,8 +66,8 @@ var _ = Describe("SamplesPerReadMigration", func() {
 		fresh := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(fresh.Run)
 		over := opcua.ReadConfig{Key: uuid.New(), Channels: []opcua.ReadChannel{
-			{BaseChannel: opcua.BaseChannel{Key: "a"}},
-			{BaseChannel: opcua.BaseChannel{Key: "b", Disabled: true}},
+			{Key: "a"},
+			{Key: "b", Disabled: true},
 		}}
 		unary := opcua.Sampling{Variant: opcua.UnarySampling{}}
 		over.SampleRate, over.StreamRate, over.Sampling = 1e9, 1, unary
