@@ -127,7 +127,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 			reporter.Bind(store.db, store.statuses)
 			return db, func() {
 				stopDB()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				stopReporter()
 			}
 		}

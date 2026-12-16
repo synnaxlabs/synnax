@@ -67,8 +67,7 @@ type Instrumentation struct {
 	// T records trace spans. A nil T records none.
 	T *Tracer
 	// R attaches reports (key-value metadata) to this instrumentation.
-	R        *Reporter
-	children map[string]Instrumentation
+	R *Reporter
 	// Meta holds the key and the path of this instrumentation in the hierarchy.
 	Meta InstrumentationMeta
 }
@@ -98,18 +97,13 @@ func (i Instrumentation) Child(key string) Instrumentation {
 	if i.Meta.IsZero() {
 		return Instrumentation{}
 	}
-	if i.children == nil {
-		i.children = map[string]Instrumentation{}
-	}
 	meta := i.Meta.child(key)
-	ins := Instrumentation{
+	return Instrumentation{
 		Meta: meta,
 		L:    i.L.child(meta),
 		T:    i.T.child(meta),
 		R:    i.R.sub(),
 	}
-	i.children[key] = ins
-	return ins
 }
 
 // InstrumentationMeta is general metadata about the given instrumentation.

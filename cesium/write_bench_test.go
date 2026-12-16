@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"sync"
 	"testing"
 
@@ -96,7 +97,7 @@ func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	}
 	stop := testutil.GoRun(b.Context(), db.Run)
 	b.Cleanup(func() {
-		if err := errors.Join(stop(), db.Close()); err != nil {
+		if err := errors.Join(stop(), db.Close(context.Background())); err != nil {
 			b.Error(err)
 		}
 	})

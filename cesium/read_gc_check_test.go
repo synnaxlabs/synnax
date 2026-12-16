@@ -88,8 +88,8 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 						}
 						return out
 					}
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(read()).To(Equal([]int64{10, 11, 12, 13}))
 					Expect(db.DeleteTimeRange(
 						ctx,
@@ -109,7 +109,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					}).WithTimeout(10 * time.Second).Should(BeZero())
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
-					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 						after = append(after, read()...)
 					}
 					Expect(iter.Error()).To(Succeed())

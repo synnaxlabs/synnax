@@ -51,12 +51,14 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				mu.Unlock()
 				fs = openFS()
 				db = openDBOnFS(ctx, fs, handle)
-				DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+				)
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			})
 			reopen := func(ctx SpecContext) {
 				GinkgoHelper()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fs, handle)
 			}
 			read := func(

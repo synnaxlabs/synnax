@@ -417,10 +417,10 @@ var _ = Describe("Check: the time of the samples that wait for a commit", func()
 			}
 			m.check(ctx, db)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = open()
 			m.check(ctx, db)
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		entries,
 	)

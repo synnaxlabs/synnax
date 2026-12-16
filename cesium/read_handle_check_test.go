@@ -65,7 +65,7 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 				WithArguments(strconv.Itoa(int(breakData))).
 				Should(BeFalse())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(faulty.OpenFiles()).To(BeZero())
 		})
 })

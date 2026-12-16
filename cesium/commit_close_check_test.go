@@ -126,13 +126,13 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 		}
 		Eventually(stopped).Should(BeClosed())
 		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("state is closed")))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		re := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, data))
 		Expect(fr.Get(data).Series).To(HaveLen(1))

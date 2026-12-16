@@ -96,7 +96,6 @@ private:
 /// writers while the Core is lost.
 class Writer final : public ::driver::pipeline::Writer {
     std::unique_ptr<Forwarder> forwarder;
-    std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     synnax::framer::WriterConfig cfg;
     /// @brief the id of this writer in states.
@@ -117,12 +116,12 @@ public:
         std::shared_ptr<SubjectFilter> filter
     ):
         forwarder(std::move(forwarder)),
-        bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
         id(id),
         filter(std::move(filter)),
-        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
+        publish([bus = std::move(bus)](const x::telem::Frame &f) { bus->publish(f); }) {
+    }
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.

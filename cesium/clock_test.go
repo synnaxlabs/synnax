@@ -27,7 +27,7 @@ var _ = Describe("Clock", func() {
 		ctx SpecContext,
 	) {
 		clock := timetestutil.NewClock(time.Unix(500, 0))
-		db := DeferClose(MustSucceed(cesium.Open(
+		db := DeferCloseContext(MustSucceed(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),

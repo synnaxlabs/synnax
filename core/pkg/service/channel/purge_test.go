@@ -126,7 +126,7 @@ var _ = Describe("Purge", func() {
 			skipped := key(960)
 			MustSucceed(fs.Sub(strconv.Itoa(int(skipped))))
 			errs := make(chan error, 1)
-			ts := MustOpen(cesium.Open(
+			ts := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),

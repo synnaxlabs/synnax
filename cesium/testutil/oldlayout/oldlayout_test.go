@@ -100,7 +100,7 @@ func writeOneWriter(ctx context.Context, fs xfs.FS) {
 		MustSucceed2(w.Commit(ctx, nil))
 	}
 	Expect(w.Close(ctx)).To(Succeed())
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 }
 
 // writeNoSamples writes the channels of no-samples that Cesium still creates, all but
@@ -113,7 +113,7 @@ func writeNoSamples(ctx context.Context, fs xfs.FS) {
 		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 		cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T},
 	)).To(Succeed())
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 }
 
 // writeThreeSamples writes the samples of three-samples through the old open path of
@@ -138,7 +138,7 @@ func writeThreeSamples(ctx context.Context, fs xfs.FS) {
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
 	Expect(w.Close(ctx)).To(Succeed())
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 }
 
 var _ = Describe("Old layout", func() {

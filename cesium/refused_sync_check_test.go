@@ -146,8 +146,8 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			db, stop := openDB(ctx, nextLogFS{FS: mem, next: next, end: end})
 			// The open fills log 1 with zeros.
 			end.Store(0)
-			DeferCleanup(func() {
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			})
 			// The checkpointer of a DB that closes must get past the open of log 2.
 			DeferCleanup(prepare)
@@ -232,7 +232,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(b.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
-			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			db, stop = openDB(ctx, mem)
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))

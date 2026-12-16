@@ -50,7 +50,9 @@ var _ = Describe(
 				handled = append(handled, err)
 			})}, o...)
 			opened := openDBOnFS(ctx, xfs.NewMem(), o...)
-			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
+			)
 			db = opened
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			for _, seconds := range sessions {

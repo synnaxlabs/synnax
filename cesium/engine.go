@@ -569,12 +569,8 @@ func (e *engine) close() error {
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()
-		e.closeErr = errors.Join(
-			logErr,
-			stateErr,
-			e.cover.waitAll(context.Background()),
-			e.closeAllHandles(),
-		)
+		e.cover.waitAll()
+		e.closeErr = errors.Join(logErr, stateErr, e.closeAllHandles())
 	})
 	return e.closeErr
 }

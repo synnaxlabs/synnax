@@ -85,8 +85,6 @@ const boxOf = (pts: Point[], pad: number): Sketch.Box => ({
   y1: Math.max(...pts.map(([, y]) => y)) + pad,
 });
 
-// ---- Vessels
-
 /**
  * Vessel is the vessel that an agitator is drawn for: a tank that stands on dished
  * heads, filled to level. An agitator sizes its impellers to it, as the board does, and
@@ -127,8 +125,6 @@ const wallAt = (v: Vessel, y: number): Wall => {
   const dome = v.w / 4;
   return { a: inside(v), dome, knee: v.h - dome - y };
 };
-
-// ---- Impellers
 
 /**
  * Drawn is an impeller drawn around its hub at y: what lies behind the shaft, what
@@ -458,8 +454,6 @@ const KINDS = {
 /** ImpellerName names a kind of impeller. */
 type ImpellerName = keyof typeof KINDS;
 
-// ---- Mounts
-
 /**
  * flange draws the flange pair of a mount on a pipe of half width half, from the face
  * where its pipe meets it at 0 up to its outer face: the ring on the pipe, a seam in
@@ -737,8 +731,6 @@ const MOUNTS = {
 /** MountName names a kind of agitator that stands on a vessel's nozzle. */
 type MountName = keyof typeof MOUNTS;
 
-// ---- Inline mixers
-
 /** SIZE is how much larger than its lines a mixer draws, as a pump does. */
 const SIZE = 1.1;
 /** CASE is the radius of a mixer's round casing. */
@@ -802,8 +794,6 @@ const rotorStator = (half: number): Sketch.Sketch => {
     ],
   };
 };
-
-// ---- Specs
 
 const ACTIVE = "active";
 const RUNNING: schematic.symbol.Condition = {

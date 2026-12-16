@@ -100,7 +100,7 @@ var _ = Describe("Pointer log determinism check", func() {
 				if err := stop(); err != nil {
 					return err
 				}
-				return db.Close()
+				return db.Close(ctx)
 			}
 		}
 		db, closeDB := open()
