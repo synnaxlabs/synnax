@@ -71,7 +71,7 @@ describe("Code editor channel drops", () => {
     await expect.poll(() => editor, { timeout: MONACO_TIMEOUT }).toBeDefined();
     if (editor == null) throw new Error("editor was not created");
     const ed = editor;
-    const box = ed.getContainerDomNode().closest(".pluto-editor");
+    const box = ed.getContainerDomNode().closest<HTMLElement>(".pluto-editor");
     if (box == null) throw new Error("editor box not found");
     const drag = (items: Haul.Item[]): void => {
       dragged = items;
