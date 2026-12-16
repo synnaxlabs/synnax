@@ -7,7 +7,8 @@
       "tests": [
         { "case": "driver/outage_data" },
         { "case": "driver/outage_spool_full" },
-        { "case": "driver/outage_new_minor" }
+        { "case": "driver/outage_new_minor" },
+        { "case": "driver/outage_restart" }
       ]
     }
   ]
