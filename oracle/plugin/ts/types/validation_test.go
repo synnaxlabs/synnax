@@ -348,7 +348,11 @@ var _ = Describe("Validation Rules", func() {
 			}
 
 			Plot struct {
-				x Key  @validate { min 1 max 100 multiple_of 2 }
+				x Key @validate {
+					min 1
+					max 100
+					multiple_of 2
+				}
 				y Key? @validate { gt 0 }
 			}
 		`
