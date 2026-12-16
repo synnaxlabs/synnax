@@ -70,6 +70,10 @@ type DB struct {
 	delivery delivery
 	// run hands the index populates of tables to Run.
 	run runState
+	// commit is the prototype commit lock. It is held across the condition check and
+	// the apply of each commit when commitLocked is true.
+	commit       sync.Mutex
+	commitLocked bool
 }
 
 type runState struct {
@@ -328,6 +332,9 @@ type txState struct {
 	// afterEnd holds the hooks of AfterEnd in registration order. Only the goroutine
 	// that writes through the transaction touches it.
 	afterEnd []func(committed bool)
+	// conditions holds the conditions of Require. Only the goroutine that writes
+	// through the transaction touches it.
+	conditions []Seen
 }
 
 // BeforeCommit registers work to run when tx commits, before its writes reach the
@@ -496,7 +503,7 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	}
 	t.state.committing.Store(true)
 	applied := kv.OnApplied(func() { t.end(true) })
-	err := t.Tx.Commit(ctx, append(slices.Clip(opts), applied)...)
+	err := t.commitApply(ctx, append(slices.Clip(opts), applied))
 	t.end(err == nil)
 	t.state.committing.Store(false)
 	t.state.runAfterEnd(err == nil)
