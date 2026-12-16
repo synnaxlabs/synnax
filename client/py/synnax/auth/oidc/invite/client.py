@@ -10,9 +10,8 @@
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import resource
+from synnax import resource, user
 from synnax.auth.oidc.invite.types_gen import Invite, Key
-from synnax.user import types_gen as user
 
 
 class _CreateRequest(BaseModel):
