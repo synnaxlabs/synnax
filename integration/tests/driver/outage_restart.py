@@ -57,43 +57,61 @@ class _OutageRestart(CounterCase):
         if not stopped:
             self.fail("The Driver did not stop in time")
         hold(WITHOUT_CORE, reason="a task could start without the Core")
+        self._without_core = sy.Timestamp.now()
 
     def run(self) -> None:
         start = sy.Timestamp.now()
         auto = self.start_counter(AUTO, auto_start=True)
         manual = self.start_counter(MANUAL)
 
-        outage = self.outage(gap_bound(self.fault) + SPOOLED, during=self._restart)
+        length = gap_bound(self.fault) + SPOOLED
+        outage = self.outage(length, during=self._restart)
+        # The Core comes back after the outage length and after _restart returns. The
+        # Driver may reconnect before outage.end, so the runs split at its restart.
+        back = max(outage.start + length, self._without_core)
         wait.task(
-            self.core, auto.key, running, since=outage.end, timeout=STATUS_TIMEOUT
+            self.core, auto.key, running, since=self._restarted, timeout=STATUS_TIMEOUT
         )
         wait.task(
-            self.core, manual.key, _stopped, since=outage.end, timeout=STATUS_TIMEOUT
+            self.core,
+            manual.key,
+            _stopped,
+            since=self._restarted,
+            timeout=STATUS_TIMEOUT,
         )
         wait.samples(
-            self.core, AUTO, AFTER_SAMPLES, since=outage.end, timeout=STATUS_TIMEOUT
+            self.core,
+            AUTO,
+            AFTER_SAMPLES,
+            since=self._restarted,
+            timeout=STATUS_TIMEOUT,
         )
         end = sy.Timestamp.now()
 
         def check() -> None:
             for channel in (AUTO, MANUAL):
                 times, counts = self.read_counts(
-                    channel, sy.TimeRange(start, outage.end)
+                    channel, sy.TimeRange(start, self._restarted)
                 )
                 check_run(channel, times, counts, outage=outage)
                 last = sy.Timestamp(int(times[-1]))
-                if not self._stopping - SPACING <= last <= self._restarted:
+                if last < self._stopping - SPACING:
                     raise AssertionError(
-                        f"{channel} ends at {last}, not at the stop of the Driver from "
-                        f"{self._stopping} to {self._restarted}"
+                        f"{channel} ends at {last}, before the stop of the Driver at "
+                        f"{self._stopping}"
                     )
 
         eventually(check, DRAIN_TIMEOUT)
 
-        after = sy.TimeRange(outage.end, end)
+        after = sy.TimeRange(self._restarted, end)
         times, counts = self.read_counts(AUTO, after)
         if counts[0] != 1:
             self.fail(f"{AUTO} starts again at {counts[0]}, not 1")
+        first = sy.Timestamp(int(times[0]))
+        if first < back:
+            self.fail(
+                f"{AUTO} starts again at {first}, before the Core is back at {back}"
+            )
         check_run(AUTO, times, counts, outage=outage)
         times, _ = self.read_counts(MANUAL, after)
         if len(times) > 0:
