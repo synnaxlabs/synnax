@@ -38,8 +38,8 @@ const identity = <T>(value: T): T => value;
  * entry that the list holds.
  *
  * @returns the actions that undo this one, or an empty list when it did nothing.
- * @throws {Error} if the document cannot hold the action, or if the action inserts a key
- * that a different entry holds.
+ * @throws {Error} if the document cannot hold the action, or if the action inserts a
+ * key that a different entry holds.
  */
 export const apply = (
   doc: record.Unknown,
