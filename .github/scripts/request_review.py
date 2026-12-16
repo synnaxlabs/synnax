@@ -20,9 +20,9 @@ check of the head green, no open review thread, and no request for changes from 
 person. It asks REVIEWER only while nobody was ever asked to review the pull request or
 reviewed it, so a push after the request asks nobody again, and a request stays when the
 pull request stops being ready. A pull request that a person opened gets no request,
-since its author asks. With --waiting, it prints the number of each Dependabot pull request
-in <pulls.json> that waits for its first request, one per line; Relay - Sweep writes that
-file.
+since its author asks. With --waiting, it prints the number of each Dependabot pull
+request in <pulls.json> that waits for its first request, one per line; Relay - Sweep
+writes that file.
 Environment: GH_TOKEN, GITHUB_REPOSITORY, and REVIEWER without --waiting.
 """
 
