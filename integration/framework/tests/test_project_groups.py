@@ -47,9 +47,8 @@ class TestProjectGroupsTeardown:
         monkeypatch.setattr(ConsoleCase, "teardown", lambda _: base.append(True))
         case = ProjectGroups.__new__(ProjectGroups)
         pages = Pages()
-        case.console = SimpleNamespace(  # type: ignore[assignment]
-            pages=pages, layout=Layout()
-        )
+        console = SimpleNamespace(pages=pages, layout=Layout())
+        monkeypatch.setattr(case, "console", console, raising=False)
         case.setup()
         with pytest.raises(TimeoutError):
             case.create_test_pages()
