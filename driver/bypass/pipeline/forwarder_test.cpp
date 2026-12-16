@@ -3600,7 +3600,7 @@ TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOut
 
 /// @brief it should keep the frames of a spill that the spool refuses while the Core is
 /// unreachable, so the Core later gets every frame before the first drop. It should
-/// start no other spill when the Core comes back and goes away before it takes them.
+/// keep no frame of another spill when the Core goes away again before it takes them.
 TEST_F(ForwarderSpoolTest, KeepsTheFrameThatTheSpoolRefusesDuringAnOutage) {
     const auto server = std::make_shared<GatedFactory>();
     server->lose(x::errors::SUBJECT_TAKEN);
@@ -3631,7 +3631,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheFrameThatTheSpoolRefusesDuringAnOutage) {
     // A retry does nothing until the forwarder sees the loss.
     ASSERT_EVENTUALLY_TRUE(forwarder.retry() && server->failed_opens.load() >= 2);
     ASSERT_NIL(forwarder.write(frame(-1)));
-    ASSERT_EQ(forwarder.dropped().full, 2);
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().unspooled, 1);
     server->restore();
     server->allow(kept);
     ASSERT_EVENTUALLY_TRUE(forwarder.retry() && server->written.load() >= kept);
@@ -3641,6 +3641,113 @@ TEST_F(ForwarderSpoolTest, KeepsTheFrameThatTheSpoolRefusesDuringAnOutage) {
     ASSERT_EQ(server->written_values(), want);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
+/// @brief it should hold the refused frames of only one spill at a time when the Core
+/// goes away twice while the spool is full, and count those of each other spill.
+TEST_F(ForwarderSpoolTest, HoldsTheRefusedFramesOfOneSpillAtATime) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1'000'000); });
+    std::atomic<int> written = 0;
+    std::vector<float> want;
+    for (size_t loss = 1; loss <= 2; loss++) {
+        // A spill that the spool refuses while the Core is reachable holds its frames,
+        // and the write after it waits for the Core.
+        std::atomic<bool> stop = false;
+        std::thread writes([&] {
+            while (!stop) {
+                ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
+                ++written;
+            }
+        });
+        ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+        stop = true;
+        const auto failed = server->failed_opens.load();
+        // The loss ends the wait, and the write starts another spill.
+        server->lose(x::errors::SUBJECT_TAKEN);
+        writes.join();
+        ASSERT_EVENTUALLY_EQ(forwarder.dropped().unspooled, loss);
+        ASSERT_EQ(forwarder.dropped().total(), loss);
+        for (int i = want.empty() ? 0 : static_cast<int>(want.back()) + 2;
+             i < written.load() - 1;
+             i++)
+            want.push_back(static_cast<float>(i));
+        ASSERT_EVENTUALLY_TRUE(
+            forwarder.retry() && server->failed_opens.load() > failed
+        );
+        server->restore();
+        server->allow(want.size() - server->written.load());
+        ASSERT_EVENTUALLY_TRUE(
+            forwarder.retry() && server->written.load() == want.size()
+        );
+    }
+    ASSERT_EQ(server->written_values(), want);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
+/// @brief it should store the frames that a spill holds in order once the spool has
+/// space again during the outage, and then spill later writes again.
+TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesTheRefusedFrames) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose(x::errors::SUBJECT_TAKEN);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    auto full = std::make_shared<std::atomic<bool>>(true);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [full, header = segment_header()] {
+             if (full->load())
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return header();
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1'000'000); });
+    ASSERT_EVENTUALLY_EQ(server->failed_opens.load(), 1);
+    int written = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        static_cast<void>(forwarder.write(frame(static_cast<float>(written++))));
+        return forwarder.dropped().full == 1;
+    }());
+    std::vector<float> kept;
+    for (int i = 0; i < written - 1; i++)
+        kept.push_back(static_cast<float>(i));
+    // The next backoff from an unreachable Core stores the queue.
+    *full = false;
+    server->lose();
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
+    // A refusal for the subject keeps the queue for the Core, so it fills again.
+    server->lose(x::errors::SUBJECT_TAKEN);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->failed_opens.load(), 3);
+    constexpr int later = 10;
+    for (int i = 0; i < later; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(written++))));
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+    server->restore();
+    server->allow(1'000'000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), kept.size() + later);
+    ASSERT_EQ(server->persisted_values(), kept);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 1);
 }
 
 /// @brief it should open the Core writer at the first frame that a spill at the front

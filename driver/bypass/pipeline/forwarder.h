@@ -183,8 +183,9 @@ struct Drops {
     /// @brief frames still queued when a Core error stopped the forwarder.
     size_t failed = 0;
     /// @brief frames that the spool can never take, as they are too large or do not
-    /// match the channels of their segment, and spilled frames that the spool refused
-    /// while the Core was unreachable.
+    /// match the channels of their segment, and spilled frames that neither the spool
+    /// nor the Core could take. Also the spilled frames that the spool refused while an
+    /// earlier spill held refused frames.
     size_t unspooled = 0;
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
@@ -543,12 +544,13 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
-    /// @brief true while a spill holds frames that the spool refused. A write to a full
-    /// budget then waits for the Core, as without a spool.
-    std::atomic<bool> spill_refused = false;
+    /// @brief the spill that holds frames that the spool refused, or null. Only one
+    /// spill holds frames at a time, which bounds their memory to spill_size. While
+    /// set, a write to a full budget waits for a reachable Core, as without a spool.
+    std::atomic<const Spill *> holder = nullptr;
     /// @brief true once the spool refuses a spill while the Core is unreachable. A
-    /// write to a full budget then drops in place of a new spill, until the Core or the
-    /// spool takes the frames that the spill holds.
+    /// write to a full budget then drops in place of a new spill, until a Core writer
+    /// opens or the spool takes the held frames.
     std::atomic<bool> spool_refused = false;
     /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
@@ -936,8 +938,7 @@ class Forwarder {
     void set_reachable(const bool value) {
         this->reachable = value;
         if (value) {
-            // Each loss of the Core could otherwise add a spill that holds frames.
-            if (!this->spill_refused) this->spool_refused = false;
+            this->spool_refused = false;
             this->progressed.store(
                 this->clock().time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -1071,10 +1072,7 @@ class Forwarder {
                     }
                     if (err) unspooled++;
                 }
-                if (!refused && (*run)->refused) {
-                    this->spill_refused = false;
-                    this->spool_refused = false;
-                }
+                if (!refused && this->release_hold(**run)) this->spool_refused = false;
             } else {
                 // The next live writer opens at the authority of the change, and the
                 // backlog writer sends the frames before it.
@@ -1714,15 +1712,14 @@ class Forwarder {
                     continue;
                 }
                 // The spill keeps the frame in its place for the Core or a later try
-                // of the spool, unless neither can take it. Later writes to a full
-                // queue wait for a reachable Core, and drop without one.
+                // of the spool, unless neither can take it or another spill holds
+                // frames. Later writes to a full queue wait for a reachable Core, and
+                // drop without one.
                 const bool live = this->reachable;
-                if (!live && never_spooled(err))
-                    refused++;
-                else {
+                if ((live || !never_spooled(err)) && this->take_hold(run))
                     run.unstored.push_back(out->shallow_copy());
-                    this->spill_refused = true;
-                }
+                else
+                    refused++;
                 if (!live) this->spool_refused = true;
                 // Set last, since a write that sees it reads the flags above. With
                 // neither set, the write starts a spill that the spool refuses too.
@@ -1765,6 +1762,19 @@ class Forwarder {
         const auto lost = static_cast<size_t>(run.writer->lost());
         run.writer = nullptr;
         return lost;
+    }
+
+    /// @returns false when another spill holds refused frames, so run must not.
+    bool take_hold(const Spill &run) {
+        const Spill *none = nullptr;
+        return this->holder.compare_exchange_strong(none, &run);
+    }
+
+    /// @brief lets another spill hold refused frames, once run holds none.
+    /// @returns true when run held them.
+    bool release_hold(const Spill &run) {
+        const Spill *held = &run;
+        return this->holder.compare_exchange_strong(held, nullptr);
     }
 
     void count_unspooled(const size_t frames) {
@@ -1819,7 +1829,7 @@ class Forwarder {
         for (const auto &fr: run.unstored)
             if (this->store(fr)) unspooled++;
         run.unstored.clear();
-        this->spill_refused = false;
+        this->release_hold(run);
         if (unspooled > 0) this->count_unspooled(unspooled);
     }
 
@@ -2316,10 +2326,7 @@ class Forwarder {
             if (const auto w_err = writer.write(run.unstored.front())) return w_err;
             run.unstored.pop_front();
         }
-        if (run.refused) {
-            this->spill_refused = false;
-            this->spool_refused = false;
-        }
+        this->release_hold(run);
         return x::errors::NIL;
     }
 
@@ -3167,7 +3174,7 @@ private:
         };
         bool reserved = fits();
         if (!reserved) this->waited = true;
-        if (!reserved && (this->spool == nullptr || this->spill_refused) &&
+        if (!reserved && (this->spool == nullptr || this->holder != nullptr) &&
             this->reachable) {
             const auto need = bytes > this->budget->size() ? 0 : bytes;
             this->budget->wait(need, [&] {
