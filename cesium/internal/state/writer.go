@@ -1546,9 +1546,10 @@ func (r *handToRequest) run(s *State) {
 }
 
 // handTo moves every claim of w, and each open segment that w holds, to to, which
-// claims them from its start, after the checks of an open of to. It moves nothing when
-// w holds a pin or is bounded, when to does not write a key of w or claims it, or when
-// a segment of w does not end before the start of to.
+// claims them from its start, or from its ClaimFrom while it is idle, after the checks
+// of an open of to. It moves nothing when w holds a pin or is bounded, when to does not
+// write a key of w or claims it, or when a segment of w does not end before the start
+// of to.
 func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 	// Another writer that is not bounded can claim the keys of a bounded w, and the
 	// move would then give each key two claims that are not bounded.
@@ -1602,12 +1603,12 @@ func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 }
 
 // HandTo moves every claim of w, and each open segment that w holds, to to, which
-// writes each key of w and claims it from its start. It checks and waits as an open of
-// to does, and returns the errors of that open. It returns false, and moves nothing,
-// when w holds a pin or is bounded, when to does not write a key of w or claims it, or
-// when a segment of w does not end before the start of to. After a move, Unclaimed
-// returns the refusal of a write of each moved key on w. Neither writer may be in use
-// during HandTo.
+// writes each key of w and claims it from its start, or from its ClaimFrom while it is
+// idle. It checks and waits as an open of to does, and returns the errors of that open.
+// It returns false, and moves nothing, when w holds a pin or is bounded, when to does
+// not write a key of w or claims it, or when a segment of w does not end before the
+// start of to. After a move, Unclaimed returns the refusal of a write of each moved key
+// on w. Neither writer may be in use during HandTo.
 func (w *Writer) HandTo(ctx context.Context, to *Writer) (bool, error) {
 	for {
 		r := &handToRequest{w: w, to: to}

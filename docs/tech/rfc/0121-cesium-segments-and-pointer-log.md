@@ -1114,12 +1114,13 @@ commit. Authority, transfers, and control state belong to the framer, which gate
 own writers on them (`core/pkg/distribution/framer/writer`). A key holds at most one
 live claim. A session that writes a key that another session's writer holds gets no
 claim on it at open. At its first write of the key, the key moves into that session's
-writer through `DB.Handoff` (§4.2), the one path that moves a key. When the holder has
-closed, that first write takes the free claim and takes over the key's segment as an
-open does (Segments, below), with the cursor and `tail_crc` that the holder's `Close`
-left in the state owner, so it checks nothing on the frame path. `Close` releases a
-segment only after the log acks its last entry, or after step 4 seals it on a failing
-log (§4.2), so the first write takes over only durable commits.
+writer through `DB.Handoff` (§4.2), the one path that moves a key. A key that moves to a
+writer with no start and no write yet is held from the first write of that writer. When
+the holder has closed, that first write takes the free claim and takes over the key's
+segment as an open does (Segments, below), with the cursor and `tail_crc` that the
+holder's `Close` left in the state owner, so it checks nothing on the frame path.
+`Close` releases a segment only after the log acks its last entry, or after step 4 seals
+it on a failing log (§4.2), so the first write takes over only durable commits.
 
 - **Continuation**: A group with an `Index` takes that key as its clock with no
   continuation (RFC 0120 §4.8). At open, for each other group, Cesium takes as

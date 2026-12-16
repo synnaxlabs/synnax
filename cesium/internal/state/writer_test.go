@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1065,6 +1066,76 @@ var _ = Describe("Writer", func() {
 			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
 			Eventually(claimed).Should(Receive(BeNil()))
+		})
+
+		// deleting opens an idle writer, and starts a ClaimFrom of it that waits for a
+		// delete.
+		deleting := func(ctx context.Context) (
+			w *state.Writer,
+			end func() error,
+			claimed chan error,
+		) {
+			GinkgoHelper()
+			w = open(idle(false))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 150, 250))
+			claimed = make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(ctx, 200) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			return w, d.Release, claimed
+		}
+
+		It("Should hold no time when ctx ends during the wait for a delete, and start "+
+			"at the next call", func(ctx SpecContext) {
+			waitCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			w, end, claimed := deleting(waitCtx)
+			cancel()
+			Eventually(claimed).Should(Receive(MatchError(context.Canceled)))
+			Expect(end()).To(Succeed())
+			Expect(open(clockWriter(300, true, 5)).Close()).To(Succeed())
+			Expect(w.ClaimFrom(ctx, 260)).To(Succeed())
+			Expect(s.OpenWriter(ctx, clockWriter(300, true, 5))).Error().To(held(
+				5, from(260), telem.TimeRange{Start: 300, End: 301}, false, BeNil(),
+			))
+		})
+
+		It("Should fail when a request ahead of it fails the state", func(
+			ctx SpecContext,
+		) {
+			// gate, once set, holds the next step until it closes.
+			var gate atomic.Pointer[chan struct{}]
+			start(head(5, 3), func(cfg *state.Config) {
+				cfg.Executor = func(f func()) {
+					go func() {
+						if g := gate.Load(); g != nil {
+							<-*g
+						}
+						f()
+					}()
+				}
+			})
+			w := open(idle(false))
+			g := make(chan struct{})
+			release := sync.OnceFunc(func() { close(g) })
+			DeferCleanup(release)
+			gate.Store(&g)
+			Expect(a.durable([]log.Record{
+				commit(2, 1, 0, 200, 210, slot(99, 16)),
+			})).To(Succeed())
+			claimed := make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(ctx, 200) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			release()
+			Eventually(claimed).Should(Receive(refused()))
+		})
+
+		It("Should fail when the state closes during the wait for a delete", func(
+			ctx SpecContext,
+		) {
+			_, _, claimed := deleting(ctx)
+			Expect(s.Close()).To(Succeed())
+			Eventually(claimed).
+				Should(Receive(MatchError(ContainSubstring("state is closed"))))
 		})
 
 		It("Should keep the first start of the claim", func(ctx SpecContext) {
