@@ -29,9 +29,11 @@ import {
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
 import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
+import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -351,7 +353,9 @@ export const Schematic = ({
 
   const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
-    onSelectionChange?.([key], { placed: true });
+    onSelectionChange?.(Group.withMembers([key], parentOfRef.current), {
+      placed: true,
+    });
     focusCanvas();
   };
   const duplicating = useDuplicate({
@@ -412,10 +416,29 @@ export const Schematic = ({
     item: string | null,
     shift: boolean,
     inBox: boolean,
+    before: readonly string[],
   ): boolean => {
     const current = selectedRef.current ?? [];
     const units = Group.unitsOf(current, parentOfRef.current, edgesRef.current);
     const multi = units.length > 1;
+    if (!shift && !multi && item != null && before.includes(item)) {
+      const parent = parentOfRef.current.get(item);
+      if (
+        parent != null &&
+        before.includes(parent) &&
+        isAssembly(configsRef.current[parent])
+      ) {
+        const drilled = Group.drillIn(
+          item,
+          parentOfRef.current,
+          Group.lockedOf(nodesRef.current),
+        );
+        if (drilled != null) {
+          select(drilled, parent);
+          return true;
+        }
+      }
+    }
     if (!inBox && (!multi || item == null || !current.includes(item))) return false;
     if (item == null) {
       if (!shift) select([]);
@@ -743,7 +766,9 @@ export const Schematic = ({
               menuKeys={editable ? (selected ?? []) : []}
               onOpenMenu={menu == null ? undefined : handleOpenMenu}
             />
+            {editable && selected != null && <DimensionGrips selected={selected} />}
             <SelectionClicks
+              selected={selected}
               ref={hitsRef}
               editable={editable === true}
               onClick={handleSelectionClick}

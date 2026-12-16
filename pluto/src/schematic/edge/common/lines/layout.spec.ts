@@ -508,6 +508,16 @@ describe("Lines.layout", () => {
       expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
     });
 
+    it("should limit the overlap at a nozzle with a live level", () => {
+      const wet = { ...faced, overlap: 0.5 };
+      const ab = layout([A, B], [pipe("ab", wet, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn?.[0]).toEqual({ x: 51.5, y: 20 });
+      expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
+      expect(ab.points[0]).toEqual({ x: 38, y: 20 });
+    });
+
     it("should start the pipe at its handle where the end gives no face", () => {
       const start = { ...faced, face: undefined };
       const ab = layout([A, B], [pipe("ab", start, end("b", 400, 20, "left"))]).get(

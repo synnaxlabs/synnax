@@ -40,7 +40,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -64,8 +63,8 @@ type Calculator struct {
 	start     telem.TimeStamp
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
-	clock  telem.MonoClock
-	closer io.MultiCloser
+	clock   telem.MonoClock
+	closers closers
 	// err is the first node error of the running Next call.
 	err error
 	// failed is true from a failed step until the next clean step with output.
@@ -172,12 +171,12 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		f = append(f, h)
 	}
 	var (
-		closers io.MultiCloser
+		closers closers
 		budget  runtime.Budget
 	)
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, closers.Close())
+			err = errors.Join(err, closers.close(ctx))
 		}
 	}()
 	if len(cfg.Module.WASM) > 0 {
@@ -236,7 +235,7 @@ func newCalculator(
 	cfg Config,
 	sched *scheduler.Scheduler,
 	cs calcState,
-	closers io.MultiCloser,
+	closers closers,
 	budget runtime.Budget,
 ) *Calculator {
 	c := &Calculator{
@@ -244,7 +243,7 @@ func newCalculator(
 		scheduler: sched,
 		state:     cs,
 		deps:      cfg.Module.Dependencies,
-		closer:    closers,
+		closers:   closers,
 		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
 		failed:    cfg.Failed,
@@ -325,12 +324,10 @@ func openGuest(
 	ctx context.Context,
 	mod compiler.Module,
 	cs calcState,
-	closers *io.MultiCloser,
+	closers *closers,
 ) (*wasm.Module, runtime.Budget, error) {
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	*closers = append(*closers, io.CloserFunc(func() error {
-		return wasmRT.Close(ctx)
-	}))
+	*closers = append(*closers, wasmRT.Close)
 	statefulMod, err := stateful.NewHost(ctx, wasmRT, cs.series, cs.strings)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -355,7 +352,7 @@ func openGuest(
 	}
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
-	*closers = append(*closers, io.CloserFunc(func() error { return guest.Close(ctx) }))
+	*closers = append(*closers, guest.Close)
 	budget, err := runtime.NewBudget(guest, runtime.DefaultLoopBudget)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -475,6 +472,20 @@ func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
 	}
 }
 
-func (c *Calculator) Close() error {
-	return c.closer.Close()
+// Close releases the resources of the calculator on ctx.
+func (c *Calculator) Close(ctx context.Context) error {
+	return c.closers.close(ctx)
+}
+
+// closers holds the close functions of the resources of a calculator, in the order the
+// calculator opened them.
+type closers []func(ctx context.Context) error
+
+// close calls each function of cs on ctx, in reverse order.
+func (cs closers) close(ctx context.Context) error {
+	var err error
+	for _, c := range slices.Backward(cs) {
+		err = errors.Join(err, c(ctx))
+	}
+	return err
 }

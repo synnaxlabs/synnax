@@ -72,6 +72,7 @@ export interface End {
    * face of a tank's nozzle. The pipe draws from TUCK under it, so it shows only past
    * the face. Absent, the pipe draws from its handle. */
   face?: xy.XY;
+  overlap?: number;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -225,7 +226,12 @@ const under = (at: xy.XY, end: End, body: Body, tubular: boolean): xy.XY => {
  * the curve of the corner past it, so no corner changes. A line with no corner leaves
  * half of its run to its other end.
  */
-const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy.XY => {
+const faced = (
+  path: xy.XY[],
+  first: boolean,
+  { face, overlap = Route.TUCK }: End,
+  radius: number,
+): xy.XY => {
   const n = path.length;
   const at = first ? path[0] : path[n - 1];
   if (face == null || n < 2) return at;
@@ -238,7 +244,7 @@ const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy
     // A corner rounds by at most half of each run beside it.
     room = run - 2 * Math.min(radius, run / 2, xy.distance(next, after) / 2);
   }
-  const by = Math.min(xy.distance(at, face) - Route.TUCK, room);
+  const by = Math.min(xy.distance(at, face) - overlap, room);
   if (by <= 0) return at;
   return xy.translate(at, xy.scale(xy.sub(next, at), by / run));
 };

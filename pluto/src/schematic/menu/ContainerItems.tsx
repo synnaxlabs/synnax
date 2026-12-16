@@ -29,7 +29,9 @@ import {
 // config.
 const convertible = (config: ElementConfig | undefined): boolean =>
   config?.variant === "box" ||
-  (config?.variant === Node.GroupBox.VARIANT && config.wall == null);
+  (config?.variant === Node.GroupBox.VARIANT &&
+    config.wall == null &&
+    !config.assembly);
 
 /**
  * Convert to container, for one box or one group that is not a container, in edit
