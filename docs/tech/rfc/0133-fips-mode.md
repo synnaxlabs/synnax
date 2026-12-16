@@ -84,6 +84,17 @@ its settings and before it opens logs, the data folder, or a socket:
 | off              | true           | FIPS mode        |
 | off              | not set, false | Normal mode      |
 
+"Not set" needs care, because `--fips` is a flag with a default of `false` that
+`core/cmd/start/cmd.go:247` reads with `viper.GetBool`:
+
+- **Reading**: The setting stays nil until a flag, an environment variable, or the
+  config file gives it, and nil reaches the table above.
+- **Service config files**: `synnax service install` writes every setting with its
+  default (`core/cmd/service/config.go`), so installed Cores hold `fips: false` that
+  nobody chose. The install stops writing it. In a config file, `false` counts as not
+  set, so it neither stops such a Core nor turns FIPS mode off. Only `--fips=false` and
+  `SYNNAX_FIPS=false` make the Core refuse to start.
+
 When the result is FIPS mode and `crypto/fips140.Enabled()` is false, the Core starts
 itself again with `fips140=on` added to `GODEBUG`. A second start that is still not in
 FIPS mode is an error, so the Core cannot loop.
@@ -101,8 +112,10 @@ The embedded Driver gets the mode from the Core. A standalone Driver has the sam
 ### 4.2 Passwords
 
 Both modes store a password as PBKDF2 with HMAC-SHA-512, 220,000 iterations, a 16-byte
-salt, and a 64-byte output. 220,000 is the count that OWASP recommends now. The Core
-already stores a password again at login when its hash is not current
+salt, and a 64-byte output. 220,000 is the minimum that OWASP gives now. The code and
+the cryptography page have its earlier value, 210,000, and phase 3 changes both. Each
+stored PBKDF2 hash then converts at the next login. The Core already stores a password
+again at login when its hash is not current
 (`core/pkg/service/auth/password/service.go`), so passwords convert as users log in. The
 normal mode still checks Argon2id and bcrypt hashes. FIPS mode refuses them.
 
@@ -113,25 +126,35 @@ secrets key, as `openCipher` does for secrets
 data, so a hash cannot move to another user. A migration encrypts every stored hash,
 Argon2id and bcrypt included.
 
+The Core picks the algorithm from the decrypted hash. `rehash` writes only when the
+record did not change after the check (`core/pkg/service/auth/password/service.go:282`).
+It compares the stored ciphertext, not the decrypted hash. Each write uses a new random
+nonce, so equal ciphertext means the same write.
+
 The encryption protects a copy of the database that has no secrets key. The key is in
 the data folder by default, so the docs tell customers to move it with
 `--secrets-key-file`.
 
 - **Lost secrets key**: The Core refuses to start, as today. `--reset-secrets-key`
-  starts it with a new key. It deletes the stored secrets and password hashes, names
-  what it deletes in the log, and keeps users and all other data. `ProvisionRoot` then
-  sets the root password from the start settings (`core/pkg/service/user/root.go:29`),
-  and the root user sets the others.
+  starts it with a new key. It deletes the stored secrets and clears each password hash,
+  and names them in the log. Each password record keeps its key, user, and username.
+  Without the record, `ProvisionRoot` would create a second root user and demote the
+  first. `ProvisionRoot` then sets the root password from the start settings
+  (`core/pkg/service/user/root.go:29`), and the root user sets the others, as for any
+  user.
 - **Root user**: `ProvisionRoot` also writes a password whose stored hash FIPS mode
   refuses, so a Core with root credentials in its settings always has a login.
 
 ### 4.3 License keys
 
 A license key can hold fingerprints of one computer: Argon2id of each MAC address.
-Scheme 2 uses PBKDF2 with HMAC-SHA-512 and the same salt. Every Core computes it, and
-the portal signs scheme 2 for a Core that sends it. In the normal mode, the activation
-link carries both fingerprints, so the portal finds the existing activation and does not
-count a second computer. A Core still accepts scheme 1 in the normal mode.
+Scheme 2 uses PBKDF2 with HMAC-SHA-512, the same salt, 220,000 iterations, and a 32-byte
+output. The space of MAC addresses is small, so the count keeps a search slow. One hash
+takes about 60 ms on an Apple M3 Max, and the Core hashes the addresses in parallel.
+Every Core computes it, and the portal signs scheme 2 for a Core that sends it. In the
+normal mode, the activation link carries both fingerprints, so the portal finds the
+existing activation and does not count a second computer. A Core still accepts scheme 1
+in the normal mode.
 
 FIPS mode refuses a scheme 1 key with the activation link in the message. The link opens
 on any computer, so a site with no internet access can use it. A key with no fingerprint
@@ -139,9 +162,9 @@ works in both modes.
 
 ### 4.4 Other uses in the Core
 
-- **Core updates**: The ML-DSA-87 check of RFC 0125 is required already. The check of
-  the older signature, which uses BLAKE2b, goes away. Releases keep that signature for
-  older Cores.
+- **Core updates**: The normal mode keeps both signatures of RFC 0125. The older one
+  uses BLAKE2b, so FIPS mode checks only the ML-DSA-87 statement, which covers the file
+  with SHA-512. This is an exception to RFC 0125 §2.1 for FIPS mode alone.
 - **SHA-1**: It stays in certificate thumbprints, version 5 UUIDs, and the WebSocket
   upgrade. These are identifiers or protocol constants and protect nothing. The
   cryptography page lists each one.
@@ -155,21 +178,27 @@ replaces that one file with a copy in which the Core can limit the list to
 and `SecP384r1MLKEM1024`, and the module's packages were byte-identical.
 
 The same overlay replaces the `go:linkname` workaround for the normal mode
-(`core/pkg/security/cipher_suite.go:26`). The build compares the original file with a
-stored hash and fails when a Go update changes it. The overlay goes away when Go
-supports CNSA 2.0 (golang/go#79406).
+(`core/pkg/security/cipher_suite.go:26`). A build tag marks a build that has the
+overlay. Release builds and the TLS jobs in CI set both. Any other build, such as a
+plain `go build`, `go test`, or the linter, compiles as before, and `cnsa2` refuses to
+start in it and names the missing overlay. No build accepts `cnsa2` without the limit.
+The build compares the original file with a stored hash and fails when a Go update
+changes it. The overlay goes away when Go supports CNSA 2.0 (golang/go#79406). The
+accepted proposal for TLS profiles, golang/go#79043, leaves out CNSA, so phase 9 also
+corrects the issue that the code names.
 
 ### 4.6 What differs between the modes
 
-| Item                               | Normal mode | FIPS mode                | Reason                  |
-| ---------------------------------- | ----------- | ------------------------ | ----------------------- |
-| X25519 alone, ChaCha20 in TLS      | accepted    | refused                  | Old clients use them    |
-| RSA keys under 2048 bits           | accepted    | refused                  | Old devices use them    |
-| Argon2id and bcrypt hashes         | checked     | refused                  | Passwords convert later |
-| License keys of scheme 1           | accepted    | refused                  | Keys last until renewal |
-| OPC UA `Basic256`, `Basic128Rsa15` | accepted    | refused, SHA-1 signature | Old devices use them    |
-| HTTP Digest login with MD5         | accepted    | refused                  | Old devices use it      |
-| Driver on NI Linux Real-Time       | runs        | refuses to start         | No module covers it     |
+| Item                               | Normal mode | FIPS mode                | Reason                    |
+| ---------------------------------- | ----------- | ------------------------ | ------------------------- |
+| X25519 alone, ChaCha20 in TLS      | accepted    | refused                  | Old clients use them      |
+| RSA keys under 2048 bits           | accepted    | refused                  | Old devices use them      |
+| Argon2id and bcrypt hashes         | checked     | refused                  | Passwords convert later   |
+| License keys of scheme 1           | accepted    | refused                  | Keys last until renewal   |
+| OPC UA `Basic256`, `Basic128Rsa15` | accepted    | refused, SHA-1 signature | Old devices use them      |
+| BLAKE2b signature of a Core update | checked     | skipped                  | ML-DSA-87 covers the file |
+| HTTP Digest login with MD5         | accepted    | refused                  | Old devices use it        |
+| Driver on NI Linux Real-Time       | runs        | refuses to start         | No module covers it       |
 
 OPC UA with no security, Modbus, and other plain protocols use no cryptography, so FIPS
 mode does not refuse them. The docs say that the network must protect them.
@@ -212,8 +241,12 @@ of OpenSSL still gets updates. The policy needs `openssl fipsinstall` to run on 
 computer. It checks the module and writes `fipsmodule.cnf`.
 
 - **Embedded Driver**: The Core holds the module and the setup tool beside the Driver,
-  extracts all three (`extractBinary`, `core/pkg/driver/driver.go:1089`), and runs the
-  setup the first time.
+  extracts all three, and runs the setup. Several Cores can share the folder, so each
+  file follows `extractBinary` (`core/pkg/driver/driver.go:1089`): its name holds a hash
+  of the module, and the setup writes a temporary file and renames it. The Core runs the
+  setup again when the checksum in `fipsmodule.cnf` does not match the module, not only
+  when the file is missing. The cleanup of old binaries treats the Driver, the module,
+  and the file as one set.
 - **Standalone Driver**: `install_service` (`driver/daemon/daemon.h`) runs the setup.
 
 The Driver loads the module from that path and ignores system OpenSSL settings. It exits
@@ -232,10 +265,11 @@ when the provider is not available or its self-test fails.
 
 ### 4.9 Warnings before the change
 
-In the release before §4.1, a Core on a computer in system FIPS mode warns at start
-about each thing that the next release will refuse: users with an old hash, a scheme 1
-license key, and certificates with short RSA keys. It also logs each client that offers
-only X25519.
+The release before §4.1 warns at start when the computer is in system FIPS mode or
+`--fips` is set, because `--fips` exists today and some sites use it. It names each
+thing that the next release will refuse: users with an old hash, a scheme 1 license key,
+certificates with short RSA keys, and stored OPC UA and HTTP devices that use an old
+policy or MD5. It also logs each client that offers only X25519.
 
 ## 5 Scope
 
@@ -245,34 +279,35 @@ runtimes; and a list of dependencies for package scans, which needs its own issu
 
 ## 6 Implementation phases
 
-Phases 1 to 7 ship in one stable release. Phase 20 waits for the next one, so passwords
-convert and the warnings reach customers first. Phases 8 to 19 can merge at any time,
-because nothing selects FIPS mode without `--fips`. Phase 13 runs the Driver's tests on
-Windows and Linux, and measures the cost in §4.7 on the real Driver, before it merges.
+Phases 1 to 7 ship in one stable release. Phases 10, 11, 15 to 18, and 20 make FIPS mode
+refuse something, so they merge only for the next release or later. Passwords then
+convert, and the portal can issue new license keys, before anything is refused. Phases
+8, 9, 13, and 14 can merge at any time. Phase 13 runs the Driver's tests on Windows and
+Linux, and measures the cost in §4.7 on the real Driver, before it merges.
 
-| Phase | Scope                                            | Touches                                                                                    | Depends on |
-| ----- | ------------------------------------------------ | ------------------------------------------------------------------------------------------ | ---------- |
-| 1     | Update Go to 1.27.5                              | `core/go.mod`, `x/go/go.mod`                                                               | -          |
-| 2     | Encrypt stored password hashes                   | `core/pkg/service/auth/password`, `core/pkg/service/secret`, `core/pkg/service/layer.go`   | -          |
-| 3     | Store passwords with PBKDF2 in both modes        | `core/pkg/service/auth/password`                                                           | 2          |
-| 4     | Recover from a lost secrets key                  | `core/cmd/start`, `core/pkg/service/secret`                                                | 2          |
-| 5     | Bind license keys with a PBKDF2 fingerprint      | `core/pkg/service/license`, `site/portal/src`                                              | -          |
-| 6     | Remove the BLAKE2b check from Core updates       | `core/pkg/release`                                                                         | -          |
-| 7     | Warn about what FIPS mode will refuse            | `core/cmd/start`, `core/pkg/security`                                                      | 3, 5       |
-| 8     | Build the Core with the validated Go module      | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                | 1          |
-| 9     | Limit TLS 1.3 suites with a build overlay        | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                           | 8          |
-| 10    | Start the Core in FIPS mode on Linux and macOS   | `core/cmd/start`, `core/pkg/service/license`                                               | 3, 5, 6, 8 |
-| 11    | Start the Core in FIPS mode on Windows           | `core/cmd/start`, `core/cmd/service`                                                       | 10         |
-| 12    | Run the crypto specs in FIPS mode                | `.github/workflows/test.go.yaml`, `core/pkg/security`, `core/pkg/server`, `.golangci.yaml` | 9, 10      |
-| 13    | Move the Driver to OpenSSL                       | `MODULE.bazel`, `.bazelrc`, `patches`, `vendor/open62541`, `x/cpp/x509`, `freighter/cpp`   | -          |
-| 14    | Build and ship the OpenSSL FIPS module           | `MODULE.bazel`, `.github/workflows/build.synnax.yaml`                                      | 13         |
-| 15    | Start the Driver in FIPS mode                    | `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                        | 14         |
-| 16    | Run the embedded Driver in FIPS mode             | `core/pkg/driver`                                                                          | 10, 15     |
-| 17    | Use the module of Red Hat Enterprise Linux 9     | `driver/cmd`, `driver/daemon`                                                              | 15         |
-| 18    | Refuse old OPC UA policies and MD5 in FIPS mode  | `driver/opcua`, `driver/http`                                                              | 15         |
-| 19    | Report the FIPS state of the Core and the Driver | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                   | 16, 17, 18 |
-| 20    | Turn on FIPS mode from the operating system      | `core/cmd/start`                                                                           | 7, 11, 19  |
-| 21    | Document FIPS mode                               | `site/docs/src/docs/reference/enterprise`                                                  | 19, 20     |
+| Phase | Scope                                            | Touches                                                                                                                                                                                      | Depends on |
+| ----- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Update Go to 1.27.5                              | `core/Dockerfile`, `core/go.mod`, `x/go/go.mod`, `alamos/go/go.mod`, `arc/go/go.mod`, `cesium/go.mod`, `freighter/go/go.mod`, `freighter/integration/go.mod`, `gorp/go.mod`, `oracle/go.mod` | -          |
+| 2     | Encrypt stored password hashes                   | `core/pkg/service/auth/password`, `core/pkg/service/secret`, `core/pkg/service/layer.go`                                                                                                     | -          |
+| 3     | Store passwords with PBKDF2 in both modes        | `core/pkg/service/auth/password`, `site/docs/src/docs/reference/enterprise`                                                                                                                  | 2          |
+| 4     | Recover from a lost secrets key                  | `core/cmd/start`, `core/pkg/service/secret`, `core/pkg/service/auth/password`                                                                                                                | 2          |
+| 5     | Bind license keys with a PBKDF2 fingerprint      | `core/pkg/service/license`, `site/portal/src`                                                                                                                                                | -          |
+| 6     | Tell an unset `--fips` from `false`              | `core/cmd/start`, `core/cmd/service`                                                                                                                                                         | -          |
+| 7     | Warn about what FIPS mode will refuse            | `core/cmd/start`, `core/pkg/security`, `core/pkg/service`                                                                                                                                    | 3, 5, 6    |
+| 8     | Build the Core with the validated Go module      | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                  | 1          |
+| 9     | Limit TLS 1.3 suites with a build overlay        | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                                                                                                                             | 8          |
+| 10    | Start the Core in FIPS mode on Linux and macOS   | `core/cmd/start`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                             | 3, 5, 7, 8 |
+| 11    | Start the Core in FIPS mode on Windows           | `core/cmd/start`, `core/cmd/start_windows.go`, `core/cmd/service`                                                                                                                            | 10         |
+| 12    | Run the crypto specs in FIPS mode                | `.github/workflows/test.go.yaml`, `core/pkg/security`, `core/pkg/server`, `.golangci.yaml`                                                                                                   | 9, 10      |
+| 13    | Move the Driver to OpenSSL                       | `MODULE.bazel`, `.bazelrc`, `patches`, `vendor/open62541`, `x/cpp/x509`, `freighter/cpp`                                                                                                     | -          |
+| 14    | Build and ship the OpenSSL FIPS module           | `MODULE.bazel`, `.github/workflows/build.synnax.yaml`                                                                                                                                        | 13         |
+| 15    | Start the Driver in FIPS mode                    | `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                          | 7, 14      |
+| 16    | Run the embedded Driver in FIPS mode             | `core/pkg/driver`                                                                                                                                                                            | 10, 15     |
+| 17    | Use the module of Red Hat Enterprise Linux 9     | `driver/cmd`, `driver/daemon`                                                                                                                                                                | 15         |
+| 18    | Refuse old OPC UA policies and MD5 in FIPS mode  | `driver/opcua`, `driver/http`                                                                                                                                                                | 15         |
+| 19    | Report the FIPS state of the Core and the Driver | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                     | 16, 17, 18 |
+| 20    | Turn on FIPS mode from the operating system      | `core/cmd/start`                                                                                                                                                                             | 7, 11, 19  |
+| 21    | Document FIPS mode                               | `site/docs/src/docs/reference/enterprise`                                                                                                                                                    | 19, 20     |
 
 ## 7 Resolved decisions
 
