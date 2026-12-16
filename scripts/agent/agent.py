@@ -428,22 +428,21 @@ def split_template(description: str, performance: str) -> tuple[str, str]:
         description = description[copied.end() :]
     if not re.match(r"#+ Description[ \t]*$", description, flags=re.MULTILINE):
         return description, performance
-    lines = description.split("\n")[1:]
+    sections: dict[str, list[str]] = {"": []}
+    name = ""
     fenced = False
-    for i, line in enumerate(lines):
+    for line in description.split("\n")[1:]:
         if line.lstrip().startswith("```"):
             fenced = not fenced
-        elif not fenced and re.match(r"#{1,2} (Performance|Review tier)[ \t]*$", line):
-            rest = lines[i:]
-            if not performance and rest[0].lstrip("#").strip() == "Performance":
-                end = next(
-                    (j for j, r in enumerate(rest[1:], 1) if re.match(r"#{1,2}\s", r)),
-                    len(rest),
-                )
-                performance = "\n".join(rest[1:end]).strip()
-            lines = lines[:i]
-            break
-    return "\n".join(lines).strip(), performance
+        elif not fenced and re.match(r"#{1,2}\s", line):
+            name = line.lstrip("#").strip()
+            if name in ("Performance", "Review tier"):
+                sections.setdefault(name, [])
+                continue
+            name = ""
+        sections[name].append(line)
+    copy = "\n".join(sections.get("Performance", [])).strip()
+    return "\n".join(sections[""]).strip(), performance or copy
 
 
 def render_body(

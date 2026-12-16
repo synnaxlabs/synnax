@@ -421,6 +421,25 @@ class TestRenderBody:
         assert f"\n## Description\n\n{section}\n\n## Performance\n" in body
         assert len(re.findall(r"^## Linear issue$", body, flags=re.MULTILINE)) == 1
 
+    def test_should_keep_the_sections_an_agent_adds_to_a_copied_template(
+        self,
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description=(
+                "## Description\n\nFixed it.\n\n## Performance\n\n```sh\n"
+                "# run the bench\n```\n\nFast.\n\n## Notes\n\nA note.\n\n"
+                "## Review tier\n\n`review/bot`\n\n## Test plan\n\nRan it."
+            ),
+            performance="",
+            labels=[],
+        )
+        assert (
+            "## Description\n\nFixed it.\n\n### Notes\n\nA note.\n\n### Test plan"
+            "\n\nRan it.\n\n## Performance\n\n```sh\n# run the bench\n```\n\nFast.\n"
+        ) in body
+
     def test_should_keep_a_linear_issue_heading_with_no_description_after_it(
         self,
     ) -> None:
