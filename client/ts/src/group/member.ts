@@ -70,7 +70,6 @@ export const createMoveRequest =
 /**
  * Moves records into the group, or out of their group when the group is null or
  * undefined. All of the records move in one transaction.
- * @throws {NotFoundError} if a record or the group does not exist.
  */
 export interface SetGroup<K extends record.Key> {
   (keys: K | K[], group?: Key | null, opts?: query.WriteOptions): Promise<void>;
