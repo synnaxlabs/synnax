@@ -534,18 +534,18 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
 				return nil
 			},
 			Detach: func(e *WriteConfig, t channel.Key) {
-				e.Targets = slices.DeleteFunc(e.Targets, func(v4 WriteTarget) bool {
-					switch v5 := v4.Variant.(type) {
+				for i4 := range e.Targets {
+					switch v5 := e.Targets[i4].Variant.(type) {
 					case SparkplugWriteTarget:
 						switch v6 := v5.Command.Variant.(type) {
 						case ChannelWriteCommand:
 							if v6.Channel == t {
-								return true
+								v5.Command.Variant = NoneWriteCommand{}
 							}
 						}
+						e.Targets[i4].Variant = v5
 					}
-					return false
-				})
+				}
 			},
 			Drop: func(e *WriteConfig, t channel.Key) {
 				e.Targets = slices.DeleteFunc(e.Targets, func(v14 WriteTarget) bool {
