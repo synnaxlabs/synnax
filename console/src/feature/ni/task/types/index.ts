@@ -365,7 +365,7 @@ const deployStateRateZ = z.number().positive().max(50000);
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
@@ -388,7 +388,7 @@ export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
 export const counterReadConfigZ = ni.counterReadConfigZ;
 
 export const deployCounterReadConfigZ = ni.counterReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
@@ -442,7 +442,7 @@ export type AnalogWriteSchemas = typeof ANALOG_WRITE_SCHEMAS;
 export const digitalReadConfigZ = ni.digitalReadConfigZ;
 
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.diChannelZ)
