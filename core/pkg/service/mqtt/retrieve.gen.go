@@ -692,15 +692,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, *EdgeConfig] {
 				return nil
 			},
 			Detach: func(e *EdgeConfig, t channel.Key) {
-				e.Tags = slices.DeleteFunc(e.Tags, func(v3 EdgeTag) bool {
-					switch v4 := v3.Command.Variant.(type) {
+				for i3 := range e.Tags {
+					switch v4 := e.Tags[i3].Command.Variant.(type) {
 					case ChannelEdgeCommand:
 						if v4.Channel == t {
-							return true
+							e.Tags[i3].Command.Variant = NoneEdgeCommand{}
 						}
 					}
-					return false
-				})
+				}
 			},
 			Drop: func(e *EdgeConfig, t channel.Key) {
 				e.Tags = slices.DeleteFunc(e.Tags, func(v10 EdgeTag) bool {
