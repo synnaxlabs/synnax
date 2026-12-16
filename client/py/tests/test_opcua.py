@@ -146,6 +146,27 @@ class TestOPCReadTask:
         with pytest.raises(ValidationError, match="sample_rate"):
             sy.opcua.ReadConfig(device=uuid4(), sample_rate=sy.Rate(0))
 
+    def test_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, except
+        while the stream rate is 0."""
+
+        def config(stream_rate: float) -> sy.opcua.ReadConfig:
+            return sy.opcua.ReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"key": "a", "node_id": "ns=2;i=1"},
+                        {"key": "b", "node_id": "ns=2;i=2", "disabled": True},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(9.9)
+        assert config(10).stream_rate == sy.Rate(10)
+        assert config(0).stream_rate == sy.Rate(0)
+
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
         with pytest.raises(ValidationError):

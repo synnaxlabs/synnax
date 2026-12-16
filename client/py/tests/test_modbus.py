@@ -228,6 +228,27 @@ class TestModbusReadTask:
         assert config.auto_start is False
         assert config.channels == []
 
+    def test_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, counting
+        only the enabled channels."""
+
+        def config(stream_rate: float) -> sy.modbus.ReadConfig:
+            return sy.modbus.ReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"type": "coil", "key": "a", "address": 1},
+                        {"type": "coil", "key": "b", "address": 2, "disabled": True},
+                        {"type": "coil", "key": "c", "address": 3},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(19.9)
+        assert config(20).stream_rate == sy.Rate(20)
+
     def test_read_task_auto_key_generation(self) -> None:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.modbus.ReadTask(
