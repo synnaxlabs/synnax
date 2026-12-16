@@ -3525,20 +3525,18 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
 TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTaken) {
     const auto server = std::make_shared<GatedFactory>();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    auto refused = std::make_shared<std::atomic<bool>>(false);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+        {.budget = budget,
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = [calls, refused, header = segment_header()] {
+         .segment_header = [calls, header = segment_header()] {
              // The first call is the claim at the open, before the spill.
-             if ((*calls)++ == 1) {
-                 refused->store(true);
+             if ((*calls)++ == 1)
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             }
              return header();
          }}
     );
@@ -3547,13 +3545,15 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
     // The writes fill the queue and start a spill that the spool refuses. A write
     // after the refusal waits for the Core.
     std::atomic<int> written = 1;
+    std::atomic<bool> stop = false;
     std::thread writes([&] {
-        while (!refused->load()) {
+        while (!stop) {
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
             ++written;
         }
     });
-    ASSERT_EVENTUALLY_TRUE(refused->load());
+    ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+    stop = true;
     server->lose(x::errors::SUBJECT_TAKEN);
     writes.join();
     ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
@@ -3603,33 +3603,34 @@ TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOut
 TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
     const auto server = std::make_shared<GatedFactory>();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    auto refused = std::make_shared<std::atomic<bool>>(false);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+        {.budget = budget,
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [calls, refused, header = segment_header()] {
+         .segment_header = [calls, header = segment_header()] {
              // The first call is the claim at the open, before the spill.
-             if ((*calls)++ == 1) {
-                 refused->store(true);
+             if ((*calls)++ == 1)
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             }
              return header();
          }}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    // The spool refuses the spill, and a write after the refusal waits for the Core.
     std::atomic<int> written = 1;
+    std::atomic<bool> stop = false;
     std::thread writes([&] {
-        while (!refused->load()) {
+        while (!stop) {
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
             ++written;
         }
     });
-    ASSERT_EVENTUALLY_TRUE(refused->load());
+    ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+    stop = true;
     server->lose();
     writes.join();
     ASSERT_NIL(forwarder.close());
@@ -3651,10 +3652,11 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
     // claim at the open, before the spill.
     auto takes = std::make_shared<std::atomic<int>>(1);
     auto refusals = std::make_shared<std::atomic<int>>(0);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+        {.budget = budget,
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -3674,15 +3676,19 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
     // The writes fill the queue and start a spill that the spool refuses. A write
     // after the refusal waits for the Core until interrupt() ends the wait.
     std::atomic<int> written = 1;
+    std::atomic<bool> stop = false;
     std::thread writes([&] {
-        while (refusals->load() == 0) {
+        while (!stop) {
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
             ++written;
         }
     });
-    ASSERT_EVENTUALLY_GE(refusals->load(), 1);
+    ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+    stop = true;
     forwarder.interrupt();
     writes.join();
+    // The write that waits started no second spill.
+    ASSERT_EQ(refusals->load(), 1);
     // The spool takes the queued frames before the spill, then refuses the spill.
     const auto before = refusals->load();
     *takes = 1;

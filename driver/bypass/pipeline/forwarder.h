@@ -1703,7 +1703,6 @@ class Forwarder {
                 // A reachable Core can take the frame, so the spill keeps it for the
                 // Core, and later writes wait for the Core. Otherwise, later writes
                 // to a full queue drop until a Core writer opens.
-                run.refused = true;
                 if (this->reachable) {
                     run.unstored.push_back(out->shallow_copy());
                     this->spill_refused = true;
@@ -1711,6 +1710,9 @@ class Forwarder {
                     this->spool_refused = true;
                     refused++;
                 }
+                // Set last, since a write that sees it reads the flags above. With
+                // neither set, the write starts a spill that the spool refuses too.
+                run.refused = true;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
                 refused += this->close_spill_writer(run);
