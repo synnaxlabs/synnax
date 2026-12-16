@@ -176,8 +176,9 @@ func OptionalWrapperName(
 	return "ListWrapper"
 }
 
-// NestedWrapperName derives the wrapper message name for a nested array's
-// inner list.
+// NestedWrapperName derives the wrapper message name for a nested array's inner list.
+// An inner list with no name of its own takes its element's name, so float64[][] is
+// Float64ArrayWrapper.
 func NestedWrapperName(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
@@ -187,11 +188,22 @@ func NestedWrapperName(
 		return "ArrayWrapper"
 	}
 	resolved, ok := elemType.Resolve(table)
-	if ok {
+	if !ok {
+		if resolution.IsPrimitive(elemType.Name) {
+			return cases.Title(language.English).String(elemType.Name) + "Array"
+		}
+		return "ArrayWrapper"
+	}
+	if _, ok := resolved.Form.(resolution.BuiltinGenericForm); !ok {
 		return resolved.Name + "Wrapper"
 	}
-	if resolution.IsPrimitive(elemType.Name) {
-		return cases.Title(language.English).String(elemType.Name) + "Array"
+	innerElem, ok := ElementType(elemType, table)
+	if !ok {
+		return "ArrayWrapper"
+	}
+	if inner, ok := innerElem.Resolve(table); ok {
+		return cases.Title(language.English, cases.NoLower).String(inner.Name) +
+			"ArrayWrapper"
 	}
 	return "ArrayWrapper"
 }

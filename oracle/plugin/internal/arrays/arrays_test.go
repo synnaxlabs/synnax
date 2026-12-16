@@ -396,6 +396,22 @@ var _ = Describe("Arrays", func() {
 				resolution.TypeRef{Name: "test.Label"},
 				"ArrayWrapper",
 			),
+			Entry(
+				"anonymous inner array of a primitive",
+				resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{arrayOf("float64", nil)},
+				},
+				"Float64ArrayWrapper",
+			),
+			Entry(
+				"anonymous inner array of a named type",
+				resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{arrayOf("test.Label", nil)},
+				},
+				"LabelArrayWrapper",
+			),
 		)
 
 		DescribeTable("should fall back when the element does not resolve",
