@@ -591,6 +591,9 @@ TEST(SynnaxNoTLS, NamesCauseAndFix) {
     const auto err = client.channels.retrieve("missing").second;
     ASSERT_OCCURRED_AS(err, freighter::NO_TLS);
     EXPECT_EQ(err.data(), want);
+    const auto login_err = client.auth->authenticate();
+    ASSERT_OCCURRED_AS(login_err, freighter::NO_TLS);
+    EXPECT_EQ(login_err.data(), want);
     const auto state = client.connectivity->check();
     ASSERT_OCCURRED_AS(state.error, freighter::NO_TLS);
     EXPECT_EQ(state.error.data(), want);

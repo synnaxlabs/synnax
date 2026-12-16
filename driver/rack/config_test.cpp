@@ -442,6 +442,7 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto saved = key_conn(first.connection.api_key);
+    saved.insecure.reset();
     saved.ca_cert = "/etc/synnax/ca.pem";
     ASSERT_NIL(Config::save_api_key(args, saved));
     const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));

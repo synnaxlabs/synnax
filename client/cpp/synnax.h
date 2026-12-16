@@ -372,6 +372,8 @@ public:
                 cfg.address()
             );
             this->t.use(no_tls);
+            this->t.auth_session_create->use(no_tls);
+            this->t.auth_api_key_rotate->use(no_tls);
             this->t.connectivity_check->use(no_tls);
             auto r = std::make_shared<connection::Replayable>();
             this->t.use(
