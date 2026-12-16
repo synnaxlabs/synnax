@@ -159,7 +159,9 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		return
 	}
 	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
-	oCtx, err := s.Exec(parseRequest(r, address.Address(r.URL.Path), false), call)
+	fCtx := parseRequest(r, address.Address(r.URL.Path), false)
+	fCtx.Context = r.Context()
+	oCtx, err := s.Exec(fCtx, call)
 	res := call.res
 	if err != nil {
 		s.discardBody(r, call.reading)
