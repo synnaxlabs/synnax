@@ -75,7 +75,7 @@ const commandStatePairZSchema = z.object({
   /** command is the channel that commands the port. */
   command: keyZ.refine((v) => v !== 0, "Command is required"),
   /** state is the channel that holds the state of the port. */
-  state: keyZ.optional(),
+  state: zod.nullToUndefined(keyZ),
 });
 type CommandStatePairZSchema = typeof commandStatePairZSchema;
 export interface CommandStatePairZ extends CommandStatePairZSchema {}

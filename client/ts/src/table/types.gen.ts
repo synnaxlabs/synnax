@@ -98,7 +98,7 @@ const valueCellConfigZSchema = z.object({
    * precision is the number of decimal places shown. When absent the formatter picks
    * the precision; zero shows whole numbers.
    */
-  precision: z.int32().optional(),
+  precision: zod.nullToUndefined(z.int32()),
   /** notation is the numeric notation used to format the value. */
   notation: notation.notationZ.default("standard"),
   /** redline is the threshold band mapping applied to the background. */
@@ -243,9 +243,9 @@ const tableZSchema = z.object({
   /** columns are the table columns in display order, left to right. */
   columns: columnZ.array().default(() => []),
   /** group is the group the table sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the table. */
-  project: project.keyZ.optional(),
+  project: zod.nullToUndefined(project.keyZ),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}

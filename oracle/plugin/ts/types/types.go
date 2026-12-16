@@ -80,6 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	patched := collectPatched(req.Resolutions)
 
 	if err = c.structs.ForEach(
 		func(outputPath string, structs []resolution.Type) error {
@@ -88,7 +89,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				enums:    fileEnums(structs, outputPath, c.enums, req),
 				typeDefs: take(c.typeDefs, outputPath),
 				unions:   take(c.unions, outputPath),
-			}, req)
+			}, patched, req)
 		},
 	); err != nil {
 		return nil, err
@@ -99,7 +100,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			enums:    fileEnums(unions, outputPath, c.enums, req),
 			typeDefs: take(c.typeDefs, outputPath),
 			unions:   unions,
-		}, req)
+		}, patched, req)
 	}); err != nil {
 		return nil, err
 	}
@@ -108,7 +109,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return p.appendFile(resp, outputPath, enums[0], fileTypes{
 			enums:    enums,
 			typeDefs: take(c.typeDefs, outputPath),
-		}, req)
+		}, patched, req)
 	}); err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return p.appendFile(resp, outputPath, typeDefs[0], fileTypes{
 				enums:    enums,
 				typeDefs: typeDefs,
-			}, req)
+			}, patched, req)
 		},
 	); err != nil {
 		return nil, err
@@ -208,6 +209,7 @@ func (p *Plugin) appendFile(
 	outputPath string,
 	first resolution.Type,
 	types fileTypes,
+	patched patched,
 	req *plugin.Request,
 ) error {
 	content, err := p.generateFile(
@@ -217,6 +219,7 @@ func (p *Plugin) appendFile(
 		types.enums,
 		types.typeDefs,
 		types.unions,
+		patched,
 		req,
 	)
 	if err != nil {
@@ -268,17 +271,18 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	unions []resolution.Type,
+	patched patched,
 	req *plugin.Request,
 ) ([]byte, error) {
 	content, conflicts, err := p.renderFile(
-		namespace, outputPath, structs, enums, typeDefs, unions, req, nil,
+		namespace, outputPath, structs, enums, typeDefs, unions, patched, req, nil,
 	)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
 	}
 	aliases := imports.Aliases(conflicts)
 	content, conflicts, err = p.renderFile(
-		namespace, outputPath, structs, enums, typeDefs, unions, req, aliases,
+		namespace, outputPath, structs, enums, typeDefs, unions, patched, req, aliases,
 	)
 	if err != nil {
 		return nil, err
@@ -300,10 +304,12 @@ func (p *Plugin) renderFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	unions []resolution.Type,
+	patched patched,
 	req *plugin.Request,
 	aliases map[imports.Key]string,
 ) ([]byte, map[string][]string, error) {
 	data := &templateData{
+		patched:         patched,
 		Namespace:       namespace,
 		OutputPath:      outputPath,
 		Request:         req,
@@ -2124,17 +2130,19 @@ func nullToUndefined(fd *fieldData, data *templateData) {
 	)
 }
 
-// wrapOptional makes the schemas of the optional field optional.
+// wrapOptional makes the schemas of the optional field optional. clears reports that a
+// path action can clear field.
 func wrapOptional(
 	fd *fieldData,
 	field resolution.Field,
+	clears bool,
 	table *resolution.Table,
 	data *templateData,
 ) {
 	switch {
-	case isUnionField(field, table):
-		// Optional union-typed fields tolerate null: the Go side marshals a nil-variant
-		// union as null.
+	case isUnionField(field, table), clears && !field.Type.IsTypeParam():
+		// The Go side marshals a nil-variant union as null, and the Core sends a field
+		// that a path action clears as null.
 		nullToUndefined(fd, data)
 	case !field.Type.IsTypeParam():
 		fd.ZodType += ".optional()"
@@ -2193,11 +2201,12 @@ func (p *Plugin) processField(
 	}
 	// A type-param field takes its case markers on the fallback alone, before an
 	// optional wrap covers the caller's schema too.
+	clears := data.patched.clears(field, parentType)
 	if field.Type.IsTypeParam() {
 		wrapCase(&fd, field, data)
-		p.wrapCollection(&fd, field, table, data)
+		p.wrapCollection(&fd, field, clears, table, data)
 	} else {
-		p.wrapCollection(&fd, field, table, data)
+		p.wrapCollection(&fd, field, clears, table, data)
 		wrapCase(&fd, field, data)
 	}
 	return fd
@@ -2231,10 +2240,12 @@ func splitTypeParam(schema string) (param, fallback string) {
 }
 
 // wrapCollection applies the array, map, or record handling that the type of field
-// needs, or makes fd optional when field is optional.
+// needs, or makes fd optional when field is optional. clears reports that a path action
+// can clear field.
 func (p *Plugin) wrapCollection(
 	fd *fieldData,
 	field resolution.Field,
+	clears bool,
 	table *resolution.Table,
 	data *templateData,
 ) {
@@ -2250,7 +2261,7 @@ func (p *Plugin) wrapCollection(
 		if empty, ok := aliasedCollectionEmpty(field.Type, typeOverride, table); ok {
 			wrapAliasedCollection(fd, field, empty, data)
 		} else if field.Optional {
-			wrapOptional(fd, field, table, data)
+			wrapOptional(fd, field, clears, table, data)
 		}
 	}
 }
@@ -3795,6 +3806,8 @@ type templateData struct {
 	// importsDeclared is true when the file imports the types of its output from
 	// types.gen instead of declaring them.
 	importsDeclared bool
+	// patched holds the types whose optional fields a path action can clear.
+	patched patched
 }
 
 // declares reports whether the file declares typ, which holds when typ has the file's
