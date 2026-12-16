@@ -314,9 +314,10 @@ x::errors::Error Drainer::flush_each(
                 this->count(&Losses::frames, 1);
             }
         }
-        if (removed > 0) this->count(&Losses::deleted_samples, removed);
         // A retry starts after the frames that are done.
         if (const auto commit_err = reader.commit(ends[i])) return commit_err;
+        // A refused frame counts in frames, and a stored one lost nothing here.
+        if (start && !err) this->count(&Losses::deleted_samples, removed);
     }
     frames.clear();
     return x::errors::NIL;
@@ -327,7 +328,8 @@ x::errors::Error Drainer::flush(
     std::optional<synnax::framer::Writer> &writer,
     std::vector<x::telem::Frame> &frames,
     const std::vector<std::uint64_t> &ends,
-    Reader &reader
+    Reader &reader,
+    std::uint64_t &pruned
 ) {
     if (frames.empty()) return x::errors::NIL;
     if (!writer) {
@@ -342,24 +344,23 @@ x::errors::Error Drainer::flush(
     }
     auto &w = writer.value();
     x::errors::Error err;
-    // A retry reads the frames again, so the drainer counts their removed samples only
-    // once the frames are done.
-    std::vector<std::uint64_t> pruned(frames.size());
+    // A retry reads the frames again, so the samples count only once their read offset
+    // moves.
+    std::vector<std::uint64_t> removed(frames.size());
     for (std::size_t i = 0; !err && i < frames.size(); i++) {
-        pruned[i] = keep_channels(header, reader, frames[i]);
+        removed[i] = keep_channels(header, reader, frames[i]);
         err = w.write(frames[i]);
     }
     if (!err) err = w.commit().second;
     if (!err) {
-        if (const auto removed = std::reduce(pruned.begin(), pruned.end()); removed > 0)
-            this->count(&Losses::deleted_samples, removed);
+        pruned += std::reduce(removed.begin(), removed.end());
         frames.clear();
         return x::errors::NIL;
     }
     static_cast<void>(w.close());
     writer.reset();
     if (retries(err)) return err;
-    return this->flush_each(header, frames, ends, reader, pruned);
+    return this->flush_each(header, frames, ends, reader, removed);
 }
 
 x::errors::Error Drainer::drain(
@@ -397,11 +398,15 @@ x::errors::Error Drainer::drain(
     std::vector<std::uint64_t> ends;
     std::uint64_t bytes = 0;
     const auto commit = [&]() -> x::errors::Error {
-        if (const auto flush_err = this->flush(header, writer, frames, ends, *reader))
+        std::uint64_t pruned = 0;
+        if (const auto
+                flush_err = this->flush(header, writer, frames, ends, *reader, pruned))
             return flush_err;
         ends.clear();
         bytes = 0;
-        return reader->commit();
+        if (const auto commit_err = reader->commit()) return commit_err;
+        this->count(&Losses::deleted_samples, pruned);
+        return x::errors::NIL;
     };
     const auto finish = [&](const x::errors::Error &cause) {
         if (writer) {
@@ -427,12 +432,20 @@ x::errors::Error Drainer::drain(
         if (!fr) break;
         if (const auto time = bound ? first_timestamp(header, *fr) : std::nullopt;
             time && *bound < *time) {
-            if (const auto
-                    flush_err = this->flush(header, writer, frames, ends, *reader))
+            std::uint64_t pruned = 0;
+            if (const auto flush_err = this->flush(
+                    header,
+                    writer,
+                    frames,
+                    ends,
+                    *reader,
+                    pruned
+                ))
                 return finish(flush_err);
             if (!ends.empty())
                 if (const auto commit_err = reader->commit(ends.back()))
                     return finish(commit_err);
+            this->count(&Losses::deleted_samples, pruned);
             if (const auto close_err = finish(x::errors::NIL)) return close_err;
             this->cfg.spool->order().advance(key, *time);
             paused = time;

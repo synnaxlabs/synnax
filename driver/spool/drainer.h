@@ -34,7 +34,8 @@ namespace driver::spool {
 /// @brief the default encoded frame bytes between two commits of a drain.
 constexpr std::uint64_t DEFAULT_COMMIT_BYTES = 4ULL * 1000 * 1000;
 
-/// @brief counts the frames and segments that a Drainer did not deliver.
+/// @brief counts the frames, segments, and samples of deleted channels that a Drainer
+/// did not deliver.
 struct Losses {
     /// @brief frames that the Core refused, most often because it had stored data at
     /// their times, and frames with no timestamp.
@@ -42,7 +43,8 @@ struct Losses {
     /// @brief segments of another cluster, which the drainer deleted.
     std::uint64_t segments = 0;
     /// @brief samples of channels that the Core deleted, which the drainer dropped
-    /// while it sent the other channels of their frames.
+    /// while it sent the other channels of their frames. A frame that the Core refuses
+    /// counts only in frames.
     std::uint64_t deleted_samples = 0;
 
     bool operator==(const Losses &) const = default;
@@ -93,9 +95,10 @@ struct DrainerConfig {
 /// It retries a transient or interrupted Core error, and a refusal for control that an
 /// old live writer holds, with no limit. When the Core refuses a commit for any other
 /// reason, such as data it already stored at those times, it sends the frames of the
-/// commit one at a time, and drops and counts the ones the Core refuses. It deletes
-/// and counts a segment of another cluster, and sets aside a segment that fails its
-/// checks.
+/// commit one at a time, and drops and counts the ones the Core refuses. When the Core
+/// deleted some channels of a segment, it sends the other channels, and drops and
+/// counts the samples of the deleted ones. It deletes and counts a segment of another
+/// cluster, and sets aside a segment that fails its checks.
 class Drainer {
     DrainerConfig cfg;
     const std::shared_ptr<freighter::Canceler>
@@ -131,13 +134,16 @@ class Drainer {
     [[nodiscard]] x::errors::Error check_cluster() const;
     /// @brief writes frames through writer and commits them, and opens writer at the
     /// first timestamp of the frames when it is not open. Drops and counts the frames
-    /// it cannot deliver. ends holds the read offset of reader after each frame.
+    /// it cannot deliver. ends holds the read offset of reader after each frame. Adds
+    /// to pruned the samples of deleted channels in the frames that the Core committed
+    /// and whose read offset the caller still has to commit.
     x::errors::Error flush(
         Header &header,
         std::optional<synnax::framer::Writer> &writer,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
-        Reader &reader
+        Reader &reader,
+        std::uint64_t &pruned
     );
     /// @brief sends each frame through its own writer, drops and counts the ones that
     /// the Core refuses, and commits the read offset after each frame. pruned holds
