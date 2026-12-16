@@ -10,6 +10,7 @@
 from synnax.task.client import (
     Client,
     JSONConfigMixin,
+    NewCommand,
     Protocol,
     StarterStopperMixin,
     Task,
@@ -50,6 +51,7 @@ __all__ = [
     "KeyedConfig",
     "LinearScale",
     "MapScale",
+    "NewCommand",
     "NoneScale",
     "Order",
     "Payload",
