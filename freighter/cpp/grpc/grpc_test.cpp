@@ -541,7 +541,7 @@ TEST_F(DeadlineTest, PoolCancelerEndsUnaryCalls) {
     // Ends a call that the canceler did not end.
     this->server->Shutdown(std::chrono::system_clock::now());
     EXPECT_EQ(status, std::future_status::ready);
-    ASSERT_OCCURRED_AS(sent.get().second, x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS_P(sent.get(), x::errors::CANCELLED);
     auto mes = test::Message();
     ASSERT_OCCURRED_AS_P(client.send("", mes), x::errors::CANCELLED);
     EXPECT_EQ(this->service.calls(), 1);
