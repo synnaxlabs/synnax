@@ -368,7 +368,11 @@ public:
         versions(std::make_shared<connection::Versions>(synnax::version::get())),
         t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         replayable([&] {
-            this->t.use(std::make_shared<details::NoTLSMiddleware>(cfg.address()));
+            const auto no_tls = std::make_shared<details::NoTLSMiddleware>(
+                cfg.address()
+            );
+            this->t.use(no_tls);
+            this->t.connectivity_check->use(no_tls);
             auto r = std::make_shared<connection::Replayable>();
             this->t.use(
                 std::make_shared<connection::ReplayMiddleware>(

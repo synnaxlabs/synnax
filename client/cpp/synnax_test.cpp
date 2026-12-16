@@ -585,14 +585,15 @@ TEST(SynnaxNoTLS, NamesCauseAndFix) {
     cfg.host = "127.0.0.1";
     cfg.port = server.port;
     const synnax::Synnax client(cfg);
+    const auto want = "The Core at " + cfg.address() +
+                      " does not use TLS. If it runs with --insecure, set insecure to "
+                      "true or SYNNAX_CLIENT_INSECURE=true.";
     const auto err = client.channels.retrieve("missing").second;
     ASSERT_OCCURRED_AS(err, freighter::NO_TLS);
-    EXPECT_EQ(
-        err.data(),
-        "The Core at " + cfg.address() +
-            " does not use TLS. If it runs with --insecure, set insecure to true or "
-            "SYNNAX_CLIENT_INSECURE=true."
-    );
+    EXPECT_EQ(err.data(), want);
+    const auto state = client.connectivity->check();
+    ASSERT_OCCURRED_AS(state.error, freighter::NO_TLS);
+    EXPECT_EQ(state.error.data(), want);
 }
 
 /// @brief a middleware that fails every call with REFUSED.
