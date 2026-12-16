@@ -113,7 +113,7 @@ func (w Writer) withSyncedKind(ctx context.Context, lp LinePlot) (LinePlot, erro
 // every line plot when keys is empty, to match the data type of the channel. A missing
 // x1 channel becomes no channel.
 func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
-	var plots []LinePlot
+	var plots []*LinePlot
 	if err := w.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, p *LinePlot) (bool, error) {
 			if len(keys) == 0 {
@@ -126,7 +126,7 @@ func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
 		return err
 	}
 	for _, p := range plots {
-		a, changed, err := w.syncKind(ctx, p)
+		a, changed, err := w.syncKind(ctx, *p)
 		if err != nil {
 			return err
 		}
