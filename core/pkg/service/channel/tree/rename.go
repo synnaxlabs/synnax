@@ -112,7 +112,7 @@ func (s *Service) planRename(
 	name string,
 	pass *TextPass,
 	chosen impact.Picks,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, healing, texting, error) {
 	renames := map[channel.Key]string{key: name}
 	h, err := s.planHeals(ctx, snap, nil, renames, &chosen, allowed)

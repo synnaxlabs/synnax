@@ -213,6 +213,22 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
+// visible returns a check that accepts a record only when the subject of ctx can read
+// it by allowed, as resource.Service.Refuse checks it through snap.
+func (s *Service) visible(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed bind.Retrievable,
+) func(resource.ID) (bool, error) {
+	return func(id resource.ID) (bool, error) {
+		err := s.cfg.Resource.Refuse(ctx, snap, allowed, []resource.ID{id})
+		if _, ok := errors.AsType[resource.DeniedError](err); ok {
+			return false, nil
+		}
+		return err == nil, err
+	}
+}
+
 // refuseEntries returns a denial that names no record when p holds an entry whose
 // record the subject of ctx cannot read by allowed (resource.Service.Refuse), also a
 // key of no live channel, so that a denial does not show which keys hold a channel.
@@ -453,13 +469,19 @@ func (s *Service) planOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, pass, allowed)
+		return s.cfg.Tree.PlanUngroup(
+			ctx,
+			snap,
+			v.Groups,
+			pass,
+			s.visible(ctx, snap, allowed),
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.PlanOptions{Picks: picks, Allowed: allowed}
+	opts := impact.PlanOptions{Picks: picks, Allowed: s.visible(ctx, snap, allowed)}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
@@ -577,13 +599,24 @@ func (s *Service) applyOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, pass, allowed, req.Token)
+		return s.cfg.Tree.ApplyUngroup(
+			ctx,
+			tx,
+			v.Groups,
+			pass,
+			s.visible(ctx, tx, allowed),
+			req.Token,
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.ApplyOptions{Token: req.Token, Picks: picks, Allowed: allowed}
+	opts := impact.ApplyOptions{
+		Token:   req.Token,
+		Picks:   picks,
+		Allowed: s.visible(ctx, tx, allowed),
+	}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)

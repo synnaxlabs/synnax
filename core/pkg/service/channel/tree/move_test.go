@@ -327,7 +327,9 @@ var _ = Describe("Move", func() {
 	}
 
 	// panelsOnly is an Allowed that hides each record that is not a panel.
-	panelsOnly := func(id resource.ID) bool { return id.Type == "panel" }
+	panelsOnly := func(id resource.ID) (bool, error) { return id.Type == "panel", nil }
+	// everyRecord is an Allowed that accepts each record.
+	everyRecord := func(resource.ID) (bool, error) { return true, nil }
 
 	Describe("PlanMove", func() {
 		It("Should not count a kept holder that the caller cannot retrieve", func(
@@ -350,6 +352,38 @@ var _ = Describe("Move", func() {
 				impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
 			))
 			Expect(applied.Kept).To(BeZero())
+		})
+
+		It("Should count a kept holder that the caller can retrieve", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			planned := plan(
+				ctx,
+				[]channel.Key{live.Key()},
+				&g,
+				impact.PlanOptions{Allowed: everyRecord},
+			)
+			Expect(planned.Kept).To(BeEquivalentTo(1))
+		})
+
+		It("Should fail with the error of Allowed", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			failed := errors.New("cannot check")
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{live.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{
+					Allowed: func(resource.ID) (bool, error) { return false, failed },
+				},
+			)).Error().To(MatchError(failed))
 		})
 
 		It("Should list each holder that a heal moves and the healed tombstone", func(
@@ -759,6 +793,19 @@ var _ = Describe("Move", func() {
 				impact.PlanOptions{Allowed: panelsOnly},
 			))
 			Expect(planned.Kept).To(BeZero())
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = svc.ApplyRename(
+					ctx,
+					tx,
+					live.Key(),
+					dead.Name,
+					nil,
+					impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
+				)
+				return err
+			})).To(Succeed())
+			Expect(applied.Kept).To(BeZero())
 		})
 
 		It("Should list each holder that a heal moves and the healed tombstone", func(
@@ -1182,6 +1229,19 @@ var _ = Describe("Move", func() {
 			keys := []group.Key{f.Key}
 			planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, panelsOnly))
 			Expect(planned.Kept).To(BeZero())
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = svc.ApplyUngroup(
+					ctx,
+					tx,
+					keys,
+					nil,
+					panelsOnly,
+					planned.Token,
+				)
+				return err
+			})).To(Succeed())
+			Expect(applied.Kept).To(BeZero())
 		})
 
 		It("Should list and apply the heals of the members, with no choices", func(

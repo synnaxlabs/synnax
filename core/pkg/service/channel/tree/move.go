@@ -247,7 +247,7 @@ func (s *Service) planMove(
 	to *group.Key,
 	pass *TextPass,
 	chosen impact.Picks,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, healing, texting, error) {
 	records := channel.ResourceIDsFromKeys(keys)
 	if to != nil {
@@ -307,7 +307,7 @@ func (s *Service) planHeals(
 	moves map[channel.Key]*group.Key,
 	renames map[channel.Key]string,
 	chosen *impact.Picks,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 ) (healing, error) {
 	displaced, err := s.cfg.Channel.Displaced(ctx, snap, moves)
 	if err != nil {
@@ -352,8 +352,17 @@ func (s *Service) planHeals(
 	for _, heal := range h.heals {
 		for _, holder := range heal.Kept {
 			record := s.cfg.RecordOf(holder)
-			if listed.Contains(record) || (allowed != nil && !allowed(record)) {
+			if listed.Contains(record) || kept.Contains(record) {
 				continue
+			}
+			if allowed != nil {
+				ok, err := allowed(record)
+				if err != nil {
+					return healing{}, err
+				}
+				if !ok {
+					continue
+				}
 			}
 			kept.Add(record)
 		}

@@ -55,7 +55,7 @@ func (s *Service) PlanUngroup(
 	snap gorp.Snapshot,
 	groups []group.Key,
 	pass *TextPass,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, error) {
 	u, err := s.planUngroup(ctx, snap, groups, pass, allowed)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Service) ApplyUngroup(
 	tx gorp.Tx,
 	groups []group.Key,
 	pass *TextPass,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 	token string,
 ) (impact.Plan, error) {
 	u, err := s.planUngroup(ctx, tx, groups, pass, allowed)
@@ -122,7 +122,7 @@ func (s *Service) planUngroup(
 	snap gorp.Snapshot,
 	groups []group.Key,
 	pass *TextPass,
-	allowed func(resource.ID) bool,
+	allowed func(resource.ID) (bool, error),
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
