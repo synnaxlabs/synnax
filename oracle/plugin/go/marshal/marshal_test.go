@@ -731,6 +731,52 @@ var _ = Describe("Go Marshal Plugin", func() {
 			})
 		})
 
+		Context("fixed-size array fields", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Quad = float64[4]
+
+				Test struct {
+					quad  float64[4]
+					names string[2]?
+					quads Quad[]
+				}
+			`
+
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Quad = [4]float64
+
+type Test struct {
+	Quad  [4]float64
+	Names *[2]string
+	Quads []Quad
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should write no length or presence bit for a fixed-size array", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain("for i := range t.Quad {").
+					ToNotContain("len(t.Quad)", "t.Quad != nil")
+			})
+
+			It("Should build fixed-size array test values", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain("Quad: [4]float64{", "new([2]string{").
+					ToNotContain("Quad: []float64", "[]string")
+			})
+		})
+
 		Context("map field nil preservation", func() {
 			It("Should generate a codec that compiles for a map of maps", func() {
 				source := `
