@@ -70,9 +70,9 @@ var _ = Describe("Tombstone", func() {
 			apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}},
 		))
 		var tombstones []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
-			Entries(&tombstones).
+		Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())),
+			&tombstones).
 			Exec(ctx, db)).To(Succeed())
 		Expect(tombstones).To(ConsistOf(HaveField("Name", ch.Name)))
 	})

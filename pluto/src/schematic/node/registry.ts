@@ -12,6 +12,7 @@ import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
+  dropUnusedDimensions,
   fixedEnds,
   type Inside,
   labelInside,
@@ -238,6 +239,7 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+  if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
   const next =
     fields.variant === SYMBOL_VARIANT && spec != null
       ? schematic.dropOrphans(fields, spec.states, spec.commands)
@@ -299,7 +301,8 @@ export const teeLookOf = (
 };
 
 /** @returns whether a person sets the ends look of the tank or symbol that the config
- * draws, which a line part or an olet or block tee draws for itself. */
+ * draws. A built-in that draws its own ends takes none: a line part, an olet or block
+ * tee, or a plate exchanger, which flanges its ports. */
 export const takesEnds = (config: Config): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&

@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from scripts_common import write_stubs
 
 from agent_progress import (
+    STOPS,
     Progress,
     days,
     exists,
@@ -356,6 +358,9 @@ class TestUnfinished:
         assert unfinished(None, {}) == []
 
 
+AGENT = "Run the agent"
+
+
 def _job(
     name: str, conclusion: str | None, *steps: tuple[str, str | None]
 ) -> dict[str, Any]:
@@ -465,6 +470,20 @@ class TestSummary:
         assert self.head(text) == (
             "*Bug hunt*: 0 PRs opened. 1 job failed after the agent step: a-1 "
             "(Post Mint the GitHub App token). <https://run|Run>"
+        )
+
+    def test_should_name_the_usage_limit_and_how_to_run_again(self) -> None:
+        limit = (next(iter(STOPS)), "success")
+        jobs = [
+            _job("Agent (a-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (b-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (c-1) / Run (claude)", "failure", (AGENT, "failure")),
+        ]
+        text = summary(self.SAVED, self.DONE, [], jobs, "https://run")
+        assert self.head(text) == (
+            "*Bug hunt*: 0 PRs opened. 1 job failed in the agent step: c-1 (Run the "
+            "agent). 2 jobs stopped at a usage limit: a-1, b-1. To run the work again, "
+            "rerun the failed jobs of the run. <https://run|Run>"
         )
 
     def test_should_name_the_slices_that_left_units(self) -> None:
@@ -826,10 +845,7 @@ echo '{"done": ["x"]}' > "$dir/progress.json"
 
     @pytest.fixture
     def gh(self, tmp_path: Path) -> dict[str, str]:
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "gh").write_text(self.GH)
-        (bin_dir / "gh").chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": self.GH})
         return {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "LOG": str(tmp_path / "log"),

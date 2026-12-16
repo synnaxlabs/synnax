@@ -1399,6 +1399,68 @@ TEST_F(SpoolTest, RemovesSegment) {
     ASSERT_TRUE(this->open_spool()->segments().empty());
 }
 
+/// @brief it should stop listing a segment whose file a failed remove deleted, so no
+/// reader fails on the missing file and the bytes of the segment are free.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedRemoveDeleted) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [&failing](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (!failing) return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_FALSE(spool->is_closed(0));
+    ASSERT_TRUE(spool->is_closed(1));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+}
+
+/// @brief it should stop listing a segment whose file a failed set-aside renamed, and
+/// report it as set aside.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedSetAsideRenamed) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .sync_dir = [&failing](const std::filesystem::path &dir) {
+                    if (failing)
+                        return x::errors::Error(
+                            x::fs::FS_ERROR,
+                            "failed to sync directory"
+                        );
+                    return x::fs::sync_dir(dir);
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->set_aside(0, CORRUPT), x::fs::FS_ERROR);
+    failing = false;
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+    const auto bad = spool->bad_segments();
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_EQ(bad[0].path, this->dir / "0.seg.bad");
+}
+
 /// @brief it should hold the directory, so a second spool cannot open it.
 TEST_F(SpoolTest, LocksDirectory) {
     const auto spool = this->open_spool();
@@ -2070,6 +2132,63 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());
+}
+
+namespace {
+/// @returns frame_of(value) with a time range that starts at time.
+x::telem::Frame stamped_at(const float value, const std::int64_t time) {
+    auto series = x::telem::Series(std::vector<float>{value});
+    series.time_range = {x::telem::Timestamp(time), x::telem::Timestamp(time + 1)};
+    x::telem::Frame frame;
+    frame.emplace(1, std::move(series));
+    return frame;
+}
+}
+
+/// @brief it should mark the channels of a segment at its first frame for the owner of
+/// its writer, give the marks to the claimer and to the drainer, and drop them once it
+/// removes or sets aside the segment.
+TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
+    const auto spool = this->open_spool();
+    auto &order = spool->order();
+    const auto a = order.owner();
+    const auto b = order.owner();
+    const auto header = header_of(1);
+    std::uint64_t first = 0;
+    {
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header, true, false, a));
+        ASSERT_NIL(writer->write(stamped_at(1, 10)));
+        ASSERT_NIL(writer->write(stamped_at(2, 20)));
+        ASSERT_NIL(writer->close());
+        ASSERT_EQ(writer->segments().size(), 1);
+        first = writer->segments().front();
+    }
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(10)));
+    ASSERT_TRUE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {2}, x::telem::Timestamp(11)));
+    spool->share(first);
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11), true));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    const auto claimed = spool->claim(
+        [&](const Header &h) { return h.task == header.task; },
+        b
+    );
+    ASSERT_EQ(claimed, std::vector<std::uint64_t>{first});
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_NIL(spool->remove(first));
+    ASSERT_TRUE(order.empty());
+    {
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header, false, false, a));
+        ASSERT_NIL(writer->write(stamped_at(3, 30)));
+        ASSERT_NIL(writer->close());
+    }
+    ASSERT_FALSE(order.empty());
+    const auto keys = spool->segments();
+    ASSERT_EQ(keys.size(), 1);
+    ASSERT_NIL(spool->set_aside(keys.front(), x::errors::Error(CORRUPT, "test")));
+    ASSERT_TRUE(order.empty());
 }
 
 /// @brief it should find one past the last timestamp of a frame in its index channels,

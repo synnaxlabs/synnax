@@ -37,9 +37,8 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 		return d.Parent == nil, nil
 	}
 	var root directory.Directory
-	Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-		Where(gorp.Match(isRoot)).
-		Entry(&root).
+	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 		Key:       uuid.New(),
@@ -49,7 +48,7 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 			Functions: fns,
 		}}},
 	}}}
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).To(Succeed())
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
 }
 
@@ -57,9 +56,8 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
 	GinkgoHelper()
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
 	Expect(ok).To(BeTrue())
@@ -77,9 +75,8 @@ func keptStatuses(ctx context.Context, n testutil.Node) []status.Status[any] {
 		return s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Where(gorp.Match(isKept)).
-		Entries(&statuses).
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.Match(isKept)), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	return statuses
 }

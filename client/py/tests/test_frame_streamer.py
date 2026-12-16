@@ -10,7 +10,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from typing import Any
 from unittest.mock import Mock
@@ -35,7 +35,7 @@ from synnax.framer.client import Client as FramerClient
 from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found
-from tests.loop import ticks_while
+from tests.loop import LoopResponse
 from x.codec import Codec
 from x.exceptions import Registry
 from x.fs import FilePath
@@ -560,7 +560,10 @@ class _FakeUnaryClient:
 
 
 class _SlowUnaryClient:
-    """Answers every request with one channel after blocking for a second."""
+    """Waits for the event loop to answer before returning a channel."""
+
+    def __init__(self) -> None:
+        self.response = LoopResponse()
 
     def use(self, *middleware: Middleware) -> None:
         pass
@@ -573,7 +576,7 @@ class _SlowUnaryClient:
         *,
         params: dict[str, str] | None = None,
     ) -> R:
-        time.sleep(1)
+        self.response.request_and_wait()
         return res_t.model_validate(
             {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
         )
@@ -589,7 +592,8 @@ class _FakeFileTransport:
         req: FilePath,
         res_t: type[R],
         *,
-        params: dict[str, str] | None = None,
+        params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
     ) -> R:
         raise NotImplementedError
 
@@ -625,9 +629,10 @@ class TestAsyncStreamerOpen:
     async def test_slow_channel_retrieve(self) -> None:
         """Should keep the event loop running while the channel retrieve waits."""
         empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        client = _fake_framer_client([empty], _SlowUnaryClient())
-        _, ticks = await ticks_while(client.open_async_streamer(1))
-        assert ticks > 10
+        unary = _SlowUnaryClient()
+        client = _fake_framer_client([empty], unary)
+        await client.open_async_streamer(1)
+        assert unary.response.received
 
 
 @pytest.mark.framer

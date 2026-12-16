@@ -29,7 +29,7 @@ var _ = Describe("Check: the samples of a writer of the data alone after a commi
 			index, data := GenerateChannelKey(), GenerateChannelKey()
 			createWithIndex(ctx, db, index, data, telem.Int64T)
 			skipData := func(k cesium.ChannelKey) bool { return k == data }
-			clock := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			clock := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -81,7 +81,7 @@ var _ = Describe("Check: the samples of a writer of the data alone after a commi
 				Expect(refused).To(BeFalse())
 				Expect(at(12)).To(Equal([]int64{120}))
 			}
-			Expect(values.Close()).To(Succeed())
+			Expect(values.Close(ctx)).To(Succeed())
 			if !commit {
 				Expect(at(12)).To(BeEmpty())
 			}

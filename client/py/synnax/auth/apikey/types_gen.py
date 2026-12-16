@@ -58,7 +58,7 @@ class APIKey(BaseModel):
         key: Is the unique identifier for this API key.
         subject: Is the user or rack the key logs in as.
         name: Is a label that tells the subject's keys apart.
-        created: Is when the key was created.
+        created: Is when the key's current secret was created.
         expires: Is when the key stops logging in. TimeStamp max means never.
     """
 

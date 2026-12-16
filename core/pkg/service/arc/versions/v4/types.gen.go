@@ -76,7 +76,7 @@ func (TextSource) isSourceVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextSource) Validate() error {
-	v := validate.New("TextSource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(t.Text.Validate(), "text") })
 	return v.Error()
 }
@@ -92,7 +92,7 @@ func (GraphSource) isSourceVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GraphSource) Validate() error {
-	v := validate.New("GraphSource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(g.Graph.Validate(), "graph") })
 	return v.Error()
 }
@@ -184,7 +184,7 @@ func (u Source) Mode() Mode {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Source) Validate() error {
-	v := validate.New("Source")
+	v := validate.New()
 	v.Ternary("mode", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TextSource:
@@ -215,7 +215,7 @@ func (b *Base) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }
@@ -256,7 +256,7 @@ type Change struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Change) Validate() error {
-	v := validate.New("Change")
+	v := validate.New()
 	v.Ternaryf("type", !c.Type.IsValid(), "invalid type: %v", c.Type)
 	v.Ternaryf("kind", !c.Kind.IsValid(), "invalid kind: %v", c.Kind)
 	return v.Error()
@@ -297,7 +297,7 @@ func (a *AutomationArc) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AutomationArc) Validate() error {
-	v := validate.New("AutomationArc")
+	v := validate.New()
 	v.Exec(a.Base.Validate)
 	for i := range a.Changes {
 		v.Exec(func() error { return validate.PathedError(a.Changes[i].Validate(), "changes", strconv.Itoa(i)) })
@@ -322,7 +322,7 @@ func (m *ModuleArc) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m ModuleArc) Validate() error {
-	v := validate.New("ModuleArc")
+	v := validate.New()
 	v.Exec(m.Base.Validate)
 	return v.Error()
 }
@@ -417,7 +417,7 @@ func (u Arc) Type() Type {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Arc) Validate() error {
-	v := validate.New("Arc")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AutomationArc:

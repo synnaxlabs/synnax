@@ -10,7 +10,7 @@
 import json
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import freighter
 from x.exceptions import Error, ExceptionPayload, Provider, Registry
@@ -163,6 +163,22 @@ class RouteError(Error):
         self.path = path
 
 
+class TooLargeError(ValidationError):
+    """Raised when a request is larger than the Core takes: by the client before it
+    sends the request, or for an HTTP 413 from the Core or a proxy on the way.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
+
+
+def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+    if e.size is None or e.limit is None:
+        return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "change":
+        return "the change is larger than the Core takes in one request"
+    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
+
+
 @dataclass
 class PathError(ValidationError):
     """Raised when a validation error occurs on a specific path."""
@@ -217,6 +233,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
+        if encoded.type.startswith(TooLargeError.TYPE):
+            return TooLargeError(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

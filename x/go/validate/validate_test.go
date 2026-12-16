@@ -44,7 +44,7 @@ var _ = Describe("Validate", func() {
 	var v *validate.Validator
 
 	BeforeEach(func() {
-		v = validate.New("test")
+		v = validate.New()
 	})
 
 	Describe("Exec", func() {
@@ -185,7 +185,7 @@ var _ = Describe("Validate", func() {
 			Expect(decoded.Error()).To(Equal(err.Error()))
 		},
 			Entry("a Ternary failure", func() error {
-				v := validate.New("test")
+				v := validate.New()
 				v.Ternary("field", true, "100% wrong")
 				return v.Error()
 			}()),

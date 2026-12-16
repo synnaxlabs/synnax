@@ -28,14 +28,12 @@ def pull(
     enabled_by: str | None = None,
     draft: bool = False,
     base: str = "main",
-    stacked: bool = False,
     state: str = "open",
     author: str = "emilbon99",
 ) -> dict[str, Any]:
     return {
         "state": state,
         "user": {"login": author},
-        "stack": {"number": 3980, "position": 1, "size": 2} if stacked else None,
         "labels": [{"name": n} for n in labels],
         "draft": draft,
         "base": {"ref": base},
@@ -71,6 +69,7 @@ def env(gh: FakeGH) -> dict[str, str]:
 @pytest.fixture
 def run(gh: FakeGH, env: dict[str, str]) -> Run:
     gh.serve("pr merge")
+    gh.serve("api graphql", queue(None))
 
     def run(pr: dict[str, Any]) -> tuple[str, list[str]]:
         gh.serve("api */pulls/7", pr)
@@ -136,18 +135,13 @@ class TestAutoMerge:
         assert decision == "unchanged"
         assert not any(c[1].endswith("/update-branch") for c in gh.calls())
 
-    @pytest.mark.parametrize(
-        "pr",
-        [
-            pull(["review/bot"], base="release/0.60", stacked=True),
-            pull(["review/bot"], base="release/0.60", state="closed"),
-        ],
-    )
+    @pytest.mark.parametrize(("state", "stacked"), [("open", True), ("closed", False)])
     def test_never_updates_other_release_pull_requests(
-        self, gh: FakeGH, run: Run, pr: dict[str, Any]
+        self, gh: FakeGH, run: Run, state: str, stacked: bool
     ) -> None:
         """Should not read or update a stacked or closed release pull request."""
-        run(pr)
+        gh.serve("api graphql", queue(None, stacked=stacked))
+        run(pull(["review/bot"], base="release/0.60", state=state))
         assert not any(c[1].endswith("/pulls") for c in gh.calls())
 
     def test_leaves_a_bot_tier_pull_request_already_on(self, run: Run) -> None:
@@ -172,11 +166,26 @@ class TestAutoMerge:
         assert decision == "unchanged"
         assert calls == []
 
-    def test_leaves_a_stacked_pull_request(self, run: Run) -> None:
-        """Should not turn auto-merge on for a pull request in a stack."""
-        decision, calls = run(pull(["review/bot"], stacked=True))
-        assert decision == "unchanged: the pull request is in a stack"
+    def test_leaves_a_stacked_pull_request(self, gh: FakeGH, run: Run) -> None:
+        """Should succeed with a notice, and not turn auto-merge on, for a pull request
+        in a stack that the REST API leaves out."""
+        gh.serve("api graphql", queue(None, stacked=True))
+        decision, calls = run(pull(["review/bot"]))
+        assert decision == "::notice::unchanged: the pull request is in a stack"
         assert calls == []
+
+    def test_fails_when_the_stack_cannot_be_read(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail, not turn auto-merge on, when GitHub rejects the stack read."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail("api graphql", "HTTP 401: Bad credentials")
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0
+        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
 
     def test_turns_off_its_own_auto_merge(self, run: Run) -> None:
         """Should turn off auto-merge it turned on once the pull request is raised to
@@ -211,6 +220,7 @@ class TestAutoMerge:
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
         """Should fail when gh rejects the change on an open pull request."""
+        gh.serve("api graphql", queue(None))
         gh.serve("api */pulls/7", pull(["review/human"], enabled_by=BOT))
         out = subprocess.run(
             [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
@@ -390,7 +400,7 @@ class TestApproval:
         decision, calls = run(human())
         assert decision == "unchanged"
         assert calls == []
-        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+        assert not read_queue(gh)
 
     def test_keeps_a_person_auto_merge_on_a_bot_pull_request(
         self, run: Run, reviewed: Callable[..., None]
@@ -411,7 +421,7 @@ class TestApproval:
         decision, calls = run(human(enabled_by=BOT))
         assert decision == "unchanged"
         assert calls == []
-        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+        assert not read_queue(gh)
 
     def test_leaves_a_queued_person_pull_request(
         self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
@@ -435,16 +445,22 @@ class TestApproval:
         assert calls == []
         assert not any("/reviews" in c[1] for c in gh.calls())
 
-    @pytest.mark.parametrize(
-        "pr", [human(draft=True), human(base="feature"), human(stacked=True)]
-    )
+    @pytest.mark.parametrize("pr", [human(draft=True), human(base="feature")])
     def test_never_turns_on_for_others(
         self, run: Run, reviewed: Callable[..., None], pr: dict[str, Any]
     ) -> None:
-        """Should keep the draft, base, and stack rules for an approved pull
-        request."""
+        """Should keep the draft and base rules for an approved pull request."""
         reviewed(review("emilbon99", "APPROVED"))
         _, calls = run(pr)
+        assert calls == []
+
+    def test_never_turns_on_for_a_stacked_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should keep the stack rule for an approved pull request."""
+        reviewed(review("emilbon99", "APPROVED"))
+        gh.serve("api graphql", queue(None, stacked=True))
+        _, calls = run(human())
         assert calls == []
 
     def test_holds_an_approved_pull_request(
@@ -463,6 +479,7 @@ class TestApproval:
     ) -> None:
         """Should fail, not turn auto-merge off, when GitHub rejects the review read."""
         gh.serve("pr merge")
+        gh.serve("api graphql", queue(None))
         gh.serve("api */pulls/7", human(enabled_by=BOT))
         gh.fail("api */pulls/7/reviews*", "HTTP 404: Not Found")
         out = subprocess.run(
@@ -472,11 +489,16 @@ class TestApproval:
         assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
 
 
-def queue(position: int | None) -> dict[str, Any]:
-    """The GraphQL answer for the merge queue entry of pull request 7."""
+def queue(position: int | None, *, stacked: bool = False) -> dict[str, Any]:
+    """The GraphQL answer for the merge queue entry and the stack of pull request 7."""
     entry = None if position is None else {"position": position}
-    pull = {"id": "PR_7", "mergeQueueEntry": entry}
+    stack = {"id": "PRS_1"} if stacked else None
+    pull = {"id": "PR_7", "mergeQueueEntry": entry, "stack": stack}
     return {"data": {"repository": {"pullRequest": pull}}}
+
+
+def read_queue(gh: FakeGH) -> bool:
+    return any("mergeQueueEntry" in " ".join(c) for c in gh.calls())
 
 
 def dequeued(gh: FakeGH) -> bool:
@@ -506,8 +528,8 @@ class TestHold:
 
     def test_dequeues_a_held_stacked_pull_request(self, gh: FakeGH, run: Run) -> None:
         """Should remove a held pull request in a stack from the merge queue."""
-        gh.serve("api graphql", queue(1))
-        decision, _ = run(pull(["review/bot", "hold"], stacked=True))
+        gh.serve("api graphql", queue(1, stacked=True))
+        decision, _ = run(pull(["review/bot", "hold"]))
         assert decision == "held: removed from the merge queue"
         assert dequeued(gh)
 

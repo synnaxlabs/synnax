@@ -150,9 +150,8 @@ func (w Writer) apply(
 	acts ...Action,
 ) ([]Action, error) {
 	var prev Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](key)).
-		Entry(&prev).
+	if err := gorp.BindValue(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](key)), &prev).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -281,10 +280,10 @@ func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
 	if err := w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Channel](key)).
-		ChangeErr(func(_ gorp.Context, c Channel) (Channel, error) {
+		Where(gorp.MatchKeys[Key, *Channel](key)).
+		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
 			if !c.Virtual {
-				return Channel{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the data type of channel %q, which stores its samples",
 					c.Name,
@@ -292,7 +291,7 @@ func (w Writer) ChangeDataType(
 			}
 			c.DataType = dataType
 			if err := c.Validate(); err != nil {
-				return Channel{}, err
+				return nil, err
 			}
 			return c, nil
 		}).
@@ -368,10 +367,9 @@ func (s *Service) deletion(
 	allowBuiltin bool,
 ) (Keys, error) {
 	var deleted []Channel
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&deleted).
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		SkipMissingKeys(), &deleted).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -416,12 +414,11 @@ func (s *Service) usedIndexes(
 		return used, nil
 	}
 	var users []Channel
-	if err := s.table.NewRetrieve().
+	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(s.index.Filter(indexes.Slice()...)).
 		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
 			return !exclude.Contains(c.Key()), nil
-		})).
-		Entries(&users).
+		})), &users).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -663,10 +660,9 @@ func (s *Service) resetStored(
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
 	if len(keyed) > 0 {
 		var byKey []Channel
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Channel](keyed...)).
-			SkipMissingKeys().
-			Entries(&byKey).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Channel](keyed...)).
+			SkipMissingKeys(), &byKey).
 			Exec(ctx, snap); err != nil {
 			return nil, err
 		}
@@ -681,9 +677,8 @@ func (s *Service) resetStored(
 		}
 	}
 	var existing []Channel
-	if err := s.table.NewRetrieve().
-		Where(s.indexes.sibling.Filter(places...)).
-		Entries(&existing).
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(s.indexes.sibling.Filter(places...)), &existing).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -862,8 +857,8 @@ func (w Writer) linkStoredIndexes(
 			continue
 		}
 		if err = w.svc.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Channel](ch.Key())).
-			Change(func(_ gorp.Context, c Channel) Channel {
+			Where(gorp.MatchKeys[Key, *Channel](ch.Key())).
+			Change(func(_ gorp.Context, c *Channel) *Channel {
 				c.LocalIndex = ch.LocalIndex
 				return c
 			}).
@@ -915,9 +910,8 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 		return nil
 	}
 	var stored []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Entries(&stored).
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)), &stored).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -973,7 +967,7 @@ func (w Writer) allocateAndWrite(
 	slices.SortStableFunc(toCreate, indexesFirst)
 	if err := w.svc.table.NewCreate().
 		Exclusive().
-		Entries(&toCreate).
+		Entries(new(lo.ToSlicePtr(toCreate))).
 		Exec(ctx, w.tx); err != nil {
 		// A request repeats no name in a folder (validateRepeatedNames), so a clash
 		// sits at one position.
@@ -1192,8 +1186,8 @@ func (w Writer) delete(
 	}
 	var claimed Keys
 	if err := del.
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Guard(func(_ gorp.Context, c Channel) error {
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
@@ -1233,7 +1227,7 @@ func (w Writer) delete(
 		w.svc.mu.Unlock()
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
-			w.svc.drops.push(ctx, pending, release)
+			w.svc.drops.push(pending, release)
 		}
 	})
 	return nil
@@ -1253,9 +1247,8 @@ func (w Writer) rename(
 		)
 	}
 	var renamed []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Entries(&renamed).
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)), &renamed).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -1278,12 +1271,12 @@ func (w Writer) rename(
 		at[key] = i
 	}
 	if err := w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		ChangeErr(func(_ gorp.Context, c Channel) (Channel, error) {
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
 			i := at[c.Key()]
 			next := names[i]
-			if err := w.checkRename(c, next, allowBuiltin); err != nil {
-				return Channel{}, validate.PathedError(err, strconv.Itoa(i))
+			if err := w.checkRename(*c, next, allowBuiltin); err != nil {
+				return nil, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
 			return c, nil
@@ -1306,7 +1299,7 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
 			c.Name,
 		)
 	}
-	v := validate.New("Channel")
+	v := validate.New()
 	if v.NotEmptyString("name", next) {
 		return v.Error()
 	}

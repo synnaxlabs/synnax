@@ -78,6 +78,17 @@ PAGE_TYPE_TABLE: Literal["table"] = "table"
 
 PageType = Literal["schematic", "lineplot", "log", "table"]
 
+WALL_KIND_SEALED: Literal["sealed"] = "sealed"
+
+WALL_KIND_SHIELD: Literal["shield"] = "shield"
+
+WALL_KIND_ENCLOSURE: Literal["enclosure"] = "enclosure"
+
+WALL_KIND_SCOPE: Literal["scope"] = "scope"
+
+
+WallKind = Literal["sealed", "shield", "enclosure", "scope"]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -313,6 +324,20 @@ class Nozzle(BaseModel):
     at: float = Field(ge=0, le=1, allow_inf_nan=False)
     blind: bool = False
     ends: Ends | None = None
+
+
+class Wall(BaseModel):
+    """Is the wall of a container: a group box that holds parts inside it.
+
+    Attributes:
+        kind: Is what the wall is, which sets the mark where a line crosses it.
+        outline: Is the symbol that draws the wall around the container.
+        dimensions: Is the size of the container in pixels.
+    """
+
+    kind: WallKind
+    outline: symbol.Ref
+    dimensions: spatial.Dimensions
 
 
 class Order(BaseModel):
@@ -786,6 +811,9 @@ class TankNodeConfig(LabeledConfig):
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
     ends: Ends | None = None
 
 
@@ -795,13 +823,29 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
+    assembly: bool | None = None
     name: str = ""
+    wall: Wall | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     """Is the configuration for a node that draws a symbol."""
 
     variant: Literal["symbol"] = "symbol"
+    shaft_length: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_diameter: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    probe_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    turns: int | None = Field(default=None, ge=1, le=12)
+    tube_size: int | None = Field(default=None, ge=1, le=4)
     spec: symbol.Ref
     ends: Ends | None = None
     color: color_.Ref | None = None

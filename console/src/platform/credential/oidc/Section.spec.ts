@@ -23,6 +23,7 @@ import {
   createTestUser,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -44,6 +45,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, runtime);
 });
 
+import { Core } from "@/platform/core";
 import {
   createHold,
   LOCAL_SUBJECT,
@@ -119,6 +121,7 @@ const renderSection = (
       wrapper,
       null,
       createElement(OIDC.Section, { subject, onMessage }),
+      createElement(OIDC.Invite, { subject, onMessage }),
       onStatuses != null && createElement(CaptureStatuses, { onStatuses }),
     ),
   );
@@ -129,6 +132,7 @@ const renderLocal = async (
   client: Synnax,
   subject: resource.ID,
   onStatuses?: (statuses: Status.NotificationSpec[]) => void,
+  core: Session.Core.Core = CORE,
 ) => {
   // a local server cannot hold the streams a connected client opens
   const { wrapper } = await createStatusConsoleWrapper({
@@ -137,8 +141,8 @@ const renderLocal = async (
     preloadedState: {
       [Session.Core.SLICE_NAME]: {
         ...Session.Core.ZERO_SLICE_STATE,
-        cores: { [CORE.key]: CORE },
-        selected: CORE.key,
+        cores: { [core.key]: core },
+        selected: core.key,
       },
     },
   });
@@ -242,6 +246,17 @@ describe("OIDC section", () => {
     );
   });
 
+  it("should report a failed read of the providers", async () => {
+    const { client } = await open({ methodsFailed: true });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderLocal(client, LOCAL_SUBJECT, (s) => (statuses = s));
+    await waitFor(() =>
+      expect(statuses.map((s) => s.message)).toContain(
+        "Failed to retrieve the login providers",
+      ),
+    );
+  });
+
   describe("invites", () => {
     const CREATE = "Create invite";
     const REPLACE = "Replace invite";
@@ -275,6 +290,89 @@ describe("OIDC section", () => {
       await renderLocal(client, OTHER_USER);
       await screen.findByText(REPLACE);
       expect(screen.queryByText(token)).toBeNull();
+    });
+
+    it("should copy a link or the code of a new invite", async () => {
+      const writeText = stubClipboardWriteText();
+      const { client, server } = await open({ userActions: ALL });
+      const remote = createCore("remote", {
+        host: "core.example.com",
+        insecure: false,
+      });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      const token = `syi_${server.invites[0].key}`;
+      fireEvent.click(await screen.findByText("Copy invite link"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
+      );
+      expect(screen.queryByText(token)).toBeNull();
+      fireEvent.click(screen.getByText("Copy code"));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(token));
+    });
+
+    // 0.0.0.0 reaches the local server but is not a loopback address.
+    it("should offer a link to a Core without TLS that accepts passwords", async () => {
+      const writeText = stubClipboardWriteText();
+      const { client, server } = await open({ userActions: ALL });
+      const remote = createCore("remote", { ...server.address, host: "0.0.0.0" });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      const token = `syi_${server.invites[0].key}`;
+      fireEvent.click(await screen.findByText("Copy invite link"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
+      );
+    });
+
+    it("should offer no link to a Core without TLS or passwords", async () => {
+      const { client, server } = await open({ userActions: ALL, methods: ["oidc"] });
+      const remote = createCore("remote", { ...server.address, host: "0.0.0.0" });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      expect(
+        await screen.findByText(
+          "A link needs a Core with TLS or password login, so share the code.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
+    });
+
+    it("should offer no link to a CNSA 2.0 Core", async () => {
+      const { client, server } = await open({ userActions: ALL });
+      const remote = createCore("remote", {
+        host: "core.example.com",
+        insecure: false,
+        cnsa2: true,
+      });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      expect(
+        await screen.findByText(
+          "A browser can't reach a CNSA 2.0 Core, so share the code.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
+    });
+
+    it("should offer no link to a Core at a loopback address", async () => {
+      const { client, server } = await open({ userActions: ALL });
+      await renderLocal(client, OTHER_USER);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      expect(
+        await screen.findByText(
+          "This Core's address works only on this computer, so share the code.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
     });
 
     it("should revoke a live invite and hide its code", async () => {

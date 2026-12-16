@@ -39,7 +39,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -132,10 +131,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
-	}))
+	groups := channeltestutil.OpenGroups(ctx, db)
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: core.Channel,
 		TS:      core.Storage.TS,

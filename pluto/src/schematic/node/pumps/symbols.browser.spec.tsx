@@ -68,6 +68,7 @@ interface Reach {
 }
 
 interface Rendered {
+  node: HTMLElement;
   /** handle returns the center of a handle, from the top left of the flow. */
   handle: (key: string) => xy.XY;
   /** reach measures the port of handle key, which holds a pipe of outer width tube. */
@@ -84,16 +85,24 @@ const renderPump = async (
   name: string,
   pipes: Array<[handle: string, tube: number]>,
   scale = 1,
+  edit?: { orientation: location.Outer; mirrored: boolean },
 ): Promise<Rendered> => {
   const SymbolNode = Node.REGISTRY.symbol.Node;
+  const selected = edit != null;
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
     scale,
+    ...edit,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={selected}
+        config={config}
+        onConfigChange={NOOP}
+      />
     ),
   };
   const occupied = Node.Handle.occupiedOf(
@@ -101,7 +110,7 @@ const renderPump = async (
       key: `p${handle}`,
       source: { node: "p", param: handle },
       target: { node: `x${handle}`, param: "1" },
-      tube: { width: tube, wall: WALL },
+      tube: { width: tube },
     })),
   );
   const { container } = await renderThemed(
@@ -111,9 +120,15 @@ const renderPump = async (
           <ReactFlowProvider>
             <Node.Handle.OccupiedProvider value={occupied}>
               <ReactFlow
-                className={CSS.B("schematic")}
+                className={CSS.cls(CSS.B("schematic"), CSS.editable(selected))}
                 nodes={[
-                  { id: "p", type: "symbol", position: { x: 200, y: 200 }, data: {} },
+                  {
+                    id: "p",
+                    type: "symbol",
+                    position: { x: 200, y: 200 },
+                    data: {},
+                    selected,
+                  },
                 ]}
                 nodeTypes={nodeTypes}
                 defaultViewport={{ x: 0, y: 0, zoom: 1 }}
@@ -127,6 +142,8 @@ const renderPump = async (
   const node = await vi.waitUntil(() =>
     container.querySelector<HTMLElement>(".react-flow__node"),
   );
+  if (selected)
+    await vi.waitUntil(() => getComputedStyle(node).visibility === "visible");
   const walls = await vi.waitUntil(() => {
     const found = node.querySelectorAll<SVGPathElement>(".pluto-pump__wall");
     return found.length > 0 ? Array.from(found) : null;
@@ -192,6 +209,7 @@ const renderPump = async (
   if (frame == null) throw new Error("drawing has no frame");
   const r = frame.getBoundingClientRect();
   return {
+    node,
     handle,
     reach,
     ends,
@@ -221,6 +239,62 @@ const expectMeets = async (name: string, key: string, tube: number, scale = 1) =
   expectMeetsAt(await renderPump(name, [[key, tube]], scale), key, tube);
 
 describe("Pump symbols", () => {
+  it.each([
+    ["piston_pump", "left", false, 1],
+    ["diaphragm_pump", "right", true, 1.5],
+    ["pump", "top", false, 1],
+    ["centrifugal_compressor", "right", false, 1],
+    ["ejection_pump", "left", true, 1],
+    ["ejector_compressor", "bottom", true, 2],
+  ] as const)(
+    "should fit the grips to the drawing of %s facing %s",
+    async (name, orientation, mirrored, scale) => {
+      const { node } = await renderPump(
+        name,
+        [
+          ["1", 6],
+          ["2", 20],
+        ],
+        scale,
+        {
+          orientation,
+          mirrored,
+        },
+      );
+      const rect = (selector: string): DOMRect => {
+        const el = node.querySelector(selector);
+        if (el == null) throw new Error(`missing ${selector}`);
+        return el.getBoundingClientRect();
+      };
+      const drawing = rect(".pluto-symbol__drawing > g");
+      const first = rect(".react-flow__resize-control.top.left");
+      const last = rect(".react-flow__resize-control.bottom.right");
+      for (const gap of [
+        drawing.top - (first.top + first.height / 2),
+        drawing.left - (first.left + first.width / 2),
+        last.bottom - last.height / 2 - drawing.bottom,
+        last.right - last.width / 2 - drawing.right,
+      ]) {
+        expect(gap).toBeGreaterThanOrEqual(-TOLERANCE);
+        expect(gap).toBeLessThan(3 * scale);
+      }
+    },
+  );
+
+  it("should let a press below the piston casing reach the canvas", async () => {
+    const { node } = await renderPump("piston_pump", [], 1, {
+      orientation: "left",
+      mirrored: false,
+    });
+    const frame = node.getBoundingClientRect();
+    const hit = (y: number) =>
+      document
+        .elementFromPoint(frame.left + frame.width / 2, y)
+        ?.closest(".react-flow__node");
+    expect(hit(frame.top + frame.height / 2)).toBe(node);
+    expect(hit(frame.bottom - 2)).toBeNull();
+  });
+
   describe.each(SUCTIONS)("%s handle %s", (name, key) => {
     it.each([
       [6, 1],

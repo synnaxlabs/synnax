@@ -11,6 +11,7 @@ import { query, schematic, type Synnax as Client } from "@synnaxlabs/client";
 import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
+import { placement as place } from "@/schematic/assembly/actions";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
@@ -29,6 +30,8 @@ export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
    */
   position?: xy.XY;
   config: Node.Input<V>;
+  /** parent is the group that holds the node, if any. */
+  parent?: string;
 }
 
 export const useAddNode = () => {
@@ -40,15 +43,13 @@ export const useAddNode = () => {
     key: nodeKey,
     position,
     config: input,
+    parent,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
     const land = position == null ? placement?.get(key) : undefined;
-    if (land != null) return land({ key: nodeKey, config });
-    dispatch(
-      schematic.setNode({
-        node: { key: nodeKey, position: position ?? xy.ZERO, config },
-      }),
-    );
+    if (land != null) return land({ key: nodeKey, config, parent });
+    const node = { key: nodeKey, position: position ?? xy.ZERO, config };
+    dispatch(place({ ...node, parent }));
   };
 };
 

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -51,16 +52,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_sift_typed_environments",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, Make), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			for _, d := range rows {
@@ -181,8 +182,7 @@ func (s *Service) clearMissingEnvironments(
 	ins alamos.Instrumentation,
 ) error {
 	var cfgs []StreamConfig
-	if err := gorp.NewRetrieve[uuid.UUID, StreamConfig]().
-		Entries(&cfgs).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *StreamConfig](), &cfgs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -219,7 +219,9 @@ func (s *Service) clearMissingEnvironments(
 		c.Device = nil
 		cleared = append(cleared, c)
 	}
-	return gorp.WrapWriter[uuid.UUID, StreamConfig](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[uuid.UUID, *StreamConfig](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(cleared)...)
 }
 
 // rekeyUploads sets the device of each upload status to device.TypedKey of the legacy

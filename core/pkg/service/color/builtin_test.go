@@ -234,8 +234,8 @@ var _ = Describe("Built-in named colors", func() {
 				return err
 			}
 			// A release that adds a built-in finds it missing, as here.
-			return gorp.NewDelete[color.Key, color.Named]().
-				Where(gorp.MatchKeys[color.Key, color.Named](first.Key)).
+			return gorp.NewDelete[color.Key, *color.Named]().
+				Where(gorp.MatchKeys[color.Key, *color.Named](first.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svc.Close()).To(Succeed())

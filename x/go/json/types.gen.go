@@ -48,7 +48,7 @@ type InferredField struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InferredField) Validate() error {
-	v := validate.New("InferredField")
+	v := validate.New()
 	v.Ternaryf("kind", !i.Kind.IsValid(), "invalid kind: %v", i.Kind)
 	v.Ternaryf("type", !i.Type.IsValid(), "invalid type: %v", i.Type)
 	if i.TimeFormat != nil {
@@ -71,7 +71,7 @@ type InferredContainer struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InferredContainer) Validate() error {
-	v := validate.New("InferredContainer")
+	v := validate.New()
 	v.Ternary("pointer", !validatePattern0.MatchString(string(i.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
@@ -100,7 +100,7 @@ type Shape struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Shape) Validate() error {
-	v := validate.New("Shape")
+	v := validate.New()
 	if s.Index != nil {
 		v.Ternary("index", !validatePattern0.MatchString(string(*s.Index)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	}

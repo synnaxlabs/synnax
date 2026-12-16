@@ -1251,13 +1251,13 @@ var _ = Describe("Service", func() {
 				a := createArc(ctx, "delete-running-denied")
 				tsk := deployRunning(ctx, a)
 				grantAllButTaskDelete(ctx, a)
-				start := time.Now()
+				// The stop clock never moves, so a delete that waited for the stop
+				// would not return.
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
 					denied(author, access.ActionDelete, task.ResourceID(tsk.Key)),
 				)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 			})
 
 			It("Should take no write lock while it waits for a task to stop", func(
@@ -1272,19 +1272,20 @@ var _ = Describe("Service", func() {
 					access.ActionDelete,
 					task.ResourceID(tsk.Key),
 				)
+				stops := stopClock.Pending()
 				deleted := make(chan error, 1)
-				start := time.Now()
 				go func() {
 					_, err := del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 						Keys: []arc.Key{a.Base().Key},
 					})
 					deleted <- err
 				}()
-				time.Sleep(100 * time.Millisecond)
+				// A write lock held while the delete waits for the stop would block the
+				// status write, so the delete would never see the stop.
+				Eventually(stopClock.Pending).Should(Equal(stops + 1))
+				Expect(deleted).ToNot(Receive())
 				setRunning(ctx, tsk, false)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 				Eventually(deleted).Should(Receive(Not(HaveOccurred())))
-				Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
 					Exists(ctx, db)).To(BeFalse())
@@ -1508,8 +1509,13 @@ var _ = Describe("Service", func() {
 			"Should reject when the subject may update the arc but not create tasks",
 			func(ctx SpecContext) {
 				a := createArc(ctx, "set-rack-no-task-policy")
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
-				Expect(bind(ctx, a)).Error().To(MatchError(access.ErrDenied))
+				Expect(bind(ctx, a)).Error().To(denied(
+					author,
+					access.ActionCreate,
+					resource.ID{Type: resource.TypeTask},
+				))
 			},
 		)
 
@@ -1599,13 +1605,37 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "performance-no-task-policy")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
 				Expect(
 					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
 						Key:         a.Base().Key,
 						Performance: new(arctask.PerformanceHigh),
 					}),
-				).Error().To(MatchError(access.ErrDenied))
+				).Error().To(denied(
+					author,
+					access.ActionUpdate,
+					resource.ID{Type: resource.TypeTask},
+				))
+			},
+		)
+
+		It(
+			"Should reject a performance change without retrieve access to the arc",
+			func(ctx SpecContext) {
+				a := createArc(ctx, "performance-no-arc-retrieve")
+				deploy(ctx, a)
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					resource.ID{Type: resource.TypeTask},
+				)
+				Expect(
+					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+						Key:         a.Base().Key,
+						Performance: new(arctask.PerformanceHigh),
+					}),
+				).Error().To(denied(author, access.ActionRetrieve, a.ResourceID()))
 			},
 		)
 
@@ -1614,6 +1644,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "performance-ok")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
@@ -1635,6 +1666,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "auto-start-ok")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
@@ -1651,10 +1683,31 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should bubble up not found for a nonexistent arc", func(ctx SpecContext) {
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionRetrieve,
+				resource.ID{Type: resource.TypeArc},
+			)
 			Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
 				Key:  uuid.New(),
 				Rack: new(testRack.Key),
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
+
+		It(
+			"Should deny a missing arc to a subject that cannot retrieve it",
+			func(ctx SpecContext) {
+				key := uuid.New()
+				Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+					Key:  key,
+					Rack: new(testRack.Key),
+				})).Error().To(denied(
+					author,
+					access.ActionRetrieve,
+					arc.ResourceID(key),
+				))
+			},
+		)
 	})
 })

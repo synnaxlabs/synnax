@@ -10,7 +10,6 @@
 package cesium
 
 import (
-	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -61,6 +60,21 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// OrphansDir is the name of a directory in the root that holds channels which a caller
+// of RestoreMeta set aside. A dash and a number can follow it. Open skips these
+// directories.
+const OrphansDir = "orphaned"
+
+func isOrphansDir(name string) bool {
+	suffix, ok := strings.CutPrefix(name, OrphansDir)
+	if !ok || suffix == "" {
+		return ok
+	}
+	number, ok := strings.CutPrefix(suffix, "-")
+	_, err := strconv.ParseUint(number, 10, 64)
+	return ok && err == nil
 }
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
@@ -283,7 +297,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		if err != nil {
 			return nil, err
 		}
-		idx, err := namedIndex(context.Background(), dir, codec)
+		idx, err := namedIndex(dir, codec)
 		if err != nil {
 			return nil, err
 		}

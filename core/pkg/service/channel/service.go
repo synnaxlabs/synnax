@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -109,7 +110,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.channel")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ts", c.TS)
 	v.NotNil("framer", c.Framer)
@@ -149,11 +150,13 @@ type Service struct {
 	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
-	table  *gorp.Table[Key, Channel]
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
-	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
 	indexes      indexes
-	index        *gorp.KeyReference[Key, Channel, Key]
+	index        *gorp.KeyReference[Key, *Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
@@ -205,7 +208,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[uuid.UUID, PendingDrop]{
+		gorp.TableConfig[uuid.UUID, *PendingDrop]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 		},
@@ -216,7 +219,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	// key counters above each key. Declare takes the built-ins out after the scan. This
 	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
-	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
+	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
+		Exec(ctx, cfg.DB); !ok(
+		err,
+		nil,
+	) {
 		return nil, err
 	}
 	keys := KeysFromChannels(channels)
@@ -230,7 +237,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
@@ -244,8 +251,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
-func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
-	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, *Channel]{
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
@@ -277,12 +284,12 @@ func (s *Service) NewRetrieve() Retrieve {
 }
 
 // Observe returns an observable that notifies callers of changes to channels.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Channel]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Channel]] {
 	return s.table.Observe()
 }
 
 // Changes returns the changes that c made to channels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Channel] {
 	return s.table.Changes(c)
 }
 
@@ -294,8 +301,26 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Close releases the resources held by the Service.
-func (s *Service) Close() error { return s.closer.Close() }
+// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
+// that does not run before then runs at the next start. A second Run, or a Run after
+// Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	s.drops.run(ctx)
+	return nil
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 // distributionResolver adapts the Service to the distribution channel.Resolver
 // interface without exposing resolution on the Service itself.

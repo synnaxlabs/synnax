@@ -20,10 +20,17 @@ std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
     if (!tls.enabled)
         return std::make_shared<freighter::grpc::Pool>(
             ::grpc::InsecureChannelCredentials(),
-            cfg.keepalive
+            cfg.keepalive,
+            freighter::grpc::UNARY_TIMEOUT,
+            cfg.canceler
         );
     auto [creds, err] = freighter::grpc::ssl_credentials(tls.ca_cert);
     if (err) return std::make_shared<freighter::grpc::Pool>(err);
-    return std::make_shared<freighter::grpc::Pool>(creds, cfg.keepalive);
+    return std::make_shared<freighter::grpc::Pool>(
+        creds,
+        cfg.keepalive,
+        freighter::grpc::UNARY_TIMEOUT,
+        cfg.canceler
+    );
 }
 }

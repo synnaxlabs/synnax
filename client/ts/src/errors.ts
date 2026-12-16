@@ -11,18 +11,55 @@ import {
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
-import { array, errors, runtime, strings, type url } from "@synnaxlabs/x";
+import { array, errors, runtime, strings, url } from "@synnaxlabs/x";
 import * as z from "zod";
 
 export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
 
 /** Raised when a validation error occurs. */
 export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation") {}
+
+/**
+ * Thrown when a request is larger than the Core takes: by the client before it sends
+ * the request, or for an HTTP 413 from the Core or a proxy on the way.
+ */
+export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
+
+type Subject = "change" | "file";
+
+const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
+  if (size == null || limit == null)
+    return `the Core or a proxy on the way refused the ${subject} as too large`;
+  if (subject === "change")
+    return "the change is larger than the Core takes in one request";
+  return (
+    `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
+    `${limit.toLocaleString("en-US")}`
+  );
+};
+
+/**
+ * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
+ * request because of its size.
+ */
+export const sizeChecked = async <T>(
+  send: () => Promise<T>,
+  subject: Subject,
+): Promise<T> => {
+  try {
+    return await send();
+  } catch (e) {
+    if (e instanceof RequestTooLarge)
+      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
+    throw errors.fromUnknown(e);
+  }
+};
 
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
@@ -90,6 +127,12 @@ export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 /** Raised when the Core matches no user to a username and password. */
 export class InvalidCredentialsError
   extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
+
+/** Raised when another user already holds a username. */
+export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
+
+/** Raised when a user that already has a password is given a first one. */
+export class PasswordExistsError extends AuthError.sub("password_exists") {}
 
 /** Raised when a request or login has no credentials, API key, token, or cookie. */
 export class MissingCredentialsError
@@ -328,6 +371,7 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
@@ -338,6 +382,10 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type.startsWith(RepeatedUsernameError.TYPE))
+      return new RepeatedUsernameError(payload.data);
+    if (payload.type.startsWith(PasswordExistsError.TYPE))
+      return new PasswordExistsError(payload.data);
     if (payload.type.startsWith(MissingCredentialsError.TYPE))
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
@@ -429,10 +477,10 @@ export const createErrorsMiddleware =
       return await next(ctx);
     } catch (err) {
       if (err instanceof Unreachable) {
-        const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+        const message = `Cannot reach Core at ${url.formatAddress(err.url.host, err.url.port)}`;
         err.message = err.hint == null ? message : `${message}. ${err.hint}`;
       }
-      const core = `${address.host}:${address.port}`;
+      const core = url.formatAddress(address.host, address.port);
       // A browser has no insecure or caCert setting to name.
       const browser = !runtime.usesNodeNetwork();
       const trust = caCertUnsupported

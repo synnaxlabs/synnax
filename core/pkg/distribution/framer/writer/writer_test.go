@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -271,6 +272,59 @@ var _ = Describe("Writer", func() {
 					MatchError(ContainSubstring("not found")),
 				))
 			},
+		)
+		DescribeTable(
+			"Should refuse to open a session that writes a data channel that the writer of "+
+				"another session holds",
+			func(ctx SpecContext, sharedFirst bool) {
+				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					InMemory:          new(true),
+					PointerLogEnabled: new(true),
+				}))
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+				)
+				DeferCleanup(StartRun(st.Run))
+				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: 1,
+				}}))[0]
+				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "data",
+					LocalIndex:  idx.LocalKey,
+					DataType:    telem.Int64T,
+					Leaseholder: 1,
+				}}))[0]
+				shared := channel.Keys{idx.Key(), data.Key()}
+				own := channel.Keys{data.Key()}
+				liveKeys, refusedKeys := shared, own
+				if !sharedFirst {
+					liveKeys, refusedKeys = own, shared
+				}
+				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "live", Name: "Live"},
+					Keys:           liveKeys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           refusedKeys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				})).Error().To(And(
+					MatchError(control.ErrUnauthorized),
+					MatchError(
+						ContainSubstring("because writer [Live]<live> holds it"),
+					),
+				))
+				Expect(live.Close()).To(Succeed())
+			},
+			Entry("after the writer of its clock", true),
+			Entry("before the writer of its clock", false),
 		)
 	})
 
@@ -1078,7 +1132,7 @@ var _ = Describe("Writer", func() {
 				}
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, tsKeys...))
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				lengths := make([]int64, len(keys))
 				for i, key := range tsKeys {
 					lengths[i] = fr.Get(key).Len()
@@ -1241,7 +1295,7 @@ var _ = Describe("Writer", func() {
 			)
 			It(
 				"Should sync the auto commits of the last holder of a clock at its "+
-					"close, after a handoff that moved the writer in place",
+					"close, after a handoff that moved its channels to the next holder",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
@@ -1279,6 +1333,31 @@ var _ = Describe("Writer", func() {
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should return a failed sync of the samples that a handoff moved to "+
+					"the last holder of a clock",
+				func(ctx SpecContext) {
+					tsFS := &segmentSyncFaultFS{
+						FS:      xfs.NewMem(),
+						failing: &atomic.Bool{},
+					}
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					tsFS.failing.Store(true)
+					Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
+					tsFS.failing.Store(false)
+					Expect(holder.Commit()).Error().To(SatisfyAll(
+						MatchError(errSegmentSyncFault),
+						MatchError(ContainSubstring("durable after its transfer")),
+					))
+					Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
+					Expect(holder.Close()).To(MatchError(errSegmentSyncFault))
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
 				},
 			)
 			DescribeTable(

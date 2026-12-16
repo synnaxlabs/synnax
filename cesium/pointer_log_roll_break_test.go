@@ -39,7 +39,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 		stop := StartRun(db.Run)
 		defer func() {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
@@ -72,7 +72,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 			write(from, chunk)
 		}
 		write(roll, 16)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		segments := func(key cesium.ChannelKey) int {
 			GinkgoHelper()
 			n := 0
@@ -119,7 +119,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 			stop := StartRun(db.Run)
 			defer func() {
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}()
 			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
@@ -137,13 +137,13 @@ var _ = Describe("Pointer log seek breaker", func() {
 				},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data},
 				Bounds:   telem.TimeRangeMax,
 			}))
 			defer func() { Expect(iter.Close()).To(Succeed()) }()
-			Expect(iter.SeekLE(telem.TimeStampMax)).To(BeTrue())
+			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
 		},
 		Entry("old layout"),
 		Entry("pointer log", cesium.WithPointerLog()),

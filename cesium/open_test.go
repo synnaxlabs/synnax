@@ -16,12 +16,14 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -30,14 +32,17 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Close", func() {
 	It("Should fail while Run runs", func(ctx SpecContext) {
 		// The cleanup closes db after Run returns, and asserts that it succeeds.
-		db := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))))
+		db := DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))),
+		)
 		StartRun(db.Run)
-		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 	})
 
 	It(
@@ -75,11 +80,11 @@ var _ = Describe("Close", func() {
 				},
 			))
 			mustCommit(ctx, w)
-			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
-			Expect(w.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(faulty.OpenFiles()).To(BeZero())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = mustOpenDBOnFS(ctx, faulty)
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
@@ -90,7 +95,9 @@ var _ = Describe("Close", func() {
 var _ = Describe("Run", func() {
 	var db *cesium.DB
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))))
+		db = DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))),
+		)
 	})
 
 	It("Should fail while another Run runs", func(ctx SpecContext) {
@@ -104,7 +111,7 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should fail after Close", func(ctx SpecContext) {
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(db.Run(ctx)).To(MatchError(cesium.ErrDBClosed))
 	})
 })
@@ -142,7 +149,7 @@ var _ = Describe("Open", func() {
 						Expect(f.Close()).To(Succeed())
 
 						db := openDBOnFS(ctx, s)
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 					},
 				)
 
@@ -158,7 +165,7 @@ var _ = Describe("Open", func() {
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						bad := MustSucceed(s.Sub("999999"))
 						if emptyMeta {
 							f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
@@ -174,7 +181,7 @@ var _ = Describe("Open", func() {
 							MatchError(ContainSubstring("999999")),
 						)))
 						Expect(errs).ToNot(Receive())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists("999999")).To(BeTrue())
 					},
 					Entry("an empty folder", "sub-empty", false),
@@ -205,7 +212,7 @@ var _ = Describe("Open", func() {
 						Expect(db.Delete([]cesium.ChannelKey{999999})).To(Succeed())
 						Eventually(s.Exists).WithArguments("999999").Should(BeFalse())
 						Eventually(create).Should(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 					},
 				)
 
@@ -232,7 +239,7 @@ var _ = Describe("Open", func() {
 							telem.NewSeriesSecondsTSV(10, 11),
 						)).To(Succeed())
 						Expect(stop()).To(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						name := damageChannelFile(s, key)
 						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
@@ -240,7 +247,7 @@ var _ = Describe("Open", func() {
 						stop = GoRun(ctx, db.Run)
 						expectSkipped(ctx, db, key, clock)
 						Expect(stop()).To(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(name)).To(BeTrue())
 					},
 				)
@@ -258,7 +265,7 @@ var _ = Describe("Open", func() {
 							Index:    idx,
 							DataType: telem.Int64T,
 						})).To(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						setMeta(s, next, map[string]any{"index": data})
 						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, idx))
@@ -278,7 +285,7 @@ var _ = Describe("Open", func() {
 							))),
 						)))
 						Expect(errs).ToNot(Receive())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(strconv.Itoa(int(next)))).To(BeTrue())
 					},
 				)
@@ -320,7 +327,7 @@ var _ = Describe("Open", func() {
 								))),
 							),
 						))
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						for _, key := range []cesium.ChannelKey{idx, data} {
 							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
 						}
@@ -350,7 +357,7 @@ var _ = Describe("Open", func() {
 							))),
 						)))
 						Expect(errs).ToNot(Receive())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
 					},
 				)
@@ -393,7 +400,7 @@ var _ = Describe("Open", func() {
 								))),
 							),
 						))
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						for _, key := range []cesium.ChannelKey{idx, data} {
 							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
 						}
@@ -427,7 +434,7 @@ var _ = Describe("Open", func() {
 							))),
 						)))
 						Expect(errs).ToNot(Receive())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
 					},
 				)
@@ -444,7 +451,7 @@ var _ = Describe("Open", func() {
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 
 						db = openDBOnFS(ctx, s)
 						ch := MustSucceed(db.RetrieveChannel(ctx, key))
@@ -461,7 +468,7 @@ var _ = Describe("Open", func() {
 						Expect(
 							SeriesAt(f, 0),
 						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 					},
 				)
 
@@ -493,7 +500,7 @@ var _ = Describe("Open", func() {
 						))).To(Succeed())
 
 						By("Closing the db")
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 
 						By("Reopening the db on the file system with existing data")
 						db = openDBOnFS(ctx, s)
@@ -533,7 +540,7 @@ var _ = Describe("Open", func() {
 							SeriesAt(f, 1).Data,
 						).To(Equal(telem.NewSeriesV[int64](11, 12, 13, 14, 15).Data))
 
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 					},
 				)
 			})
@@ -585,11 +592,13 @@ var _ = Describe("Open after a crash", func() {
 						newSeries(1, 2),
 					},
 				))).To(Succeed())
-				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-					Clock:    idx,
-				})))
+				w := DeferCloseContext(
+					MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Start:    10 * telem.SecondTS,
+						Clock:    idx,
+					})),
+				)
 				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
@@ -691,6 +700,30 @@ var _ = Describe("Open after a crash", func() {
 	}
 })
 
+var _ = Describe("Open with channels that a restore set aside", func() {
+	It("Should leave them in place and log nothing", func(ctx SpecContext) {
+		fsys := fs.NewMem()
+		key := GenerateChannelKey()
+		aside := []string{cesium.OrphansDir, cesium.OrphansDir + "-1797223944"}
+		for _, dir := range aside {
+			MustSucceed(fsys.Sub(path.Join(dir, channelKeyToPath(key))))
+		}
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fsys),
+			cesium.WithInstrumentation(ins),
+		))
+		Expect(db.RetrieveChannel(ctx, key)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(logs.All()).To(BeEmpty())
+		for _, dir := range aside {
+			Expect(fsys.Exists(path.Join(dir, channelKeyToPath(key)))).To(BeTrue())
+		}
+	})
+})
+
 var _ = Describe("Open after a bad read", func() {
 	It("Should read the metadata of a channel again when one read of it is damaged",
 		func(ctx SpecContext) {
@@ -702,7 +735,7 @@ var _ = Describe("Open after a bad read", func() {
 			Expect(db.RetrieveChannel(ctx, idx)).To(HaveField("IsIndex", BeTrue()))
 			MustSucceed(db.RetrieveChannel(ctx, data))
 			Expect(errs).ToNot(Receive())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 
 	It("Should read the metadata of a channel again when one read of it gets the "+
@@ -719,7 +752,7 @@ var _ = Describe("Open after a bad read", func() {
 		))
 		Expect(db.RetrieveChannel(ctx, data)).To(HaveField("Index", idx))
 		Expect(errs).ToNot(Receive())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
 
@@ -739,7 +772,7 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 			},
 		))).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		setMeta(disk, data, map[string]any{"data_type": ""})
 		return idx, data
 	}
@@ -752,13 +785,13 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 			db, errs := openReporting(ctx, disk)
 			Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 			// Close waits for the removals that Open started.
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(disk.Exists(channelKeyToPath(idx))).To(BeTrue())
 			setMeta(disk, data, map[string]any{"data_type": "int64"})
 			db = openDBOnFS(ctx, disk)
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -770,7 +803,7 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 		db, errs := openReporting(ctx, disk)
 		Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(disk.Exists(channelKeyToPath(data))).To(BeFalse())
 		Expect(disk.Exists(channelKeyToPath(idx))).To(BeFalse())
 	})
@@ -789,7 +822,7 @@ var _ = Describe("Open after a torn index", func() {
 					telem.NewSeriesV[int64](1, 2),
 				},
 			))).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			dir := MustSucceed(disk.Sub(channelKeyToPath(data)))
 			f := MustSucceed(dir.Open("index.domain", os.O_WRONLY))
 			// The zero pointer that a torn truncate leaves after the written one.
@@ -804,7 +837,7 @@ var _ = Describe("Open after a torn index", func() {
 			Expect(errs).ToNot(Receive())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 })
 
@@ -858,7 +891,7 @@ func createIndexed(ctx SpecContext, s fs.FS) (idx, data cesium.ChannelKey) {
 	db := openDBOnFS(ctx, s)
 	idx, data = GenerateChannelKey(), GenerateChannelKey()
 	createWithIndex(ctx, db, idx, data, telem.Int64T)
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 	return idx, data
 }
 
@@ -981,9 +1014,9 @@ var _ = Describe("Open that fails after a channel opens", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 			))
 			mustCommit(ctx, w)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(faulty.OpenFiles()).To(BeZero())
 		broken := failExists{FS: faulty, name: channelKeyToPath(second) + "/meta.json"}
 		Expect(cesium.Open(ctx, "", cesium.WithFS(broken))).Error().

@@ -100,16 +100,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "http"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "http"), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			bindings, err := s.taskBindings(ctx, tx)
@@ -418,7 +418,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	servers *server.Service,
 	ins alamos.Instrumentation,
-	serverOf func(*E) **server.Key,
+	serverOf func(E) **server.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -427,7 +427,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[server.Key])
 	for i := range cfgs {
-		if k := *serverOf(&cfgs[i]); k != nil {
+		if k := *serverOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -447,7 +447,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := serverOf(&cfgs[i])
+		k := serverOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

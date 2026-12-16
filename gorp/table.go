@@ -125,11 +125,12 @@ func (t *Table[K, E]) Close() error {
 // idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
 // queries continue to return correct results. Every other read of a failed index
 // returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete.
+// and delete. OpenTable panics when E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	mustBePointer[E]()
 	typeName := types.Name[E]()
 	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
 		return nil, errors.Newf(
@@ -175,7 +176,7 @@ func OpenTable[K Key, E Entry[K]](
 		return t, nil
 	}
 	var (
-		inserts   []func(*E)
+		inserts   []func(E)
 		finishes  []func(error)
 		locked    = make(chan struct{})
 		closing   = make(chan struct{})
@@ -217,7 +218,7 @@ func (t *Table[K, E]) runPopulate(
 	ctx context.Context,
 	closing <-chan struct{},
 	ins alamos.Instrumentation,
-	inserts []func(*E),
+	inserts []func(E),
 	finishes []func(error),
 ) {
 	var scanErr error
@@ -306,43 +307,31 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	return d
 }
 
-func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
-
 func overlaps(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
-// scanBuffer is the one value that a scan decodes each entry into. For a pointer E it
-// holds the value that E points to, which each decode reuses.
+// scanBuffer is the one value that a scan decodes each entry into. Each decode reuses
+// the value that E points to.
 type scanBuffer[E any] struct {
 	// value is the decoded entry.
 	value E
-	// pointee is the value that a pointer E points to, or invalid for a value E.
+	// pointee is the value that value points to.
 	pointee reflect.Value
 }
 
 func newScanBuffer[E any]() *scanBuffer[E] {
-	b := &scanBuffer[E]{}
-	if isPointer[E]() {
-		b.pointee = reflect.New(reflect.TypeFor[E]().Elem())
-		var ok bool
-		if b.value, ok = reflect.TypeAssert[E](b.pointee); !ok {
-			panic(
-				"gorp: a scan buffer holds a value of a type that E does not point to",
-			)
-		}
+	b := &scanBuffer[E]{pointee: reflect.New(reflect.TypeFor[E]().Elem())}
+	var ok bool
+	if b.value, ok = reflect.TypeAssert[E](b.pointee); !ok {
+		panic("gorp: a scan buffer holds a value of a type that E does not point to")
 	}
 	return b
 }
 
 // decode zeroes the buffer, decodes the entry at the position of it into it, and
-// returns a pointer to the entry. The next decode changes the entry.
-func (b *scanBuffer[E]) decode(it *Iterator[E]) (*E, error) {
-	if b.pointee.IsValid() {
-		b.pointee.Elem().SetZero()
-		return &b.value, it.decoder.Decode(it.Iterator.Value(), b.value)
-	}
-	var zero E
-	b.value = zero
-	return &b.value, it.decoder.Decode(it.Iterator.Value(), &b.value)
+// returns the entry. The next decode changes the entry.
+func (b *scanBuffer[E]) decode(it *Iterator[E]) (E, error) {
+	b.pointee.Elem().SetZero()
+	return b.value, it.decoder.Decode(it.Iterator.Value(), b.value)
 }

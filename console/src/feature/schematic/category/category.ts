@@ -86,10 +86,23 @@ const writes = (
     )
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
-    for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
+    for (const f of own) {
+      if (
+        !has(target, f) ||
+        !Schematic.takesStyle(source, f) ||
+        !Schematic.takesStyle(target, f)
+      )
+        continue;
+      if (f === "scale" && source.variant === "symbol")
+        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+      else out.push([f, fieldOf(source, f)]);
+    }
   // A tank that takes another shape turns or squares its box, as the shape field does.
   if (category === "style" && source.variant === "tank" && target.variant === "tank")
-    if ((source.shape ?? "vertical") !== (target.shape ?? "vertical"))
+    if (
+      out.some(([field]) => field === "shape") &&
+      (source.shape ?? "vertical") !== (target.shape ?? "vertical")
+    )
       out.push([
         "dimensions",
         Schematic.Node.vesselBox(target.dimensions, target.shape, source.shape),

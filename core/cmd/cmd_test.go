@@ -11,8 +11,8 @@ package cmd_test
 
 import (
 	"bytes"
-	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -38,21 +38,11 @@ var _ = Describe("Cmd", func() {
 	})
 
 	It("Should run the command named by the process arguments", func() {
-		args, stdout := os.Args, os.Stdout
-		dir := GinkgoT().TempDir()
-		cfg := filepath.Join(dir, "empty.yaml")
+		cfg := filepath.Join(GinkgoT().TempDir(), "empty.yaml")
 		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
-		out := MustSucceed(os.CreateTemp(dir, "out"))
-		DeferCleanup(func() {
-			os.Args, os.Stdout = args, stdout
-			Expect(out.Close()).To(Succeed())
-		})
-		os.Args = []string{"synnax", "--version", "--config", cfg}
-		os.Stdout = out
-		cmd.RunMain(start.Options{})
-		MustSucceed(out.Seek(0, io.SeekStart))
-		Expect(io.ReadAll(out)).
-			To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
+		c := exec.Command(MustSucceed(os.Executable()), "--version", "--config", cfg)
+		c.Env = append(os.Environ(), runMainEnv+"=1")
+		Expect(c.Output()).To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
 	})
 
 	It("Should report a flag that does not parse as a validation error", func() {
