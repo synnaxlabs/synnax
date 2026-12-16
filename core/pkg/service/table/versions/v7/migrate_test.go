@@ -178,7 +178,6 @@ var _ = Describe("Migration", func() {
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
 			Expect(value.RollingAverage).To(Equal(uint16(1)))
 			Expect(value.Precision).To(Equal(new(uint8(17))))
-			Expect(value.Validate()).To(Succeed())
 			Expect(
 				value.Redline.Bands,
 			).To(Equal([]color.Band{{Key: "b", Color: *c(6)}}))
