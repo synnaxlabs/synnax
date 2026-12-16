@@ -10,6 +10,7 @@
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
+import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -4122,7 +4123,14 @@ describe("Schematic editing", () => {
 
       it("should paint the highlight where the canvas is empty", async () => {
         const [ch] = await createChannels(["", DataType.FLOAT32]);
-        const s = await renderSchematic(FAR, [], [], { theme: Theming.SYNNAX_LIGHT });
+        // The highlight tokens resolve on the document root, so the theme goes there.
+        const root = document.documentElement;
+        onTestFinished(() => LyraCSS.removeVars(root, "--pluto"));
+        LyraCSS.applyVars(
+          root,
+          Theming.toCSSVars(Theming.themeZ.parse(Theming.SYNNAX_LIGHT)),
+        );
+        const s = await renderSchematic(FAR);
         const at = pane();
         const points = Array.from({ length: 25 }, (_, i) =>
           xy.translate(at, { x: (i % 5) * 3, y: Math.floor(i / 5) * 3 }),
