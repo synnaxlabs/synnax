@@ -211,7 +211,9 @@ jobs:
 
       # A PR branch can predate the wrapper, so the job runs this revision's copy.
       - name: Keep the wrapper
-        run: cp -R scripts/agent "$RUNNER_TEMP/agent"
+        run: |
+          cp -R scripts/agent "$RUNNER_TEMP/agent"
+          cp .github/scripts/update_submodules.sh "$RUNNER_TEMP/update_submodules.sh"
 
       # The sandbox and the setup of a task install apt packages. This step comes before
       # the PR checkout, so a PR from before this step also waits.
@@ -293,7 +295,7 @@ jobs:
       # that the head records, so the wrapper finds a clean tree.
       - name: Reset the submodules
         run: |
-          .github/scripts/update_submodules.sh --initialized
+          "$RUNNER_TEMP/update_submodules.sh" --initialized
           git submodule foreach --recursive --quiet \
             'git reset --quiet --hard && git clean -ffdxq'
 
