@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
+import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
@@ -191,6 +192,19 @@ const LIT = {
 };
 
 describe("Vacuum and cryogenics", () => {
+  it.each([
+    ["dilution_unit", "M30 -24"],
+    ["radiation_shield", "M-78.7 -74"],
+  ])("should use size 1 for the exposed tube of %s", (name, start) => {
+    const spec = specOf(name);
+    const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+    const tube = svg.querySelector(`.pluto-cryogenic__wall[d^="${start}"]`)!;
+    expect(Number(tube.getAttribute("stroke-width"))).toBe(Tube.SMALL);
+    expect(Number(tube.nextElementSibling?.getAttribute("stroke-width"))).toBe(
+      Tube.SMALL - 2 * Tube.WALL,
+    );
+  });
+
   it("should list each part in its group of the symbols toolbar", () => {
     expect([...Cryogenics.GROUP.symbols].sort()).toEqual(
       HANDLES.map(([n]) => n).sort(),

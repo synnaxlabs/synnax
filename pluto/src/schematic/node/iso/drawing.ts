@@ -149,7 +149,7 @@ export const createFill = (
 
 export interface CreateParams extends Pick<
   Custom.BuiltinParams,
-  "svg" | "handles" | "family" | "scale" | "interactions"
+  "svg" | "handles" | "family" | "scale" | "interactions" | "padding"
 > {
   /** parts are the parts that fills paint, beside the body. */
   parts?: schematic.symbol.Part[];

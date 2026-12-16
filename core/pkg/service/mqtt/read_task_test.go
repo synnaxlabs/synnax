@@ -1042,7 +1042,9 @@ var _ = Describe("Read task", func() {
 			cfg["auto_start"] = true
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 			configured := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(configured.Stop(ctx)).To(Succeed()) },
+			)
 			StartRun(configured.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})

@@ -32,7 +32,7 @@ import { createSynnaxWrapper } from "@/testutil";
 
 const AT = { x: 100, y: 100 };
 const SIZE = { width: 125, height: 200 };
-const TUBE = { width: 10, wall: 1.5 };
+const TUBE = { width: 10 };
 const NOOP = (): void => {};
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
@@ -405,7 +405,7 @@ describe("Tank supports", () => {
   });
 
   describe("keepouts", () => {
-    const lines = (keepouts: box.Box[]): Map<string, Edge.Lines.Line> => {
+    const lines = (keepouts: Keepout.Part[]): Map<string, Edge.Lines.Line> => {
       const end = (node: string, y: number, orientation: location.Outer) => ({
         node,
         handle: { position: { x: 80, y }, orientation },
@@ -447,11 +447,11 @@ describe("Tank supports", () => {
     const reported = async (
       store: Keepout.Store,
       count: number,
-    ): Promise<box.Box[]> => {
+    ): Promise<Keepout.Part[]> => {
       // The name is the first box, above the tank.
       await vi.waitFor(() => expect(store.get().get("tank")?.length).toBe(count + 1));
       const [, ...parts] = store.get().get("tank") ?? [];
-      return parts.map((b) => box.translate(b, AT));
+      return parts.map((k) => ({ box: box.translate(k.box, AT), drawing: k.drawing }));
     };
 
     it("should route a line around the lugs of a tank", async () => {
@@ -466,7 +466,7 @@ describe("Tank supports", () => {
       ).toBe(true);
       const { points } = lines(lugs).get("ab")!;
       expect(points.some((p) => p.x < 80)).toBe(true);
-      lugs.forEach((lug) => expect(crosses(points, lug)).toBe(false));
+      lugs.forEach((lug) => expect(crosses(points, lug.box)).toBe(false));
     });
 
     it("should report the supports again when they change", async () => {
@@ -476,7 +476,7 @@ describe("Tank supports", () => {
       set("lugs");
       const lugs = await reported(store, 2);
       // The lug on the left reaches 14 px past the tank's side.
-      expect(box.left(lugs[0])).toBeLessThan(AT.x - 12);
+      expect(box.left(lugs[0].box)).toBeLessThan(AT.x - 12);
       set(undefined);
       await reported(store, 0);
     });

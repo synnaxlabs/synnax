@@ -405,7 +405,7 @@ func (T4Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T4Ports) Validate() error {
-	v := validate.New("T4Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -447,7 +447,7 @@ func (T7Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T7Ports) Validate() error {
-	v := validate.New("T7Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -486,7 +486,7 @@ func (T8Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T8Ports) Validate() error {
-	v := validate.New("T8Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -612,7 +612,7 @@ func (u Ports) Model() Model {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ports) Validate() error {
-	v := validate.New("Ports")
+	v := validate.New()
 	v.Ternary("model", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case T4Ports:
@@ -658,7 +658,7 @@ type Device struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Device) Validate() error {
-	v := validate.New("Device")
+	v := validate.New()
 	v.Ternaryf("connection", !d.Connection.IsValid(), "invalid connection: %v", d.Connection)
 	v.Ternaryf("model", !d.Model.IsValid(), "invalid model: %v", d.Model)
 	v.NotEmptyString("name", d.Name)

@@ -197,7 +197,7 @@ func (a *Axis) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Axis) Validate() error {
-	v := validate.New("Axis")
+	v := validate.New()
 	v.Ternaryf("key", !a.Key.IsValid(), "invalid key: %v", a.Key)
 	v.Ternaryf("label_direction", !a.LabelDirection.IsValid(), "invalid label_direction: %v", a.LabelDirection)
 	v.Ternaryf("label_level", !a.LabelLevel.IsValid(), "invalid label_level: %v", a.LabelLevel)
@@ -271,7 +271,7 @@ func (a *Axes) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Axes) Validate() error {
-	v := validate.New("Axes")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.X1.Validate(), "x1") })
 	v.Exec(func() error { return validate.PathedError(a.X2.Validate(), "x2") })
 	v.Exec(func() error { return validate.PathedError(a.Y1.Validate(), "y1") })
@@ -346,7 +346,7 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LinePlot) Validate() error {
-	v := validate.New("LinePlot")
+	v := validate.New()
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })

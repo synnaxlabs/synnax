@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +25,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -900,7 +900,15 @@ var _ = Describe("DB", func() {
 		BeforeEach(func() {
 			events = nil
 			hookDB = DeferClose(gorp.Wrap(
-				storeCommits{DB: memkv.New(), events: &events},
+				memkv.NewHooked(pebblekv.Config{OnCommit: func(
+					_ context.Context,
+					_ iter.Seq[[]byte],
+					commit func() error,
+				) error {
+					err := commit()
+					events = append(events, "store commit")
+					return err
+				}}),
 				gorp.WithCodec(msgpack.Codec),
 			))
 		})
@@ -948,8 +956,9 @@ var _ = Describe("DB", func() {
 		It(
 			"Should run hooks with committed false when the store commit fails",
 			func(ctx SpecContext) {
+				failed := true
 				failing := DeferClose(gorp.Wrap(
-					&failingKV{DB: memkv.New(), failed: true},
+					openFailingKV(&failed),
 					gorp.WithCodec(msgpack.Codec),
 				))
 				Expect(failing.WithTx(ctx, func(tx gorp.Tx) error {
@@ -988,24 +997,3 @@ var _ = Describe("DB", func() {
 		})
 	})
 })
-
-// storeCommits records in events each time a commit of the store returns.
-type storeCommits struct {
-	kv.DB
-	events *[]string
-}
-
-func (s storeCommits) OpenTx() kv.Tx {
-	return storeCommit{Tx: s.DB.OpenTx(), events: s.events}
-}
-
-type storeCommit struct {
-	kv.Tx
-	events *[]string
-}
-
-func (c storeCommit) Commit(ctx context.Context, opts ...any) error {
-	err := c.Tx.Commit(ctx, opts...)
-	*c.events = append(*c.events, "store commit")
-	return err
-}
