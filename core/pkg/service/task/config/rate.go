@@ -48,20 +48,6 @@ func boundRatesMigration[T any, E entry[T]](
 	)
 }
 
-// upgradeRates returns an UpgradeEntry that lowers each rate above telem.MaxRate in an
-// entry to telem.MaxRate, then runs upgrade when it is not nil.
-func upgradeRates[T any, E entry[T]](
-	rates func(E) []*telem.Rate,
-	upgrade func(E),
-) func(E) {
-	return func(e E) {
-		boundRates(rates(e))
-		if upgrade != nil {
-			upgrade(e)
-		}
-	}
-}
-
 // boundRates lowers each rate above telem.MaxRate to telem.MaxRate. It reports whether
 // it changed a rate.
 func boundRates(rates []*telem.Rate) bool {

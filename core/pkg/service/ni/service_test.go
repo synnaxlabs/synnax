@@ -636,34 +636,49 @@ var _ = Describe("Service", func() {
 		),
 	)
 
-	DescribeTable("Should bound an imported rate above 1 GHz by its version",
-		func(ctx SpecContext, store func() config.Store, field string) {
+	DescribeTable("Should refuse a saved rate above 1 GHz and lower an imported one",
+		func(
+			ctx SpecContext,
+			store func() config.Store,
+			field string,
+			inOlder bool,
+		) {
 			s := store()
 			in := msgpack.EncodedJSON{field: 1e10}
-			By("Refusing an import at the current version as a save refuses it")
-			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
-			Expect(saveErr).To(MatchError(ContainSubstring(
+			By("Refusing a save")
+			_, err := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(err).To(MatchError(ContainSubstring(
 				field + ": must be less than or equal to 1e+09",
 			)))
+			By("Lowering an import at the current version to 1 GHz")
 			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
 				Normalize(ctx, db))
-			_, importErr := s.Prepare(ctx, db, uuid.New(), "", current)
-			Expect(importErr).To(MatchError(saveErr.Error()))
-			By("Lowering the rate of an older import to 1 GHz")
+			Expect(current[field]).To(BeNumerically("==", 1e9))
+			if !inOlder {
+				return
+			}
+			By("Lowering an import at an older version to 1 GHz")
 			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
 				Normalize(ctx, db))
 			Expect(older[field]).To(BeNumerically("==", 1e9))
 		},
-		Entry("scan rate", func() config.Store { return svc.Scanner }, "rate"),
+		Entry(
+			"scan rate",
+			func() config.Store { return svc.Scanner },
+			"rate",
+			true,
+		),
 		Entry(
 			"digital write state rate",
 			func() config.Store { return svc.DigitalWrite },
 			"state_rate",
+			true,
 		),
 		Entry(
-			"digital write execution rate",
+			"digital write execution rate, which no older version has",
 			func() config.Store { return svc.DigitalWrite },
 			"execution_rate",
+			false,
 		),
 	)
 })
