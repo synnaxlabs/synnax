@@ -408,11 +408,11 @@ def load_options(
     run_desktop_helper: RunHelper = _run_helper,
 ) -> tuple[Options, bool]:
     """Chooses each option from the first source that sets it: the argument, then its
-    SYNNAX_* environment variable, then the default. When no argument or variable gives
-    a host, the Core that `sy login` saved, or else the Core that Synnax Desktop saved,
-    comes before the default. The credentials (api_key, username, password) and the TLS
-    options (insecure, ca_cert) each come whole from the first source that sets one of
-    them. When no source sets insecure, the client uses TLS. A client without TLS
+    SYNNAX_CLIENT_* environment variable, then the default. When no argument or variable
+    gives a host, the Core that `sy login` saved, or else the Core that Synnax Desktop
+    saved, comes before the default. The credentials (api_key, username, password) and
+    the TLS options (insecure, ca_cert) each come whole from the first source that sets
+    one of them. When no source sets insecure, the client uses TLS. A client without TLS
     ignores the deprecated SYNNAX_CA_CERT.
 
     :param secure: Deprecated: the inverse of insecure. SYNNAX_SECURE is the same.
