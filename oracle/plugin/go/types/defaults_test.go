@@ -2522,6 +2522,40 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 
 		It(
+			"Should set the defaults of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Tab struct {
+					name string
+					size int64 = 5
+				}
+
+				Node union on variant {
+					leaf {
+						meta Tab?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root Node  = { variant = "leaf", meta = { name = "m" } }
+					tabs Tab[] = [{ name = "a" }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Meta = &Tab{}\n\t\tv0.Meta.SetDefaults()\n"+
+						"\t\tv0.Meta.Name = \"m\"",
+					"v0 := Tab{}\n\t\tv0.SetDefaults()\n\t\tv0.Name = \"a\"",
+				)
+			},
+		)
+
+		It(
 			"Should build object array elements of a union literal",
 			func() {
 				objects := `

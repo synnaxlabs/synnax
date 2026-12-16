@@ -426,9 +426,12 @@ func structLiteralAssignments(
 	next *int,
 ) ([]string, bool) {
 	var lines []string
+	groups := false
 	if optional {
+		defaulted = typeSetsDefaults(typeRef, data, set.New[string]())
+		groups = typeHasGroups(typeRef, data, set.New[string]())
 		lines = append(lines, selector+" = &"+goType+"{}")
-		defaulted = false
+		lines = append(lines, literalDefaultsSetup(selector, defaulted, groups)...)
 	}
 	if setup, variable, ok := unionLiteral(typeRef, v, data, next); ok {
 		lines = append(lines, setup...)
@@ -449,7 +452,11 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	return append(lines, sub...), true
+	lines = append(lines, sub...)
+	if groups {
+		lines = append(lines, selector+".DefaultGroups()")
+	}
+	return lines, true
 }
 
 // emptyVariantAssignments renders the statements that assign the empty variant that
@@ -543,11 +550,13 @@ func arrayLiteral(
 		}
 		variable := fmt.Sprintf("v%d", *next)
 		*next++
+		defaulted := typeSetsDefaults(elemRef, data, set.New[string]())
+		groups := typeHasGroups(elemRef, data, set.New[string]())
 		lines, ok := literalAssignments(
 			variable,
 			elemRef,
 			false,
-			false,
+			defaulted,
 			elem,
 			data,
 			next,
@@ -556,7 +565,11 @@ func arrayLiteral(
 			return nil, "", false
 		}
 		setup = append(setup, variable+" := "+elemType+"{}")
+		setup = append(setup, literalDefaultsSetup(variable, defaulted, groups)...)
 		setup = append(setup, lines...)
+		if groups {
+			setup = append(setup, variable+".DefaultGroups()")
+		}
 		elems = append(elems, variable)
 	}
 	return setup, fmt.Sprintf(

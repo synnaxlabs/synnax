@@ -180,6 +180,30 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should prefault an array default that holds struct literals",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Tab struct {
+				name string
+				size int64 = 5
+			}
+
+			Panel struct {
+				tabs  Tab[]    = [{ name = "a" }]
+				names string[] = ["a"]
+			}
+		`, "panel", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(
+					`tabs: tabZ.array().prefault([{ name: "a" }]),`,
+					`names: z.string().array().default(["a"]),`,
+				)
+		},
+	)
+
+	It(
 		"Should write number literals for an int64 type with a ts type override",
 		func() {
 			resp := MustGenerate(`
