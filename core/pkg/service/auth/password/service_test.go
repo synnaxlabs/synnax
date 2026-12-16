@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -64,6 +65,20 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
+// argon2idHash returns the Argon2id hash of plaintext with memory in KiB and time.
+func argon2idHash(plaintext string, memory, time uint32) []byte {
+	salt := []byte("0123456789abcdef")
+	key := argon2.IDKey([]byte(plaintext), salt, time, memory, 1, 32)
+	return fmt.Appendf(nil,
+		"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
+		argon2.Version,
+		memory,
+		time,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	)
+}
+
 // createHash bypasses the writer to plant a hash made by any algorithm.
 func createHash(
 	ctx context.Context,
@@ -88,7 +103,13 @@ func createHash(
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
-		cfg = password.ServiceConfig{DB: db, FIPS: new(true), WeakHashes: new(true)}
+		cfg = password.ServiceConfig{
+			DB:                  db,
+			FIPS:                new(true),
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 3,
+			HashWait:            time.Second,
+		}
 	})
 	Describe("Override", func() {
 		It("Should take each field from the override when the base is zero", func() {
@@ -96,6 +117,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
 			Expect(*result.WeakHashes).To(BeTrue())
+			Expect(result.MaxConcurrentHashes).To(Equal(3))
+			Expect(result.HashWait).To(Equal(time.Second))
 		})
 		It("Should keep each field from the base when the override is zero", func() {
 			result := cfg.Override(password.ServiceConfig{})
@@ -125,6 +148,16 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("weak_hashes: must be non-nil")))
+		})
+		It("Should return an error when MaxConcurrentHashes is zero", func() {
+			cfg.MaxConcurrentHashes = 0
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+				"max_concurrent_hashes",
+			)))
+		})
+		It("Should return an error when HashWait is zero", func() {
+			cfg.HashWait = 0
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring("hash_wait")))
 		})
 	})
 })
@@ -354,6 +387,50 @@ var _ = Describe("Service", func() {
 	})
 })
 
+var _ = Describe("Hash slots", func() {
+	var (
+		svc   *password.Service
+		slow  string
+		known string
+	)
+	BeforeEach(func(ctx SpecContext) {
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:                  db,
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 1,
+			HashWait:            50 * time.Millisecond,
+		}))
+		slow = uuid.New().String()
+		createHash(ctx, db, subject(), slow, argon2idHash("p", 64*1024, 8))
+		known = uuid.New().String()
+		bob := subject()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, bob, known, hash(svc, "p"))
+		})).To(Succeed())
+	})
+	DescribeTable(
+		"Should return ErrBusy when no slot frees within the wait",
+		func(ctx SpecContext, username func() string) {
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+			}()
+			Eventually(func() error {
+				_, err := svc.Authenticate(ctx, proof(username(), "p"))
+				return err
+			}).WithPolling(time.Millisecond).Should(MatchError(auth.ErrBusy))
+			Eventually(done).WithTimeout(time.Minute).Should(BeClosed())
+			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		},
+		Entry("for a known username", func() string { return known }),
+		Entry("for an unknown username", func() string { return "nobody" }),
+	)
+})
+
 var _ = Describe("Hash strength", func() {
 	DescribeTable(
 		"Should store the parameters of each new hash",
@@ -422,16 +499,7 @@ var _ = Describe("Weak hashes", func() {
 		"Should keep an Argon2id hash that is not weaker than a current one",
 		func(ctx SpecContext, memory, time uint32) {
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-			salt := []byte("0123456789abcdef")
-			key := argon2.IDKey([]byte("p"), salt, time, memory, 1, 32)
-			stored := fmt.Appendf(nil,
-				"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
-				argon2.Version,
-				memory,
-				time,
-				base64.RawStdEncoding.EncodeToString(salt),
-				base64.RawStdEncoding.EncodeToString(key),
-			)
+			stored := argon2idHash("p", memory, time)
 			alice := subject()
 			name := uuid.New().String()
 			createHash(ctx, db, alice, name, stored)
