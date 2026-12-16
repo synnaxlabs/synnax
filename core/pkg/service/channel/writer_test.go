@@ -1272,7 +1272,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
@@ -1323,7 +1323,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
