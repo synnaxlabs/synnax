@@ -13,8 +13,8 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { probeText, ProbeMosaic } from "@/feature/panel/testutil";
 import { NI } from "@/feature/ni";
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Task } from "@/feature/task";
 import { Tree } from "@/platform/tree";
 import { findTreeRow, renderLiveTree } from "@/platform/tree/testutil";

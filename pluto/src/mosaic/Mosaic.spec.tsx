@@ -356,6 +356,29 @@ describe("Mosaic", () => {
       expect(shield()).toBeNull();
     });
 
+    it("should leave the content uncovered for a yielding tab-create drag", () => {
+      render(
+        <Harness items={[Mosaic.createTabCreateHaulItem("y", { yielding: true })]} />,
+      );
+      beginDrag(leaf());
+      expect(shield()).toBeNull();
+    });
+
+    it("should create a yielding tab dropped on content with no target of its own", () => {
+      const onCreate = vi.fn();
+      render(
+        <Harness
+          onCreate={onCreate}
+          items={[Mosaic.createTabCreateHaulItem("y", { yielding: true })]}
+        />,
+      );
+      beginDrag(leaf());
+      drop(screen.getByText("Content a"), 200, 150);
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ nodeKey: 1, tabKeys: ["y"] }),
+      );
+    });
+
     // Without the shield a tab's own content swallows the drag, so the leaf never
     // resolves a region and an OS file drop lands nowhere.
     it("should shield the leaf's content while an OS file drag is in flight", () => {

@@ -390,19 +390,17 @@ export const renderLiveTree = async ({
   await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
-    <>
-      <Haul.Provider>
-        <Tree.Provider items={items} contextMenus={contextMenus}>
-          {SearchableTree == null ? (
-            <Tree.Tree root={root} listRoot={listRoot} />
-          ) : (
-            <SearchableTree root={root} listRoot={listRoot} />
-          )}
-          <Modals.Stack />
-        </Tree.Provider>
-        {extra}
-      </Haul.Provider>
-    </>,
+    <Haul.Provider>
+      <Tree.Provider items={items} contextMenus={contextMenus}>
+        {SearchableTree == null ? (
+          <Tree.Tree root={root} listRoot={listRoot} />
+        ) : (
+          <SearchableTree root={root} listRoot={listRoot} />
+        )}
+        <Modals.Stack />
+      </Tree.Provider>
+      {extra}
+    </Haul.Provider>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };

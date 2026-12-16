@@ -17,12 +17,21 @@ import type { ReactElement } from "react";
 import { Mosaic } from "@/feature/panel/Mosaic";
 import { Panel } from "@/platform/panel";
 
-/** The text a probe tab shows for the resource it holds. */
+/** The text a probe tab shows for its resource key, or for its type on a view tab. */
 export const probeText = (key: string): string => `opened ${key}`;
+
+const ProbeContent = (): ReactElement => {
+  const tab = PPanel.useTab({});
+  return (
+    <Text.Text>
+      {probeText(tab.variant === "resource" ? tab.resource.key : tab.type)}
+    </Text.Text>
+  );
+};
 
 const PROBE: Panel.Tab = {
   title: "Probe",
-  Content: () => <Text.Text>{probeText(PPanel.useTabResource({}).key)}</Text.Text>,
+  Content: ProbeContent,
   Name: () => <Text.Text>probe</Text.Text>,
   Icon: () => <Icon.Visualize />,
 };
@@ -34,8 +43,8 @@ const createTab = (): panel.NewTab => ({
 });
 
 export interface ProbeMosaicProps {
-  /** The resource types whose tabs show {@link probeText}. */
-  types: resource.Type[];
+  /** The resource and view types whose tabs show {@link probeText}. */
+  types: (resource.Type | string)[];
 }
 
 /** Renders the layout, so a spec can drop a resource into it and see its tab open. */

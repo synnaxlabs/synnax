@@ -27,8 +27,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
-import { probeText, ProbeMosaic } from "@/feature/panel/testutil";
 import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
@@ -38,8 +38,8 @@ import { Session } from "@/session";
 import {
   createConsoleWrapper,
   createTestClientWithGrants,
-  type Grants,
   getBySelector,
+  type Grants,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,

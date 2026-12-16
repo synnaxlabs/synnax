@@ -33,7 +33,7 @@ import {
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { ProbeMosaic } from "@/feature/panel/testutil";
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
@@ -1230,11 +1230,9 @@ describe("range/explorer/Explorer", () => {
 });
 
 describe("range/explorer/Explorer drag", () => {
-  // The explorer's tab scopes the drop, so the range's tab opens in the explorer's
-  // panel.
   it("should open a range dropped on the layout as its tab", async () => {
     const rng = await createRange(uniqueName("drag"));
-    const { wrapper, panelKey } = await createTabWrapper({
+    const { wrapper } = await createTabWrapper({
       client,
       tab: { variant: "view", type: Range.Explorer.TAB_TYPE },
     });
@@ -1245,23 +1243,20 @@ describe("range/explorer/Explorer drag", () => {
         >
           <Explorer />
         </div>
-        <ProbeMosaic types={["range"]} />
+        <ProbeMosaic types={["range", Range.Explorer.TAB_TYPE]} />
       </HaulProvider>,
       { wrapper },
     );
-    await screen.findByText("Create panel");
+    await screen.findByText(probeText(Range.Explorer.TAB_TYPE));
     await search(rng.name);
     fireEvent.dragStart(await findSearchedItem(rng.name, rng.name), {
       dataTransfer: new DataTransfer(),
     });
-    fireEvent.drop(getBySelector(document, ".console-mosaic--empty"), {
-      dataTransfer: new DataTransfer(),
+    await act(async () => {
+      fireEvent.drop(getBySelector(document, ".pluto-mosaic__leaf"), {
+        dataTransfer: new DataTransfer(),
+      });
     });
-    await waitFor(async () => {
-      const doc = await client.panels.retrieve(panelKey);
-      expect(
-        panel.findTabByResource(doc.root, ranger.resourceID(rng.key)),
-      ).toBeDefined();
-    });
+    expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
   });
 });

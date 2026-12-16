@@ -348,7 +348,9 @@ const Base = ({
   const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_SOURCE });
   const resolve = Color.useResolve();
   if (range == null) return null;
-  const handleDragStart = (event: DragEvent) =>
+  const handleDragStart = (event: DragEvent) => {
+    // A nested drag source, such as the color swatch, hauls its own items.
+    if (event.target !== event.currentTarget) return;
     startDrag({
       event,
       items: Range.createHaulItems(range.payload),
@@ -356,6 +358,7 @@ const Base = ({
         <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
       ),
     });
+  };
   return (
     <Select.Item<ranger.Key>
       {...rest}

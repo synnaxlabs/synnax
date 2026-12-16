@@ -32,7 +32,14 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -50,8 +57,8 @@ import {
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
-import { ProbeMosaic } from "@/feature/panel/testutil";
 import { createNIDevice } from "@/feature/ni/task/testutil";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -590,7 +597,9 @@ describe("task/Toolbar", () => {
     await screen.findByText(t.name);
     const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
     fireEvent.dragStart(screen.getByText(t.name), { dataTransfer: new DataTransfer() });
-    fireEvent.drop(leaf, { dataTransfer: new DataTransfer() });
+    await act(async () => {
+      fireEvent.drop(leaf, { dataTransfer: new DataTransfer() });
+    });
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 
