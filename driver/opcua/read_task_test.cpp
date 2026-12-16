@@ -1147,15 +1147,13 @@ TEST_F(TestReadTask, testReadWaitsForServerCertificatePin) {
     ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
     ASSERT_EQ(conn_pool->size(), 0);
     ASSERT_NIL(
-        testutil::set_connection(
+        testutil::pin(
             *ctx->client,
-            server.key.to_string(),
-            testutil::secured_connection(
-                secured->endpoint(),
-                secret::testutil::create_certificate(
-                    *ctx->client,
-                    server_id.certificate.pem()
-                )
+            server.key,
+            secured->endpoint(),
+            secret::testutil::create_certificate(
+                *ctx->client,
+                server_id.certificate.pem()
             )
         )
     );

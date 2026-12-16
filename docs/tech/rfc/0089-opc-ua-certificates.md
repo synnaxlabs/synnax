@@ -122,7 +122,9 @@ that the server presented, so the Driver knows which side refused.
   `Pool::acquire` without a connection attempt. It is a temporary error, so a task shows
   a warning that starts "Waiting for the server certificate to be trusted" and retries
   on its breaker until the pin lands. The refusal does not count on the pool's breaker,
-  so it cannot pause the health check.
+  so it cannot pause the health check. The Driver certificate renewal probe skips a
+  device with no pin, so the renewal waits for the pin. A rack whose OPC UA scan task is
+  disabled never pins, so its tasks wait until a person trusts the certificate.
 - **`certificate_validation_disabled`**: When true, the Driver accepts any certificate
   and leaves the pin unchanged.
 

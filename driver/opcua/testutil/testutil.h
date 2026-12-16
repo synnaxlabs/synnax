@@ -91,6 +91,25 @@ inline x::errors::Error set_connection(
         .second;
 }
 
+/// @brief pins the certificate with key cert on the server with the given key, as the
+/// health check does. The server must trust the first certificate.
+inline x::errors::Error
+pin(synnax::Synnax &client,
+    const synnax::opcua::server::Key &key,
+    const std::string &endpoint,
+    const synnax::certificate::Key &cert) {
+    return client.opcua.servers
+        .dispatch(
+            key,
+            {synnax::opcua::server::pin({
+                .endpoint = endpoint,
+                .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
+                .certificate = cert,
+            })}
+        )
+        .second;
+}
+
 /// @returns the connection to endpoint, secured with Basic256Sha256, that trusts the
 /// server certificates that trust allows.
 inline synnax::opcua::server::Connection

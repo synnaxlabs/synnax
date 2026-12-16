@@ -308,16 +308,32 @@ protected:
         const std::string &username = "",
         const x::uuid::UUID &password_secret = {}
     ) {
+        this->create_secured_server(
+            endpoint,
+            synnax::opcua::server::PinnedTrust{
+                .certificate = secret::testutil::create_certificate(
+                    *ctx->client,
+                    server_cert.pem()
+                )
+            },
+            username,
+            password_secret
+        );
+    }
+
+    void create_secured_server(
+        const std::string &endpoint,
+        synnax::opcua::server::Trust trust,
+        const std::string &username = "",
+        const x::uuid::UUID &password_secret = {}
+    ) {
         this->secured_cmd_channel = ASSERT_NIL_P(ctx->client->channels.create(
             make_unique_channel_name("secured_cmd"),
             x::telem::UINT32_T,
             true
         ));
         const auto rack = ASSERT_NIL_P(ctx->client->racks.create("secured_write_rack"));
-        auto conn = testutil::secured_connection(
-            endpoint,
-            secret::testutil::create_certificate(*ctx->client, server_cert.pem())
-        );
+        auto conn = testutil::secured_connection(endpoint, std::move(trust));
         if (!username.empty())
             conn.auth = synnax::opcua::server::UsernameAuth{
                 .username = username,
@@ -981,17 +997,9 @@ TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
     server_cfg.identity = server_id;
     testutil::Server secured(server_cfg);
     ASSERT_TRUE(secured.start_and_wait());
-    this->create_secured_server(secured.endpoint(), server_id.certificate);
-    const auto key = this->secured_server.key.to_string();
-    ASSERT_NIL(
-        testutil::set_connection(
-            *ctx->client,
-            key,
-            testutil::secured_connection(
-                secured.endpoint(),
-                synnax::opcua::server::FirstUseTrust{}
-            )
-        )
+    this->create_secured_server(
+        secured.endpoint(),
+        synnax::opcua::server::FirstUseTrust{}
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -1005,15 +1013,13 @@ TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
     ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
     ASSERT_EQ(conn_pool->size(), 0);
     ASSERT_NIL(
-        testutil::set_connection(
+        testutil::pin(
             *ctx->client,
-            key,
-            testutil::secured_connection(
-                secured.endpoint(),
-                secret::testutil::create_certificate(
-                    *ctx->client,
-                    server_id.certificate.pem()
-                )
+            this->secured_server.key,
+            secured.endpoint(),
+            secret::testutil::create_certificate(
+                *ctx->client,
+                server_id.certificate.pem()
             )
         )
     );

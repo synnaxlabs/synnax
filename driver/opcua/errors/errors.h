@@ -68,9 +68,10 @@ inline const x::errors::Error SERVER_CERTIFICATE_UNTRUSTED = SECURITY.sub(
 /// gets it tries again until the pin lands.
 inline const x::errors::Error SERVER_CERTIFICATE_UNPINNED(
     TEMPORARY.sub("server_certificate_unpinned"),
-    "Waiting for the server certificate to be trusted. The Driver trusts the "
-    "certificate that the server presents on its next check of the server, or you "
-    "can trust it in the server's connection settings."
+    "Waiting for the server certificate to be trusted. The OPC UA scan task of the "
+    "Driver trusts the certificate that the server presents on its next check of the "
+    "server, so that task must run. You can also trust it in the server's connection "
+    "settings."
 );
 /// @brief the server certificate is outside its validity period.
 inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
