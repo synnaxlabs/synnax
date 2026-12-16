@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[1] / "sign_macos_binary.sh"
 
 # Logs the codesign flags that name the entitlements file, and that file's keys.
@@ -82,12 +84,7 @@ def sign(
     submit_fails: int = 0,
     statuses: tuple[str, ...] = ("Accepted",),
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in TOOLS:
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", dict(TOOLS))
     state = tmp_path / "state"
     state.mkdir()
     (state / "submit").write_text(str(submit_fails))

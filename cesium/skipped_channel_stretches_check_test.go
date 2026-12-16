@@ -28,7 +28,7 @@ var _ = Describe("Check: a frame over two stretches of the clock after a commit 
 				keys = []cesium.ChannelKey{GenerateChannelKey(), GenerateChannelKey()}
 				db   = openDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 			)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			Expect(db.CreateChannel(
 				ctx,

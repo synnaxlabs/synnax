@@ -5538,10 +5538,12 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
     );
+    const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         core,
         {.channels = {1}, .subject = {.key = "low", .name = "low"}},
-        {.warn = record(low_warnings),
+        {.budget = low_budget,
+         .warn = record(low_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -5558,6 +5560,8 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
+    // Until low stores its frames, its first open can still reach the Core.
+    ASSERT_EVENTUALLY_EQ(low_budget->used(), 0);
     core->down = false;
     ASSERT_TRUE(low.retry());
     ASSERT_EVENTUALLY_TRUE(warned(*low_warnings, TURN_WARNING));
@@ -5585,10 +5589,12 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
+    const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         server,
         {.channels = {1}, .subject = {.key = "low", .name = "low"}},
-        {.warn = record(low_warnings),
+        {.budget = low_budget,
+         .warn = record(low_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -5605,6 +5611,8 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
+    // Until low stores its frames, its first open can still reach the Core.
+    ASSERT_EVENTUALLY_EQ(low_budget->used(), 0);
     server->allow(100000);
     server->restore();
     ASSERT_TRUE(low.retry());
@@ -5642,10 +5650,12 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
+    const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         core,
         {.channels = {1, 2}, .subject = {.key = "low", .name = "low"}},
-        {.breaker = {.base_interval = x::telem::HOUR},
+        {.budget = low_budget,
+         .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2}),
          .filter = [high_holds](const x::telem::Frame &fr) {
@@ -5677,6 +5687,8 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
+    // Until low stores its frames, its first open can still reach the Core.
+    ASSERT_EVENTUALLY_EQ(low_budget->used(), 0);
     core->down = false;
     high.retry();
     low.retry();
@@ -5962,10 +5974,12 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
 TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
     const auto core = std::make_shared<OrderedCore>();
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder forwarder(
         core,
         {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
+        {.budget = budget,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
     );
@@ -5973,7 +5987,8 @@ TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
         ));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // A frame that is still in the queue when the Core is back goes live, out of order.
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     core->hold(base + x::telem::MILLISECOND * 2);
     core->held_other_commits = 1;
     core->down = false;

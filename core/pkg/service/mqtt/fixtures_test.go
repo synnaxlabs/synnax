@@ -48,9 +48,17 @@ import (
 // 1.4 s after a drop. With the default of 1 s, only one attempt comes in the first 2 s.
 const testReconnectInterval = 200 * time.Millisecond
 
+// runFactory opens a factory with cfg and runs it until the spec ends.
+func runFactory(cfg mqtt.FactoryConfig) *mqtt.Factory {
+	GinkgoHelper()
+	f := MustOpen(mqtt.OpenFactory(cfg))
+	StartRun(f.Run)
+	return f
+}
+
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -59,7 +67,7 @@ func newFactory(queueSize int) driver.Factory {
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         queueSize,
 		ReconnectInterval: testReconnectInterval,
-	}))
+	})
 }
 
 // shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits
@@ -70,7 +78,7 @@ const shortSkipHold = time.Second
 // last skip a message or drop a command.
 func newShortHoldFactory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -79,7 +87,7 @@ func newShortHoldFactory() driver.Factory {
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: 64,
 		SkipHold:  shortSkipHold,
-	}))
+	})
 }
 
 // publishWatchers returns the count of goroutines that watch a publish of a session.
@@ -124,7 +132,7 @@ func newPublishStall(blocks bool) *publishStall {
 
 func (s *publishStall) factory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -137,7 +145,7 @@ func (s *publishStall) factory() driver.Factory {
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
 		},
-	}))
+	})
 }
 
 type stallingClient struct {
@@ -170,7 +178,7 @@ type subscribeStall struct {
 
 func (s *subscribeStall) factory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -182,7 +190,7 @@ func (s *subscribeStall) factory() driver.Factory {
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &subscribeStallingClient{Client: paho.NewClient(opts), stall: s}
 		},
-	}))
+	})
 }
 
 type subscribeStallingClient struct {

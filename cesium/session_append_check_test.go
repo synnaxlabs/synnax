@@ -26,7 +26,7 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 			const idx, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
 			fs := xfs.NewMem()
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),

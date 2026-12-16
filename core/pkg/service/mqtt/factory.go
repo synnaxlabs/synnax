@@ -11,7 +11,6 @@ package mqtt
 
 import (
 	"context"
-	"io"
 	"strconv"
 	"sync"
 	"time"
@@ -35,10 +34,10 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -204,13 +203,22 @@ type Factory struct {
 	// wake signals that edited holds a key.
 	wake       chan struct{}
 	disconnect observe.Disconnect
-	shutdown   io.Closer
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 var _ driver.Factory = (*Factory)(nil)
 
-// OpenFactory opens the factory for the MQTT task types. The caller must Close it after
-// the last of its tasks stops.
+// OpenFactory opens the factory for the MQTT task types. Its tasks connect to brokers
+// only while Run runs. The caller must Close it after the last of its tasks stops.
 func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
 	if err != nil {
@@ -244,9 +252,6 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		wake: make(chan struct{}, 1),
 	}
 	f.edited.keys = make(set.Set[broker.Key])
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	sCtx.Go(f.reconfigureEdited, signal.RecoverWithErrOnPanic())
-	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
 	stopBrokers := cfg.Brokers.Observe().OnChange(f.onBrokerChange)
 	stopCredentials := b.observeCredentials(f.onCredentialChange)
 	f.disconnect = func() {
@@ -256,10 +261,63 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	return f, nil
 }
 
-// Close stops following the edits of brokers.
+// Run runs the connections of the tasks to their brokers, and points each one at the
+// new settings of its broker after an edit, until ctx ends or Close is called. A task
+// that starts before Run waits for it to connect, and an edit before Run applies when
+// Run starts. Run waits for every connection to stop before it returns. A second Run,
+// or a Run after Close, returns an error.
+func (f *Factory) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := f.begin(stop); err != nil {
+		return err
+	}
+	defer f.end()
+	var reconfigures sync.WaitGroup
+	reconfigures.Go(func() { f.reconfigureEdited(ctx) })
+	f.pool.loops.run(ctx)
+	reconfigures.Wait()
+	return nil
+}
+
+// begin marks the Factory running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (f *Factory) begin(stop context.CancelCauseFunc) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := f.guard.Begin(); err != nil {
+		return err
+	}
+	f.mu.stop = stop
+	f.mu.running.Add(1)
+	return nil
+}
+
+func (f *Factory) end() {
+	f.guard.End()
+	f.mu.running.Done()
+}
+
+// Close ends a running Run and waits for it, and stops following the edits of brokers.
+// A connection that Run has not started never connects.
 func (f *Factory) Close() error {
+	f.mu.Lock()
+	f.mu.closed = true
+	if f.mu.stop != nil {
+		f.mu.stop(errors.New("mqtt factory closed"))
+	}
+	f.mu.Unlock()
+	f.mu.running.Wait()
+	first, err := f.guard.Close()
+	if !first || err != nil {
+		return err
+	}
 	f.disconnect()
-	return f.shutdown.Close()
+	f.pool.loops.end()
+	return nil
 }
 
 // onBrokerChange runs in the commit of a broker change, so it hands the edited brokers
@@ -303,11 +361,11 @@ func (f *Factory) onCredentialChange() {
 
 // reconfigureEdited points the connection of each edited broker at its new settings
 // until ctx is cancelled.
-func (f *Factory) reconfigureEdited(ctx context.Context) error {
+func (f *Factory) reconfigureEdited(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-f.wake:
 		}
 		f.edited.Lock()

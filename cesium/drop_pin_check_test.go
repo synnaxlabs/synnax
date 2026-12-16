@@ -37,7 +37,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -84,14 +84,14 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			},
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		dropped := []cesium.ChannelKey{data}
 		if both {
 			dropped = keys
 		}
 		Expect(db.Delete(dropped)).To(Succeed())
 		var got []int64
-		for iter.Next(cesium.AutoSpan) {
+		for iter.Next(ctx, cesium.AutoSpan) {
 			for _, s := range iter.Value().Get(data).Series {
 				for i := range int(s.Len()) {
 					got = append(got, s.ValueAt[int64](i))
@@ -131,7 +131,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		}))
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Eventually(fs.Exists).WithArguments(strconv.Itoa(int(data))).Should(BeFalse())
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 	})
 
 	It("Should remove the files of a later Delete after a read loads past the Delete "+
@@ -155,7 +155,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete(keys)).To(Succeed())
 		Eventually(func() []cesium.ChannelKey {
 			stored := MustSucceed(db.Keys())
@@ -167,8 +167,8 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		}).Should(ConsistOf(idx2, other))
 		// The read loads again past the Delete, which drops its clock and leaves it no
 		// live key.
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Len()).To(BeEquivalentTo(3))
 		Expect(iter.Close()).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
@@ -224,7 +224,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() []cesium.ChannelKey { return stored(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
@@ -238,17 +238,17 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		if stopFirst {
 			stop()
 			Expect(iter.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		} else {
 			Expect(iter.Close()).To(Succeed())
 			Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		re, stopRe := open(ctx, fs)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Expect(stored(re)).To(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())

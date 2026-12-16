@@ -53,7 +53,7 @@ var _ = Describe("Factory", func() {
 	var f driver.Factory
 
 	BeforeEach(func() {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 	})
 
 	Describe("OpenFactory", func() {
@@ -177,7 +177,7 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				cfg := factoryConfig()
 				cfg.DB = gorp.Wrap(failingKV{DB: db.DB})
-				f := MustOpen(sift.OpenFactory(cfg))
+				f := openFactory(cfg)
 				for range 2 {
 					t := newTask(
 						ctx,

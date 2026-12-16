@@ -87,7 +87,7 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		body()
 		Expect(stored(ctx)).To(Equal(want))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, opts...)
 		Expect(stored(ctx)).To(Equal(want))
 	}

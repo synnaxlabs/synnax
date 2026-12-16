@@ -351,7 +351,7 @@ var _ = Describe("Writer", func() {
 					"sync0_cycle":     int64(cycle),
 				}))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("op_mode.sync_0_cycle")),
+					MatchError(ContainSubstring("op_mode.sync0_cycle")),
 				))
 			},
 			Entry("a zero cycle", telem.TimeSpan(0)),

@@ -349,7 +349,10 @@ type encoderBuilder struct {
 	depth       int
 	// mapDepth counts the map loops open around the current value, so a nested map's
 	// key and value variables do not shadow the outer ones.
-	mapDepth      int
+	mapDepth int
+	// pointerDepth counts the optional pointers open around the current value, so a
+	// nested pointer's decode variable does not shadow the outer one.
+	pointerDepth  int
 	inBlock       int
 	skipNilCheck  bool
 	hasTypeParams bool
@@ -881,18 +884,24 @@ func (b *encoderBuilder) processOptionalPointer(
 		ind+fmt.Sprintf("if %s != nil {", getPath),
 		ind+"\tw.Bool(true)",
 	)
+	hv := "hv"
+	if b.pointerDepth > 0 {
+		hv = fmt.Sprintf("hv%d", b.pointerDepth)
+	}
 	b.decodeLines = append(b.decodeLines,
 		ind+"{ present, err := r.Bool(); if err != nil { return err }",
 		ind+"if present {",
-		ind+"\tvar hv "+goType,
+		ind+"\tvar "+hv+" "+goType,
 	)
 	b.depth++
+	b.pointerDepth++
 	b.inBlock++
 	derefGet := "(*" + getPath + ")"
-	if err := b.processValueByType(resolved, f.Type, derefGet, "hv"); err != nil {
+	if err := b.processValueByType(resolved, f.Type, derefGet, hv); err != nil {
 		return err
 	}
 	b.inBlock--
+	b.pointerDepth--
 	b.depth--
 	b.encodeLines = append(
 		b.encodeLines,
@@ -901,7 +910,7 @@ func (b *encoderBuilder) processOptionalPointer(
 		ind+"}",
 	)
 	b.decodeLines = append(b.decodeLines,
-		ind+"\t"+setPath+" = &hv",
+		ind+"\t"+setPath+" = &"+hv,
 		ind+"}",
 		ind+"}",
 	)
