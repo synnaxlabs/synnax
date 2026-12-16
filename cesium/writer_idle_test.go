@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"strconv"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,37 +24,37 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// writeFaultFS fails each write to a file under the directory dir with *err, while that
-// is not nil.
-type writeFaultFS struct {
+// writeHookFS calls *before ahead of each write to a file under the directory dir, and
+// fails the write with its error.
+type writeHookFS struct {
 	xfs.FS
-	dir   string
-	under bool
-	err   *error
+	dir    string
+	under  bool
+	before *func() error
 }
 
-type writeFaultFile struct {
+type writeHookFile struct {
 	xfs.File
-	err *error
+	before *func() error
 }
 
-func (f writeFaultFS) Sub(name string) (xfs.FS, error) {
+func (f writeHookFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	f.FS, f.under = sub, f.under || name == f.dir
 	return f, err
 }
 
-func (f writeFaultFS) Open(name string, flag int) (xfs.File, error) {
+func (f writeHookFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil || !f.under {
 		return file, err
 	}
-	return writeFaultFile{File: file, err: f.err}, nil
+	return writeHookFile{File: file, before: f.before}, nil
 }
 
-func (f writeFaultFile) Write(p []byte) (int, error) {
-	if *f.err != nil {
-		return 0, *f.err
+func (f writeHookFile) Write(p []byte) (int, error) {
+	if err := (*f.before)(); err != nil {
+		return 0, err
 	}
 	return f.File.Write(p)
 }
@@ -65,8 +66,8 @@ var _ = Describe("Writer with no start", func() {
 	var (
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
-		// writeErr fails each write to data while it is not nil.
-		writeErr error
+		// beforeWrite runs ahead of each write to a file of data.
+		beforeWrite func() error
 	)
 	at := func(seconds telem.TimeStamp) telem.TimeStamp {
 		return future + seconds*telem.SecondTS
@@ -112,9 +113,9 @@ var _ = Describe("Writer with no start", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		writeErr = nil
-		db = mustOpenDBOnFS(ctx, writeFaultFS{
-			FS: xfs.NewMem(), dir: strconv.Itoa(int(data)), err: &writeErr,
+		beforeWrite = func() error { return nil }
+		db = mustOpenDBOnFS(ctx, writeHookFS{
+			FS: xfs.NewMem(), dir: strconv.Itoa(int(data)), before: &beforeWrite,
 		})
 		Expect(db.CreateChannel(
 			ctx,
@@ -223,9 +224,9 @@ var _ = Describe("Writer with no start", func() {
 			idle := open(ctx, cesium.WriterConfig{})
 			w := open(ctx, cesium.WriterConfig{})
 			failed := errors.New("write failed")
-			writeErr = failed
+			beforeWrite = func() error { return failed }
 			Expect(write(ctx, w, 1, at(5))).To(MatchError(failed))
-			writeErr = nil
+			beforeWrite = func() error { return nil }
 			storeAfter(ctx, idle, w, MatchError(failed))
 		})
 
@@ -260,6 +261,55 @@ var _ = Describe("Writer with no start", func() {
 			Expect(other.Close(ctx)).To(Succeed())
 			expectStored(ctx, 1, 3)
 		})
+
+		DescribeTable("Should close while another writer waits for the disk", func(
+			ctx SpecContext, start telem.TimeStamp, fails, otherFails bool,
+		) {
+			other := open(ctx, cesium.WriterConfig{})
+			idle := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{Start: start})
+			failed := errors.New("write failed")
+			closes := Succeed()
+			if fails {
+				beforeWrite = func() error { return failed }
+				Expect(write(ctx, w, 1, at(10))).To(MatchError(failed))
+				closes = MatchError(failed)
+			}
+			held, release := make(chan struct{}), make(chan struct{})
+			beforeWrite = func() error {
+				close(held)
+				<-release
+				if otherFails {
+					return failed
+				}
+				return nil
+			}
+			wrote := make(chan error, 1)
+			go func() { wrote <- write(ctx, other, 2, at(11)) }()
+			Eventually(held).Should(BeClosed())
+			closed := make(chan error, 1)
+			go func() { closed <- w.Close(ctx) }()
+			Eventually(closed).Should(Receive(closes))
+			Consistently(wrote, 10*time.Millisecond).ShouldNot(Receive())
+			close(release)
+			beforeWrite = func() error { return nil }
+			if otherFails {
+				Eventually(wrote).Should(Receive(MatchError(failed)))
+				Expect(other.Close(ctx)).To(MatchError(failed))
+			} else {
+				Eventually(wrote).Should(Receive(BeNil()))
+				mustCommit(ctx, other)
+				Expect(other.Close(ctx)).To(Succeed())
+				expectStored(ctx, 2)
+			}
+			Expect(idle.Close(ctx)).To(Succeed())
+		},
+			Entry("after no write, with no start", telem.TimeStamp(0), false, false),
+			Entry("after no write, with a start", at(5), false, false),
+			Entry("after a failed write", telem.TimeStamp(0), true, false),
+			Entry("after a failed write, and the other write fails",
+				telem.TimeStamp(0), true, true),
+		)
 
 		It("Should keep the samples of a writer that shares its domain", func(
 			ctx SpecContext,

@@ -589,6 +589,52 @@ var _ = Describe("Claim", func() {
 			Expect(second.Idle()).To(BeTrue())
 			MustSucceed(s.Hold(tr))()
 		})
+
+		It(
+			"Should run UseLater at once, or at the end of the Use of another claim",
+			func() {
+				user := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+				closing := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+				ran := 0
+				closing.UseLater(func(*int) { ran++ })
+				Expect(ran).To(Equal(1))
+				Expect(user.MoveStart(10 * telem.SecondTS)).To(Succeed())
+				Expect(user.Use(func(*int) error {
+					closing.UseLater(func(*int) {
+						ran++
+						Expect(closing.Idle()).To(BeTrue())
+					})
+					Expect(
+						closing.Release(func(*int) error { return nil }),
+					).To(Succeed())
+					Expect(ran).To(Equal(1))
+					return nil
+				})).To(Succeed())
+				Expect(ran).To(Equal(2))
+				MustSucceed(s.Hold((10 * telem.SecondTS).SpanRange(1)))()
+			},
+		)
+
+		It(
+			"Should hold no time after the release of the only claim with a start",
+			func() {
+				noClose := func(*int) error { return nil }
+				tr := (10 * telem.SecondTS).Range(30 * telem.SecondTS)
+				last := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+				opened := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+				Expect(opened.Release(noClose)).To(Succeed())
+				MustSucceed(s.Hold(tr))()
+				started := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+				Expect(started.Start(10 * telem.SecondTS)).To(Succeed())
+				Expect(started.Release(noClose)).To(Succeed())
+				MustSucceed(s.Hold(tr))()
+				moved := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+				Expect(moved.MoveStart(20 * telem.SecondTS)).To(Succeed())
+				Expect(moved.Release(noClose)).To(Succeed())
+				Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
+				Expect(last.Release(noClose)).To(Succeed())
+			},
+		)
 	})
 
 	Describe("MoveStart and Reach", func() {

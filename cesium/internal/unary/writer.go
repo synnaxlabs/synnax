@@ -357,6 +357,8 @@ type Writer struct {
 	// started is true once an unstored writer gave its claim a start. The claim of a
 	// writer that stores starts with its domain instead.
 	started bool
+	// began is true once the writer moved its claim to start a domain.
+	began bool
 	// domainStartStale is true once a write call wrote or skipped its series after
 	// domainStart was set, so it no longer names the first sample of the next write.
 	domainStartStale bool
@@ -818,6 +820,7 @@ func (w *Writer) behind(dw *sharedWriter, a telem.Alignment) bool {
 // startDomain starts the shared domain at the writer's start, with the first sample of
 // the session at a, or at the start of the published alignment domain for p derived.
 func (w *Writer) startDomain(dw *sharedWriter, a telem.Alignment, p placement) error {
+	w.began = true
 	// Move first, so that no delete can reach the domain setStart checks.
 	if err := w.claim.MoveStart(w.domainStart); err != nil {
 		return err
@@ -2240,7 +2243,7 @@ func (w *Writer) Close(ctx context.Context) error {
 	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
-	abandonErr := w.abandon(ctx)
+	w.abandon(ctx)
 	var g domain.Group
 	err := w.claim.Release(func(dw *sharedWriter) error {
 		// No holder is left to change the session of dw or to wait for its lock.
@@ -2253,31 +2256,35 @@ func (w *Writer) Close(ctx context.Context) error {
 		return errors.Combine(err, dw.Close())
 	})
 	g.Publish(ctx)
-	return w.wrapError(errors.Combine(abandonErr, err))
+	return w.wrapError(err)
 }
 
 // abandon makes the claim idle again when the region stored nothing and holds at most
 // samples that only the writer wrote, which it drops. The other holders of the claim
 // then hold no time until their own first write. It leaves samples that a commit asked
 // to store and that wait for stamps of another writer, as a later commit can store
-// them. It waits for the claim's lock only while no commit stored samples.
-func (w *Writer) abandon(ctx context.Context) error {
-	if *w.cfg.Bounded || w.claim.Resource().commits.Load() > 0 {
-		return nil
+// them. While another holder has the claim's lock, abandon does not wait, and that
+// holder does this when it releases the lock. An error goes to the error handler.
+func (w *Writer) abandon(ctx context.Context) {
+	if !w.began || *w.cfg.Bounded || w.claim.Resource().commits.Load() > 0 {
+		return
 	}
-	return w.claim.Use(func(dw *sharedWriter) error {
+	ctx = context.WithoutCancel(ctx)
+	w.claim.UseLater(func(dw *sharedWriter) {
 		if dw.commits.Load() > 0 {
-			return nil
+			return
 		}
 		if dw.Len() > 0 && (dw.shared || (dw.first != nil && dw.first != w) ||
 			(dw.session.held() && !w.stampsIndex(dw))) {
-			return nil
+			return
 		}
 		if !w.claim.Idle() {
-			return nil
+			return
 		}
 		dw.highWaterMark = 0
-		return dw.endDomain(ctx)
+		if err := dw.endDomain(ctx); err != nil {
+			dw.handleError(w.wrapError(err))
+		}
 	})
 }
 
