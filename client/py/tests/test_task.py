@@ -18,10 +18,10 @@ from pydantic import BaseModel, Field
 
 import synnax as sy
 from freighter import UnaryClient
-from freighter.mock import MockUnaryClient
 from synnax import task
-from synnax.task.types_gen import RetrieveResponse
 from tests.channel import create_indexed
+from tests.conftest import HOST, PORT
+from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
@@ -102,6 +102,29 @@ def _read_commands(
             assert f is not None
             cmds.extend(sy.task.Command.model_validate(c) for c in f["sy_task_cmd"])
     return cmds
+
+
+def _commanding_client(client: sy.Synnax) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and stream
+    statuses, but cannot retrieve any task."""
+    channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
+    role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
+    client.access.policies.create(
+        sy.Policy(
+            name="command",
+            objects=[
+                *(ch.resource_id for ch in channels),
+                *(sy.resource.ID(type="framer", key=str(ch.key)) for ch in channels),
+            ],
+            actions=["retrieve", "create"],
+            role=role.key,
+        )
+    )
+    username = str(uuid4())
+    create_user(client, username, "command", role.key)
+    return sy.Synnax(
+        host=HOST, port=PORT, username=username, password="command", insecure=True
+    )
 
 
 def _reply_to_next_command(
@@ -874,13 +897,9 @@ class TestTaskClient:
         """Should send the commands with no stored config hash when the caller cannot
         retrieve the tasks, as a command needs no read access to its task."""
         tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
-        transport = MockUnaryClient(
-            responses=[RetrieveResponse(tasks=[])],
-            response_errors=[sy.AccessDenied("cannot retrieve task")],
-        )
-        tasks = task.Client(
-            client=transport, frame_client=client, rack_client=client.racks
-        )
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
 
         def driver(ready: threading.Event) -> None:
             cmd = _read_command(client, ready)
@@ -888,11 +907,10 @@ class TestTaskClient:
             _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Done")
 
         t = _Driver(driver)
-        [status] = tasks.execute_commands_sync(
+        [status] = user_client.tasks.execute_commands_sync(
             [sy.task.NewCommand(task=tsk.key, type="start")]
         )
         assert status.message == "Done"
-        assert len(transport.requests) == 1
         t.join()
 
     def test_execute_commands_sync_without_commands(self, client: sy.Synnax) -> None:

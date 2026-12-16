@@ -638,8 +638,9 @@ class Client:
         :param timer: Starts each wait for a status. Defaults to a timer on the system
             clock.
         :returns: The final status of each command, in the order of the commands.
-        :raises NotFoundError: If a command names a task that does not exist. Nothing
-            is sent.
+        :raises NotFoundError: If a command names a task that does not exist and the
+            caller can retrieve every commanded task. Nothing is sent. A caller that
+            cannot gets a TimeoutError instead, as the Core denies its retrieve.
         :raises TimeoutError: If the Driver does not acknowledge every command or send
             every final status in time.
         :raises RuntimeError: If the rack of one of the tasks reports that its Driver
