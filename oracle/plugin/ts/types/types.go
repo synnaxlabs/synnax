@@ -3020,6 +3020,7 @@ func (p *Plugin) applyValidation(
 			rules,
 			fieldName,
 			isBigInt(typeRef, table, tsTypeOverride),
+			tsTypeOverride == "" && reachesToNumber(typeRef, table),
 		)
 	}
 	// A hand-written number schema such as telem.numericTimeSpanZ, used directly or
@@ -3288,11 +3289,24 @@ func regexLiteral(pattern string) string {
 	return b.String()
 }
 
+// reachesToNumber reports whether typeRef reaches a type that carries the to_number ts
+// expression. Its schema is a union that also parses a string, so it has no .min.
+func reachesToNumber(typeRef resolution.TypeRef, table *resolution.Table) bool {
+	return slices.ContainsFunc(
+		validation.TypeChain(typeRef, table),
+		func(t resolution.Type) bool {
+			toNumber, _ := typeDefConversions(t)
+			return toNumber
+		},
+	)
+}
+
 func applyNumberRules(
 	zodType string,
 	rules *validation.Rules,
 	fieldName string,
 	bigInt bool,
+	union bool,
 ) string {
 	suffix := ""
 	if bigInt {
@@ -3306,7 +3320,11 @@ func applyNumberRules(
 			casing.Label(fieldName),
 		)
 	}
-	if rules.Min != nil {
+	if rules.Min != nil && union {
+		zodType = fmt.Sprintf(
+			"%s.check(z.gte(%s%s))", zodType, boundLiteral(*rules.Min), suffix,
+		)
+	} else if rules.Min != nil {
 		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
 	}
 	if rules.GT != nil {

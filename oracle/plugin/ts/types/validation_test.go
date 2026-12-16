@@ -321,6 +321,24 @@ var _ = Describe("Validation Rules", func() {
 		Expect(content).To(ContainSubstring(".max(100)"))
 	})
 
+	It("Should check a lower bound on a type that parses a string", func() {
+		source := `
+			@ts output "out"
+
+			Key uint32 {
+				@ts to_number
+			}
+
+			Plot struct {
+				x Key? @validate { min 1 }
+			}
+		`
+		resp := MustGenerate(source, "plot", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring("x: keyZ.check(z.gte(1)).optional()"))
+		Expect(content).ToNot(ContainSubstring("keyZ.min("))
+	})
+
 	It("Should emit float min/max for float fields", func() {
 		source := `
 			@ts output "out"
