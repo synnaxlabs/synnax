@@ -31,13 +31,14 @@ const csvFlushSize = 64 << 10
 // time order, and the samples of the data channels at that stamp. A data channel's cell
 // holds its sample at the alignment of its index's sample, in the same domain, and is
 // empty when its index or the channel has no sample there. An empty variable-length
-// sample is written as "", so it differs from a missing one. A channel name, string, or
-// JSON cell that starts with =, +, -, @, a tab, or a carriage return, and is not only a
-// decimal number, gets a leading ' and quotes, so a spreadsheet does not run it as a
-// formula. A latest or earliest read holds only the newest or oldest rows. A read of a
-// channel whose index it does not include, or a read under a limit reduction, fails
-// before the first byte. A read that fails after the first byte truncates the body. ctx
-// bounds the iterators the encoder opens.
+// sample is written as "", so it differs from a missing one. A channel name, string,
+// JSON, or bytes cell that starts with =, +, -, @, a tab, or a carriage return, and is
+// not only a decimal number, gets a leading ' and quotes, so a spreadsheet does not run
+// it as a formula. A cell that starts with ' gets one more ' when formula text follows
+// its ' characters. A latest or earliest read holds only the newest or oldest rows. A
+// read of a channel whose index it does not include, or a read under a limit reduction,
+// fails before the first byte. A read that fails after the first byte truncates the
+// body. ctx bounds the iterators the encoder opens.
 func NewCSVEncoder(ctx context.Context) xhttp.Encoder { return csvEncoder{ctx: ctx} }
 
 type csvEncoder struct{ ctx context.Context }
