@@ -234,8 +234,8 @@ which does not run in FIPS mode.
   Core in both modes and shows the proxy's reason
   (`console/src/session/core/params.ts:95`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
-- **Analytics**: They are off when the system is in FIPS mode or the Core reports FIPS
-  mode (§2.9). They go to our analytics service, not to the Core.
+- **Analytics**: Events go through the proxy too, in both modes, so they never use the
+  webview's TLS (`console/src/app/analytics/start.ts:26`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
   signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
@@ -306,4 +306,4 @@ Driver, before it merges.
 | 25    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
 | 26    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 25            |
 | 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
-| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/session/analytics`                                                                                                     | 20, 26, 27    |
+| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/app/analytics`                                                                                                         | 20, 26, 27    |
