@@ -468,8 +468,7 @@ func generateRetrieveFile(
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
-// in aliasOverrides to its alias.
-// It returns the import paths that requested one alias.
+// in aliasOverrides to its alias. It returns the import paths that requested one alias.
 func renderRetrieveFile(
 	outputPath string,
 	structs []resolution.Type,

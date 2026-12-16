@@ -280,8 +280,7 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 }
 
 // decode decodes data into a zeroed value and returns it. The sink must not be direct:
-// a
-// direct read decodes into values.next instead.
+// a direct read decodes into values.next instead.
 func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (E, error) {
 	switch {
 	case s.slot.IsValid():

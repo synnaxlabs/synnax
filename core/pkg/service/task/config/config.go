@@ -308,8 +308,8 @@ func (c ServiceConfig[T, E]) Validate() error {
 	return v.Error()
 }
 
-// Service stores the configuration records of the task type it is opened with. T is
-// the record type and E is *T, e.g. Service[ReadConfig, *ReadConfig].
+// Service stores the configuration records of the task type it is opened with. T is the
+// record type and E is *T, e.g. Service[ReadConfig, *ReadConfig].
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
