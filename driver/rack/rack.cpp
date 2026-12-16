@@ -397,7 +397,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     Config cfg;
     const auto started = std::chrono::steady_clock::now();
     while (true) {
-        auto [loaded, err] = Config::load(args, this->breaker);
+        auto [loaded, err] = Config::load(args, this->breaker, this->cancelers);
         if (!err) {
             cfg = std::move(loaded);
             break;
@@ -413,14 +413,17 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto gate = cfg.hold.gate;
-    cfg.hold.client = cfg.new_client();
-    // One login, so a renewed API key reaches both clients.
-    const auto client = std::make_shared<synnax::Synnax>(
-        cfg.connection,
-        std::vector<std::shared_ptr<freighter::Middleware>>{gate},
-        cfg.hold.client->auth
+    // The calls that a stop gives time to finish. It owns the login, so a renewed API
+    // key reaches every client and the logout gets that time too.
+    auto closing_cfg = cfg.connection;
+    closing_cfg.canceler = cfg.cancelers.closing;
+    const auto closing = std::make_shared<synnax::Synnax>(
+        closing_cfg,
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
     );
-    auto outbox = open_outbox(cfg, client);
+    cfg.hold.client = cfg.new_client({}, closing->auth);
+    const auto client = cfg.new_client({gate}, closing->auth);
+    auto outbox = open_outbox(cfg, closing);
     // A Driver that logs in with a password has no key to renew.
     std::shared_ptr<key::Renewer> renewer;
     if (!cfg.connection.api_key.empty()) {
@@ -489,7 +492,24 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
-    x::defer::defer close([this] { this->task_manager->close(); });
+    x::defer::defer close([this, &closing] {
+        this->task_manager->close();
+        {
+            std::lock_guard lock{this->mu};
+            this->tasks_stopped = true;
+        }
+        this->cv.notify_all();
+        this->task_manager->send_cut_statuses(closing->statuses);
+        // A detached worker still uses the task manager.
+        if (this->task_manager->worker_detached()) return;
+        std::unique_ptr<task::Manager> manager;
+        {
+            std::lock_guard lock{this->mu};
+            manager = std::move(this->task_manager);
+        }
+        // The outbox goes with the manager, and waits for its send in progress.
+        manager.reset();
+    });
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
         // Tasks reach the Core again only after a check passes, so none writes to a
@@ -521,20 +541,48 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
 }
 
 void Rack::start(x::args::Parser &args, std::function<void()> on_shutdown) {
+    this->cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    this->tasks_stopped = false;
+    this->ended = false;
     this->breaker.start();
     this->run_thread = std::thread(
         [this, args, callback = std::move(on_shutdown)]() mutable {
             this->run(args, callback);
+            {
+                std::lock_guard lock{this->mu};
+                this->ended = true;
+            }
+            this->cv.notify_all();
         }
     );
+}
+
+void Rack::end_closing() {
+    std::unique_lock lock{this->mu};
+    const auto has_ended = [this] { return this->ended; };
+    if (this->cv.wait_for(lock, CLOSING_TIME.chrono(), has_ended)) return;
+    // A load has no tasks to wait for.
+    if (this->task_manager != nullptr && !this->tasks_stopped) {
+        this->cv.wait(lock, [this] { return this->tasks_stopped; });
+        if (this->cv.wait_for(lock, MIN_CLOSING_TIME.chrono(), has_ended)) return;
+    }
+    lock.unlock();
+    this->cancelers.closing->cancel();
 }
 
 x::errors::Error Rack::stop() {
     if (!this->breaker.stop()) return x::errors::NIL;
     {
         std::lock_guard lock{this->mu};
-        if (this->task_manager != nullptr) this->task_manager->stop();
+        if (this->task_manager != nullptr)
+            this->task_manager->stop(this->cancelers.calls);
+        else
+            this->cancelers.calls->cancel();
     }
+    this->end_closing();
     this->run_thread.join();
     return this->run_err;
 }

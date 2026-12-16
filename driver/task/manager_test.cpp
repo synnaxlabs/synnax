@@ -4687,6 +4687,77 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     ASSERT_LT(elapsed.milliseconds(), 700);
 }
 
+/// @brief builds tasks whose stop waits until the stop of each task has begun.
+class JointStopFactory final : public Factory {
+    class Instance final : public Task {
+        JointStopFactory &factory;
+
+    public:
+        explicit Instance(JointStopFactory &factory): factory(factory) {}
+
+        [[nodiscard]] std::string name() const override { return "joint_stop"; }
+        void exec(synnax::task::Command &, x::breaker::Breaker &) override {}
+
+        void stop(bool) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.stopping++;
+            this->factory.cv.notify_all();
+            this->factory.cv.wait_for(lock, std::chrono::seconds(5), [this] {
+                return this->factory.stopping >= this->factory.tasks;
+            });
+        }
+    };
+
+public:
+    const int tasks;
+    std::atomic<int> configures{0};
+    std::mutex mu;
+    std::condition_variable cv;
+    int stopping = 0;
+
+    explicit JointStopFactory(const int tasks): tasks(tasks) {}
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        ++this->configures;
+        return {std::make_unique<Instance>(*this), true};
+    }
+};
+
+/// @brief it should begin the stop of each task at once when it has more tasks than
+/// workers.
+TEST_F(ShutdownTest, StopsMoreTasksThanWorkersAtOnce) {
+    constexpr int TASKS = 6;
+    for (int i = 0; i < TASKS; i++) {
+        auto task = synnax::task::Task{
+            .rack = rack.key,
+            .name = "t" + std::to_string(i),
+            .type = SYNTHETIC_TASK_TYPE,
+        };
+        ASSERT_NIL(rack.tasks.create(task));
+    }
+    auto factory = std::make_unique<JointStopFactory>(TASKS);
+    const auto *f = factory.get();
+    manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        ManagerConfig{.worker_count = 2}
+    );
+    thread = std::thread([&] { manager->run(); });
+    ASSERT_EVENTUALLY_EQ(f->configures.load(), TASKS);
+    const auto before = x::telem::Timestamp::now();
+    manager->stop();
+    thread.join();
+    EXPECT_LT(x::telem::Timestamp::now() - before, 5 * x::telem::SECOND);
+}
+
 /// @brief Factory where configure_task blocks forever, simulating a stuck hardware
 /// call. This does NOT respond to breaker.stop() or cv.notify_all() - it only unblocks
 /// when explicitly released. This tests that stop_workers() properly detaches stuck

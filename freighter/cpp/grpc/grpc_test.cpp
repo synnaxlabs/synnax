@@ -393,6 +393,12 @@ public:
     std::mutex mu;
     std::vector<std::chrono::system_clock::duration> remaining;
 
+    /// @brief returns the number of calls that arrived.
+    std::size_t calls() {
+        std::lock_guard lock(this->mu);
+        return this->remaining.size();
+    }
+
     ::grpc::Status Exec(
         ::grpc::ServerContext *context,
         const test::Message *,
@@ -511,6 +517,71 @@ TEST_F(DeadlineTest, UnaryFailsAtCallerDeadline) {
     const auto err = sent.get().second;
     EXPECT_EQ(status, std::future_status::ready);
     ASSERT_OCCURRED_AS(err, TIMEOUT);
+}
+
+/// @brief it should end a unary call in flight, and refuse a later one, once the
+/// canceler of the pool cancels.
+TEST_F(DeadlineTest, PoolCancelerEndsUnaryCalls) {
+    this->service.delay = std::chrono::seconds(10);
+    const auto canceler = std::make_shared<Canceler>();
+    const auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto sent = std::async(std::launch::async, [&client] {
+        auto mes = test::Message();
+        return client.send("", mes);
+    });
+    ASSERT_EVENTUALLY_EQ(this->service.calls(), 1);
+    canceler->cancel();
+    const auto status = sent.wait_for(std::chrono::seconds(5));
+    // Ends a call that the canceler did not end.
+    this->server->Shutdown(std::chrono::system_clock::now());
+    EXPECT_EQ(status, std::future_status::ready);
+    ASSERT_OCCURRED_AS(sent.get().second, x::errors::CANCELLED);
+    auto mes = test::Message();
+    ASSERT_OCCURRED_AS_P(client.send("", mes), x::errors::CANCELLED);
+    EXPECT_EQ(this->service.calls(), 1);
+}
+
+/// @brief it should send a call that has a canceler of its own after the canceler of
+/// the pool cancels.
+TEST_F(DeadlineTest, OwnCancelerReplacesPoolCanceler) {
+    const auto canceler = std::make_shared<Canceler>();
+    canceler->cancel();
+    const auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto mes = test::Message();
+    ASSERT_NIL_P(client.send_cancellable("", mes, std::make_shared<Canceler>()));
+}
+
+/// @brief it should end an open stream that waits on the server once the canceler of
+/// the pool cancels.
+TEST(testGRPC, testPoolCancelerEndsStream) {
+    const testutil::Server server;
+    const auto canceler = std::make_shared<Canceler>();
+    auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    auto received = std::async(std::launch::async, [&] {
+        return stream->receive().second;
+    });
+    canceler->cancel();
+    ASSERT_OCCURRED_AS(received.get(), x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS_P(client.stream(""), x::errors::CANCELLED);
 }
 
 /// @brief it should give each attempt of a retried unary call the full unary timeout

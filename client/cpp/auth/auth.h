@@ -168,8 +168,6 @@ class Middleware final : public freighter::PassthroughMiddleware {
         this->session = Session();
     }
 
-    /// A request has a canceler or a deadline, never both, so the login takes the one
-    /// it has.
     x::errors::Error create_session(
         const std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler
@@ -179,15 +177,11 @@ class Middleware final : public freighter::PassthroughMiddleware {
             std::lock_guard lock(this->mu);
             *req.mutable_proof() = this->proof;
         }
-        const std::string target = "/auth/session/create";
-        grpc::auth::SessionCreateResponse res;
-        x::errors::Error err;
-        if (canceler != nullptr)
-            std::tie(res, err) = create_client->send_cancellable(target, req, canceler);
-        else if (deadline.has_value())
-            std::tie(res, err) = create_client->send_until(target, req, *deadline);
-        else
-            std::tie(res, err) = create_client->send(target, req);
+        auto [res, err] = create_client->send_with(
+            "/auth/session/create",
+            req,
+            {.deadline = deadline, .canceler = canceler}
+        );
         if (err) return err;
         auto [session, session_err] = session_from_pb(res.session());
         if (session_err) return session_err;
