@@ -53,8 +53,7 @@ export const clients = (): HastPluginDefinition => {
       },
     },
     after: (_, ctx) => {
-      const filled = choice.CLIENTS.filter((c) => found.has(c));
-      if (filled.length > 0) astro(ctx).frontmatter.clients = filled;
+      astro(ctx).frontmatter.clients = choice.CLIENTS.filter((c) => found.has(c));
     },
   };
 };

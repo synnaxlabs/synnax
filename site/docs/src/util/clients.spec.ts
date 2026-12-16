@@ -53,7 +53,7 @@ describe("clients", () => {
   });
 
   it("should list no clients for a page without client tabs", async () => {
-    expect(await compile("## Install\n\nNo tabs here.")).toBeUndefined();
+    expect(await compile("## Install\n\nNo tabs here.")).toEqual([]);
   });
 
   it("should ignore the slots of other tab blocks", async () => {
@@ -61,6 +61,6 @@ describe("clients", () => {
       await compile(
         '<Platform.Tabs>\n\n<Fragment slot="linux">\n\nx\n\n</Fragment>\n\n</Platform.Tabs>',
       ),
-    ).toBeUndefined();
+    ).toEqual([]);
   });
 });
