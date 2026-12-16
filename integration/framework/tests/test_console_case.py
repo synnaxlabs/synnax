@@ -21,10 +21,13 @@ class Case(ConsoleCase):
 
 
 class Pages:
-    """Fails as the pages of a crashed browser tab do."""
+    """Fails to delete with the given error."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
 
     def delete_many(self, _: list[str]) -> None:
-        raise PlaywrightError("Target crashed")
+        raise self.error
 
 
 class Projects:
@@ -38,13 +41,20 @@ class Projects:
 class TestConsoleCaseTeardown:
     """Deletes the project of the case when its page cleanup fails."""
 
-    def test_should_delete_the_project_when_the_browser_crashed(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "error",
+        [
+            pytest.param(PlaywrightError("Target crashed"), id="crashed browser"),
+            pytest.param(AssertionError("no Delete option"), id="read-only user"),
+        ],
+    )
+    def test_should_delete_the_project_when_the_page_cleanup_fails(
+        self, monkeypatch: pytest.MonkeyPatch, error: Exception
     ) -> None:
         case = Case.__new__(Case)
         projects = Projects()
         monkeypatch.setattr(
-            case, "console", SimpleNamespace(pages=Pages()), raising=False
+            case, "console", SimpleNamespace(pages=Pages(error)), raising=False
         )
         monkeypatch.setattr(
             case, "client", SimpleNamespace(projects=projects), raising=False
