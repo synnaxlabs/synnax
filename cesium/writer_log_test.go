@@ -1471,7 +1471,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 
 var _ = Describe("Close on the pointer log", func() {
 	// stopInUnlink returns a DB whose Run has returned while fs holds an unlink.
-	stopInUnlink := func(ctx context.Context) (*cesium.DB, removeCountFS) {
+	stopInUnlink := func(ctx context.Context) (*cesium.DB, *removeCountFS) {
 		GinkgoHelper()
 		fs := newRemoveCountFS(xfs.NewMem())
 		DeferCleanup(fs.freeRemoves)
