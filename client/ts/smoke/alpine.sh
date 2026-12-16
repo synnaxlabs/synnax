@@ -33,6 +33,7 @@ chmod -R a+rX "$work/mount"
 # npm installs the tarballs together, so it takes no Synnax package from the registry.
 for image in "${images[@]}"; do
     echo "${image%@*}"
+    "$repo/.github/scripts/docker_pull.sh" "$image"
     docker run --rm --volume "$work/mount:/mount:ro" --env SMOKE_HOME=/root "$image" \
         sh -euc '
             mkdir /app

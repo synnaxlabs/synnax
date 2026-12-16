@@ -160,6 +160,7 @@ jobs:
           else:
               raise SystemExit("The client connected to a Core that does not exist.")
           EOF
+          .github/scripts/docker_pull.sh "$IMAGE"
           docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
             --env SYNNAX_CLIENT_HOST=localhost --env SYNNAX_CLIENT_PORT=9090 \
             --env SYNNAX_CLIENT_API_KEY=key \
@@ -200,7 +201,7 @@ jobs:
         id: cpu
         run: |
           lscpu | grep -E "Model name|op-mode"
-          docker pull --quiet --platform linux/arm/v7 "$IMAGE"
+          .github/scripts/docker_pull.sh --platform linux/arm/v7 "$IMAGE"
           if docker run --rm --platform linux/arm/v7 "$IMAGE" true; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           fi
