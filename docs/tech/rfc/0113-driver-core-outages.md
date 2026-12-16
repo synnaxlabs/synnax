@@ -109,12 +109,16 @@ do not reach Core streamers. A Core error on either writer closes both.
   by default.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
-  has no start, so the Core reports such a frame at a write, not at the open. The
-  forwarder then stores its queue in the spool, and the backlog writer sends it. An
-  overlap at a commit marks the frames since the last commit, and the next writer
-  commits each one alone. It finds the first frame that the Core does not hold with a
-  binary search over writer opens at authority 0, which take no channel. A marked frame
-  that the Core refuses as an overlap counts as delivered.
+  has no start, so the Core reports such a frame at a write, not at the open. The client
+  reports the error at a later write or commit, and the Core takes no write after it, so
+  the live writer commits each second to confirm its frames. After a live overlap, the
+  forwarder stores the frames since that commit and its queue in the spool, and the
+  backlog writer sends them. Overlaps that repeat within a minute, as after the host
+  clock steps back, back off and show on the task status, and stop the forwarder once
+  they last a minute. An overlap at a commit marks the frames since the last commit, and
+  the next writer commits each one alone. It finds the first frame that the Core does
+  not hold with a binary search over writer opens at authority 0, which take no channel.
+  A marked frame that the Core refuses as an overlap counts as delivered.
 - **Hand-off**: The drainer gets the held segments that are left when the task stops or
   the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
   by default. No writer of the task claims the time of that segment, so the drainer can

@@ -5009,37 +5009,60 @@ TEST_F(ForwarderSpoolTest, StoresTheFramesSentAfterAFrameThatTheCoreHolds) {
 
 /// @brief it should back off and show the overlap on the task status when the Core
 /// holds each live frame, as after the clock of the host steps back, and not reopen
-/// for each frame.
+/// for each frame. It should stop once the overlaps last.
 TEST_F(ForwarderSpoolTest, BacksOffWhileTheCoreHoldsEachLiveFrame) {
     const auto server = std::make_shared<GatedFactory>();
     server->auto_commit = true;
-    std::vector<float> held(8);
-    for (int i = 0; i < 8; i++)
+    std::vector<float> held(12);
+    for (int i = 0; i < 12; i++)
         held[i] = static_cast<float>(i);
-    server->hold(held, stamp(7));
+    server->hold(held, stamp(11));
     server->allow(1000);
     const auto warnings = std::make_shared<Warnings>();
+    const auto clock = std::make_shared<TestClock>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = segment_header()}
+         .segment_header = segment_header(),
+         .clock = [clock] { return clock->now(); }}
     );
+    const auto live_opens = [&server] {
+        return std::ranges::count(server->starts(), x::telem::Timestamp(0));
+    };
+    // A retry ends a backoff only once the forwarder sees the overlap, which reads
+    // the clock first.
+    const auto retried_opens = [&] {
+        static_cast<void>(forwarder.retry());
+        return live_opens();
+    };
     ASSERT_NIL(forwarder.opened());
     // The first writer reports the overlap of frame 0 at frame 1.
     ASSERT_NIL(forwarder.write(stamped(0)));
     ASSERT_NIL(forwarder.write(stamped(1)));
-    ASSERT_EVENTUALLY_EQ(server->starts().size(), 2);
+    ASSERT_EVENTUALLY_EQ(live_opens(), 2);
     ASSERT_NIL(forwarder.write(stamped(2)));
     ASSERT_NIL(forwarder.write(stamped(3)));
     ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
-    for (int i = 4; i < 8; i++)
-        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    static_cast<void>(forwarder.close());
-    // The first overlap reopens at once, and the second backs off.
-    ASSERT_EQ(server->starts().size(), 2);
+    // The second overlap backs off, so frames 4 and 5 reach no writer.
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_NIL(forwarder.write(stamped(5)));
+    ASSERT_EQ(live_opens(), 2);
+    // Each overlap comes within the refusal window of the last, so the run of them
+    // lasts past the window at the fourth, which stops the forwarder.
+    clock->advance(std::chrono::seconds(40));
+    ASSERT_EVENTUALLY_EQ(retried_opens(), 3);
+    ASSERT_NIL(forwarder.write(stamped(6)));
+    ASSERT_NIL(forwarder.write(stamped(7)));
+    ASSERT_EVENTUALLY_EQ(retried_opens(), 4);
+    clock->advance(std::chrono::seconds(40));
+    ASSERT_NIL(forwarder.write(stamped(8)));
+    ASSERT_NIL(forwarder.write(stamped(9)));
+    ASSERT_EVENTUALLY_TRUE(forwarder.write(stamped(10)).matches(x::errors::OVERLAP));
+    ASSERT_OCCURRED_AS(forwarder.close(), x::errors::OVERLAP);
+    ASSERT_EQ(live_opens(), 4);
 }
 
 /// @brief it should send live frames while a search open for the first frame the Core

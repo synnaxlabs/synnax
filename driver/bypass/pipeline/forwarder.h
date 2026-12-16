@@ -303,7 +303,7 @@ struct ForwarderConfig {
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
     /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, and held_wait.
+    /// of paced writes, held_wait, and a run of live overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -2658,7 +2658,7 @@ class Forwarder {
         // back off and show on the task status until they stop the forwarder.
         if (live && err.matches(x::errors::OVERLAP) && this->spool != nullptr &&
             !this->expired()) {
-            const auto now = std::chrono::steady_clock::now();
+            const auto now = this->clock();
             const bool repeated = this->overlapped_at.has_value() &&
                                   now - *this->overlapped_at < REFUSAL_WINDOW;
             this->overlapped_at = now;
@@ -2684,7 +2684,7 @@ class Forwarder {
                 return true;
             }
             this->refused_err = err;
-            this->refused_at = now;
+            this->refused_at = std::chrono::steady_clock::now();
             if (this->back_off(err, true)) return true;
             this->stop_queue(true);
             return false;
