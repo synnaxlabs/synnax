@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -394,18 +395,103 @@ func (c *Core) Run(ctx context.Context) (err error) {
 		return err
 	}
 	defer c.guard.End()
-	cfg := c.cfg
+	b := &boot{cfg: c.cfg, lifetimes: lifetime.NewStack()}
+	// An ended runCtx tells undo that the update did not fail.
+	defer func() { err = b.undo(runCtx, b.close(ctx, err)) }()
 
-	if *cfg.autoCert {
-		if err = cmdcert.GenerateAuto(cfg.certFactoryConfig); err != nil {
+	if err = b.prepare(); err != nil || runCtx.Err() != nil {
+		return err
+	}
+	if err = b.openStorage(runCtx); err != nil {
+		return err
+	}
+	storageLife := b.lifetimes.Go(ctx, "storage", b.storage.Run, b.storage.Close)
+	if runCtx.Err() != nil {
+		return nil
+	}
+	if err = b.openDistribution(runCtx); err != nil {
+		return err
+	}
+	distributionLife := b.lifetimes.Go(
+		storageLife,
+		"distribution",
+		b.distribution.Run,
+		b.distribution.Close,
+	)
+	if runCtx.Err() != nil {
+		return nil
+	}
+	if err = b.openService(runCtx); err != nil {
+		return err
+	}
+	serviceLife := b.service.Start(distributionLife, b.lifetimes)
+	if runCtx.Err() != nil {
+		return nil
+	}
+	b.faults.Bind(b.distribution.DB, b.service.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
+	return b.serve(runCtx, c.ready)
+}
+
+// boot holds what one Run of a Core opens.
+type boot struct {
+	cfg       CoreConfig
+	lifetimes *lifetime.Stack
+	// closer closes what holds no lifetime, before the lifetimes stop.
+	closer xio.MultiCloser
+	// update is the update of the data that this start did not commit yet.
+	update       *storage.Update
+	security     security.Provider
+	ca           *cert.Loader
+	faults       *fault.Reporter
+	storage      *storage.Layer
+	distribution *distribution.Layer
+	service      *service.Layer
+	listeners    []server.Listener
+	presented    []certificate.Listener
+	branches     []server.Branch
+	cacheDir     string
+	workDir      string
+	advertised   address.Address
+}
+
+// close closes what b opened, the storage layer last, and returns err with the errors
+// of the stop.
+func (b *boot) close(ctx context.Context, err error) error {
+	err = errors.Combine(err, b.closer.Close())
+	stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	// A failed run is the cause of the errors it leads to, so it comes first.
+	return errors.Combine(b.lifetimes.Stop(stopCtx), err)
+}
+
+// undo puts back the data when the start ended before it committed an update. A storage
+// layer that did not close stays as it is, and the next start undoes the update.
+func (b *boot) undo(ctx context.Context, err error) error {
+	if b.update == nil ||
+		!b.lifetimes.Closed("storage") ||
+		(err == nil && ctx.Err() == nil) {
+		return err
+	}
+	return b.update.Undo(ctx, errors.Combine(err, ctx.Err()))
+}
+
+// prepare resolves what the layers need before they open.
+func (b *boot) prepare() (err error) {
+	if *b.cfg.autoCert {
+		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
 			return errors.Wrap(err, "failed to generate auto certs")
 		}
 	}
 
-	cfg.L.Zap().Sugar().Infof("\033[34mSynnax version %s starting\033[0m", cfg.Version)
-	cfg.L.Info(
+	b.cfg.L.Zap().
+		Sugar().
+		Infof("\033[34mSynnax version %s starting\033[0m", b.cfg.Version)
+	b.cfg.L.Info(
 		"starting synnax node",
-		zap.String("version", cfg.Version),
+		zap.String("version", b.cfg.Version),
 		zap.String("commit", version.Commit()),
 		zap.Time("build", version.Time()),
 	)
@@ -413,340 +499,331 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
 
-	var (
-		closer xio.MultiCloser
-		// update is the update of the data that this start did not commit yet.
-		update    *storage.Update
-		lifetimes = lifetime.NewStack()
-	)
-	ok := func(err error, c io.Closer) bool {
-		if err != nil {
-			return false
-		}
-		if c != nil {
-			closer = append(closer, c)
-		}
-		return runCtx.Err() == nil
-	}
-	defer func() {
-		err = errors.Combine(err, closer.Close())
-		stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
-		defer cancel()
-		stopErr := lifetimes.Stop(stopCtx)
-		// A failed run is the cause of the errors it leads to, so it comes first.
-		err = errors.Combine(stopErr, err)
-		// A storage layer that did not close stays as it is, and the next start undoes
-		// the update.
-		if update != nil &&
-			lifetimes.Closed("storage") &&
-			(err != nil || runCtx.Err() != nil) {
-			// An ended runCtx tells Undo that the update did not fail.
-			err = update.Undo(runCtx, errors.Combine(err, runCtx.Err()))
-		}
-	}()
-
-	securityProvider, err := security.NewProvider(security.ProviderConfig{
-		LoaderConfig: cfg.certFactoryConfig.LoaderConfig,
-		Insecure:     cfg.insecure,
-		KeyExchange:  cfg.keyExchange,
+	b.security, err = security.NewProvider(security.ProviderConfig{
+		LoaderConfig: b.cfg.certFactoryConfig.LoaderConfig,
+		Insecure:     b.cfg.insecure,
+		KeyExchange:  b.cfg.keyExchange,
 	})
-	if !ok(err, nil) {
+	if err != nil {
 		return errors.Mark(err, validate.ErrValidation)
 	}
 
-	if cfg.secretsDir != "" {
-		if cfg.secretsDir, err = filepath.Abs(cfg.secretsDir); !ok(err, nil) {
+	if b.cfg.secretsDir != "" {
+		if b.cfg.secretsDir, err = filepath.Abs(b.cfg.secretsDir); err != nil {
 			return errors.Wrap(err, "failed to resolve secrets folder")
 		}
 	}
 
-	listeners, err := cfg.listeners.Resolve(
-		securityProvider,
-		cfg.certFactoryConfig,
-		*cfg.insecure,
-		cfg.driverEnabled(),
-	)
-	if !ok(err, nil) {
+	if err = b.resolveListeners(); err != nil {
 		return err
 	}
-	serverListeners := make([]server.Listener, len(listeners))
-	var presented []certificate.Listener
+	if !*b.cfg.insecure {
+		if b.ca, err = cert.NewLoader(
+			b.cfg.certFactoryConfig.LoaderConfig,
+		); err != nil {
+			return err
+		}
+	}
+
+	return b.openWorkDir()
+}
+
+func (b *boot) resolveListeners() error {
+	listeners, err := b.cfg.listeners.Resolve(
+		b.security,
+		b.cfg.certFactoryConfig,
+		*b.cfg.insecure,
+		b.cfg.driverEnabled(),
+	)
+	if err != nil {
+		return err
+	}
+	b.listeners = make([]server.Listener, len(listeners))
 	for i, l := range listeners {
-		serverListeners[i] = l.Listener
+		b.listeners[i] = l.Listener
 		if l.Source != nil {
-			presented = append(
-				presented,
+			b.presented = append(
+				b.presented,
 				certificate.Listener{Address: l.Address, Source: l.Source},
 			)
 		}
 	}
-	var ca *cert.Loader
-	if !*cfg.insecure {
-		if ca, err = cert.NewLoader(cfg.certFactoryConfig.LoaderConfig); !ok(err, nil) {
-			return err
-		}
-	}
+	return nil
+}
 
+func (b *boot) openWorkDir() error {
 	cacheDir, err := os.UserCacheDir()
-	if !ok(err, nil) {
+	if err != nil {
 		return errors.Wrap(err, "failed to resolve cache directory")
 	}
-	cacheDir = filepath.Join(cacheDir, "synnax", "core")
-	workDir, closeWorkDir, err := openWorkDir(cacheDir)
-	if !ok(err, closeWorkDir) {
+	b.cacheDir = filepath.Join(cacheDir, "synnax", "core")
+	workDir, closeWorkDir, err := openWorkDir(b.cacheDir)
+	if err != nil {
 		return errors.Wrapf(err, "failed to resolve working directory")
 	}
-	cfg.L.Info("using working directory", zap.String("dir", workDir))
+	b.workDir = workDir
+	b.closer = append(b.closer, closeWorkDir)
+	b.cfg.L.Info("using working directory", zap.String("dir", workDir))
+	return nil
+}
 
+func (b *boot) openStorage(ctx context.Context) (err error) {
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
-	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
-	var storageLife context.Context
-	storageLayer, err := storage.OpenLayer(runCtx, storage.LayerConfig{
-		Instrumentation:      cfg.Child("storage"),
-		InMemory:             cfg.memBacked,
-		Dirname:              cfg.dataPath,
-		Version:              cfg.Version,
-		UpdateBackupDisabled: cfg.updateBackupDisabled,
-		ErrorHandler:         faults.Handle,
+	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.storage, err = storage.OpenLayer(ctx, storage.LayerConfig{
+		Instrumentation:      b.cfg.Child("storage"),
+		InMemory:             b.cfg.memBacked,
+		Dirname:              b.cfg.dataPath,
+		Version:              b.cfg.Version,
+		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
+		ErrorHandler:         b.faults.Handle,
 	})
-	if err == nil {
-		update = storageLayer.Update
-		storageLife = lifetimes.Go(
-			ctx,
-			"storage",
-			storageLayer.Run,
-			storageLayer.Close,
-		)
-	}
-	if !ok(err, nil) {
+	if err != nil {
 		return err
 	}
+	b.update = b.storage.Update
+	return nil
+}
 
-	distributionLayer, err := distribution.OpenLayer(runCtx, distribution.LayerConfig{
-		Instrumentation:  cfg.Child("distribution"),
-		AdvertiseAddress: cfg.listeners.AdvertiseAddress(),
-		Storage:          storageLayer,
+func (b *boot) openDistribution(ctx context.Context) (err error) {
+	b.distribution, err = distribution.OpenLayer(ctx, distribution.LayerConfig{
+		Instrumentation:  b.cfg.Child("distribution"),
+		AdvertiseAddress: b.cfg.listeners.AdvertiseAddress(),
+		Storage:          b.storage,
 	})
-	var distributionLife context.Context
-	if err == nil {
-		distributionLife = lifetimes.Go(
-			storageLife,
-			"distribution",
-			distributionLayer.Run,
-			distributionLayer.Close,
-		)
-	}
-	if !ok(err, nil) {
+	return err
+}
+
+func (b *boot) openService(ctx context.Context) (err error) {
+	secretsKey, err := b.cfg.resolveSecretsKey()
+	if err != nil {
 		return err
 	}
 
-	secretsKey, err := cfg.resolveSecretsKey()
-	if !ok(err, nil) {
-		return err
-	}
-
-	serviceLayer, err := service.OpenLayer(runCtx, service.LayerConfig{
-		Instrumentation:    cfg.Child("service"),
-		Distribution:       distributionLayer,
-		Security:           securityProvider,
-		CA:                 ca,
-		Listeners:          presented,
-		Storage:            storageLayer,
-		ErrorHandler:       faults.Handle,
-		RootCredentials:    cfg.rootCredentials,
-		FIPS:               cfg.fips,
-		WeakPasswordHashes: cfg.weakPasswordHashes,
-		SessionIdleTimeout: cfg.sessionIdleTimeout,
-		IdempotencyTTL:     cfg.idempotencyTTL,
-		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
-		AuthMethods:        cfg.authMethods,
-		OIDCProviders:      cfg.oidcProviders,
+	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
+		Instrumentation:    b.cfg.Child("service"),
+		Distribution:       b.distribution,
+		Security:           b.security,
+		CA:                 b.ca,
+		Listeners:          b.presented,
+		Storage:            b.storage,
+		ErrorHandler:       b.faults.Handle,
+		RootCredentials:    b.cfg.rootCredentials,
+		FIPS:               b.cfg.fips,
+		WeakPasswordHashes: b.cfg.weakPasswordHashes,
+		SessionIdleTimeout: b.cfg.sessionIdleTimeout,
+		IdempotencyTTL:     b.cfg.idempotencyTTL,
+		APIKeyMaxLifetime:  b.cfg.apiKeyMaxLifetime,
+		AuthMethods:        b.cfg.authMethods,
+		OIDCProviders:      b.cfg.oidcProviders,
 		License: license.ServiceConfig{
-			Key:      cfg.licenseKey,
-			Version:  cfg.Version,
-			Loopback: new(cfg.listeners.Loopback()),
+			Key:      b.cfg.licenseKey,
+			Version:  b.cfg.Version,
+			Loopback: new(b.cfg.listeners.Loopback()),
 		},
-		ValidateChannelNames:   cfg.validateChannelNames,
+		ValidateChannelNames:   b.cfg.validateChannelNames,
 		SecretsKey:             secretsKey,
-		SecretsDir:             cfg.secretsDir,
-		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
+		SecretsDir:             b.cfg.secretsDir,
+		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
-	var serviceLife context.Context
-	if err == nil {
-		serviceLife = serviceLayer.Start(distributionLife, lifetimes)
-	}
-	if !ok(err, nil) {
+	return err
+}
+
+// serve commits the update of the data, then serves clients until ctx ends or a
+// component fails. It closes ready once clients can connect.
+func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
+	if err := b.commitUpdate(); err != nil {
 		return err
 	}
-	faults.Bind(distributionLayer.DB, serviceLayer.Status)
-	// The reporter writes through the service and storage layers, so it stops before
-	// they close.
-	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
-
-	// No client reaches the data before the commit, so an undo loses no writes.
-	if update != nil {
-		if err = serviceLayer.License.CheckUpdate(update.From); err != nil {
-			return err
-		}
-		if err = update.Commit(); err != nil {
-			return err
-		}
-		cfg.L.Info(
-			"committed the update",
-			zap.String("from", update.From),
-			zap.String("to", update.To),
-		)
-		update = nil
+	if err := b.openAPI(ctx); err != nil || ctx.Err() != nil {
+		return err
 	}
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
+		return nil
+	}
+	if err := b.listen(); err != nil || ctx.Err() != nil {
+		return err
+	}
+	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
+		return err
+	}
+	b.announce()
+	close(ready)
+	select {
+	case <-ctx.Done():
+	case <-b.lifetimes.Failed():
+	}
+	return nil
+}
 
+// commitUpdate commits the update of the data, if this start made one. No client
+// reaches the data before the commit, so an undo loses no writes.
+func (b *boot) commitUpdate() error {
+	if b.update == nil {
+		return nil
+	}
+	if err := b.service.License.CheckUpdate(b.update.From); err != nil {
+		return err
+	}
+	if err := b.update.Commit(); err != nil {
+		return err
+	}
+	b.cfg.L.Info(
+		"committed the update",
+		zap.String("from", b.update.From),
+		zap.String("to", b.update.To),
+	)
+	b.update = nil
+	return nil
+}
+
+// openAPI opens the API and its transports, and sets the branches of the server.
+func (b *boot) openAPI(ctx context.Context) error {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
-		Instrumentation: cfg.Child("api"),
-		Service:         serviceLayer,
-		Distribution:    distributionLayer,
+		Instrumentation: b.cfg.Child("api"),
+		Service:         b.service,
+		Distribution:    b.distribution,
 		Errors:          errs,
-		RootUsername:    cfg.rootCredentials.Username,
+		RootUsername:    b.cfg.rootCredentials.Username,
 	})
-	if !ok(err, nil) {
+	if err != nil {
 		return err
 	}
 
-	var r *http.Router
-	// runCtx ends when shutdown starts, before the server drains in-flight requests.
-	if r, err = http.NewRouter(context.WithoutCancel(runCtx), http.RouterConfig{
-		Instrumentation:     cfg.Instrumentation,
+	// ctx ends when shutdown starts, before the server drains in-flight requests.
+	r, err := http.NewRouter(context.WithoutCancel(ctx), http.RouterConfig{
+		Instrumentation:     b.cfg.Instrumentation,
 		Errors:              errs,
-		StreamWriteDeadline: cfg.slowConsumerTimeout,
-		StreamPartSize:      cfg.streamPartSize,
-	}); !ok(err, nil) {
+		StreamWriteDeadline: b.cfg.slowConsumerTimeout,
+		StreamPartSize:      b.cfg.streamPartSize,
+	})
+	if err != nil {
 		return err
 	}
 	transportLayer, err := transport.NewLayer(transport.LayerConfig{
-		Instrumentation: cfg.Child("transport"),
+		Instrumentation: b.cfg.Child("transport"),
 		API:             apiLayer,
 		Router:          r,
 	})
-	if !ok(err, nil) {
+	if err != nil {
 		return err
 	}
 
-	var embeddedConsole *console.Console
-	if embeddedConsole, err = console.New(
-		console.Config{Insecure: cfg.insecure},
-	); !ok(err, nil) {
+	embeddedConsole, err := console.New(console.Config{Insecure: b.cfg.insecure})
+	if err != nil {
 		return err
 	}
-
-	// The framer drops a command sent before the Driver takes commands, and a change
-	// committed before the signals writer opens publishes nothing.
-	if !lifetimes.Await(
-		runCtx,
-		serviceLayer.Driver.Ready(),
-		serviceLayer.Signals.Ready(),
-	) {
-		return nil
+	b.branches = []server.Branch{
+		&server.GRPCBranch{Transports: transportLayer.GRPC},
+		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		server.NewHTTPRedirectBranch(),
 	}
-	rootServer, err := server.Serve(
-		server.Config{
-			Branches: []server.Branch{
-				&server.GRPCBranch{Transports: transportLayer.GRPC},
-				&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
-				server.NewHTTPRedirectBranch(),
-			},
-			Debug:           cfg.debug,
-			Listeners:       serverListeners,
-			Instrumentation: cfg.Child("server"),
-			Security:        server.SecurityConfig{Insecure: cfg.insecure},
-		},
-	)
-	if !ok(err, rootServer) {
+	return nil
+}
+
+func (b *boot) listen() error {
+	rootServer, err := server.Serve(server.Config{
+		Branches:        b.branches,
+		Debug:           b.cfg.debug,
+		Listeners:       b.listeners,
+		Instrumentation: b.cfg.Child("server"),
+		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},
+	})
+	if err != nil {
 		return err
 	}
-	advertised := rootServer.Addresses()[cfg.listeners.AdvertiseIndex()]
+	b.closer = append(b.closer, rootServer)
+	b.advertised = rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()]
+	return nil
+}
 
+func (b *boot) openDriver(ctx context.Context) error {
 	// The embedded Driver dials the advertised listener, which does not always serve
 	// the node certificate.
 	driverTrustAnchors, err := DriverTrustAnchors(
-		*cfg.insecure,
-		cfg.certFactoryConfig.LoaderConfig,
+		*b.cfg.insecure,
+		b.cfg.certFactoryConfig.LoaderConfig,
 	)
-	if !ok(err, nil) {
+	if err != nil {
 		return err
 	}
 
-	licenseInfo := serviceLayer.License.Retrieve()
-	covered := licenseInfo.State == license.StateOk
-	if embeddedDriver, err := driver.Open(
-		runCtx,
+	embeddedDriver, err := driver.Open(
+		ctx,
 		driver.Config{
-			Enabled:  new(!*cfg.noDriver),
-			Insecure: cfg.insecure,
-			License:  serviceLayer.License,
+			Enabled:  new(!*b.cfg.noDriver),
+			Insecure: b.cfg.insecure,
+			License:  b.service.License,
 
-			EnabledIntegrations:  cfg.enabledIntegrations,
-			DisabledIntegrations: cfg.disabledIntegrations,
+			EnabledIntegrations:  b.cfg.enabledIntegrations,
+			DisabledIntegrations: b.cfg.disabledIntegrations,
 
-			Instrumentation:     cfg.Child("driver"),
-			Address:             advertised,
-			RackKey:             serviceLayer.Rack.EmbeddedKey,
-			Keys:                serviceLayer.APIKey,
-			DB:                  distributionLayer.DB,
-			KeyDirname:          lo.Ternary(*cfg.memBacked, "", cfg.dataPath),
-			SecretsDir:          cfg.secretsDir,
-			Debug:               cfg.debug,
+			Instrumentation:     b.cfg.Child("driver"),
+			Address:             b.advertised,
+			RackKey:             b.service.Rack.EmbeddedKey,
+			Keys:                b.service.APIKey,
+			DB:                  b.distribution.DB,
+			KeyDirname:          lo.Ternary(*b.cfg.memBacked, "", b.cfg.dataPath),
+			SecretsDir:          b.cfg.secretsDir,
+			Debug:               b.cfg.debug,
 			TrustAnchorsPEM:     driverTrustAnchors,
-			ParentDirname:       workDir,
-			BinaryDirname:       filepath.Join(cacheDir, "driver"),
-			TaskWorkerCount:     cfg.taskWorkerCount,
-			TaskShutdownTimeout: cfg.taskShutdownTimeout,
-			TaskPollInterval:    cfg.taskPollInterval,
-			TaskOpTimeout:       cfg.taskOpTimeout,
+			ParentDirname:       b.workDir,
+			BinaryDirname:       filepath.Join(b.cacheDir, "driver"),
+			TaskWorkerCount:     b.cfg.taskWorkerCount,
+			TaskShutdownTimeout: b.cfg.taskShutdownTimeout,
+			TaskPollInterval:    b.cfg.taskPollInterval,
+			TaskOpTimeout:       b.cfg.taskOpTimeout,
 		},
-	); !ok(err, embeddedDriver) {
+	)
+	if err != nil {
 		return err
 	}
-
-	cfg.L.Infof(
-		"\033[32mSynnax is running and available at %v \033[0m",
-		advertised,
-	)
-	if !covered {
-		scheme := "https"
-		if *cfg.insecure {
-			scheme = "http"
-		}
-		console := scheme + "://" + string(advertised)
-		if len(licenseInfo.Fingerprint) == 0 {
-			cfg.L.Warn(fmt.Sprintf(
-				"no active license on this Core, and it reports no network hardware "+
-					"to bind one to. Ask Synnax Labs for a floating license, then "+
-					"activate it in the Console at %s.",
-				console,
-			))
-		} else {
-			hostname, err := os.Hostname()
-			if err != nil {
-				cfg.L.Warn(
-					"failed to read the host name for the activation link",
-					zap.Error(err),
-				)
-			}
-			cfg.L.Warn(fmt.Sprintf(
-				"no active license on this Core. To activate it, open the Console at "+
-					"%s, or open this link on any computer: %s",
-				console,
-				licenseInfo.Fingerprint.ActivationURL(hostname),
-			))
-		}
-	}
-
-	close(c.ready)
-	select {
-	case <-runCtx.Done():
-	case <-lifetimes.Failed():
-	}
+	b.closer = append(b.closer, embeddedDriver)
 	return nil
+}
+
+// announce logs the address of the Core, and how to activate a license on a Core that
+// has none.
+func (b *boot) announce() {
+	b.cfg.L.Infof(
+		"\033[32mSynnax is running and available at %v \033[0m",
+		b.advertised,
+	)
+	info := b.service.License.Retrieve()
+	if info.State == license.StateOk {
+		return
+	}
+	scheme := "https"
+	if *b.cfg.insecure {
+		scheme = "http"
+	}
+	console := scheme + "://" + string(b.advertised)
+	if len(info.Fingerprint) == 0 {
+		b.cfg.L.Warn(fmt.Sprintf(
+			"no active license on this Core, and it reports no network hardware "+
+				"to bind one to. Ask Synnax Labs for a floating license, then "+
+				"activate it in the Console at %s.",
+			console,
+		))
+		return
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		b.cfg.L.Warn(
+			"failed to read the host name for the activation link",
+			zap.Error(err),
+		)
+	}
+	b.cfg.L.Warn(fmt.Sprintf(
+		"no active license on this Core. To activate it, open the Console at "+
+			"%s, or open this link on any computer: %s",
+		console,
+		info.Fingerprint.ActivationURL(hostname),
+	))
 }
 
 func openWorkDir(cacheDir string) (string, io.Closer, error) {
