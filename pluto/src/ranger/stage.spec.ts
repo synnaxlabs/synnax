@@ -115,22 +115,31 @@ describe("moveToStage", () => {
     });
   });
   describe("when now is at a bound", () => {
+    // A bound 1 ns from now keeps every nanosecond, so these read the exact instant.
     beforeEach(() => {
-      vi.useFakeTimers({ now: EXACT });
-      now = TimeStamp.now().sub(TimeSpan.MILLISECOND);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
+      now = new TimeStamp(1_781_000_000_000_000_001n);
     });
     it("moves a start at now to the end when changing to 'to_do'", () => {
       original = new TimeRange(now, now.add(TimeSpan.HOUR));
-      const modified = Ranger.moveToStage(original, "to_do");
-      expect(Ranger.getStage(modified)).toBe("to_do");
+      const modified = Ranger.moveToStage(original, "to_do", now);
+      expect(Ranger.getStage(modified, now)).toBe("to_do");
     });
     it("clears an end at now when changing to 'in_progress'", () => {
       original = new TimeRange(now.sub(TimeSpan.HOUR), now);
-      const modified = Ranger.moveToStage(original, "in_progress");
+      const modified = Ranger.moveToStage(original, "in_progress", now);
       expect(modified.end).toEqual(TimeStamp.MAX);
+    });
+    it("stamps the end at exactly now when changing to 'completed'", () => {
+      original = new TimeRange(now.sub(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "completed", now);
+      expect(modified.end).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("completed");
+    });
+    it("stamps the start at exactly now when changing to 'in_progress'", () => {
+      original = new TimeRange(now.add(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "in_progress", now);
+      expect(modified.start).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("in_progress");
     });
   });
 });
@@ -143,6 +152,24 @@ describe("moveToStage with exact bounds", () => {
       "completed",
     );
     expect(stopped.start.valueOf()).toBe(start.valueOf());
+  });
+});
+
+describe("describeChanges", () => {
+  it("should report an end that moves by one nanosecond", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const end = start.add(TimeSpan.HOUR);
+    const range = new TimeRange(start, end);
+    const next = new TimeRange(start, end.add(TimeSpan.nanoseconds(1)));
+    expect(Ranger.describeChanges(range, next, "start")).toEqual([
+      { kind: "moved", bound: "end", before: end, after: next.end },
+    ]);
+  });
+
+  it("should report nothing for the bounds a commit leaves alone", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const range = new TimeRange(start, start.add(TimeSpan.HOUR));
+    expect(Ranger.describeChanges(range, range, "start")).toEqual([]);
   });
 });
 
