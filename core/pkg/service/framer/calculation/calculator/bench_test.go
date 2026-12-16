@@ -10,6 +10,7 @@
 package calculator_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -149,9 +150,12 @@ func advanceAlignment(f frame.Frame) {
 
 // closeBench closes the calculator or group c, and reports a failure to close as an
 // error of b.
-func closeBench(b *testing.B, c interface{ Close() error }) {
+func closeBench(b *testing.B, c interface {
+	Close(ctx context.Context) error
+},
+) {
 	b.Helper()
-	if err := c.Close(); err != nil {
+	if err := c.Close(b.Context()); err != nil {
 		b.Errorf("failed to close calculator: %v", err)
 	}
 }

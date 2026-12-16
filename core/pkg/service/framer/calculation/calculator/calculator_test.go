@@ -112,11 +112,30 @@ var _ = Describe("Calculator", Ordered, func() {
 			Channel:        out,
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		return MustOpen(calculator.Open(
+		return MustOpenContext(calculator.Open(
 			ctx,
 			append([]calculator.Config{{Module: mod}}, cfgs...)...,
 		)), out
 	}
+
+	Describe("Close", func() {
+		It("Should release the guest on the ctx of the close after the ctx of the "+
+			"open ends", func(ctx SpecContext) {
+			base := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			openCtx, cancel := context.WithCancel(ctx)
+			c, _ := open(openCtx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			cancel()
+			Expect(c.Close(ctx)).To(Succeed())
+			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
+			Expect(c.Next(ctx, fr, frame.Frame{})).Error().To(HaveOccurred())
+		})
+	})
 
 	Describe("History", func() {
 		It("Should fail a step that leaves an input with more samples than the join "+
@@ -1901,7 +1920,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return " + b2[0].Name,
 			})
 			g := calculator.Group{calc1, calc2}
-			Expect(g.Close()).To(Succeed())
+			Expect(g.Close(ctx)).To(Succeed())
 		})
 
 		It("Should execute nested calculators", func(ctx SpecContext) {
@@ -1998,7 +2017,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				Channel:        out,
 				Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 			}))
-			return MustOpen(calculator.Open(ctx, calculator.Config{Module: mod})), out
+			return MustOpenContext(
+				calculator.Open(ctx, calculator.Config{Module: mod}),
+			), out
 		}
 
 		Specify(
@@ -2097,7 +2118,9 @@ var _ = Describe("Calculator", Ordered, func() {
 					Channel:        calc,
 					Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
 				}))
-				c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+				c := MustOpenContext(
+					calculator.Open(ctx, calculator.Config{Module: mod}),
+				)
 				fr := frame.NewUnary(
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0, 30.0),
