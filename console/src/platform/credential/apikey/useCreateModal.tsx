@@ -27,6 +27,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
+import type { StringTimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Code } from "@/platform/code";
@@ -84,8 +85,8 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const allowed = choices(max);
   const [picked, setExpiry] = useState<Expiry | null>(null);
   const expiry = picked != null && allowed.includes(picked) ? picked : preselect(max);
-  const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(preselectCustom(opened, max).valueOf());
+  const [pickedCustom, setCustom] = useState<StringTimeStamp | null>(null);
+  const custom = pickedCustom ?? String(preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
   const { update, variant } = Credential.APIKey.useCreate({
@@ -97,7 +98,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const busy = variant === "loading";
   Modals.useBusy(busy);
   const empty = name.trim() === "";
-  const customAt = new TimeStamp(custom);
+  const customAt = new TimeStamp(BigInt(custom));
   const now = useNow((now) => {
     if (expiry !== "custom" || !customAt.after(now)) return null;
     const fitsAt = max == null ? null : customAt.sub(max);

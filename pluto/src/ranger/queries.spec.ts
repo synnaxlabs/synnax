@@ -247,7 +247,7 @@ describe("queries", () => {
         expect(
           await result.current.updateAsync({
             key: rng.key,
-            timeRange: timeRange.numeric,
+            timeRange,
           }),
         ).toBe(true);
       });
@@ -412,7 +412,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "newFormRange");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.color, {
           type: "fixed",
           value: color.construct("#FF0000"),
@@ -422,7 +422,7 @@ describe("queries", () => {
 
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("newFormRange");
-        expect(result.current.form.value().timeRange).toEqual(timeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(timeRange.string);
         expect(result.current.form.value().color).toEqual({
           type: "fixed",
           value: color.construct("#FF0000"),
@@ -449,7 +449,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "labeledRange");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.labels, [label1.key, label2.key]);
         result.current.save({ signal: controller.signal });
       });
@@ -474,7 +474,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "childRange");
-        result.current.form.set(created.timeRange, childTimeRange.numeric);
+        result.current.form.set(created.timeRange, childTimeRange.string);
         result.current.form.set(created.parent, parentRange.key);
         result.current.save({ signal: controller.signal });
       });
@@ -517,7 +517,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "complexRange");
-        result.current.form.set(created.timeRange, complexTimeRange.numeric);
+        result.current.form.set(created.timeRange, complexTimeRange.string);
         result.current.form.set(created.parent, parentRange.key);
         result.current.form.set(created.labels, [label.key]);
         result.current.form.set(created.color, {
@@ -535,7 +535,7 @@ describe("queries", () => {
           type: "fixed",
           value: color.construct("#654321"),
         });
-        expect(result.current.form.value().timeRange).toEqual(complexTimeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(complexTimeRange.string);
         expect(result.current.form.value().key).toBeDefined();
       });
     });
@@ -548,24 +548,22 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "timeRangeTest");
-        result.current.form.set(created.timeRange, initialTimeRange.numeric);
+        result.current.form.set(created.timeRange, initialTimeRange.string);
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
-        expect(result.current.form.value().timeRange).toEqual(initialTimeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(initialTimeRange.string);
       });
 
       const modifiedTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(20));
       act(() => {
-        result.current.form.set(created.timeRange, modifiedTimeRange.numeric);
+        result.current.form.set(created.timeRange, modifiedTimeRange.string);
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
-        expect(result.current.form.value().timeRange).toEqual(
-          modifiedTimeRange.numeric,
-        );
+        expect(result.current.form.value().timeRange).toEqual(modifiedTimeRange.string);
       });
     });
 
@@ -587,7 +585,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "parentChangeTest");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.parent, parent1.key);
         result.current.save({ signal: controller.signal });
       });
@@ -772,7 +770,7 @@ describe("useForm", () => {
     const { result } = await renderForm(rng.key);
     expect(result.current.form.value()).toEqual({
       name: "Hot fire",
-      timeRange: rng.timeRange.numeric,
+      timeRange: rng.timeRange.string,
     });
   });
 
@@ -787,24 +785,38 @@ describe("useForm", () => {
     expect((await createTestClient().ranges.retrieve(rng.key)).name).toBe("Cold flow");
   });
 
+  it("should keep every nanosecond of the time range through an edit", async () => {
+    // A float64 cannot hold these bounds to the nanosecond.
+    const timeRange = TimeStamp.now()
+      .add(TimeSpan.nanoseconds(1))
+      .spanRange(TimeSpan.minutes(5));
+    const rng = await client.ranges.create({ name: "Hot fire", timeRange });
+    const { result } = await renderForm(rng.key);
+    expect(result.current.form.value().timeRange).toEqual(timeRange.string);
+    act(() => result.current.form.set(path.name, "Cold flow"));
+    await act(async () => expect(await result.current.flush()).toBe(true));
+    const stored = await createTestClient().ranges.retrieve(rng.key);
+    expect(stored.timeRange.string).toEqual(timeRange.string);
+  });
+
   it("should send an edit to the time range", async () => {
     const rng = await createRange();
     const { result } = await renderForm(rng.key);
     const next = rng.timeRange.start.spanRange(TimeSpan.minutes(10));
-    act(() => result.current.form.set(path.timeRange, next.numeric));
+    act(() => result.current.form.set(path.timeRange, next.string));
     await act(async () => expect(await result.current.flush()).toBe(true));
     const stored = await createTestClient().ranges.retrieve(rng.key);
-    expect(stored.timeRange.numeric).toEqual(next.numeric);
+    expect(stored.timeRange.string).toEqual(next.string);
   });
 
   it("should hold a time range that ends before it starts", async () => {
     const rng = await createRange();
     const { result } = await renderForm(rng.key);
-    const { start, end } = rng.timeRange.numeric;
+    const { start, end } = rng.timeRange.string;
     act(() => result.current.form.set(path.timeRange, { start: end, end: start }));
     await act(async () => expect(await result.current.flush()).toBe(false));
     const stored = await createTestClient().ranges.retrieve(rng.key);
-    expect(stored.timeRange.numeric).toEqual(rng.timeRange.numeric);
+    expect(stored.timeRange.string).toEqual(rng.timeRange.string);
   });
 
   it("should show a rename from another client and keep the time range", async () => {

@@ -66,7 +66,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that still runs as ending now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX)],
         channels: [],
         name: "My Plot",
       });
@@ -75,7 +75,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that has not started as starting now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX)],
         channels: [],
         name: "My Plot",
       });

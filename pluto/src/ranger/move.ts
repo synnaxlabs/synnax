@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { type StringTimeStamp, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
-/** An open start or end. */
-export const UNSET = TimeStamp.MAX.nanoseconds;
+/** An open start or end, as a form holds it. */
+export const UNSET: StringTimeStamp = String(TimeStamp.MAX.valueOf());
 
 /**
  * Commits a start edit. A start moved past the end drags the end with it, keeping
