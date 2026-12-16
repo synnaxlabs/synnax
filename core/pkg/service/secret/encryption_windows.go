@@ -90,7 +90,13 @@ func mkdirPrivate(path string) error {
 	if err != nil {
 		return err
 	}
-	p, err := windows.UTF16PtrFromString(path)
+	// A path of 248 characters or more needs the \\?\ prefix, which turns off the
+	// limit on path length.
+	long := path
+	if len(path) >= 248 && filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) {
+		long = `\\?\` + path
+	}
+	p, err := windows.UTF16PtrFromString(long)
 	if err != nil {
 		return err
 	}

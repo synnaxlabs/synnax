@@ -46,6 +46,7 @@ while [ $i -le $# ]; do
 done
 
 # Use defaults if not specified
+LOG_FILE_PATH="${LOG_FILE_PATH:-${SYNNAX_LOG_FILE_PATH:-}}"
 DATA_DIR="${DATA_DIR:-synnax-data}"
 CERTS_DIR="${CERTS_DIR:-/usr/local/synnax/certs}"
 
@@ -53,7 +54,7 @@ CERTS_DIR="${CERTS_DIR:-/usr/local/synnax/certs}"
 mkdir -p "$DATA_DIR" "$CERTS_DIR" /home/nonroot/.cache 2> /dev/null || true
 chown -R nonroot:nonroot "$DATA_DIR" "$CERTS_DIR" /home/nonroot/.cache 2> /dev/null || true
 
-# The Core writes a log file only when --log-file-path is set.
+# The Core writes a log file only when --log-file-path or SYNNAX_LOG_FILE_PATH is set.
 if [ -n "$LOG_FILE_PATH" ]; then
     LOG_DIR=$(dirname "$LOG_FILE_PATH")
     mkdir -p -m 700 "$LOG_DIR" 2> /dev/null || true

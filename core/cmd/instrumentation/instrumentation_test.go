@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,6 +24,9 @@ var _ = Describe("Configure", func() {
 	AfterEach(viper.Reset)
 
 	It("Should not write a log file by default", func() {
+		cmd := &cobra.Command{}
+		instrumentation.AddFlags(cmd)
+		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
 		dir := GinkgoT().TempDir()
 		GinkgoT().Chdir(dir)
 		instrumentation.Configure().L.Info("entry")

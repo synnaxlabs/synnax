@@ -154,10 +154,10 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 		}
 		c.Printf("  Insecure:     %t\n", info.Insecure)
 	}
-	if !info.Installed || info.ProcessID > 0 || info.LogFile == "" {
+	if !info.Installed || info.ProcessID > 0 {
 		return
 	}
-	if lines, err := readRecentLogs(info.LogFile, 10); err == nil && len(lines) > 0 {
+	if lines, err := recentLogs(info.LogFile); err == nil && len(lines) > 0 {
 		c.Println()
 		c.Println("Recent warnings/errors:")
 		for _, line := range lines {

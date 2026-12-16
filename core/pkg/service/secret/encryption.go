@@ -114,6 +114,9 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 // exists.
 func CreateDir(path string) error {
 	path = filepath.Clean(path)
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
