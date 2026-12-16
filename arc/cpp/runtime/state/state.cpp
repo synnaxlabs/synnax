@@ -77,7 +77,6 @@ Series parse_default_value(
         default:
             return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
     }
-    return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
 }
 
 std::pair<std::shared_ptr<State>, x::errors::Error>
