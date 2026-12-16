@@ -246,66 +246,66 @@ runtime gain: shared code calls through a dictionary, so the 10,000-entry migrat
    same namespace and table name, and a nil `*T` does not panic.
 3. Phase 7 lists all 54 `OpenTable` sites below, which open 97 tables. Paths are under
    `core/pkg/service`. A pin is the `codec_gen_test.go` of the package unless a file is
-   named. The task config site (`task/config/config.go:334`) opens 44 tables, one per
-   task type, each named `<type>_config`: `task/config/config_test.go` pins the name,
-   and the generated spec of each config type pins its prefix. Phase 7 adds the missing
-   pin of `calculation` and the `*T` pin of `labjack_device`.
+   named. The task config site (`task/config/config.go`) opens 44 tables, one per task
+   type, each named `<type>_config`: `task/config/config_test.go` pins the name, and the
+   generated spec of each config type pins its prefix. Phase 7 adds the missing pin of
+   `calculation` and the `*T` pin of `labjack_device`.
 
-| Site                               | Entry                      | Pin                                           |
-| ---------------------------------- | -------------------------- | --------------------------------------------- |
-| `sift/environment/service.go:112`  | `*environment.Environment` | `sift/environment/versions/v0`                |
-| `ranger/service.go:95`             | `*ranger.Range`            | `ranger/versions/v5`                          |
-| `ranger/kv/service.go:75`          | `*kv.Pair`                 | `ranger/kv/versions/v0`                       |
-| `websocket/server/service.go:103`  | `*server.Server`           | `websocket/server/versions/v0`                |
-| `can/bus/service.go:89`            | `*bus.Bus`                 | `can/bus/versions/v0`                         |
-| `schematic/service.go:132`         | `*schematic.Schematic`     | `schematic/versions/v14`                      |
-| `schematic/symbol/service.go:117`  | `*symbol.Symbol`           | `schematic/symbol/versions/v5`                |
-| `ni/chassis/service.go:97`         | `*chassis.Chassis`         | `ni/chassis/versions/v1`                      |
-| `ni/device/service.go:104`         | `*device.Device`           | `ni/device/versions/v2`                       |
-| `panel/service.go:81`              | `*panel.Panel`             | `panel/versions/v6`                           |
-| `access/rbac/role/service.go:77`   | `*role.Role`               | `access/rbac/role/versions/v0`                |
-| `access/rbac/policy/service.go:83` | `*policy.Policy`           | `access/rbac/policy/versions/v2`              |
-| `certificate/service.go:163`       | `*certificate.Certificate` | `certificate/versions/v1`                     |
-| `udp/socket/service.go:89`         | `*socket.Socket`           | `udp/socket/versions/v0`                      |
-| `auth/password/service.go:96`      | `*password.Password`       | `auth/password/versions/v0`                   |
-| `auth/service.go:144`              | `*auth.Session`            | `auth/versions/v3`                            |
-| `auth/oidc/service.go:244`         | `*oidc.Link`               | `auth/oidc/versions/v0`                       |
-| `auth/oidc/invite/service.go:84`   | `*invite.Invite`           | `auth/oidc/invite/versions/v0`                |
-| `group/service.go:118`             | `*group.Group`             | `group/versions/v1`                           |
-| `opcua/server/service.go:102`      | `*server.Server`           | `opcua/server/versions/v0`                    |
-| `auth/apikey/service.go:90`        | `*apikey.APIKey`           | `auth/apikey/versions/v1`                     |
-| `color/service.go:83`              | `*color.Named`             | `color/versions/v0`                           |
-| `enumeration/service.go:77`        | `*enumeration.Enumeration` | `enumeration/versions/v0`                     |
-| `ethercat/slave/service.go:92`     | `*slave.Slave`             | `ethercat/slave/versions/v0`                  |
-| `ethercat/master/service.go:92`    | `*master.Master`           | `ethercat/master/versions/v0`                 |
-| `label/service.go:82`              | `*label.Label`             | `label/versions/v2`                           |
-| `legacy/device/service.go:111`     | `*device.Device`           | `legacy/device/versions/v2`                   |
-| `user/service.go:89`               | `*user.User`               | `user/versions/v1`                            |
-| `status/service.go:87`             | `*status.Status[any]`      | `status/versions/v2 (as `Status[string]`)`    |
-| `project/service.go:77`            | `*project.Project`         | `project/versions/v3`                         |
-| `icd/service.go:100`               | `*icd.ICD`                 | `icd/versions/v1`                             |
-| `channel/service.go:206`           | `*channel.PendingDrop`     | `channel/versions/v2`                         |
-| `channel/service.go:252`           | `*channel.Channel`         | `channel/versions/v2/channel_test.go`         |
-| `calculation/service.go:151`       | `*calculation.Calculation` | `calculation/versions/v0/calculation_test.go` |
-| `tcp/server/service.go:89`         | `*server.Server`           | `tcp/server/versions/v0`                      |
-| `channel/tombstone.go:89`          | `*channel.Tombstone`       | `channel/versions/v2`                         |
-| `table/service.go:101`             | `*table.Table`             | `table/versions/v7`                           |
-| `kafka/cluster/service.go:112`     | `*cluster.Cluster`         | `kafka/cluster/versions/v0`                   |
-| `lineplot/service.go:116`          | `*lineplot.LinePlot`       | `lineplot/versions/v11`                       |
-| `http/server/service.go:104`       | `*server.Server`           | `http/server/versions/v0`                     |
-| `view/service.go:76`               | `*view.View`               | `view/versions/v3`                            |
-| `task/service.go:170`              | `*task.Task`               | `task/versions/v4`                            |
-| `labjack/device/service.go:91`     | `*device.Device`           | `labjack/device/versions/v0/device_test.go`   |
-| `secret/service.go:129`            | `*secret.Secret`           | `secret/versions/v1`                          |
-| `secret/grant/service.go:93`       | `*grant.Grant`             | `secret/grant/versions/v1`                    |
-| `rack/service.go:150`              | `*rack.Rack`               | `rack/versions/v3`                            |
-| `log/service.go:100`               | `*log.Log`                 | `log/versions/v6`                             |
-| `arc/table.go:106`                 | `*arc.Arc`                 | `arc/versions/v5`                             |
-| `arc/table.go:131`                 | `*drift.Record`            | `arc/drift/versions/v1`                       |
-| `modbus/server/service.go:91`      | `*server.Server`           | `modbus/server/versions/v0`                   |
-| `mqtt/broker/service.go:112`       | `*broker.Broker`           | `mqtt/broker/versions/v0`                     |
-| `arc/directory/table.go:75`        | `*directory.Directory`     | `arc/directory/versions/v0`                   |
-| `serial/port/service.go:89`        | `*port.Port`               | `serial/port/versions/v0`                     |
+| Site                            | Entry                      | Pin                                           |
+| ------------------------------- | -------------------------- | --------------------------------------------- |
+| `sift/environment/service.go`   | `*environment.Environment` | `sift/environment/versions/v0`                |
+| `ranger/service.go`             | `*ranger.Range`            | `ranger/versions/v5`                          |
+| `ranger/kv/service.go`          | `*kv.Pair`                 | `ranger/kv/versions/v0`                       |
+| `websocket/server/service.go`   | `*server.Server`           | `websocket/server/versions/v0`                |
+| `can/bus/service.go`            | `*bus.Bus`                 | `can/bus/versions/v0`                         |
+| `schematic/service.go`          | `*schematic.Schematic`     | `schematic/versions/v14`                      |
+| `schematic/symbol/service.go`   | `*symbol.Symbol`           | `schematic/symbol/versions/v5`                |
+| `ni/chassis/service.go`         | `*chassis.Chassis`         | `ni/chassis/versions/v1`                      |
+| `ni/device/service.go`          | `*device.Device`           | `ni/device/versions/v2`                       |
+| `panel/service.go`              | `*panel.Panel`             | `panel/versions/v6`                           |
+| `access/rbac/role/service.go`   | `*role.Role`               | `access/rbac/role/versions/v0`                |
+| `access/rbac/policy/service.go` | `*policy.Policy`           | `access/rbac/policy/versions/v2`              |
+| `certificate/service.go`        | `*certificate.Certificate` | `certificate/versions/v1`                     |
+| `udp/socket/service.go`         | `*socket.Socket`           | `udp/socket/versions/v0`                      |
+| `auth/password/service.go`      | `*password.Password`       | `auth/password/versions/v0`                   |
+| `auth/service.go`               | `*auth.Session`            | `auth/versions/v3`                            |
+| `auth/oidc/service.go`          | `*oidc.Link`               | `auth/oidc/versions/v0`                       |
+| `auth/oidc/invite/service.go`   | `*invite.Invite`           | `auth/oidc/invite/versions/v0`                |
+| `group/service.go`              | `*group.Group`             | `group/versions/v1`                           |
+| `opcua/server/service.go`       | `*server.Server`           | `opcua/server/versions/v0`                    |
+| `auth/apikey/service.go`        | `*apikey.APIKey`           | `auth/apikey/versions/v1`                     |
+| `color/service.go`              | `*color.Named`             | `color/versions/v0`                           |
+| `enumeration/service.go`        | `*enumeration.Enumeration` | `enumeration/versions/v0`                     |
+| `ethercat/slave/service.go`     | `*slave.Slave`             | `ethercat/slave/versions/v0`                  |
+| `ethercat/master/service.go`    | `*master.Master`           | `ethercat/master/versions/v0`                 |
+| `label/service.go`              | `*label.Label`             | `label/versions/v2`                           |
+| `legacy/device/service.go`      | `*device.Device`           | `legacy/device/versions/v2`                   |
+| `user/service.go`               | `*user.User`               | `user/versions/v1`                            |
+| `status/service.go`             | `*status.Status[any]`      | `status/versions/v2` (as `Status[string]`)    |
+| `project/service.go`            | `*project.Project`         | `project/versions/v3`                         |
+| `icd/service.go`                | `*icd.ICD`                 | `icd/versions/v1`                             |
+| `channel/service.go`            | `*channel.PendingDrop`     | `channel/versions/v2`                         |
+| `channel/service.go`            | `*channel.Channel`         | `channel/versions/v2/channel_test.go`         |
+| `calculation/service.go`        | `*calculation.Calculation` | `calculation/versions/v0/calculation_test.go` |
+| `tcp/server/service.go`         | `*server.Server`           | `tcp/server/versions/v0`                      |
+| `channel/tombstone.go`          | `*channel.Tombstone`       | `channel/versions/v2`                         |
+| `table/service.go`              | `*table.Table`             | `table/versions/v7`                           |
+| `kafka/cluster/service.go`      | `*cluster.Cluster`         | `kafka/cluster/versions/v0`                   |
+| `lineplot/service.go`           | `*lineplot.LinePlot`       | `lineplot/versions/v11`                       |
+| `http/server/service.go`        | `*server.Server`           | `http/server/versions/v0`                     |
+| `view/service.go`               | `*view.View`               | `view/versions/v3`                            |
+| `task/service.go`               | `*task.Task`               | `task/versions/v4`                            |
+| `labjack/device/service.go`     | `*device.Device`           | `labjack/device/versions/v0/device_test.go`   |
+| `secret/service.go`             | `*secret.Secret`           | `secret/versions/v1`                          |
+| `secret/grant/service.go`       | `*grant.Grant`             | `secret/grant/versions/v1`                    |
+| `rack/service.go`               | `*rack.Rack`               | `rack/versions/v3`                            |
+| `log/service.go`                | `*log.Log`                 | `log/versions/v6`                             |
+| `arc/table.go`                  | `*arc.Arc`                 | `arc/versions/v5`                             |
+| `arc/table.go`                  | `*drift.Record`            | `arc/drift/versions/v1`                       |
+| `modbus/server/service.go`      | `*server.Server`           | `modbus/server/versions/v0`                   |
+| `mqtt/broker/service.go`        | `*broker.Broker`           | `mqtt/broker/versions/v0`                     |
+| `arc/directory/table.go`        | `*directory.Directory`     | `arc/directory/versions/v0`                   |
+| `serial/port/service.go`        | `*port.Port`               | `serial/port/versions/v0`                     |
 
 No stored key, codec, or channel name changes, so each stable release upgrades to the
 next with no migration.
@@ -329,8 +329,6 @@ Phase 7, because the check panics on the value readers and writers that
 | 6     | Use pointer entries in the Gorp specs                                                               | `gorp`                                                                                                                                             | 3          |
 | 7     | Switch the Core to pointer entries, pass entries to Gorp callbacks as `E`, and reject value entries | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 5, 6, 8    |
 | 8     | Share the code of typed migrations                                                                  | `gorp/migrate`                                                                                                                                     | 3          |
-| 9     | In Phase 7 (§7.8)                                                                                   | -                                                                                                                                                  | -          |
-| 10    | In Phase 7 (§7.8)                                                                                   | -                                                                                                                                                  | -          |
 
 ## 7 Resolved decisions
 
