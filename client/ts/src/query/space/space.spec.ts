@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -3350,5 +3351,97 @@ describe("referential stability", () => {
     expect(query.Deleted.matches(answers.getCached(qA))).toBe(false);
     table.delete("a");
     expect(query.Deleted.matches(answers.getCached(qA))).toBe(true);
+  });
+});
+
+describe("failed refetch", () => {
+  interface Rec extends record.Keyed<string> {
+    key: string;
+    value: number;
+  }
+  type SearchQ = { searchTerm: string };
+  const rec = (key: string, value: number): Rec => ({ key, value });
+  const q: SearchQ = { searchTerm: "x" };
+  const debounce = space.DEFAULT_DEBOUNCE.milliseconds;
+  // The waits of the three retries, and the debounce before the first refetch.
+  const retryWaits = TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds;
+
+  const setup = async () => {
+    const onError = (_: Error): void => {};
+    const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => ["a"]);
+    const table = new query.Table<string, Rec>({ name: "documents", onError });
+    table.set([rec("a", 1), rec("b", 2)]);
+    const answers = new space.Space<SearchQ, Rec[], string, Rec>(
+      {
+        name: "things",
+        table,
+        fetch,
+        compose: (records) => records,
+        serverFields: ["searchTerm"],
+      },
+      { teardownGrace: TimeSpan.seconds(5), onError },
+    );
+    answers.onChange(q, vi.fn());
+    await answers.retrieve(q);
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    return { table, answers, fetch };
+  };
+
+  it("should retry a failed refetch until it succeeds", async () => {
+    const { table, answers, fetch } = await setup();
+    fetch
+      .mockRejectedValueOnce(new Error("internal"))
+      .mockRejectedValueOnce(new Error("internal"))
+      .mockResolvedValueOnce(["b"]);
+    table.set("z", rec("z", 9));
+    await vi.advanceTimersByTimeAsync(retryWaits);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+  });
+
+  it("should fetch on the next read once the retries run out", async () => {
+    const { table, answers, fetch } = await setup();
+    for (let i = 0; i < 4; i++) fetch.mockRejectedValueOnce(new Error("internal"));
+    table.set("z", rec("z", 9));
+    await vi.advanceTimersByTimeAsync(retryWaits);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(answers.getCached(q)).toEqual([rec("a", 1)]);
+    await vi.advanceTimersByTimeAsync(retryWaits);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    await answers.retrieve(q);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("should refetch after the debounce when a change lands during a retry wait", async () => {
+    const { table, answers, fetch } = await setup();
+    fetch.mockRejectedValueOnce(new Error("internal")).mockResolvedValueOnce(["b"]);
+    table.set("z", rec("z", 9));
+    await vi.advanceTimersByTimeAsync(debounce);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    table.set("z", rec("z", 10));
+    await vi.advanceTimersByTimeAsync(debounce);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+  });
+
+  it("should not retry a refetch that the Core could not answer", async () => {
+    const { table, fetch } = await setup();
+    fetch.mockRejectedValue(new Unreachable());
+    table.set("z", rec("z", 9));
+    await vi.advanceTimersByTimeAsync(retryWaits);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("should not retry after the space closes", async () => {
+    const { table, answers, fetch } = await setup();
+    fetch.mockRejectedValue(new Error("internal"));
+    table.set("z", rec("z", 9));
+    await vi.advanceTimersByTimeAsync(debounce);
+    answers.close();
+    await vi.advanceTimersByTimeAsync(retryWaits);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
