@@ -266,7 +266,7 @@ func (db *DB) Run(ctx context.Context) error {
 // DeleteTimeRange in progress, but neither Run's return nor Close waits for open
 // writers and iterators. After Run returns, make no call on them but Close: the Close
 // of a writer then returns ErrDBClosed at once, and only closes its own files.
-func (db *DB) Close() error {
+func (db *DB) Close(ctx context.Context) error {
 	db.guard.check()
 	first, err := db.run.Close()
 	if err != nil {
@@ -285,7 +285,7 @@ func (db *DB) Close() error {
 		}
 		// The owners close only while they run, so a DB that never ran runs them with a
 		// done context, which closes them in order.
-		done, cancel := context.WithCancel(context.Background())
+		done, cancel := context.WithCancel(ctx)
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
 	}

@@ -27,7 +27,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),

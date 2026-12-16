@@ -39,7 +39,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 		stop := StartRun(db.Run)
 		defer func() {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}

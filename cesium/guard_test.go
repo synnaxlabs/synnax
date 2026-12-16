@@ -121,7 +121,10 @@ var _ = Describe("Skip guard", func() {
 			cancel()
 			Expect(db.Run(canceled)).To(Succeed())
 		}),
-		Entry("Close", func(context.Context) { Expect(db.Close()).To(Succeed()) }),
+		Entry(
+			"Close",
+			func(ctx context.Context) { Expect(db.Close(ctx)).To(Succeed()) },
+		),
 		Entry("OnHistoryChange", func(context.Context) {
 			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
 		}),

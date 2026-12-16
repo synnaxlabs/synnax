@@ -133,7 +133,7 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-	storageTS = DeferClose(MustSucceed(
+	storageTS = DeferCloseContext(MustSucceed(
 		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
 	))
 	StartRun(storageTS.Run)

@@ -197,7 +197,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			Eventually(firstLog).WithTimeout(30 * time.Second).Should(BeFalse())
 			stop()
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		db = open()
 		stop = StartRun(db.Run)
@@ -254,7 +254,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			Expect(counts[gateOther]).To(Equal(gateBatches * gateBatch))
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	},
 		Entry("to the close of the writers", false),
 		Entry("until Run stops between two syncs", true),

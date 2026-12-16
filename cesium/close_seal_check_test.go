@@ -93,10 +93,10 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 				ShouldNot(ContainElement(BeElementOf(written)))
 			Expect(values()).To(BeEmpty())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
 			Expect(values()).To(BeEmpty())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("when the next writer writes nothing", false),
 		Entry(

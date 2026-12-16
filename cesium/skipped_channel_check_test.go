@@ -77,7 +77,7 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 			return err
 		}).Should(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		name := path.Join(channelKeyToPath(data), "channel")
 		f := MustSucceed(fs.Open(name, os.O_RDWR))
@@ -90,7 +90,7 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 		Expect(f.Close()).To(Succeed())
 
 		db = open(timetestutil.NewClock(time.Unix(2_000_000, 0)))
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		mu.Lock()
 		Expect(reported).To(
 			ContainElement(MatchError(cesium.ErrMetaInvalid)),

@@ -85,9 +85,9 @@ var _ = Describe("Update", func() {
 			Channels: []cesium.ChannelKey{key},
 		}))
 		Expect(ts.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		Expect(ts.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(ts.Close(ctx)).To(MatchError(cesium.ErrOpen))
 		Expect(i.Close()).To(Succeed())
-		Expect(ts.Close()).To(Succeed())
+		Expect(ts.Close(ctx)).To(Succeed())
 		return key
 	}
 

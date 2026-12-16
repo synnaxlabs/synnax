@@ -104,7 +104,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			}, opts...)...))
 			stop := GoRun(ctx, db.Run)
 			shut := sync.OnceValue(func() error {
-				return errors.Join(stop(), db.Close())
+				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
 			return db, shut
