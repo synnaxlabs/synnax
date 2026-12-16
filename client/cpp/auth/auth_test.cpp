@@ -12,6 +12,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "gtest/gtest.h"
 #include <grpcpp/security/server_credentials.h>
@@ -181,25 +182,24 @@ TEST(TestAuth, LoginTimesOutWhileOtherLoginRuns) {
     entered.wait();
     const auto deadline = std::chrono::system_clock::now() +
                           std::chrono::milliseconds(50);
-    ASSERT_OCCURRED_AS(mw->authenticate(deadline), freighter::TIMEOUT);
+    const auto err = mw->authenticate(deadline);
     held->released.set_value();
+    ASSERT_OCCURRED_AS(err, freighter::TIMEOUT);
     ASSERT_NIL(first.get());
 }
 
 namespace {
-/// @brief a Core that answers no login until release.
+/// @brief a Core that answers no login. Each login waits until it is cancelled.
 class UnresponsiveLogin final : public grpc::auth::AuthSessionCreateService::Service {
 public:
-    std::promise<void> released;
-    std::shared_future<void> release = released.get_future().share();
-
     ::grpc::Status Exec(
-        ::grpc::ServerContext *,
+        ::grpc::ServerContext *context,
         const grpc::auth::SessionCreateRequest *,
         grpc::auth::SessionCreateResponse *
     ) override {
-        this->release.wait();
-        return ::grpc::Status::OK;
+        while (!context->IsCancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return {::grpc::StatusCode::CANCELLED, "cancelled"};
     }
 };
 }
@@ -223,9 +223,14 @@ TEST(TestAuth, LoginToUnresponsiveCoreTimesOut) {
     );
     const auto deadline = std::chrono::system_clock::now() +
                           std::chrono::milliseconds(100);
-    ASSERT_OCCURRED_AS(mw->authenticate(deadline), freighter::TIMEOUT);
-    service.released.set_value();
-    server->Shutdown();
+    auto login = std::async(std::launch::async, [&] {
+        return mw->authenticate(deadline);
+    });
+    // Far shorter than the pool's own timeout, so a login without the deadline fails.
+    const auto status = login.wait_for(std::chrono::seconds(5));
+    server->Shutdown(std::chrono::system_clock::now());
+    ASSERT_EQ(status, std::future_status::ready);
+    ASSERT_OCCURRED_AS(login.get(), freighter::TIMEOUT);
 }
 
 /// @brief it should open one session for requests that start while a login runs.
