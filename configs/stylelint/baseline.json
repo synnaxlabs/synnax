@@ -17,12 +17,6 @@
       "lyra-btn",
       "pluto-editor"
     ],
-    "console/src/feature/arc/editor/toolbar/graph/Toolbar.css": [
-      "lyra-input",
-      "lyra-list__item",
-      "lyra-list__virtualizer",
-      "pluto-arc__stage"
-    ],
     "console/src/feature/auth/ConnectionGuard.css": ["lyra-orbital"],
     "console/src/feature/core/Badge.css": ["lyra-btn"],
     "console/src/feature/embedded/Guard.css": ["lyra-orbital"],
