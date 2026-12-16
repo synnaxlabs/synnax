@@ -1591,6 +1591,8 @@ describe("Task", async () => {
       });
       const fr = await streamer.read();
       const [scan, tare] = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+      // The wait for the write starts only when no reply has ended it.
+      await timers.started(0);
       await setReply(t, tare, "success", "Tared");
       await setReply(t, scan, "success", "Scanned");
       // Expires the wait for the final statuses, which both replies have ended.
