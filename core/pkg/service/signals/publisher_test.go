@@ -311,6 +311,41 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		Expect(closer.Close()).To(Succeed())
 	})
 
+	It("Should drop the held changes of a pipeline when the Provider closes", func(
+		ctx SpecContext,
+	) {
+		obs, set, closer := publish(ctx)
+		DeferClose(closer)
+		responses := openStreamer(ctx, set.Key())
+		notify(ctx, obs, 1)
+		Expect(sigs.Close()).To(Succeed())
+		notify(ctx, obs, 2)
+		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
+			Observable: observe.New[[]signals.Change](),
+			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
+		})).Error().To(MatchError(ContainSubstring("after Run or Close")))
+		Expect(sigs.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
+		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
+	})
+
+	It("Should stop every pipeline when the Provider closes while Run runs", func(
+		ctx SpecContext,
+	) {
+		StartRun(sigs.Run)
+		obs, set, closer := publish(ctx)
+		DeferClose(closer)
+		responses := openStreamer(ctx, set.Key())
+		notify(ctx, obs, 1)
+		Expect(receive(responses, 1)).To(Equal([]uint64{1}))
+		Expect(sigs.Close()).To(Succeed())
+		notify(ctx, obs, 2)
+		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
+		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
+			Observable: observe.New[[]signals.Change](),
+			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
+		})).Error().To(MatchError(ContainSubstring("after Run or Close")))
+	})
+
 	It("Should stop every pipeline when the ctx of Run ends", func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		before, _, beforeCloser := publish(ctx)

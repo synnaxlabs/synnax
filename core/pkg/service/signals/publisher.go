@@ -162,9 +162,8 @@ func (p *Provider) declareObserved(
 // Run runs the pipeline. Before Run starts it, the pipeline holds each change in
 // memory, and Run writes them first. The pipeline stops when Run returns or the
 // returned io.Closer closes. When its writer fails, Run stops and returns the error,
-// and
-// the io.Closer does not. Once Run returns or Close is called, PublishFromObservable
-// returns an error.
+// and the io.Closer does not. Once Run returns or Close is called,
+// PublishFromObservable returns an error.
 func (p *Provider) PublishFromObservable(
 	ctx context.Context,
 	cfgs ...ObservablePublisherConfig,
