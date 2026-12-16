@@ -230,12 +230,14 @@ which does not run in FIPS mode.
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
   the module's default groups and suites. The mode is part of `Target`, so a reused
   upstream connection keeps its mode (`tls_proxy.rs:423`).
-- **Proxy failure**: When the proxy does not start, FIPS mode refuses every TLS Core and
-  shows the proxy's reason. The normal mode reaches Cores without `cnsa2` through the
-  webview, with a warning. `proxyReasonOf` and `proxyStatusOf`
-  (`console/src/session/core/params.ts:95`) then cover every TLS Core, not only `cnsa2`.
-- **FIPS mode**: When the system is in FIPS mode or a Core reports FIPS mode (§2.9),
-  analytics are off.
+- **FIPS mode**: The Console treats a Core as FIPS when the system is in FIPS mode or
+  the stored Core record has `fips: true`, as it has `cnsa2` (`params.ts`). The connect
+  dialog can set it, and the Console sets it when the Core reports FIPS mode (§2.9).
+  Then analytics are off.
+- **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks a FIPS or
+  `cnsa2` Core and shows the proxy's reason (`console/src/session/core/params.ts:95`).
+  For any other TLS Core, it returns the webview's reach params with a warning, so the
+  normal mode keeps working.
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
   signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
@@ -306,4 +308,4 @@ Driver, before it merges.
 | 25    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
 | 26    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 25            |
 | 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
-| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core/useConnectModal.tsx`, `console/src/session/analytics`                                                                                                                                           | 20, 26, 27    |
+| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/session/analytics`                                                                                                     | 20, 26, 27    |
