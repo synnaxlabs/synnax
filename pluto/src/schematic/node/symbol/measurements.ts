@@ -103,6 +103,9 @@ export const measurementsOf = (
         upper: Math.floor(max * scale + 1e-9),
       };
       if (limits.lower > limits.upper) continue;
+      // A saved probe without a depth can extend past its pipe. Show its actual
+      // tip until the first edit. Only rounding may push a legal length outside.
+      const pixels = Math.round(value * scale);
       result.push({
         key,
         config,
@@ -111,7 +114,7 @@ export const measurementsOf = (
         scale,
         field: grip.key,
         section: SECTIONS[grip.key],
-        value: bounds.clamp(limits, Math.round(value * scale)),
+        value: value < min || value > max ? pixels : bounds.clamp(limits, pixels),
         limits,
         unit: "px",
       });
@@ -127,19 +130,28 @@ interface Change {
 
 export type Edit = (value: number, relative: boolean) => Change;
 
+// Intersect legal travel with the distance the pointer has covered. When a tip
+// starts outside its pipe, it stays put until the pointer reaches the pipe.
+const dragDelta = (travel: bounds.Bounds, delta: number): number => {
+  const lower = Math.max(travel.lower, Math.min(0, delta));
+  const upper = Math.min(travel.upper, Math.max(0, delta));
+  if (lower > upper) return 0;
+  return delta < 0 ? lower : upper;
+};
+
 // A drag stops at the first limit so differences survive. It measures from the
 // start but patches from the last move, even when crossing the starting point.
 export const beginEdit = (targets: Measurement[]): Edit => {
   const previous = targets.map((t) => t.config);
   const travel = bounds.intersection(
     targets.map(({ limits, value }) => ({
-      lower: Math.min(0, limits.lower - value),
-      upper: Math.max(0, limits.upper - value),
+      lower: limits.lower - value,
+      upper: limits.upper - value,
     })),
   );
   return (input, relative) => {
     const rounded = Math.round(input);
-    const value = relative ? bounds.clamp(travel, rounded) : rounded;
+    const value = relative ? dragDelta(travel, rounded) : rounded;
     const updates = targets.map(
       ({ key, config, fitted, field, grip, limits, scale, value: from }, i) => {
         const base = previous[i];

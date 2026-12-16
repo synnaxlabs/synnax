@@ -104,14 +104,33 @@ describe("editing probe depth", () => {
     ]);
   });
 
+  it("leaves a mixed selection in place when no common drag fits", () => {
+    const configs = new Map([
+      ["a", probe(4)],
+      ["b", probe(1, 3)],
+    ]);
+    const edit = beginEdit(measurementsOf(configs, pipes));
+    const drag = edit(-6, true);
+    expect(drag.value).toBe(0);
+    expect(drag.updates.map(({ next }) => next)).toEqual([...configs.values()]);
+    expect(edit(5, false).updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 1.25 },
+      { probeDepth: 5 },
+    ]);
+  });
+
   it("restores an implicit depth after a canceled drag on a thin pipe", () => {
     const config = probe(4);
     const inputs = measurementsOf(new Map([["a", config]]), pipes);
-    expect(inputs[0].value).toBe(6);
-    expect(inputs[0].grip!.value * inputs[0].scale).toBe(11);
+    expect(inputs[0].value).toBe(11);
+    expect(inputs[0].limits.upper).toBe(6);
     const change = beginEdit(inputs);
-    const first = change(-2, true);
-    expect(first.updates[0].next).toMatchObject({ probeDepth: 1 });
+    const short = change(-1, true);
+    expect(short.value).toBe(0);
+    expect(short.updates[0].next).toEqual(config);
+    const first = change(-5, true);
+    expect(first.value).toBe(-5);
+    expect(first.updates[0].next).toMatchObject({ probeDepth: 1.5 });
     const canceled = change(0, true);
     expect(canceled.updates[0].base).toEqual(first.updates[0].next);
     expect(canceled.updates[0].next).toEqual(config);
