@@ -19,8 +19,8 @@ import {
 
 import { InternalError, ValidationError } from "@/errors";
 import { isOffline } from "@/query/offline";
-import { Retries } from "@/query/retry";
 import { hash, type Trigger } from "@/query/query";
+import { Retries } from "@/query/retry";
 import { space } from "@/query/space";
 import {
   type Answer,
