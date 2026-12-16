@@ -84,7 +84,6 @@ const LINE: lineplotClient.Line = {
   key: "line",
   yAxis: "y1",
   yChannel: 1,
-  xChannel: 0,
   color: { type: "fixed", value: color.construct("#00aaff") },
   strokeWidth: 2,
   aggregation: "min_max",
@@ -222,7 +221,7 @@ describe("LinePlot", () => {
         await result.current.dispatchAsync({
           key,
           actions: [
-            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+            lineplotClient.setXChannel({ kind: { type: "time", mode: "relative" } }),
           ],
         });
       });
@@ -407,7 +406,7 @@ describe("LinePlot", () => {
         await result.current.dispatchAsync({
           key,
           actions: [
-            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+            lineplotClient.setXChannel({ kind: { type: "time", mode: "relative" } }),
           ],
         });
       });
