@@ -31,8 +31,7 @@ import (
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// serveBench runs router and serves it on a loopback listener until the benchmark
-// ends.
+// serveBench runs router and serves it on a loopback listener until the benchmark ends.
 func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 	b.Helper()
 	stop := xtestutil.GoRun(b.Context(), router.Run)
