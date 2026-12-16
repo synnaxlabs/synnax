@@ -77,4 +77,22 @@ var _ = Describe("Rate", func() {
 		),
 		Entry("a long period", telem.Rate(1e-9), false, ""),
 	)
+	Describe("ValidateRate with an earlier error", func() {
+		var v *validate.Validator
+		BeforeEach(func() {
+			v = validate.New()
+			v.Ternary("other", true, "is invalid")
+		})
+		It("Should still check the bounds", func() {
+			Expect(telem.ValidateRate(v, "rate", telem.Rate(2e9), false)).To(BeTrue())
+			Expect(v.Error()).To(MatchError(ContainSubstring("other: is invalid")))
+			Expect(v.Error()).To(MatchError(
+				ContainSubstring("rate: must be less than or equal to 1e+09"),
+			))
+		})
+		It("Should return false for a valid rate", func() {
+			Expect(telem.ValidateRate(v, "rate", telem.Rate(1), false)).To(BeFalse())
+			Expect(v.Error()).To(MatchError("other: is invalid"))
+		})
+	})
 })

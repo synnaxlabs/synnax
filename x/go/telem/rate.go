@@ -33,20 +33,27 @@ func ValidateRate(
 	rate Rate,
 	zeroAllowed bool,
 ) bool {
+	err := rateError(field, rate, zeroAllowed)
+	v.Exec(func() error { return err })
+	return err != nil
+}
+
+func rateError(field string, rate Rate, zeroAllowed bool) error {
+	v := validate.New()
 	if zeroAllowed {
 		if v.GreaterThanEq(field, rate, 0) || rate == 0 {
-			return rate != 0
+			return v.Error()
 		}
 	} else if v.GreaterThan(field, rate, 0) {
-		return true
+		return v.Error()
 	}
-	if v.LessThanEq(field, rate, MaxRate) {
-		return true
+	if !v.LessThanEq(field, rate, MaxRate) {
+		v.Ternaryf(
+			field,
+			float64(Second)/float64(rate) > float64(TimeSpanMax),
+			"must have a period of at most %s",
+			TimeSpanMax,
+		)
 	}
-	return v.Ternaryf(
-		field,
-		float64(Second)/float64(rate) > float64(TimeSpanMax),
-		"must have a period of at most %s",
-		TimeSpanMax,
-	)
+	return v.Error()
 }
