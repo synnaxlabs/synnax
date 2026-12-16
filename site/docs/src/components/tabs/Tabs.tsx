@@ -13,6 +13,7 @@ import { Tabs as Base } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
+import { Note } from "@/components/note";
 import { sync } from "@/components/tabs/sync";
 
 /**
@@ -36,6 +37,8 @@ export interface FilterProps<K extends string = string> extends Record<
   ReactElement | any
 > {
   exclude?: K[];
+  /** Tabs the block leaves out, each with the reason a reader sees when they choose it. */
+  unavailable?: Partial<Record<K, string>>;
   /** Tabs to show first, in this order. The other tabs keep their order. */
   priority?: K[];
 }
@@ -55,6 +58,7 @@ export const Tabs = <K extends string>({
   tabs,
   queryParamKey,
   exclude = [],
+  unavailable = {},
   priority = [],
   ...rest
 }: TabsProps<K>): ReactElement => {
@@ -65,9 +69,12 @@ export const Tabs = <K extends string>({
   const shown = tabs
     .filter(
       ({ tabKey, optional = false }) =>
-        !exclude.includes(tabKey) && (!optional || rest[slotName(tabKey)] != null),
+        !exclude.includes(tabKey) &&
+        unavailable[tabKey] == null &&
+        (!optional || rest[slotName(tabKey)] != null),
     )
     .sort((a, b) => rank(a.tabKey) - rank(b.tabKey));
+  const missing = tabs.filter((tab) => !shown.includes(tab));
   return (
     <Base.Frame
       initialValue={shown[0].tabKey}
@@ -83,6 +90,13 @@ export const Tabs = <K extends string>({
           ))}
         </Base.Selector>
       </div>
+      {missing.map(({ tabKey, name }) => (
+        <div key={tabKey} {...{ [sync.MISSING_ATTRIBUTE]: tabKey }} hidden>
+          <Note.Note variant="info">
+            {`Not available in ${name}. ${unavailable[tabKey] ?? ""}`.trim()}
+          </Note.Note>
+        </div>
+      ))}
       {shown.map(({ tabKey }) => (
         <Base.Content key={tabKey} itemKey={tabKey} keepMounted>
           {rest[slotName(tabKey)]}

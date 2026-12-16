@@ -38,6 +38,8 @@ export interface Context {
 
 export interface Check {
   name: string;
+  /** Names the problems that the check warns about, after their count. */
+  warning?: string;
   /** Called once per crawled page. Failures carry their own source location. */
   page?: (page: Page) => string[];
   /**

@@ -19,6 +19,12 @@ export const QUERY_ATTRIBUTE = "data-tabs-query";
 /** Marks a picker: a menu of options for a query key. */
 export const PICKER_ATTRIBUTE = "data-tabs-picker";
 
+/**
+ * Marks the note a tab frame shows in place of a tab it lacks. Its value is the key of
+ * that tab.
+ */
+export const MISSING_ATTRIBUTE = "data-tabs-missing";
+
 /** Dispatched on the document after any element changes its choice. */
 export const CHANGE_EVENT = "docs:tabs-change";
 
@@ -42,11 +48,14 @@ export type Queries = Record<string, Query>;
 
 const keyOf = (el: Element): string => el.getAttribute(QUERY_ATTRIBUTE) ?? "";
 
-// A tab belongs to its nearest frame, so a frame nested in a panel keeps its own tabs.
-const ownTabs = (frame: Element): HTMLElement[] =>
-  [...frame.querySelectorAll<HTMLElement>(TAB)].filter(
-    (tab) => tab.closest(`[${QUERY_ATTRIBUTE}]`) === frame,
+// An element belongs to its nearest frame, so a frame nested in a panel keeps its own
+// tabs and notes.
+const own = (frame: Element, selector: string): HTMLElement[] =>
+  [...frame.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) => el.closest(`[${QUERY_ATTRIBUTE}]`) === frame,
   );
+
+const ownTabs = (frame: Element): HTMLElement[] => own(frame, TAB);
 
 // A strip of tabs is static HTML, so this script, not the tabs component, fades each
 // edge that hides tabs and scrolls the selected tab into view.
@@ -78,9 +87,13 @@ const hide = (frame: Element, panel: HTMLElement, hidden: boolean): void => {
   else panel.hidden = true;
 };
 
+// A frame without the chosen tab keeps its own tab and says the choice is missing.
 const selectTab = (frame: Element, value: string): boolean => {
   const tabs = ownTabs(frame);
-  if (!tabs.some((tab) => tab.dataset.tabKey === value)) return false;
+  const found = tabs.some((tab) => tab.dataset.tabKey === value);
+  for (const note of own(frame, `[${MISSING_ATTRIBUTE}]`))
+    note.hidden = note.getAttribute(MISSING_ATTRIBUTE) !== value;
+  if (!found) return false;
   for (const tab of tabs) {
     const selected = tab.dataset.tabKey === value;
     tab.setAttribute("aria-selected", String(selected));
