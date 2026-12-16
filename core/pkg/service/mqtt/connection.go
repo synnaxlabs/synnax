@@ -196,8 +196,8 @@ func (cfg clientConfig) equal(other clientConfig) bool {
 		cfg.hostID == other.hostID
 }
 
-// run runs lp on ctx, the context of Factory.Run, until ctx ends or lp stops. When lp
-// stops, it publishes the offline STATE on ctx before the client leaves.
+// run runs lp on ctx, the context of Factory.Run, until ctx ends or lp stops. A client
+// that is still connected then publishes the offline STATE before it leaves.
 func (c *connection) run(ctx context.Context, lp *loop) {
 	defer lp.end()
 	client, disconnect := c.connect(lp.connectContext(ctx), lp.cfg, lp.settle)
@@ -205,7 +205,7 @@ func (c *connection) run(ctx context.Context, lp *loop) {
 		return
 	}
 	defer disconnect()
-	c.publishOffline(ctx, client, lp.cfg.hostID)
+	c.publishOffline(client, lp.cfg.hostID)
 }
 
 // connect keeps one client connected to the broker of cfg until ctx is cancelled, and
@@ -242,7 +242,7 @@ func (c *connection) connect(
 				settle()
 				return
 			}
-			c.publishState(ctx, client, cfg.hostID, true, stateStamp)
+			c.publishOnline(ctx, client, cfg.hostID, stateStamp)
 			settle()
 			c.serve(ctx, client, lost)
 			c.clearClient()
@@ -251,17 +251,22 @@ func (c *connection) connect(
 	})
 }
 
-// publishOffline publishes the offline STATE of hostID through client. The broker sends
-// the last will only for a connection that drops, so a client that leaves cleanly
-// publishes it first.
-func (c *connection) publishOffline(
-	ctx context.Context,
-	client paho.Client,
-	hostID string,
-) {
-	ctx, cancel := context.WithTimeout(ctx, stateTimeout)
-	defer cancel()
-	c.publishState(ctx, client, hostID, false, telem.Now())
+// publishOffline publishes the offline STATE of hostID through client, and waits up to
+// stateTimeout for the broker to take it. The broker sends the last will only for a
+// connection that drops, so a client that leaves cleanly publishes it first.
+func (c *connection) publishOffline(client paho.Client, hostID string) {
+	if hostID == "" {
+		return
+	}
+	pub := sparkplug.EncodeState(hostID, false, telem.Now())
+	token := client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload)
+	err := errBrokerTimeout
+	if token.WaitTimeout(stateTimeout) {
+		err = token.Error()
+	}
+	if err != nil {
+		c.ins.L.Warn("failed to publish the offline STATE message", zap.Error(err))
+	}
 }
 
 // reconnectHooks are the parts of one reconnecting client that differ by use.
@@ -378,24 +383,23 @@ func withStateWill(
 	return opts.SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained)
 }
 
-func (c *connection) publishState(
+func (c *connection) publishOnline(
 	ctx context.Context,
 	client paho.Client,
 	hostID string,
-	online bool,
 	stamp telem.TimeStamp,
 ) {
 	if hostID == "" {
 		return
 	}
-	pub := sparkplug.EncodeState(hostID, online, stamp)
+	pub := sparkplug.EncodeState(hostID, true, stamp)
 	err := wait(
 		ctx,
 		client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
 		c.operationTimeout,
 	)
 	if err != nil && ctx.Err() == nil {
-		c.ins.L.Warn("failed to publish the Sparkplug B STATE message", zap.Error(err))
+		c.ins.L.Warn("failed to publish the online STATE message", zap.Error(err))
 	}
 }
 

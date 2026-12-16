@@ -233,32 +233,51 @@ var _ = Describe("Factory", func() {
 			},
 		)
 
+		// startPrimary starts a read task on a broker that Synnax is the primary host
+		// of,
+		// and waits for the online STATE.
+		startPrimary := func(ctx context.Context) driver.Task {
+			GinkgoHelper()
+			dev := createBroker(ctx, rackKey, broker.port, func(b *mqttbroker.Broker) {
+				b.Sparkplug.Mode.Variant = mqttbroker.PrimarySparkplugMode{
+					HostID: "synnax",
+				}
+			})
+			read := configureRead(ctx, dev)
+			Eventually(startRead(ctx, read)).Should(Receive(BeNil()))
+			Eventually(func(g Gomega) {
+				g.Expect(broker.retained(stateTopic)).To(HaveLen(1))
+				g.Expect(parseHostState(broker.retained(stateTopic)[0]).Online).
+					To(BeTrue())
+			}).Should(Succeed())
+			return read
+		}
+
+		// expectOffline checks that the client published the offline STATE and left.
+		expectOffline := func() {
+			GinkgoHelper()
+			Expect(disconnected.Load()).To(BeEquivalentTo(1))
+			retained := broker.retained(stateTopic)
+			Expect(retained).To(HaveLen(1))
+			Expect(parseHostState(retained[0]).Online).To(BeFalse())
+			Eventually(broker.clientCount).Should(BeZero())
+		}
+
 		It("Should publish the offline STATE and wait for the disconnect on a release",
 			func(ctx SpecContext) {
 				StartRun(factory.Run)
-				dev := createBroker(
-					ctx,
-					rackKey,
-					broker.port,
-					func(b *mqttbroker.Broker) {
-						b.Sparkplug.Mode.Variant = mqttbroker.PrimarySparkplugMode{
-							HostID: "synnax",
-						}
-					},
-				)
-				read := configureRead(ctx, dev)
-				Eventually(startRead(ctx, read)).Should(Receive(BeNil()))
-				Eventually(func(g Gomega) {
-					g.Expect(broker.retained(stateTopic)).To(HaveLen(1))
-					g.Expect(parseHostState(broker.retained(stateTopic)[0]).Online).
-						To(BeTrue())
-				}).Should(Succeed())
+				read := startPrimary(ctx)
 				Expect(read.Stop(ctx)).To(Succeed())
-				Expect(disconnected.Load()).To(BeEquivalentTo(1))
-				retained := broker.retained(stateTopic)
-				Expect(retained).To(HaveLen(1))
-				Expect(parseHostState(retained[0]).Online).To(BeFalse())
-				Eventually(broker.clientCount).Should(BeZero())
+				expectOffline()
+			},
+		)
+
+		It("Should publish the offline STATE when Run ends before the task stops",
+			func(ctx SpecContext) {
+				stop := StartRun(factory.Run)
+				startPrimary(ctx)
+				stop()
+				expectOffline()
 			},
 		)
 
@@ -296,7 +315,7 @@ var _ = Describe("Factory", func() {
 			Eventually(startRead(ctx, configureRead(ctx, dev))).Should(Receive(BeNil()))
 			Eventually(broker.clientCount).Should(Equal(1))
 			Expect(factory.Close()).To(Succeed())
-			Expect(errs).To(Receive(BeNil()))
+			Eventually(errs).Should(Receive(BeNil()))
 			Expect(disconnected.Load()).To(BeEquivalentTo(1))
 		})
 
