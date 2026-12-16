@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // feed adds the samples that one commit gives its change channels to a frame.
@@ -90,9 +91,10 @@ func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
 // the frame, and waits while the writer is full. A commit before Run starts, or after
 // Run returns, writes nothing. On Close, Run writes the frames it holds before it
 // returns. When ctx ends first, Run drops them. Run also runs each pipeline of
-// PublishFromObservable, and stops and waits for all of them before it returns. Run
-// returns the error of a failed writer. A second Run, or a Run after Close, returns an
-// error.
+// PublishFromObservable, and stops and waits for all of them before it returns. When a
+// writer fails, its own or that of a pipeline, Run stops and returns the error. A
+// second
+// Run, or a Run after Close, returns an error.
 func (p *Provider) Run(ctx context.Context) (err error) {
 	defer p.markReady()
 	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
@@ -125,18 +127,22 @@ func (p *Provider) end() {
 
 // run runs the writer on ctx, and gives it commits on a child of ctx that Close ends,
 // so that the writer writes the frames it holds while ctx is live.
-func (p *Provider) run(ctx context.Context) error {
+func (p *Provider) run(ctx context.Context) (err error) {
 	commitsCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	if err := p.begin(stop); err != nil {
+	if err = p.begin(stop); err != nil {
 		return err
 	}
 	defer p.end()
-	var observers sync.WaitGroup
-	observers.Go(func() { p.runObserved(commitsCtx) })
+	var observers errgroup.Group
+	observers.Go(func() error {
+		err := p.runObserved(commitsCtx)
+		stop(err)
+		return err
+	})
 	defer func() {
 		stop(nil)
-		observers.Wait()
+		err = errors.Combine(err, observers.Wait())
 	}()
 	if len(p.feeds) == 0 {
 		p.markReady()

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Change is one sample that PublishFromObservable writes to the set channel, or to the
@@ -160,7 +161,9 @@ func (p *Provider) declareObserved(
 // configured observable, and adds a pipeline that writes its changes to the channels.
 // Run runs the pipeline. Before Run starts it, the pipeline holds each change in
 // memory, and Run writes them first. The pipeline stops when Run returns or the
-// returned io.Closer closes. Once Run returns or Close is called, PublishFromObservable
+// returned io.Closer closes. When its writer fails, Run stops and returns the error,
+// and
+// the io.Closer does not. Once Run returns or Close is called, PublishFromObservable
 // returns an error.
 func (p *Provider) PublishFromObservable(
 	ctx context.Context,
@@ -232,40 +235,44 @@ func (p *Provider) endObservedLocked() {
 }
 
 // runObserved runs each pipeline of PublishFromObservable on ctx, also one added while
-// it runs, until ctx ends. It then waits for every pipeline to stop.
-func (p *Provider) runObserved(ctx context.Context) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
+// it runs, until ctx ends or a pipeline fails. It then stops every pipeline, waits for
+// them, and returns the first error.
+func (p *Provider) runObserved(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
 	for {
 		for _, o := range p.takeObserved() {
-			wg.Go(func() { p.runPipeline(ctx, o) })
+			g.Go(func() error { return p.runPipeline(ctx, o) })
 		}
 		select {
 		case <-ctx.Done():
 			p.mu.Lock()
 			p.endObservedLocked()
 			p.mu.Unlock()
-			return
+			return g.Wait()
 		case <-p.wake:
 		}
 	}
 }
 
-// runPipeline runs the pipeline of o until ctx ends or o closes.
-func (p *Provider) runPipeline(ctx context.Context, o *observed) {
+// runPipeline runs the pipeline of o until ctx ends, o closes, or the writer fails. It
+// returns the error of a failed writer.
+func (p *Provider) runPipeline(ctx context.Context, o *observed) error {
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(p.cfg.Child(o.name)),
 	)
 	defer cancel()
 	if !o.begin(cancel) {
-		return
+		return nil
 	}
+	defer o.end()
 	err := p.flowPipeline(sCtx, o)
 	if err == nil {
 		err = sCtx.Wait()
 	}
-	o.end(errors.Skip(err, context.Canceled))
+	return errors.Wrapf(
+		errors.Skip(err, context.Canceled), "signals pipeline %s failed", o.name,
+	)
 }
 
 // flowPipeline opens the writer of o on sCtx, writes the changes that o holds, and then
@@ -287,14 +294,20 @@ func (p *Provider) flowPipeline(sCtx signal.Context, o *observed) error {
 	w.Flow(
 		sCtx,
 		confluence.CloseOutputInletsOnExit(),
+		confluence.CancelOnFail(),
 		confluence.RecoverWithErrOnPanic(),
 	)
 	sCtx.Go(func(context.Context) error {
 		for res := range responses.Outlet() {
+			// The writer returns an error only once its requests end, and these never
+			// end, so the response must stop the pipeline.
+			if res.Err != nil {
+				return res.Err
+			}
 			p.cfg.L.Error("unexpected writer response", zap.Int("seqNum", res.SeqNum))
 		}
 		return nil
-	}, signal.WithKey("responses"))
+	}, signal.WithKey("responses"), signal.CancelOnFail())
 	o.attach(sCtx.Done(), requests.Inlet())
 	return nil
 }
@@ -322,7 +335,6 @@ type observed struct {
 		// changes drop.
 		ended  bool
 		cancel context.CancelFunc
-		err    error
 	}
 }
 
@@ -386,13 +398,12 @@ func (o *observed) attach(done <-chan struct{}, requests chan<- framer.WriterReq
 	o.mu.requests = requests
 }
 
-// end marks a started pipeline stopped with err.
-func (o *observed) end(err error) {
+// end marks a started pipeline stopped.
+func (o *observed) end() {
 	o.mu.Lock()
 	o.mu.ended = true
 	o.mu.pending = nil
 	o.mu.requests = nil
-	o.mu.err = err
 	o.mu.Unlock()
 	close(o.stopped)
 }
@@ -407,10 +418,9 @@ func (o *observed) abandon() {
 	}
 }
 
-// Close stops the pipeline and waits for it, and returns the error of a failed writer.
-// A second Close does nothing.
+// Close stops the pipeline and waits for it. It always returns nil: Run returns the
+// error of a failed writer. A second Close does nothing.
 func (o *observed) Close() error {
-	var err error
 	o.closeOnce.Do(func() {
 		close(o.closed)
 		o.disconnect()
@@ -424,11 +434,8 @@ func (o *observed) Close() error {
 		}
 		cancel()
 		<-o.stopped
-		o.mu.Lock()
-		err = o.mu.err
-		o.mu.Unlock()
 	})
-	return err
+	return nil
 }
 
 // encodeChanges returns a transform that encodes changes as a write to set and del. It

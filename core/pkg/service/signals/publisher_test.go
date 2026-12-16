@@ -17,12 +17,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -115,6 +117,28 @@ var _ = Describe("Publisher", Serial, func() {
 		},
 	)
 })
+
+// deleteOnSubscribe is an observable that calls delete in OnChange, which
+// PublishFromObservable calls after it declares its channels and before it adds the
+// pipeline to Run.
+type deleteOnSubscribe struct {
+	observe.Observable[[]signals.Change]
+	delete func()
+}
+
+func (d deleteOnSubscribe) OnChange(
+	handler func(context.Context, []signals.Change),
+) observe.Disconnect {
+	d.delete()
+	return d.Observable.OnChange(handler)
+}
+
+func deleteChannel(ctx context.Context, key channel.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Delete(ctx, key, true)
+	})).To(Succeed())
+}
 
 var _ = Describe("Publisher lifetime", Serial, func() {
 	var sigs *signals.Provider
@@ -228,6 +252,54 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		Expect(closer.Close()).To(Succeed())
 		notify(ctx, obs, 2)
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
+	})
+
+	It("Should return the error of a pipeline that fails to open from Run", func(
+		ctx SpecContext,
+	) {
+		_, healthySet, healthyCloser := publish(ctx)
+		obs, set, closer := publish(ctx)
+		notify(ctx, obs, 1)
+		deleteChannel(ctx, set.Key())
+		Expect(sigs.Run(ctx)).To(SatisfyAll(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring(set.Name)),
+			Not(MatchError(ContainSubstring(healthySet.Name))),
+		))
+		notify(ctx, obs, 2)
+		Expect(closer.Close()).To(Succeed())
+		Expect(healthyCloser.Close()).To(Succeed())
+	})
+
+	It("Should stop Run when a pipeline added while it runs fails to open", func(
+		ctx SpecContext,
+	) {
+		errs := make(chan error, 1)
+		go func() { errs <- sigs.Run(ctx) }()
+		Eventually(sigs.Ready()).Should(BeClosed())
+		healthy, _, healthyCloser := publish(ctx)
+		name := nextName()
+		closer := MustSucceed(sigs.PublishFromObservable(
+			ctx,
+			signals.ObservablePublisherConfig{
+				Observable: deleteOnSubscribe{
+					Observable: observe.New[[]signals.Change](),
+					delete: func() {
+						deleteChannel(ctx, retrieveChannel(ctx, name).Key())
+					},
+				},
+				SetChannel: channel.Channel{Name: name, DataType: telem.Uint64T},
+			},
+		))
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring(name)),
+		)))
+		for i := range 1000 {
+			notify(ctx, healthy, uint64(i))
+		}
+		Expect(closer.Close()).To(Succeed())
+		Expect(healthyCloser.Close()).To(Succeed())
 	})
 
 	It("Should close a pipeline after Run returns", func(ctx SpecContext) {
