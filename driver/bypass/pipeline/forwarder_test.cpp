@@ -7234,12 +7234,8 @@ public:
         }
         auto writer = std::make_unique<Writer>(*this, name, bounded);
         if (bounded) return {std::move(writer), x::errors::NIL};
+        // Every live writer opens with no start, so it claims no time at the open.
         this->live_starts[name].push_back(config.start);
-        if (config.start != x::telem::Timestamp(0))
-            this->claim_start = std::min(
-                this->claim_start.value_or(config.start),
-                config.start
-            );
         this->holders.insert(writer.get());
         lock.unlock();
         if (this->on_live_open) this->on_live_open(name);

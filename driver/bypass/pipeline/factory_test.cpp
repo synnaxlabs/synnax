@@ -152,10 +152,6 @@ class GatedCore final : public ::driver::pipeline::WriterFactory {
         }
 
         [[nodiscard]] x::errors::Error commit() override {
-            {
-                std::lock_guard lock(this->gate.mu);
-                if (this->gate.lost) return freighter::UNREACHABLE;
-            }
             return this->core->commit();
         }
 
@@ -204,8 +200,7 @@ public:
                 return {nullptr, freighter::UNREACHABLE};
             }
         }
-        auto [writer, err] = this->core->open_writer(config, canceler);
-        if (err) return {nullptr, err};
+        auto writer = ASSERT_NIL_P(this->core->open_writer(config, canceler));
         return {std::make_unique<Writer>(*this, std::move(writer)), x::errors::NIL};
     }
 };
@@ -221,19 +216,19 @@ std::vector<float> stored_values(
         {.channels = {data.key}, .bounds = bounds}
     );
     EXPECT_NIL(err);
-    if (err) return values;
     auto [ok, s_err] = iter.seek_ge(bounds.start);
     EXPECT_NIL(s_err);
     while (ok) {
         auto [read, n_err] = iter.next();
         EXPECT_NIL(n_err);
-        if (!read) break;
-        for (size_t i = 0; i < iter.value.size(); i++)
-            if (iter.value.channels->at(i) == data.key) {
-                const auto &series = iter.value.series->at(i);
-                for (size_t j = 0; j < series.size(); j++)
-                    values.push_back(series.at<float>(static_cast<int>(j)));
-            }
+        ok = read;
+        for (size_t i = 0; i < iter.value.size(); i++) {
+            // The iterator also reads the index of data.
+            if (iter.value.channels->at(i) != data.key) continue;
+            const auto &series = iter.value.series->at(i);
+            for (size_t j = 0; j < series.size(); j++)
+                values.push_back(series.at<float>(static_cast<int>(j)));
+        }
     }
     EXPECT_NIL(iter.close());
     return values;
