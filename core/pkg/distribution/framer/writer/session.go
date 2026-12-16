@@ -132,7 +132,7 @@ func (s *session) close(ctx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws, lost)))
+	err = errors.Combine(s.err, errors.Join(err, closeOwn(ctx, s.ws, lost)))
 	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
 	// joins its entry, and its sync of the clock waits for these writers to close.
 	s.controls.releaseClocks(s.ws)

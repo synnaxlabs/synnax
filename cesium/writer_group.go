@@ -324,7 +324,7 @@ func (w *idxWriter) restartAt(
 	}
 	// The commits of a restart wait in the group, which reports their history changes
 	// once no claim lock is held, so a history handler may call the DB.
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	restart := func() (err error) {
 		written, skipped, err = uWriter.RestartAtUnless(
 			ctx,
@@ -565,7 +565,7 @@ func (w *idxWriter) Commit(
 	// shows after the index, once that group publishes. The group's history changes
 	// wait for this Publish, which runs with no claim lock held, so a history handler
 	// may call the DB.
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
 	// this writer, so the group waits.
@@ -633,7 +633,7 @@ func (w *idxWriter) commitHanded(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	skipped := false
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key {
@@ -744,7 +744,7 @@ func (w *idxWriter) heldStored(
 // channel, and returns the first error. It returns no error for the samples that the
 // clock still does not stamp: the close of the channel's writer reports them.
 func (w *idxWriter) commitAsked(ctx context.Context) error {
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	var err error
 	for _, chW := range w.internal {
 		if chW.askedTo == 0 {
@@ -778,7 +778,7 @@ func (w *idxWriter) validateHeld(keys []ChannelKey) error {
 func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	clock := w.idx.ch.Key
 	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	if withClock {
 		// The clock commits through its last stamp, as Commit does, so it leaves the
 		// stamps that a later commit of another holder stored.
@@ -971,7 +971,7 @@ func (w *idxWriter) endDomain(
 	idxW := w.internal[w.idx.ch.Key]
 	// The ends wait in the group, which reports their history changes once no claim
 	// lock is held, so a history handler may call the DB.
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	var kept bool
 	_, indexSkipped, err := idxW.CommitIndexHeldUnless(
 		ctx,
@@ -1000,10 +1000,10 @@ func (w *idxWriter) endDomain(
 	return idxW.EndDomainUnless(ctx, &w.group, skip)
 }
 
-func (w *idxWriter) Close() error {
+func (w *idxWriter) Close(ctx context.Context) error {
 	var err error
 	for _, uWriter := range w.internal {
-		err = errors.Join(err, uWriter.Close())
+		err = errors.Join(err, uWriter.Close(ctx))
 	}
 	return err
 }

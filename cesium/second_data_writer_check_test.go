@@ -50,7 +50,9 @@ var _ = Describe(
 					handled = nil
 					fsys = openFS()
 					db = openDBOnFS(ctx, fsys, report)
-					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+					DeferCleanup(
+						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+					)
 				})
 				DescribeTable(
 					"Should store the samples of the first writer at their "+
@@ -76,7 +78,7 @@ var _ = Describe(
 							Equal(12*telem.SecondTS + 1),
 						)
 						if closeClock {
-							Expect(iw.Close()).To(Succeed())
+							Expect(iw.Close(ctx)).To(Succeed())
 						}
 						first := open(data)
 						MustSucceed2(first.Write(ctx, telem.MultiFrame(
@@ -95,10 +97,10 @@ var _ = Describe(
 							[]telem.Series{telem.NewSeriesV[int64](7)},
 						), nil))
 						MustSucceed2(second.Commit(ctx, nil))
-						Expect(second.Close()).To(Succeed())
-						Expect(first.Close()).To(Succeed())
+						Expect(second.Close(ctx)).To(Succeed())
+						Expect(first.Close(ctx)).To(Succeed())
 						if !closeClock {
-							Expect(iw.Close()).To(Succeed())
+							Expect(iw.Close(ctx)).To(Succeed())
 						}
 						stored := func() {
 							GinkgoHelper()
@@ -126,7 +128,7 @@ var _ = Describe(
 						)
 						Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 						By("Keeping the same samples after a reopen")
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						db = openDBOnFS(ctx, fsys, report)
 						stored()
 					},

@@ -26,7 +26,7 @@ import (
 func (t *Table[K, E]) DropDangling(
 	ctx context.Context,
 	snap Snapshot,
-	e *E,
+	e E,
 ) (bool, error) {
 	return t.dropDangling(ctx, snap, e, nil)
 }
@@ -39,7 +39,7 @@ type IssuedFunc func(target Target) (bool, error)
 func (t *Table[K, E]) dropDangling(
 	ctx context.Context,
 	snap Snapshot,
-	e *E,
+	e E,
 	issued IssuedFunc,
 ) (bool, error) {
 	dropped := false
@@ -162,7 +162,7 @@ func (t *Table[K, E]) dropAllDangling(
 			return err
 		}
 		if dropped {
-			if err = writer.Set(ctx, *e); err != nil {
+			if err = writer.Set(ctx, e); err != nil {
 				return err
 			}
 		}

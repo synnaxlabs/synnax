@@ -117,16 +117,16 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var devices []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "ethercat"), nil
-				})).
-				Entries(&devices).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "ethercat"), nil
+					})),
+				&devices,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}

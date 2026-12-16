@@ -394,6 +394,7 @@ var _ = Describe("NewLSP", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, docURI, source)
 			return server, client
 		}
@@ -767,12 +768,6 @@ var _ = Describe("TaskKeys", func() {
 })
 
 var _ = Describe("Build", func() {
-	type compileFunc = func(
-		context.Context,
-		arc.AutomationArc,
-		*symbol.Symbol,
-		...arclang.Option,
-	) (arclang.Program, error)
 	// compileText compiles the text of a, as the Service does by default.
 	compileText := func(
 		ctx context.Context,
@@ -785,26 +780,6 @@ var _ = Describe("Build", func() {
 			return arclang.Program{}, errors.Newf("source is a %T", a.Source.Variant)
 		}
 		return arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
-	}
-	// openService opens a second Service over the suite's DB that compiles with
-	// compile.
-	openService := func(ctx SpecContext, compile compileFunc) *arc.Service {
-		GinkgoHelper()
-		s := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			Calculation:      calculationSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile:          compile,
-		}))
-		StartRun(s.Run)
-		return s
 	}
 	createAutomation := func(ctx SpecContext, s *arc.Service) arc.Arc {
 		GinkgoHelper()

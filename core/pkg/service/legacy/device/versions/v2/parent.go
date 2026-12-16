@@ -20,7 +20,7 @@ import (
 // ParentMigration sets the parent of each stored device from the parent edge that
 // points at it from another stored device. It then deletes every parent edge into a
 // device from a rack or a device.
-var ParentMigration = ontology.NewFieldMigration(ontology.FieldConfig[Key, Device]{
+var ParentMigration = ontology.NewFieldMigration(ontology.FieldConfig[Key, *Device]{
 	Name: "v61_device_parent",
 	Converts: func(rel ontology.Relationship) bool {
 		return rel.Type == ontology.RelationshipTypeParentOf &&
@@ -42,8 +42,8 @@ func setParent(
 		return false, nil
 	}
 	parent := rel.From.Key
-	exists, err := gorp.NewRetrieve[Key, Device]().
-		Where(gorp.MatchKeys[Key, Device](parent)).
+	exists, err := gorp.NewRetrieve[Key, *Device]().
+		Where(gorp.MatchKeys[Key, *Device](parent)).
 		Exists(ctx, tx)
 	if err != nil || !exists {
 		return false, err

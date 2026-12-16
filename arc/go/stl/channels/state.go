@@ -134,13 +134,13 @@ func (ps *ProgramState) Flush(
 func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeStamp) {
 	clear(ps.writers)
 	for _, key := range ps.activeWriteKeys {
-		if idx := ps.indexes[key]; idx != 0 && idx != key {
+		if idx := ps.indexOf(key); idx != 0 {
 			ps.writers[idx]++
 		}
 	}
 	for _, key := range ps.activeWriteKeys {
-		idx := ps.indexes[key]
-		if idx == 0 || idx == key {
+		idx := ps.indexOf(key)
+		if idx == 0 {
 			continue
 		}
 		var last telem.TimeStamp
@@ -281,7 +281,8 @@ func writeOrder(stamped, body int, positions []position) []int {
 
 // sortByTime reorders the samples of data and times together so that times does not
 // decrease. Samples with equal timestamps keep their place in order, or their place in
-// times when order is nil.
+// times when order is nil. When data and times hold different numbers of samples, it
+// changes neither, and the writer refuses the frame.
 func sortByTime(data, times *telem.Series, order []int) {
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](times.Data)
 	if order == nil {
@@ -296,7 +297,7 @@ func sortByTime(data, times *telem.Series, order []int) {
 	slices.SortStableFunc(order, func(a, b int) int {
 		return cmp.Compare(stamps[a], stamps[b])
 	})
-	if slices.IsSorted(order) {
+	if slices.IsSorted(order) || data.Len() != int64(len(stamps)) {
 		return
 	}
 	sortedStamps := make([]byte, 0, len(times.Data))
@@ -393,10 +394,19 @@ func (ps *ProgramState) TakeWriteError() error {
 // bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
 // channel wait in unstamped until Flush gives them timestamps.
 func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if idx := ps.indexes[key]; idx != 0 && idx != key {
+	if ps.indexOf(key) != 0 {
 		return ps.unstamped
 	}
 	return ps.writes
+}
+
+// indexOf returns the index that stamps the writes to key, or zero when key has no
+// index or is an index.
+func (ps *ProgramState) indexOf(key uint32) uint32 {
+	if idx := ps.indexes[key]; idx != key {
+		return idx
+	}
+	return 0
 }
 
 // activate records key as written this cycle, unless it already is.
@@ -406,12 +416,18 @@ func (ps *ProgramState) activate(key uint32) {
 	}
 }
 
+// appendFixedWriteSample buffers a value that a function body writes to key. A value
+// of another type than the channel's goes through writeValue, which converts it.
 func appendFixedWriteSample[T telem.FixedSample](
 	ps *ProgramState,
 	key uint32,
 	value T,
 ) {
 	dt := telem.InferDataType[T]()
+	if want, ok := ps.dataTypes[key]; ok && want != dt {
+		ps.writeValue(key, telem.NewSeriesV(value))
+		return
+	}
 	buf := ps.bodyWrites(key)
 	acc := buf[key]
 	if len(acc.Data) == 0 {
@@ -456,7 +472,7 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 	if err != nil {
 		return err
 	}
-	idx := ps.indexes[key]
+	idx := ps.indexOf(key)
 	if idx != 0 {
 		ps.markPosition(key, idx)
 	}

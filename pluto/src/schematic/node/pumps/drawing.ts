@@ -8,18 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
 const TAU = 2 * Math.PI;
 /** FILLET is the radius where a pipe wall turns into a casing wall. */
 const FILLET = 3;
-/** WALL is the width of a casing wall, which is the width of a pipe's wall. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** SIZE is how much larger than its lines a pump draws, so it reads as a machine. */
 const SIZE = 1.1;
 /** UNIT is the size of one pixel of a pump's geometry in the units of its drawing.
@@ -29,8 +30,6 @@ const UNIT = SIZE / Primitive.BASE_SCALE;
 const VOLUTE = 18;
 /** CASE is the radius of a round casing. */
 const CASE = 17;
-/** PIPE_WIDTH is the outer width of the pipe a pump draws for when no pipe holds it. */
-const PIPE_WIDTH = 10;
 /**
  * LAP is how far a pump's walls and casing run on past each port, in pixels on the
  * screen at any width and scale. A pipe ends half a pixel out of the port, so the pump
@@ -50,7 +49,6 @@ const TOLERANCE = 0.02;
  * Two points of an arc can lie the same distance from a line, and the last bit of a
  * sine or a cosine, which differs from one host to the next, must not choose. */
 const TIE = 1e-9;
-const GROUND = "var(--pluto-gray-l0)";
 const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
 const WALL_CLASS = "pluto-pump__wall";
@@ -266,7 +264,7 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
   const d = `${path(outline)}Z`;
   return (
-    `<path d="${d}" fill="${GROUND}" stroke="none" />` +
+    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
     `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
     `stroke="none" />${walls
       .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
@@ -432,7 +430,8 @@ const vane = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
-      `<circle cy="${e}" r="${n(rr)}" fill="${GROUND}" stroke-width="${width(1.4)}" />` +
+      `<circle cy="${e}" r="${n(rr)}" fill="${Sketch.GROUND}" ` +
+      `stroke-width="${width(1.4)}" />` +
       `${hub(1.3, e)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
@@ -566,7 +565,7 @@ const piston = (m: Mouths): Pump => {
       `${casing(
         sh,
       )}<g class="${ROTOR}"><rect x="-5.2" y="-19.5" width="10.4" height="5" rx="1" ` +
-      `fill="${GROUND}" stroke-width="${width(1.4)}" />` +
+      `fill="${Sketch.GROUND}" stroke-width="${width(1.4)}" />` +
       `${stroke(`M0 -19.5V${-rod}`, width(1.6))}</g>`,
     ports: { ...sh.ports, top: [0, -rod], bottom: [0, 9] },
     points: [...sh.outline, [0, -rod - 1]],
@@ -669,7 +668,7 @@ const axial = (m: Mouths): Pump => {
       // The drum's fills sit between its rotor's two groups, so the running look
       // strokes only the blades and the drum's outline.
       `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}</g>` +
-      `<path d="${d}" fill="${GROUND}" stroke="none" />` +
+      `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
       `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },
@@ -702,13 +701,6 @@ const RUNNING: schematic.symbol.Condition = {
   values: [1],
 };
 
-/** KEY is the ink of a running rotor: the theme draws white as its brightest mark, so
- * it is white on a dark theme and black on a light one. */
-const KEY: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",
   name: "Casing",
@@ -732,8 +724,15 @@ const HANDLE_KEYS: Record<location.Outer, string> = {
  */
 const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   const pump = kind.draw(m);
-  const hx = Math.max(...pump.points.map(([x]) => Math.abs(x))) + MARGIN;
-  const hy = Math.max(...pump.points.map(([, y]) => Math.abs(y))) + MARGIN;
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of pump.points) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  const hx = Math.max(-x0, x1) + MARGIN;
+  const hy = Math.max(-y0, y1) + MARGIN;
   const at = ([x, y]: Point): { x: number; y: number } => ({
     x: n(((x + hx) / (2 * hx)) * 1e6) / 1e6,
     y: n(((y + hy) / (2 * hy)) * 1e6) / 1e6,
@@ -752,6 +751,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   const jet = pump.jet === true;
   return Custom.createBuiltin({
     svg,
+    padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
@@ -767,7 +767,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
         key: "running",
         part: rotor.key,
         when: RUNNING,
-        stroke: KEY,
+        stroke: Custom.LIT,
         ...(jet ? { hidden: false } : {}),
       },
     ],
@@ -787,7 +787,7 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
     frame: { dimensions: { width: frame, height: frame } },
     draw: (tubes, scale = 1) => {
       const px = SIZE * Primitive.resolveScale(scale);
-      const widest = Custom.widest(tubes) ?? PIPE_WIDTH;
+      const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
       const half = (side: location.Outer): number => {
         const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
         return n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));

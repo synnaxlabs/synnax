@@ -466,6 +466,28 @@ var _ = Describe("Service", func() {
 			Entry("twelve characters", new("Dev_12345678")),
 		)
 
+		const aliasMessage = "Alias must not contain a comma, a colon, or a slash"
+
+		DescribeTable("Should reject an alias that names more than one channel",
+			func(ctx SpecContext, alias string) {
+				d := create(ctx)
+				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", alias))).
+					To(MatchError(ContainSubstring(aliasMessage)))
+				Expect(retrieve(ctx, d.Key).Alias).To(Equal(d.Alias))
+			},
+			Entry("a comma", "Dev1,Dev2"),
+			Entry("a colon", "Dev1:3"),
+			Entry("a slash", "Dev1/ao0"),
+			Entry("a channel list", "Dev1/ao1:3,Dev1"),
+		)
+
+		It("Should accept a plain alias", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", "cDAQ1Mod1"))).
+				To(Succeed())
+			Expect(retrieve(ctx, d.Key).Alias).To(Equal("cDAQ1Mod1"))
+		})
+
 		DescribeTable("Should reject an empty required field",
 			func(ctx SpecContext, field string) {
 				d := create(ctx)
@@ -599,7 +621,7 @@ var _ = Describe("Service", func() {
 				Message: "Status unknown",
 			}
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
 			MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,
@@ -644,8 +666,8 @@ var _ = Describe("Service", func() {
 				Serial: "01A",
 				Model:  "PXI-6255",
 			}
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{DB: mDB}))
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entry(&old).Exec(ctx, mDB)).
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
 			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,
@@ -676,10 +698,7 @@ var _ = Describe("Service", func() {
 			mDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(mDB.Run)
 			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
-			MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        mDB,
-				NameRules: channeltestutil.NameRules(),
-			}))
+			channeltestutil.OpenGroups(ctx, mDB)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
 			mRole := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: mDB}))
 			mRack := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -696,7 +715,7 @@ var _ = Describe("Service", func() {
 			// its name until the service opens.
 			oldTable := MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[v0.Key, v0.Device]{DB: mDB, Name: "ni_device"},
+				gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB, Name: "ni_device"},
 			))
 			newOld := func(serial string) v0.Device {
 				return v0.Device{
@@ -721,7 +740,10 @@ var _ = Describe("Service", func() {
 				configured,
 				unconfigured,
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entries(&olds).Exec(ctx, mDB)).
+			Expect(
+				gorp.NewCreate[v0.Key, *v0.Device]().Entries(new(lo.ToSlicePtr(olds))).
+					Exec(ctx, mDB),
+			).
 				To(Succeed())
 			for d, t := range map[v0.Key]telem.TimeStamp{
 				stale.Key:        1,
@@ -839,8 +861,8 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{DB: mDB}))
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entry(&old).Exec(ctx, mDB)).
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
 			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,

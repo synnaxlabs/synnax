@@ -76,7 +76,7 @@ var _ = Describe("Writer Commit with a skip", func() {
 					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, k))
 					Expect(fr.Count()).To(Equal(1), "round %d, channel %d", round, k)
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 		},
 	)
@@ -113,7 +113,7 @@ var _ = Describe("Writer Commit with a skip", func() {
 			Expect(end).To(Equal(11*telem.SecondTS + 1))
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(Equal(int64(2)))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 	)
 })
@@ -133,7 +133,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{held, other}
 			if dataAlone {
-				iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				iw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{index},
 					Clock:    index,
 					Start:    10 * telem.SecondTS,
@@ -146,7 +146,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			} else {
 				keys = append(keys, index)
 			}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -195,7 +195,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			index, data := GenerateChannelKey(), GenerateChannelKey()
 			createWithIndex(ctx, db, index, data, telem.Int64T)
 			keys := []cesium.ChannelKey{index, data}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -206,7 +206,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			}))
 			_, skipped := MustSucceed2(w.Commit(ctx, set.New(data).Contains))
 			Expect(skipped).To(BeTrue())
-			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    12 * telem.SecondTS,
@@ -236,7 +236,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{index, held, other}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -281,7 +281,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: third, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{index, held, other, third}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -332,7 +332,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: held, Index: index, DataType: telem.Int64T},
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
-			iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			iw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index},
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -343,7 +343,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			))
 			Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
 			keys := []cesium.ChannelKey{held, other}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -385,7 +385,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{index, held, other}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -427,7 +427,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{index, held, other}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -475,7 +475,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{index, held, other}
-			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -530,7 +530,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 	}
 	openIndex := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
-		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,
 			Start:    start * telem.SecondTS,
@@ -540,7 +540,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
 		createWithIndex(ctx, db, index, data, telem.Int64T)
-		w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index, data},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -574,7 +574,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			mustWrite(ctx, w, frameAt(11))
 			_, skipped := MustSucceed2(w.Write(ctx, frameAt(12), skipIndex))
 			Expect(skipped).To(BeTrue())
-			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    13 * telem.SecondTS,
@@ -657,7 +657,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			"that skip held the index for",
 		func(ctx SpecContext) {
 			mustWrite(ctx, w, frameAt(11))
-			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    12 * telem.SecondTS,
@@ -705,7 +705,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					cesium.Channel{Key: keys[0], Index: index, DataType: telem.Int64T},
 					cesium.Channel{Key: keys[1], Index: index, DataType: telem.Int64T},
 				)).To(Succeed())
-				iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				iw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{index},
 					Clock:    index,
 					Start:    10 * telem.SecondTS,
@@ -715,7 +715,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 				))
 				Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
-				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    index,
 					Start:    10 * telem.SecondTS,
@@ -732,7 +732,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					"control",
 				func(ctx SpecContext) {
 					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					for _, key := range keys {
 						s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
 						Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
@@ -751,7 +751,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					)
 					Expect(skipped).To(BeTrue())
 					Expect(end).To(BeZero())
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					for _, key := range keys {
 						s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
 						Expect(s.Len()).To(BeZero())
@@ -762,7 +762,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 				"Should leave the samples before the write that another writer's "+
 					"commit stored, with no skip call",
 				func(ctx SpecContext) {
-					other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
 						Clock:    index,
 						Start:    12 * telem.SecondTS,
@@ -779,7 +779,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					Expect(skipped).To(BeFalse())
 					Expect(asked).To(BeEmpty())
 					Expect(end).To(Equal(10 * telem.SecondTS))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					for _, key := range keys {
 						s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
 						Expect(s.Data()).
@@ -830,7 +830,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					cesium.Channel{Key: keys[0], Index: index, DataType: telem.Int64T},
 					cesium.Channel{Key: keys[1], Index: index, DataType: telem.Int64T},
 				)).To(Succeed())
-				iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				iw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{index},
 					Clock:    index,
 					Start:    10 * telem.SecondTS,
@@ -840,7 +840,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 				))
 				Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
-				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    index,
 					Start:    10 * telem.SecondTS,
@@ -859,7 +859,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					writeSkip(ctx, skipBoth, 5)
 					Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
 						Get(keys[0])
 					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
@@ -938,7 +938,7 @@ var _ = Describe("Writer Write with a skip", func() {
 			want = 1
 		}
 		Expect(allocs).To(Equal(want))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 	It(
 		"Should skip no channel of a write after a write that skipped every channel",
@@ -950,7 +950,7 @@ var _ = Describe("Writer Write with a skip", func() {
 			written, skipped := MustSucceed2(w.Write(ctx, fr, nil))
 			Expect(skipped).To(BeFalse())
 			Expect(written.KeysSlice()).To(ConsistOf(index, data))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 	)
 })
@@ -968,7 +968,7 @@ var _ = Describe(
 						index, data := GenerateChannelKey(), GenerateChannelKey()
 						createWithIndex(ctx, db, index, data, telem.Int64T)
 						keys := []cesium.ChannelKey{index, data}
-						w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: keys,
 							Clock:    index,
 							Start:    10 * telem.SecondTS,
@@ -1023,7 +1023,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 	// openClock opens a writer of the index and keys at 10 s.
 	openClock := func(ctx SpecContext, keys ...cesium.ChannelKey) *cesium.Writer {
 		GinkgoHelper()
-		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: append([]cesium.ChannelKey{index}, keys...),
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -1032,7 +1032,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 	// openValues opens a writer of the data channel alone at 10 s.
 	openValues := func(ctx SpecContext) *cesium.Writer {
 		GinkgoHelper()
-		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{data},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -1125,7 +1125,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		"Should refuse a commit of an unstored writer for a skipped data channel that "+
 			"it wrote in and lacks control of",
 		func(ctx SpecContext) {
-			clock := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			clock := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
@@ -1165,7 +1165,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		"Should leave a skipped data channel that holds no samples of its own at a "+
 			"commit with control",
 		func(ctx SpecContext, start telem.TimeStamp) {
-			clock := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			clock := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    start,
@@ -1339,7 +1339,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, clock, clockFrame(10, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
 			Expect(skipped).To(BeTrue())
-			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
 				Clock:    index,
 				Start:    11 * telem.SecondTS,
@@ -1363,7 +1363,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, clock, clockFrame(10, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
 			Expect(skipped).To(BeTrue())
-			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
 				Clock:    index,
 				Start:    11 * telem.SecondTS,
@@ -1518,7 +1518,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, clock, clockFrame(10, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
 			Expect(skipped).To(BeTrue())
-			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
 				Clock:    index,
 				Start:    11 * telem.SecondTS,
@@ -1550,7 +1550,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, clock, clockFrame(10, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
 			Expect(skipped).To(BeTrue())
-			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
 				Clock:    index,
 				Start:    11 * telem.SecondTS,
@@ -1580,7 +1580,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 				Start:    11 * telem.SecondTS,
 			}))
 			mustWrite(ctx, values, valuesFrame(110, 120, 130))
-			Expect(values.Close()).To(Succeed())
+			Expect(values.Close(ctx)).To(Succeed())
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
 				10 * telem.SecondTS,
@@ -1605,7 +1605,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 				Start:    11 * telem.SecondTS,
 			}))
 			mustWrite(ctx, values, valuesFrame(110, 120, 130))
-			Expect(values.Close()).To(Succeed())
+			Expect(values.Close(ctx)).To(Succeed())
 			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10}))
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
@@ -1631,7 +1631,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(fr.Get(data).Series).To(HaveLen(1))
 			Expect(fr.Get(data).Series[0].TimeRange.End).
 				To(Equal(10*telem.SecondTS + 1))
-			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
 				Clock:    index,
 				Start:    11 * telem.SecondTS,

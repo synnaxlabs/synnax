@@ -53,7 +53,7 @@ var _ = Describe("User role migration", func() {
 	storeUser := func(ctx SpecContext, u user.User) user.User {
 		GinkgoHelper()
 		u.Key = uuid.New()
-		Expect(gorp.WrapWriter[user.Key, user.User](db).Set(ctx, u)).To(Succeed())
+		Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &u)).To(Succeed())
 		return u
 	}
 	createRole := func(ctx SpecContext, key role.Key, grants ...policy.Policy) role.Key {
@@ -81,9 +81,9 @@ var _ = Describe("User role migration", func() {
 	storeEdges := func(ctx SpecContext, u user.User, held ...role.Key) {
 		GinkgoHelper()
 		for _, r := range held {
-			Expect(gorp.WrapWriter[string, ontology.Relationship](db).Set(
+			Expect(gorp.WrapWriter[string, *ontology.Relationship](db).Set(
 				ctx,
-				ontology.Relationship{
+				&ontology.Relationship{
 					From: role.ResourceID(r),
 					To:   u.ResourceID(),
 					Type: ontology.RelationshipTypeParentOf,
@@ -243,7 +243,7 @@ var _ = Describe("User role migration", func() {
 			To:   u.ResourceID(),
 			Type: ontology.RelationshipTypeParentOf,
 		}
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).Set(ctx, kept)).
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).Set(ctx, &kept)).
 			To(Succeed())
 		migrate(ctx)
 		Expect(ontology.RetrieveRelationships(

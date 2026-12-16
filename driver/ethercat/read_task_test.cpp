@@ -25,27 +25,18 @@
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/testutil/master.h"
 #include "driver/ethercat/testutil/slave.h"
+#include "driver/ethercat/testutil/task.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "engine/engine.h"
 
 namespace driver::ethercat {
-class EtherCATReadTest : public ::testing::Test {
+class EtherCATReadTest : public testutil::TaskFixture {
 protected:
-    /// @brief the cancel token given to configure_task and exec.
-    x::breaker::Breaker cancel;
-
-    std::shared_ptr<synnax::Synnax> client;
-    std::shared_ptr<task::MockContext> ctx;
-    std::shared_ptr<testutil::Master> mock_master;
-    std::shared_ptr<engine::Engine> engine;
-    synnax::channel::Channel index_channel;
-    synnax::rack::Rack rack;
-    synnax::ethercat::slave::Slave saved_slave;
     /// @brief the factory of the latest configure_read.
     std::unique_ptr<Factory> factory;
-    const uint32_t SLAVE_SERIAL = 12345;
-    const std::string NETWORK_INTERFACE = "eth0";
+
+    EtherCATReadTest(): TaskFixture(slave_properties(1, SLAVE_SERIAL)) {}
 
     /// @brief saves a slave with the model of saved_slave and serial at position on the
     /// bus of the master of saved_slave. Keys of no slave fill the positions before it.
@@ -124,36 +115,6 @@ protected:
                  .data_type = x::telem::INT32_T},
             },
         };
-    }
-
-    void SetUp() override {
-        this->cancel.start();
-        client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        index_channel = synnax::channel::Channel{
-            .name = make_unique_channel_name("time_channel"),
-            .data_type = x::telem::TIMESTAMP_T,
-            .is_index = true,
-        };
-        ASSERT_NIL(client->channels.create(index_channel));
-
-        rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-
-        ctx = std::make_shared<task::MockContext>(
-            client,
-            ::driver::outbox::testutil::open(client->statuses)
-        );
-
-        saved_slave = testutil::create_slave(
-            *client,
-            rack.key,
-            NETWORK_INTERFACE,
-            slave_properties(1, SLAVE_SERIAL)
-        );
-
-        mock_master = std::make_shared<testutil::Master>();
-        mock_master->add_slave(this->slave_properties(1, SLAVE_SERIAL));
-        engine = std::make_shared<engine::Engine>(NETWORK_INTERFACE, mock_master);
     }
 
     x::json::json create_base_config() {
@@ -309,8 +270,6 @@ protected:
         };
         return this->factory->configure_task(this->ctx, task, "", this->cancel).first;
     }
-
-    void TearDown() override { this->cancel.stop(); }
 };
 
 /// @brief it should parse a read channel bound to an entry address.
@@ -492,12 +451,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
 
 /// @brief it should write the data channels and their index channel.
 TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
-    auto ch1 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("ch1"),
-        x::telem::INT16_T,
-        index_channel.key,
-        false
-    ));
+    auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
@@ -512,12 +466,7 @@ TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
 
 /// @brief it should report a read channel on a slave device that does not exist.
 TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
-    auto data_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("analog"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
 
     x::json::json cfg = {
         {"data_saving_disabled", true},
@@ -534,12 +483,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     };
     auto second = cfg["channels"][0];
     second["sub_index"] = 2;
-    auto second_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("analog"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto second_ch = this->create_data_channel("analog", x::telem::INT16_T);
     second["channel"] = second_ch.key;
     cfg["channels"].push_back(second);
 
@@ -1005,18 +949,8 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsACalibratedIntegerChannel) {
 
 /// @brief it should read each channel from its own PDO entry.
 TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
-    auto ch1 = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("status"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
-    auto ch2 = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("sensor"),
-        x::telem::INT32_T,
-        this->index_channel.key,
-        false
-    ));
+    auto ch1 = this->create_data_channel("status", x::telem::INT16_T);
+    auto ch2 = this->create_data_channel("sensor", x::telem::INT32_T);
 
     auto cfg = this->create_base_config();
     cfg["sample_rate"] = 10;
@@ -1493,12 +1427,7 @@ TEST_F(EtherCATReadTest, StartGivesAMovedSlaveItsSettingsWhenAnotherHoldsItsPosi
 
 /// @brief it should return an empty frame when the breaker is stopped.
 TEST_F(EtherCATReadTest, SourceReturnsEmptyFrameWhenBreakerStopped) {
-    auto data_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("analog"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
@@ -1578,12 +1507,7 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParametersOfASlaveThatMoved) {
 /// @brief it should refuse to start when a slave on the bus is not the device that
 /// the task names.
 TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
-    auto data_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("analog"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));

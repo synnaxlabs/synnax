@@ -49,13 +49,15 @@ func newCoreRackNode(
 		types.Name[rack.Rack](),
 		rackversions.NewMigrations(rackversions.MigrationsConfig{}),
 	)
-	Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, rack.Rack{
+	Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &rack.Rack{
 		Key:          coreRack.Key,
 		Name:         coreRack.Name,
 		Embedded:     true,
 		Integrations: []rack.Integration{integration},
 	})).To(Succeed())
-	storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
+	if len(devices) > 0 {
+		storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
+	}
 	return node, coreRack
 }
 
@@ -90,7 +92,7 @@ func storeLegacyDevices(
 	)
 	for _, d := range devices {
 		d.Rack = rackKey
-		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, d)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &d)).
 			To(Succeed())
 	}
 }

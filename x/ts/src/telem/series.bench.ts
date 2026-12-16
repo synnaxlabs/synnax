@@ -11,8 +11,8 @@ import { test } from "vitest";
 
 import { DataType, Series } from "@/telem";
 
-// Streaming caches append small series into a large allocated buffer at high
-// rates, then read the partial view back on every render.
+// Streaming caches append small series into a large allocated buffer at high rates,
+// then read the partial view back on every render.
 test("write", async ({ bench }) => {
   // Wire-decoded series are ArrayBuffer-backed, matching the streaming path.
   const source = new Series({
@@ -26,9 +26,9 @@ test("write", async ({ bench }) => {
   }).run();
 });
 
-// Rolling plots query y bounds over a moving sub-range every frame. The block
-// summaries should keep the warm query cost flat as the series grows, while a
-// naive scan grows linearly with the window.
+// Rolling plots query y bounds over a moving sub-range every frame. The block summaries
+// should keep the warm query cost flat as the series grows, while a naive scan grows
+// linearly with the window.
 test("boundsFor", async ({ bench }) => {
   const makeSeries = (samples: number): Series => {
     const data = new Float32Array(samples);

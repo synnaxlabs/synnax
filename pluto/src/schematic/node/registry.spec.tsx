@@ -91,13 +91,19 @@ describe("Schematic.Node.teeLookOf", () => {
 });
 
 describe("Schematic.Node.takesEnds", () => {
-  it.each(["t_junction", "valve"])("should take ends on %s", (name) => {
+  it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);
   });
 
-  it.each(["olet_tee", "block_tee", "union"])(
-    "should take no ends on %s, which draws its own",
-    (name) => expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  it.each([
+    "olet_tee",
+    "block_tee",
+    "union",
+    "agitator",
+    "side_entry_agitator",
+    "heat_exchanger_plate",
+  ])("should take no ends on %s, which draws its own", (name) =>
+    expect(Node.takesEnds(createBuiltin(name))).toBe(false),
   );
 
   it("should take ends on a tank", () => {
@@ -297,6 +303,34 @@ describe("Schematic.Node.changeConfig", () => {
       variant: "value",
     });
     expect(changed.inlineSize).toBe(70);
+  });
+
+  it("should keep only dimensions supported by the replacement symbol", () => {
+    const double = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "two_impeller_agitator" },
+      shaftLength: 65,
+      impellerDiameter: 30,
+      impellerSpacing: 20,
+    });
+    const single = Node.changeConfig(double, {
+      variant: "symbol",
+      spec: { type: "builtin", name: "anchor_agitator" },
+    });
+    expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
+    expect(single.impellerSpacing).toBeUndefined();
+    expect(double.impellerSpacing).toBe(20);
+    const restored = Node.changeConfig(single, {
+      variant: "symbol",
+      spec: double.spec,
+    });
+    expect(restored.impellerSpacing).toBeUndefined();
+    const custom = Node.changeConfig(single, {
+      variant: "symbol",
+      spec: { type: "custom", key: uuid.create() },
+    });
+    expect(custom.shaftLength).toBeUndefined();
+    expect(custom.impellerDiameter).toBeUndefined();
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {

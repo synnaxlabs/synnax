@@ -14,6 +14,28 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
+func (r *Read) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&r.Key, c.Next())
+	case "location":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&r.Location, c)
+		}
+		return r.Location.Patch(c)
+	case "index":
+		return patch.Value(&r.Index, c.Next())
+	case "channel":
+		return patch.Value(&r.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (r *Read) PatchKey() string { return r.Key }
+
+// Patch applies the path action at c, which is not done, to the value.
 func (rp *RequestPolicy) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "max_read_registers":
@@ -69,15 +91,35 @@ func (s *Server) Patch(c patch.Cursor) error {
 		}
 		return s.RequestPolicy.Patch(c)
 	case "reads":
-		return patch.Value(&s.Reads, c.Next())
+		return patch.List(&s.Reads, c.Next())
 	case "writes":
-		return patch.Value(&s.Writes, c.Next())
+		return patch.List(&s.Writes, c.Next())
 	case "group":
 		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (w *Write) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&w.Key, c.Next())
+	case "location":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Location, c)
+		}
+		return w.Location.Patch(c)
+	case "channel":
+		return patch.Value(&w.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (w *Write) PatchKey() string { return w.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (cv *Connection) Patch(c patch.Cursor) error {
@@ -175,6 +217,320 @@ func (rc *RtuConnection) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&rc.UnitID, c.Next(), func(def *RtuConnection) {
 			rc.UnitID = def.UnitID
 		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (l *Location) Patch(c patch.Cursor) error {
+	switch v := l.Variant.(type) {
+	case CoilLocation:
+		c, ok := c.Guard("table", "coil")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(l, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		l.Variant = v
+		return nil
+	case DiscreteInputLocation:
+		c, ok := c.Guard("table", "discrete_input")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(l, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		l.Variant = v
+		return nil
+	case HoldingRegisterLocation:
+		c, ok := c.Guard("table", "holding_register")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(l, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		l.Variant = v
+		return nil
+	case InputRegisterLocation:
+		c, ok := c.Guard("table", "input_register")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(l, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		l.Variant = v
+		return nil
+	default:
+		return patch.Absent(l, c, "table")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cl *CoilLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&cl.BaseLocation.Address, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (dil *DiscreteInputLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&dil.BaseLocation.Address, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (hrl *HoldingRegisterLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&hrl.BaseLocation.Address, c.Next())
+	case "value":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&hrl.Value, c)
+		}
+		return hrl.Value.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (irl *InputRegisterLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&irl.BaseLocation.Address, c.Next())
+	case "value":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&irl.Value, c)
+		}
+		return irl.Value.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (vv *Value) Patch(c patch.Cursor) error {
+	switch v := vv.Variant.(type) {
+	case WholeValue:
+		c, ok := c.Guard("type", "whole")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(vv, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		vv.Variant = v
+		return nil
+	case BitValue:
+		c, ok := c.Guard("type", "bit")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(vv, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		vv.Variant = v
+		return nil
+	case StringValue:
+		c, ok := c.Guard("type", "string")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(vv, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		vv.Variant = v
+		return nil
+	default:
+		return patch.Absent(vv, c, "type")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wv *WholeValue) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "data_type":
+		return patch.Defaulted(&wv.Number.DataType, c.Next(), func(def *WholeValue) {
+			wv.Number.DataType = def.Number.DataType
+		})
+	case "bytes_swapped":
+		return patch.OptionalValue(&wv.Number.BytesSwapped, c.Next())
+	case "words_swapped":
+		return patch.OptionalValue(&wv.Number.WordsSwapped, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (bv *BitValue) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "bit":
+		return patch.Value(&bv.RegisterBit.Bit, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (sv *StringValue) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "length":
+		return patch.Value(&sv.Length, c.Next())
+	case "bytes_swapped":
+		return patch.OptionalValue(&sv.BytesSwapped, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wl *WriteLocation) Patch(c patch.Cursor) error {
+	switch v := wl.Variant.(type) {
+	case CoilWriteLocation:
+		c, ok := c.Guard("table", "coil")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(wl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wl.Variant = v
+		return nil
+	case HoldingRegisterWriteLocation:
+		c, ok := c.Guard("table", "holding_register")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "table" {
+			return patch.Discriminator(wl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wl.Variant = v
+		return nil
+	default:
+		return patch.Absent(wl, c, "table")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cwl *CoilWriteLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&cwl.BaseLocation.Address, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (hrwl *HoldingRegisterWriteLocation) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "address":
+		return patch.Value(&hrwl.BaseLocation.Address, c.Next())
+	case "value":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&hrwl.Value, c)
+		}
+		return hrwl.Value.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wv *WriteValue) Patch(c patch.Cursor) error {
+	switch v := wv.Variant.(type) {
+	case WholeWriteValue:
+		c, ok := c.Guard("type", "whole")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wv, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wv.Variant = v
+		return nil
+	case BitWriteValue:
+		c, ok := c.Guard("type", "bit")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wv, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wv.Variant = v
+		return nil
+	default:
+		return patch.Absent(wv, c, "type")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wwv *WholeWriteValue) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "data_type":
+		return patch.Defaulted(&wwv.Number.DataType, c.Next(), func(def *WholeWriteValue) {
+			wwv.Number.DataType = def.Number.DataType
+		})
+	case "bytes_swapped":
+		return patch.OptionalValue(&wwv.Number.BytesSwapped, c.Next())
+	case "words_swapped":
+		return patch.OptionalValue(&wwv.Number.WordsSwapped, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (bwv *BitWriteValue) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "bit":
+		return patch.Value(&bwv.RegisterBit.Bit, c.Next())
 	default:
 		return c.UnknownField()
 	}

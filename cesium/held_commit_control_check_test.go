@@ -41,7 +41,9 @@ var _ = Describe(
 							reports = append(reports, err)
 						},
 					))
-					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+					DeferCleanup(
+						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+					)
 				})
 				reported := func() []error {
 					mu.Lock()
@@ -106,8 +108,8 @@ var _ = Describe(
 						if lagging {
 							commitIndex()
 						}
-						Expect(dw.Close()).To(Succeed())
-						Expect(iw.Close()).To(Succeed())
+						Expect(dw.Close(ctx)).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, data),
 						).Get(data).Series).To(BeEmpty())
@@ -148,8 +150,8 @@ var _ = Describe(
 					Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
 						Equal(13*telem.SecondTS + 1),
 					)
-					Expect(dw.Close()).To(Succeed())
-					Expect(iw.Close()).To(Succeed())
+					Expect(dw.Close(ctx)).To(Succeed())
+					Expect(iw.Close(ctx)).To(Succeed())
 					storedAtClose(ctx, data)
 				})
 				DescribeTable(
@@ -200,8 +202,8 @@ var _ = Describe(
 						Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
 							Equal(13*telem.SecondTS + 1),
 						)
-						Expect(dw.Close()).To(Succeed())
-						Expect(iw.Close()).To(Succeed())
+						Expect(dw.Close(ctx)).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						storedAtClose(ctx, data)
 					},
 					Entry("with a commit that skips it", true),
@@ -275,8 +277,8 @@ var _ = Describe(
 						}
 						By("Committing again with control of both channels")
 						MustSucceed2(dw.Commit(ctx, nil))
-						Expect(dw.Close()).To(Succeed())
-						Expect(iw.Close()).To(Succeed())
+						Expect(dw.Close(ctx)).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						stored := func(key cesium.ChannelKey) {
 							GinkgoHelper()
 							series := MustSucceed(
@@ -384,8 +386,8 @@ var _ = Describe(
 						}
 						By("Committing again with control of both channels")
 						MustSucceed2(dw.Commit(ctx, nil))
-						Expect(dw.Close()).To(Succeed())
-						Expect(iw.Close()).To(Succeed())
+						Expect(dw.Close(ctx)).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						read := func(key cesium.ChannelKey) telem.Series {
 							GinkgoHelper()
 							series := MustSucceed(

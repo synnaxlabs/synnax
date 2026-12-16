@@ -101,7 +101,6 @@ export type SetWindowErrorPayload = KeyPayload & { message: string };
 export type SetWindowDecorationsPayload = KeyPayload & BooleanPayload;
 export type SetConfigPayload = Partial<Config>;
 
-/** The payload of a Drift action. */
 export type Payload =
   | LabelPayload
   | CreateWindowPayload
@@ -130,7 +129,6 @@ export type Payload =
   | SetConfigPayload
   | ReloadWindowPayload;
 
-/** A Drift action. */
 export type Action = PayloadAction<Payload>;
 
 // Tauri crashes less often when the reload is delayed.

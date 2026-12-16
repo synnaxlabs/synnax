@@ -21,12 +21,10 @@ import (
 // triggers in parens. A declaration becomes `func name(inputs) {triggers}`, with an
 // empty `()` added when the old text had no input block. A flow call `name{...}`
 // becomes `name(...)`. An expression call `name(...)` that starts a flow node or stage
-// item becomes `(name(...))`, since the current grammar reads it as a flow call. One
-// that starts a top-level item after a flow becomes `name (...)` instead, since the
-// flow would read the wrapped call as a call on its last node. Comments, strings and
-// layout are kept. A bracket with no match leaves its construct unchanged. Text already
-// in the current grammar is not valid input. cfgs sets how names lex, as in
-// parser.Parse.
+// item becomes `(name(...))`, since the current grammar reads it as a flow call.
+// Comments, strings and layout are kept. A bracket with no match leaves its construct
+// unchanged. Text already in the current grammar is not valid input. cfgs sets how
+// names lex, as in parser.Parse.
 func SwapBrackets(src string, cfgs ...parser.Config) string {
 	s := newStream(src, parser.ConfigOf(cfgs...))
 	e := editor{
@@ -37,21 +35,11 @@ func SwapBrackets(src string, cfgs ...parser.Config) string {
 	}
 	// open holds the matched brackets enclosing the current token.
 	var open []bracket
-	// afterFlow is set while the last top-level item read is a flow statement.
-	afterFlow := false
 	for i := 0; i < len(s.tokens); i++ {
 		for len(open) > 0 && open[len(open)-1].end <= i {
 			open = open[:len(open)-1]
 		}
-		t := s.tokens[i].GetTokenType()
-		if len(open) == 0 {
-			if isFlowOperator(t) {
-				afterFlow = true
-			} else if startsNonFlowItem(t) {
-				afterFlow = false
-			}
-		}
-		switch t {
+		switch s.tokens[i].GetTokenType() {
 		case parser.ArcLexerFUNC:
 			i = e.rewriteDeclaration(s, i)
 		case parser.ArcLexerLBRACE:
@@ -63,7 +51,7 @@ func SwapBrackets(src string, cfgs ...parser.Config) string {
 				open = append(open, bracket{end: end})
 			}
 		case parser.ArcLexerIDENTIFIER, parser.ArcLexerAUTHORITY:
-			e.wrapItemCall(s, i, open, afterFlow)
+			e.wrapItemCall(s, i, open)
 		}
 	}
 	return e.apply()
@@ -142,22 +130,6 @@ func (s stream) itemCallParen(i int) int {
 		return -1
 	}
 	return paren
-}
-
-func isFlowOperator(t int) bool {
-	return t == parser.ArcLexerARROW || t == parser.ArcLexerTRANSITION
-}
-
-func startsNonFlowItem(t int) bool {
-	switch t {
-	case parser.ArcLexerFUNC, parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerDECLARE, parser.ArcLexerSTATE_DECLARE, parser.ArcLexerASSIGN,
-		parser.ArcLexerPLUS_ASSIGN, parser.ArcLexerMINUS_ASSIGN,
-		parser.ArcLexerSTAR_ASSIGN, parser.ArcLexerSLASH_ASSIGN,
-		parser.ArcLexerPERCENT_ASSIGN:
-		return true
-	}
-	return false
 }
 
 // continuesExpression reports whether a token of type t leaves an expression open, so
@@ -240,6 +212,7 @@ func (e *editor) rewriteDeclaration(s stream, i int) int {
 	}
 	if inputs != -1 {
 		e.swapPair(tokens, inputs, inputsEnd, '(', ')')
+		e.moveGap(tokens[name], tokens[inputs], tokens[inputsEnd])
 	} else {
 		insertion := "()"
 		if adjacent(tokens[name], tokens[triggers]) {
@@ -271,8 +244,8 @@ func (e *editor) rewriteBrace(s stream, i, end int) bracket {
 
 // wrapItemCall wraps the expression call that starts a flow node or stage item at i, so
 // the current grammar does not read it as a flow call. open holds the brackets that
-// enclose i. afterFlow is set when the last top-level item is a flow statement.
-func (e *editor) wrapItemCall(s stream, i int, open []bracket, afterFlow bool) {
+// enclose i.
+func (e *editor) wrapItemCall(s stream, i int, open []bracket) {
 	n := len(open)
 	if n > 0 && !open[n-1].holdsItems {
 		return
@@ -281,12 +254,7 @@ func (e *editor) wrapItemCall(s stream, i int, open []bracket, afterFlow bool) {
 	if paren == -1 {
 		return
 	}
-	afterItem := i > 0 && endsItem(s.tokens[i-1].GetTokenType())
-	if n == 0 && afterItem && afterFlow {
-		e.insert[s.tokens[paren].GetStart()] += " "
-		return
-	}
-	if n > 0 && afterItem {
+	if n > 0 && i > 0 && endsItem(s.tokens[i-1].GetTokenType()) {
 		e.insert[s.tokens[i-1].GetStop()+1] += ","
 	}
 	e.insert[s.tokens[i].GetStart()] += "("

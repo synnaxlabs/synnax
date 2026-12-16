@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[1] / "go_shard_suites.sh"
 
 MODULE = "example.com/m"
@@ -50,11 +52,8 @@ def listing() -> str:
 
 
 def shard(tmp_path: Path, index: int, count: int) -> list[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    tool = bin_dir / "go"
-    tool.write_text(GO.format(module=MODULE, listing=listing()))
-    tool.chmod(0o755)
+    go = GO.format(module=MODULE, listing=listing())
+    bin_dir = write_stubs(tmp_path / "bin", {"go": go})
     result = subprocess.run(
         [str(SCRIPT), str(index), str(count)],
         cwd=tmp_path,

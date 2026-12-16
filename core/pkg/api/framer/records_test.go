@@ -864,10 +864,7 @@ var _ = Describe("Change channels", func() {
 				_, err := svc.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
-					}),
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: expression}),
 				)
 				return err
 			})).To(Succeed())
@@ -1029,7 +1026,7 @@ var _ = Describe("Change channels", func() {
 			Entry("a calculation action", "sy_calculation_action_set"),
 		)
 
-		// A subject who can retrieve statuses gets every status, whatever its owner.
+		// A subject who can retrieve a status gets it, whatever its owner.
 		It("Should send the status of a calculation to a subject who can retrieve "+
 			"statuses but not the calculation", func(ctx SpecContext) {
 			in := virtual(ctx)
@@ -1039,15 +1036,20 @@ var _ = Describe("Change channels", func() {
 				Where(channel.MatchKeys(c.Output)).
 				Entry(&output).
 				Exec(ctx, db)).To(Succeed())
-			stream(ctx, "sy_status_set", resource.ID{Type: resource.TypeStatus})
 			st := calculation.StatusFromError(
 				c.Key,
 				output.Name,
 				errors.New("undefined symbol: "+in.Name),
 			)
+			// The Core writes other statuses at any time, such as runtime reports, so
+			// the subject can retrieve only this status.
+			key := uuid.New().String()
+			st.Key = key
+			stream(ctx, "sy_status_set", status.ResourceID(key))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
 			})).To(Succeed())
+			Expect(st.Key).To(Equal(key), "the calculation already holds a status")
 			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
 		})
 

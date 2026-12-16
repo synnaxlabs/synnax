@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { schematic } from "@synnaxlabs/client";
 import { box, type location, type xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import { Route } from "@/schematic/edge/common/route";
+import { GroupBox } from "@/schematic/node/groupBox";
 
 const SIZE = { width: 40, height: 40 };
 
@@ -54,15 +56,15 @@ const layout = (bodies: Lines.Body[], pipes: Lines.Pipe[]): Map<string, Lines.Li
     }).map((l) => [l.key, l]),
   );
 
-/** crosses reports whether any run of a line passes through the inside of a box. */
-const crosses = (points: xy.XY[], b: box.Box): boolean =>
+/** crosses reports whether a line of the given width enters a box. */
+const crosses = (points: xy.XY[], b: box.Box, width = 0): boolean =>
   points.slice(1).some((q, i) => {
     const p = points[i];
     return (
-      Math.max(p.x, q.x) > box.left(b) &&
-      Math.min(p.x, q.x) < box.right(b) &&
-      Math.max(p.y, q.y) > box.top(b) &&
-      Math.min(p.y, q.y) < box.bottom(b)
+      Math.max(p.x, q.x) + width / 2 > box.left(b) &&
+      Math.min(p.x, q.x) - width / 2 < box.right(b) &&
+      Math.max(p.y, q.y) + width / 2 > box.top(b) &&
+      Math.min(p.y, q.y) - width / 2 < box.bottom(b)
     );
   });
 
@@ -170,10 +172,44 @@ describe("Lines.layout", () => {
   });
 
   it("should route around the parts of a symbol drawn outside its body", () => {
-    const named = { ...body("c", { x: 500, y: 500 }), keepouts: [WALL] };
+    const named = {
+      ...body("c", { x: 500, y: 500 }),
+      keepouts: [{ box: WALL, drawing: false }],
+    };
     const { points } = layout([A, B, named], [A_TO_B]).get("ab")!;
     expect(crosses(points, WALL)).toBe(false);
   });
+
+  it.each([
+    {
+      end: "source",
+      other: body("b", { x: 68, y: 0 }),
+      join: pipe("ab", end("a", 40, 20, "right"), end("b", 68, 20, "left")),
+      part: box.construct({ x: 47, y: 12 }, { width: 14, height: 16 }),
+    },
+    {
+      end: "target",
+      other: body("b", { x: 0, y: 68 }),
+      join: pipe("ab", end("b", 20, 68, "top"), end("a", 20, 40, "bottom")),
+      part: box.construct({ x: 8, y: 47 }, { width: 24, height: 14 }),
+    },
+  ])(
+    "should keep a short join clear when a name replaces the $end drawing",
+    ({ other, join, part }) => {
+      const cache = Route.createCache();
+      const points = (drawing: boolean) => {
+        const named = { ...A, keepouts: [{ box: part, drawing }] };
+        return Lines.layout({
+          bodies: new Map([named, other].map((b) => [b.key, b])),
+          pipes: [join],
+          cache,
+        })[0].points;
+      };
+      expect(points(true)).toHaveLength(2);
+      expect(crosses(points(false), part, join.width)).toBe(false);
+      expect(points(true)).toHaveLength(2);
+    },
+  );
 
   it("should pass through a symbol that lines route through", () => {
     const group = { ...body("group", box.topLeft(WALL), "through"), box: WALL };
@@ -470,6 +506,16 @@ describe("Lines.layout", () => {
       // Tees, grips, and the look still read the line from its handle.
       expect(ab.points[0]).toEqual({ x: 38, y: 20 });
       expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
+    });
+
+    it("should limit the overlap at a nozzle with a live level", () => {
+      const wet = { ...faced, overlap: 0.5 };
+      const ab = layout([A, B], [pipe("ab", wet, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn?.[0]).toEqual({ x: 51.5, y: 20 });
+      expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
+      expect(ab.points[0]).toEqual({ x: 38, y: 20 });
     });
 
     it("should start the pipe at its handle where the end gives no face", () => {
@@ -888,5 +934,49 @@ describe("Lines.layout", () => {
     expect(lines.get("ab")?.bridges).toEqual([
       { at: { x: 220, y: 20 }, under: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
+  });
+
+  describe("walls", () => {
+    /** container is a container 120 wide and 160 tall at (200, -60), with a box
+     * outline whose wall runs 1.8 in from its edge. The line from a to b runs through
+     * it at y = 20. */
+    const container = (kind: schematic.WallKind): Lines.Body => {
+      const wall: schematic.Wall = {
+        kind,
+        outline: { type: "builtin", name: "outline_box" },
+        dimensions: { width: 120, height: 160 },
+      };
+      return {
+        ...body("c", { x: 200, y: -60 }, "through", { width: 120, height: 160 }),
+        wall: { kind, rings: GroupBox.boundaryOf(wall, { x: 200, y: -60 }) },
+      };
+    };
+
+    it("should mark where a pipe passes through the wall of a container", () => {
+      const lines = layout([A, B, container("sealed")], [A_TO_B]);
+      const found = lines.get("ab")?.wallCrossings ?? [];
+      expect(found.map(({ mark, at, out, pins }) => ({ mark, at, out, pins }))).toEqual(
+        [
+          { mark: "port", at: { x: 201.8, y: 20 }, out: { x: -1, y: 0 }, pins: [0] },
+          { mark: "port", at: { x: 318.2, y: 20 }, out: { x: 1, y: 0 }, pins: [0] },
+        ],
+      );
+    });
+
+    it("should mark where a wire passes through a wall with the mark of a wire", () => {
+      const lines = layout(
+        [A, B, container("enclosure")],
+        [{ ...A_TO_B, tubular: false, wire: true, width: 1.5 }],
+      );
+      expect(lines.get("ab")?.wallCrossings?.map((c) => c.mark)).toEqual([
+        "gland",
+        "gland",
+      ]);
+    });
+
+    it("should leave a line that passes a shield unmarked", () => {
+      const lines = layout([A, B, container("shield")], [A_TO_B]);
+      expect(lines.get("ab")?.wallCrossings).toBeUndefined();
+    });
   });
 });

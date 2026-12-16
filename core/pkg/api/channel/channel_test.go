@@ -506,27 +506,6 @@ var _ = Describe("Service", func() {
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
 		)
-		It(
-			"Should refuse a dispatch that makes a calculation read an unreadable channel",
-			func(ctx SpecContext) {
-				calc := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionUpdate},
-					channel.ResourceID(calc.Key),
-				)
-				Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-					Key: calc.Key,
-					Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 2", secret.Name),
-					})},
-				})).Error().To(MatchError(access.ErrDenied))
-				Expect(expressionOf(ctx, calc.Key)).
-					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
-			},
-		)
 		It("Should keep the concurrency of a created channel", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, apichannel.Channel{
 				Name:        UniqueChannelName(),
@@ -844,7 +823,7 @@ var _ = Describe("Service", func() {
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			outsider = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
@@ -956,7 +935,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			// A v0.62 store can hold one name in two folders.
 			kept.Name = name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, kept)).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},

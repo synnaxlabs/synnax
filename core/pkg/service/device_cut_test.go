@@ -12,6 +12,7 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -51,7 +52,7 @@ var _ = Describe("HTTP cut", func() {
 		Expect(s.Rack).To(Equal(rackKey))
 		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("weather-api")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("weather-api")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

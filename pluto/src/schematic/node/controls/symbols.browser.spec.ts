@@ -1,0 +1,125 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/schematic/Schematic.css";
+import "@xyflow/react/dist/base.css";
+
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
+import { color } from "@synnaxlabs/x";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  active,
+  asNode,
+  center,
+  draw,
+  find,
+  MEDIUM,
+} from "@/schematic/node/symboltest";
+
+const SHAPES = "path, circle, ellipse, rect, text";
+
+/** shown returns whether every shape of el shows: el itself, or each shape in it when
+ * it is a group, since looks hide shapes and never groups. */
+const shown = (el: Element): boolean => {
+  const shapes = el.matches(SHAPES) ? [el] : [...el.querySelectorAll(SHAPES)];
+  if (shapes.length === 0) throw new Error("expected shapes to show");
+  const showing = shapes.map((s) => computed(s, "display") !== "none");
+  if (new Set(showing).size > 1) throw new Error("expected the shapes to show as one");
+  return showing[0];
+};
+
+describe("Controls", () => {
+  it.each(["daq_chassis", "plc", "network_switch"])(
+    "should light the lamps of %s only while it runs",
+    async (name) => {
+      const lit = "path.pluto-control__on";
+      const stopped = await find(await draw(name, active(0)), lit);
+      await vi.waitFor(() => expect(shown(stopped)).toBe(false));
+      const running = await find(await draw(name, active(1)), lit);
+      await vi.waitFor(() => expect(shown(running)).toBe(true));
+      expect(computed(running, "fill")).toBe(resolve("var(--pluto-success-z)", "fill"));
+    },
+  );
+
+  it("should set each word's size and color over the theme's text", async () => {
+    const container = await draw("plc", active(1));
+    const words = [...container.querySelectorAll("text")];
+    const err = words.find((w) => w.textContent === "ERR");
+    if (err == null) throw new Error("expected the ERR legend");
+    expect(computed(err, "font-size")).toBe("5.5px");
+    expect(computed(err, "fill")).toBe(resolve("var(--pluto-gray-l9)", "fill"));
+    expect(computed(err, "font-family")).toBe(
+      resolve("var(--pluto-code-font-family)", "font-family"),
+    );
+  });
+
+  it("should raise the head of a released stop and drop it while pressed", async () => {
+    // A part hides once the enumeration of its state loads, so each spec waits on the
+    // part that hides.
+    const released = await draw("emergency_stop", active(0));
+    const lowered = await find(released, ".pluto-control__on");
+    await vi.waitFor(() => expect(shown(lowered)).toBe(false));
+    const high = await find(released, ".pluto-control__off");
+    expect(shown(high)).toBe(true);
+    const pressed = await draw("emergency_stop", active(1));
+    const raised = await find(pressed, ".pluto-control__off");
+    await vi.waitFor(() => expect(shown(raised)).toBe(false));
+    const low = await find(pressed, ".pluto-control__on");
+    expect(shown(low)).toBe(true);
+    expect(low.getBoundingClientRect().top).toBeGreaterThan(
+      high.getBoundingClientRect().top,
+    );
+  });
+
+  it("should light each tier of a stack light by its own state", async () => {
+    const container = await draw(
+      "stack_light",
+      new Map([
+        ["red", 0],
+        ["amber", 1],
+        ["green", 0],
+      ]),
+    );
+    const red = await find(container, ".pluto-control__red");
+    await vi.waitFor(() => expect(shown(red)).toBe(false));
+    expect(shown(await find(container, ".pluto-control__green"))).toBe(false);
+    expect(shown(await find(container, ".pluto-control__amber"))).toBe(true);
+  });
+
+  it("should tint a light's glass in its state's color and glow while on", async () => {
+    const off = await draw("light", active(0));
+    const dark = await find(off, ".pluto-control__glow");
+    await vi.waitFor(() => expect(shown(dark)).toBe(false));
+    const glass = await find(off, ".pluto-control__glass");
+    expect(computed(glass, "fill")).toBe(resolve(color.hex(MEDIUM), "fill"));
+    const on = await draw("light", active(1));
+    const glow = await find(on, ".pluto-control__glow");
+    await vi.waitFor(() => expect(shown(glow)).toBe(true));
+    expect(computed(glow, "fill")).toBe(resolve(color.hex(MEDIUM), "fill"));
+  });
+
+  it("should keep the light's box, with its drawing centered on the box", async () => {
+    const node = await asNode("light");
+    const frame = await vi.waitUntil(() =>
+      node.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
+      "51.2px",
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
+      "51.2px",
+    );
+    const svg = frame.querySelector("svg");
+    if (svg == null) throw new Error("expected the drawing in its frame");
+    const [drawn, box] = [center(svg), center(frame)];
+    expect(drawn.x).toBeCloseTo(box.x, 0);
+    expect(drawn.y).toBeCloseTo(box.y, 0);
+  });
+});

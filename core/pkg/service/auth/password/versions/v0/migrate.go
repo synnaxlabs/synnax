@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -43,7 +44,7 @@ func NewMove() gorp.Migration {
 }
 
 func subjectsByUsername(tx gorp.Tx) (_ map[string]resource.ID, err error) {
-	iter, err := gorp.WrapReader[userv0.Key, userv0.User](tx).
+	iter, err := gorp.WrapReader[userv0.Key, *userv0.User](tx).
 		OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return nil, err
@@ -65,7 +66,7 @@ func move(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err erro
 	if err != nil {
 		return err
 	}
-	reader := gorp.WrapReader[string, authv1.SecureCredentials](tx)
+	reader := gorp.WrapReader[string, *authv1.SecureCredentials](tx)
 	iter, err := reader.OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return err
@@ -100,9 +101,11 @@ func move(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err erro
 	if len(usernames) == 0 {
 		return nil
 	}
-	if err = gorp.WrapWriter[Key, Password](tx).Set(ctx, passwords...); err != nil {
+	if err = gorp.WrapWriter[Key, *Password](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(passwords)...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, authv1.SecureCredentials](tx).
+	return gorp.WrapWriter[string, *authv1.SecureCredentials](tx).
 		Delete(ctx, usernames...)
 }
