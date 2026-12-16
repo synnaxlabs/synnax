@@ -403,6 +403,120 @@ TEST(ClibWriterOptions, testSetNullArrayWithCountReturnsValidationError) {
     EXPECT_EQ(synnax_writer_options_set_channels(options.get(), nullptr, 0, &err), OK);
 }
 
+/// @brief writes one float32 sample at ts to data, with its time on the index channel.
+int32_t write_sample(
+    SynnaxWriter *writer,
+    const uint32_t index,
+    const uint32_t data,
+    const int64_t ts,
+    SynnaxError *err
+) {
+    const int64_t timestamps[] = {ts};
+    const uint32_t channels[] = {data};
+    const float values[] = {1.0f};
+    return synnax_writer_write(
+        writer,
+        index,
+        timestamps,
+        channels,
+        1,
+        values,
+        sizeof(values),
+        1,
+        "float32",
+        err
+    );
+}
+
+/// @brief it should open each writer from one options handle as its own subject, so
+/// the second writer fails when the first holds absolute control.
+TEST(ClibWriter, testOpensEachWriterAsNewSubject) {
+    auto cpp_client = new_test_client();
+    auto [time, data] = create_indexed_pair(cpp_client);
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    auto options = new_test_writer_options(
+        x::telem::Timestamp::now().nanoseconds(),
+        {time.key, data.key}
+    );
+    const uint8_t authorities[] = {255};
+    ASSERT_EQ(
+        synnax_writer_options_set_authorities(options.get(), authorities, 1, nullptr),
+        OK
+    );
+    ASSERT_EQ(
+        synnax_writer_options_set_err_on_unauthorized(options.get(), 1, nullptr),
+        OK
+    );
+    SynnaxWriter *first = nullptr;
+    ASSERT_EQ(synnax_writer_open(client, options.get(), &first, &err), OK)
+        << err.message;
+    SynnaxWriter *second = nullptr;
+    EXPECT_EQ(
+        synnax_writer_open(client, options.get(), &second, &err),
+        SYNNAX_CODE_ERROR
+    );
+    EXPECT_EQ(second, nullptr);
+    EXPECT_NE(std::strstr(err.type, "unauthorized"), nullptr);
+    ASSERT_EQ(synnax_writer_close(first, &err), OK) << err.message;
+    synnax_client_close(client);
+}
+
+/// @brief it should keep auto commit off by default, so a writer that closes without a
+/// commit stores nothing.
+TEST(ClibWriter, testAutoCommitIsOffByDefault) {
+    auto cpp_client = new_test_client();
+    auto [time, data] = create_indexed_pair(cpp_client);
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    const int64_t start = x::telem::Timestamp::now().nanoseconds();
+    const auto options = new_test_writer_options(start, {time.key, data.key});
+    for (int i = 0; i < 2; i++) {
+        SynnaxWriter *writer = nullptr;
+        ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
+            << err.message;
+        ASSERT_EQ(write_sample(writer, time.key, data.key, start, &err), OK)
+            << err.message;
+        ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+    }
+    synnax_client_close(client);
+}
+
+/// @brief it should commit each write when auto commit is on, with an auto index
+/// persist interval of -1, so a later writer cannot open at the same start.
+TEST(ClibWriter, testAutoCommitStoresEachWrite) {
+    auto cpp_client = new_test_client();
+    auto [time, data] = create_indexed_pair(cpp_client);
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    const int64_t start = x::telem::Timestamp::now().nanoseconds();
+    const auto options = new_test_writer_options(start, {time.key, data.key});
+    ASSERT_EQ(synnax_writer_options_set_auto_commit(options.get(), 1, nullptr), OK);
+    ASSERT_EQ(
+        synnax_writer_options_set_auto_index_persist_interval(
+            options.get(),
+            -1,
+            nullptr
+        ),
+        OK
+    );
+    SynnaxWriter *writer = nullptr;
+    ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
+        << err.message;
+    ASSERT_EQ(write_sample(writer, time.key, data.key, start, &err), OK) << err.message;
+    ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+    SynnaxWriter *overlap = nullptr;
+    EXPECT_EQ(
+        synnax_writer_open(client, options.get(), &overlap, &err),
+        SYNNAX_CODE_ERROR
+    );
+    EXPECT_EQ(overlap, nullptr);
+    synnax_client_close(client);
+}
+
 /// @brief it should reject a write on a null writer.
 TEST(ClibWriter, testWriteWithNullWriterReturnsValidationError) {
     SynnaxError err;
