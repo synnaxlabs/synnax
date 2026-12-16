@@ -568,6 +568,39 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 	}
 }
 
+// validateNonNilRules errors on a non_nil rule on a field or a type that is not a UUID,
+// and on a required rule on an optional UUID field, which no language checks.
+func validateNonNilRules(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, format, name string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, format, name))
+	}
+	isUUID := func(ref resolution.TypeRef) bool {
+		return resolution.PrimitiveBase(ref, table) == "uuid"
+	}
+	const notUUID = "%s has a non_nil rule, but its type is not a UUID"
+	for _, t := range table.Types {
+		switch form := t.Form.(type) {
+		case resolution.AliasForm, resolution.DistinctForm:
+			ref := resolution.TypeRef{Name: t.QualifiedName}
+			if validation.Parse(t.Domains["validate"]).NonNil && !isUUID(ref) {
+				report(t, notUUID, t.QualifiedName)
+			}
+		case resolution.StructForm:
+			for _, f := range resolution.OwnedFields(t, form, table) {
+				rules := validation.Parse(f.Domains["validate"])
+				name := t.QualifiedName + "." + f.Name
+				switch {
+				case rules.NonNil && !isUUID(f.Type):
+					report(t, notUUID, name)
+				case rules.Required && f.Optional && isUUID(f.Type):
+					report(t, "%s is an optional UUID with a required rule, "+
+						"which checks nothing: use non_nil", name)
+				}
+			}
+		}
+	}
+}
+
 // comparisonLangs are the languages whose domains can set a `validate` comparison
 // rule. Only Go supports pattern.
 var comparisonLangs = []string{"go", "ts", "py", "cpp"}

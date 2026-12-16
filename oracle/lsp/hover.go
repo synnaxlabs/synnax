@@ -89,6 +89,8 @@ var hoverDocs = map[string]string{
 
 	"required": "**required**\n\nField must be set.",
 	"skip":     "**skip**\n\nSkip validation for this field.",
+	"non_nil": "**non_nil**\n\nA UUID must not be the nil UUID. An optional UUID " +
+		"is checked when it is present.",
 	"min_length": "**min_length** *value*\n\nMinimum string length, or minimum " +
 		"number of items of a list.",
 	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
