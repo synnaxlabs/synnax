@@ -48,10 +48,10 @@ func newIndexes() indexes {
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Targets: func(e *Task) []rack.Key {
-				if e.Rack == 0 {
+				if e.Rack == nil {
 					return nil
 				}
-				return []rack.Key{e.Rack}
+				return []rack.Key{*e.Rack}
 			},
 			Retarget: func(
 				_ context.Context,
@@ -59,8 +59,10 @@ func newIndexes() indexes {
 				e *Task,
 				to map[rack.Key]rack.Key,
 			) error {
-				if t, ok := to[e.Rack]; ok {
-					e.Rack = t
+				if e.Rack != nil {
+					if t, ok := to[*e.Rack]; ok {
+						*e.Rack = t
+					}
 				}
 				return nil
 			},

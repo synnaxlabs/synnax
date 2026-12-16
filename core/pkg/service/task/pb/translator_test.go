@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/pb"
@@ -28,7 +29,7 @@ var _ = Describe("Task", func() {
 		Running:    true,
 		Cmd:        "start",
 		ConfigHash: "abc123",
-		Rack:       7,
+		Rack:       new(rack.Key(7)),
 		Data:       msgpack.EncodedJSON{"read_rate": 10.0},
 	}
 	key := uuid.New()

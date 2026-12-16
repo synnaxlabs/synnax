@@ -63,7 +63,7 @@ var _ = Describe("Cluster scan", func() {
 		rackKey = createRack(ctx)
 		scanTask = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackKey,
+			Rack:   new(rackKey),
 			Name:   "Kafka Scanner",
 			Type:   kafka.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),

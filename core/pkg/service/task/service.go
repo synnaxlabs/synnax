@@ -468,7 +468,7 @@ func suspectStatus(
 		Description: description,
 		Details: StatusDetails{
 			ConfigHash: prev.Details.ConfigHash,
-			Rack:       rackKey,
+			Rack:       new(rackKey),
 		},
 	}, true
 }

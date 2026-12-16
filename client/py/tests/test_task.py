@@ -200,7 +200,7 @@ class TestTaskClient:
     def test_create_single(self, client: sy.Synnax) -> None:
         task = client.tasks.create(name="test", type="pagerduty_alert")
         assert isinstance(task.key, UUID)
-        assert task.rack != 0
+        assert task.rack is not None
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         t1 = sy.Task(name="test1", type="pagerduty_alert")
@@ -729,7 +729,7 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         res = client.tasks.retrieve(key=tsk.key)
         assert res.key == tsk.key
-        assert res.rack != 0
+        assert res.rack is not None
         assert res.config["routing_key"] == routing_key
 
     def test_task_configure_updates_config(

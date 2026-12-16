@@ -16,7 +16,7 @@ import (
 
 	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	port "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions/v0"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 )
 

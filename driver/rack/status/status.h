@@ -340,7 +340,7 @@ public:
         std::vector<std::shared_ptr<Alert>> notices = {},
         Hold hold = {}
     ) {
-        auto rack_key = task.rack;
+        auto rack_key = task.rack.value();
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
         if (rack_err) {
             synnax::task::Status stat{

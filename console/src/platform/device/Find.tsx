@@ -331,7 +331,9 @@ const View = ({
       );
       // The scanner state shows a scan that failed.
       setScanned(
-        targets.filter((_, i) => replies[i].variant === "success").map((s) => s.rack),
+        targets.flatMap((s, i) =>
+          replies[i].variant === "success" && s.rack != null ? [s.rack] : [],
+        ),
       );
     } catch (e) {
       handleError(e, `Failed to scan for ${name} hardware`);

@@ -512,7 +512,7 @@ var _ = Describe("Task", Ordered, func() {
 			m := &task.Task{Type: testType, Name: "Draft Task"}
 			Expect(w.Create(ctx, m)).To(Succeed())
 			Expect(m.Key).ToNot(Equal(uuid.Nil()))
-			Expect(m.Rack.IsZero()).To(BeTrue())
+			Expect(m.Rack).To(BeNil())
 		})
 		It("Should reject a task with an empty name", func(ctx SpecContext) {
 			openTx()
@@ -1899,32 +1899,40 @@ var _ = Describe("Task", Ordered, func() {
 			)))
 		})
 
-		It("Should store a draft on rack zero", func(ctx SpecContext) {
+		It("Should store a draft with no rack", func(ctx SpecContext) {
 			t := &task.Task{Type: testType, Name: "Draft"}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			Expect(exists(ctx, t.Key)).To(BeTrue())
 		})
 
-		It("Should find the drafts with rack zero", func(ctx SpecContext) {
+		It("Should refuse a task on rack zero", func(ctx SpecContext) {
+			t := &task.Task{Type: testType, Rack: new(rack.Key(0)), Name: "Zero"}
+			Expect(w.Create(ctx, t)).To(MatchError(validate.ErrValidation))
+			Expect(exists(ctx, t.Key)).To(BeFalse())
+		})
+
+		It("Should find the drafts with no rack", func(ctx SpecContext) {
 			r := createRack(ctx)
 			draft := &task.Task{Type: testType, Name: "Draft"}
-			onRack := &task.Task{Type: testType, Rack: r.Key, Name: "On Rack"}
+			onRack := &task.Task{Type: testType, Rack: new(r.Key), Name: "On Rack"}
 			Expect(w.Create(ctx, draft)).To(Succeed())
 			Expect(w.Create(ctx, onRack)).To(Succeed())
-			keysOn := func(racks ...rack.Key) []task.Key {
+			keys := func(f task.Filter) []task.Key {
 				GinkgoHelper()
 				var res []task.Task
-				Expect(svc.NewRetrieve().
-					Where(task.MatchRacks(racks...)).
-					Entries(&res).
-					Exec(ctx, tx)).To(Succeed())
+				Expect(svc.NewRetrieve().Where(f).Entries(&res).Exec(ctx, tx)).
+					To(Succeed())
 				return lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })
 			}
-			Expect(keysOn(0)).To(And(
+			Expect(keys(task.MatchHasRack(false))).To(And(
 				ContainElement(draft.Key),
 				Not(ContainElement(onRack.Key)),
 			))
-			Expect(keysOn(0, r.Key)).To(ContainElements(draft.Key, onRack.Key))
+			Expect(keys(task.MatchHasRack(true))).To(And(
+				ContainElement(onRack.Key),
+				Not(ContainElement(draft.Key)),
+			))
+			Expect(keys(task.MatchRacks(r.Key))).To(ConsistOf(onRack.Key))
 		})
 
 		It("Should find the tasks on a rack", func(ctx SpecContext) {

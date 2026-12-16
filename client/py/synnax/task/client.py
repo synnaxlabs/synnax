@@ -97,7 +97,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
-    rack: rack_.Key
+    rack: rack_.Key | None
     name: str
     type: str
     config: Mapping[str, object]
@@ -109,7 +109,7 @@ class Task:
         self,
         *,
         key: Key | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -218,7 +218,7 @@ class Task:
         """
         span = TimeSpan.from_seconds(timeout)
         final_span = max(span, _FINAL_STATUS_TIMEOUT)
-        rack_id = rack_.resource_id(self.rack) if self.rack != 0 else None
+        rack_id = rack_.resource_id(self.rack) if self.rack is not None else None
         with self._frame_client.open_streamer([_TASK_STATE_CHANNEL]) as s:
             key = self.execute_command(type_, args=args)
             wait = timer(span)
@@ -430,7 +430,7 @@ class Client:
         name: str,
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task: ...
 
     @overload
@@ -447,7 +447,7 @@ class Client:
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task | list[Task]:
         is_single = True
         json_config: dict[str, JsonValue] = (
@@ -478,10 +478,12 @@ class Client:
         return res.tasks
 
     @deprecate_positional("rack")
-    def maybe_assign_def_rack(self, pld: Payload, *, rack: rack_.Key = 0) -> Payload:
-        if pld.rack != 0:
+    def maybe_assign_def_rack(
+        self, pld: Payload, *, rack: rack_.Key | None = None
+    ) -> Payload:
+        if pld.rack is not None:
             return pld
-        if rack == 0:
+        if rack is None:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
@@ -515,9 +517,14 @@ class Client:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
             return task
+        rack_action = (
+            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
+            if pld.rack is None
+            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
+        )
         actions: list[actions_gen.Action] = [
             actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack)),
+            rack_action,
             actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
         ]
         req = _DispatchRequest(key=pld.key, actions=actions)
