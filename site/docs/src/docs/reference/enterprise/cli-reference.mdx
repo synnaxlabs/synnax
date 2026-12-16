@@ -89,7 +89,7 @@ Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
 Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
-stops. Use it for tests and development, not for production.
+stops. Use it for tests and development, not for production. It needs `--password`.
 
 </Field.Item>
 
@@ -181,7 +181,8 @@ The username of the root user. The Core applies it at every start. See
 The password of the root user. When you set it, the Core sets the root password to this
 value at every start. Without it, a new Core writes a random password to the
 `root-password` file in its data directory, and an existing Core keeps its root
-password. See [the root user](/reference/enterprise/users#the-root-user).
+password. A Core with `--mem` needs it. See
+[the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
