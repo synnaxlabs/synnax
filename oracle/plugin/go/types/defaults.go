@@ -108,16 +108,18 @@ func structDefaultFills(
 	if !ok {
 		return nil
 	}
-	form, ok := resolved.Form.(resolution.StructForm)
-	if !ok {
+	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
+	fields := resolution.UnifiedFields(resolved, data.table)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
 	var fills []defaultFillData
 	for _, comp := range val.Fields {
-		f, ok := form.Field(comp.Name)
+		f, ok := lo.Find(fields, func(f resolution.Field) bool {
+			return f.Name == comp.Name
+		})
 		if !ok {
 			continue
 		}

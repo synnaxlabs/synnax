@@ -565,6 +565,28 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should set a component that the struct inherits", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Parent struct {
+					p int32
+				}
+
+				Child struct extends Parent {
+					c int32
+				}
+
+				Holder struct {
+					x Child = { p = 5, c = 3 }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (h *Holder) SetDefaults() {\n\th.X.P = 5\n\th.X.C = 3\n}",
+			)
+		})
+
 		It("Should ignore an all-zero struct default", func() {
 			source := `
 				@go output "core/pkg/service/x"
