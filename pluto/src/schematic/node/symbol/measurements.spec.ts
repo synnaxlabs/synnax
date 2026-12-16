@@ -64,7 +64,7 @@ describe("editing probe depth", () => {
   it("keeps edits inside scaled limits", () => {
     const [input] = measurementsOf(new Map([["a", probe(1.4, 1)]]), pipes);
     expect(input.limits).toEqual({ lower: 2, upper: 6 });
-    expect(input.value).toBe(1);
+    expect(input.value).toBe(2);
     expect(beginEdit([input])(-5, false).updates[0].next).toMatchObject({
       probeDepth: 2 / 1.4,
     });
@@ -107,9 +107,11 @@ describe("editing probe depth", () => {
   it("restores an implicit depth after a canceled drag on a thin pipe", () => {
     const config = probe(4);
     const inputs = measurementsOf(new Map([["a", config]]), pipes);
-    expect(inputs[0].value).toBe(11);
+    expect(inputs[0].value).toBe(6);
+    expect(inputs[0].grip!.value * inputs[0].scale).toBe(11);
     const change = beginEdit(inputs);
     const first = change(-2, true);
+    expect(first.updates[0].next).toMatchObject({ probeDepth: 1 });
     const canceled = change(0, true);
     expect(canceled.updates[0].base).toEqual(first.updates[0].next);
     expect(canceled.updates[0].next).toEqual(config);
@@ -117,6 +119,25 @@ describe("editing probe depth", () => {
 });
 
 describe("editing impeller spacing", () => {
+  it("starts a drag at the last whole pixel below a fractional maximum", () => {
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "two_impeller_agitator" },
+      scale: 1.25,
+      shaftLength: 58.4,
+      impellerSpacing: 48.4,
+    });
+    const inputs = measurementsOf(new Map([["a", config]]), () => new Map());
+    const spacing = inputs.find((t) => t.field === "impellerSpacing")!;
+    expect(spacing.limits.upper).toBe(60);
+    expect(spacing.value).toBe(60);
+    const edit = beginEdit([spacing]);
+    expect(edit(-1, true).updates[0].next).toMatchObject({
+      impellerSpacing: 59 / 1.25,
+    });
+    expect(edit(0, true).updates[0].next).toEqual(config);
+  });
+
   it("omits a length when no whole pixel fits between its limits", () => {
     const config = schematic.symbolNodeConfigZ.parse({
       variant: "symbol",

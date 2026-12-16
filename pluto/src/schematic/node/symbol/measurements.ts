@@ -111,7 +111,7 @@ export const measurementsOf = (
         scale,
         field: grip.key,
         section: SECTIONS[grip.key],
-        value: Math.round(value * scale),
+        value: bounds.clamp(limits, Math.round(value * scale)),
         limits,
         unit: "px",
       });
