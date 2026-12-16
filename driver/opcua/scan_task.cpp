@@ -272,7 +272,11 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                      !cfg.server_certificate.has_value();
     if (pin || !server.unresolved.empty() ||
         this->conn_pool->last_reply(cfg) <= previous) {
-        auto [conn, conn_err] = this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
+        auto [conn, conn_err] = pin ? this->conn_pool->acquire_for_pin(
+                                          cfg,
+                                          SCAN_LOG_PREFIX
+                                      )
+                                    : this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
         // Marked after the acquire, so its own reply does not skip the next probe.
         this->checked[key] = x::telem::Timestamp::now();
         if (conn_err) {

@@ -973,6 +973,54 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     ASSERT_NIL(sink->stop());
 }
 
+/// @brief it should wait for a server that trusts the first certificate to pin one,
+/// then write with the pin without a new configuration.
+TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.identity = server_id;
+    testutil::Server secured(server_cfg);
+    ASSERT_TRUE(secured.start_and_wait());
+    this->create_secured_server(secured.endpoint(), server_id.certificate);
+    const auto key = this->secured_server.key.to_string();
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            key,
+            testutil::secured_connection(
+                secured.endpoint(),
+                synnax::opcua::server::FirstUseTrust{}
+            )
+        )
+    );
+    const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->secured_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
+    );
+    const auto err = sink->write(fr);
+    ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
+    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(conn_pool->size(), 0);
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            key,
+            testutil::secured_connection(
+                secured.endpoint(),
+                secret::testutil::create_certificate(
+                    *ctx->client,
+                    server_id.certificate.pem()
+                )
+            )
+        )
+    );
+    ASSERT_NIL(sink->write(fr));
+    ASSERT_NIL(sink->stop());
+}
+
 /// @brief it should log in to the server with the password in its secret.
 TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());

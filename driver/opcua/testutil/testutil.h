@@ -91,13 +91,23 @@ inline x::errors::Error set_connection(
         .second;
 }
 
+/// @returns the connection to endpoint, secured with Basic256Sha256, that trusts the
+/// server certificates that trust allows.
+inline synnax::opcua::server::Connection
+secured_connection(const std::string &endpoint, synnax::opcua::server::Trust trust) {
+    synnax::opcua::server::SignAndEncryptSecurity security;
+    security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = std::move(trust);
+    return {.endpoint = endpoint, .security = security};
+}
+
 /// @returns the connection to endpoint, secured with Basic256Sha256 and pinned to the
 /// certificate with key cert.
 inline synnax::opcua::server::Connection
 secured_connection(const std::string &endpoint, const synnax::certificate::Key &cert) {
-    synnax::opcua::server::SignAndEncryptSecurity security;
-    security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
-    security.server_trust = synnax::opcua::server::PinnedTrust{.certificate = cert};
-    return {.endpoint = endpoint, .security = security};
+    return secured_connection(
+        endpoint,
+        synnax::opcua::server::PinnedTrust{.certificate = cert}
+    );
 }
 }

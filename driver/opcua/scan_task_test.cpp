@@ -805,6 +805,7 @@ TEST_F(TestScanTask, testServerCommandsReadPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}}, 1);
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_password_server();
+    ASSERT_EQ(scan(scanner, server).message, "Server connected");
     const std::vector<std::tuple<std::string, std::string, std::string>> cases{
         {BROWSE_CMD_TYPE, "i=85", "Browsed nodes"},
         {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated", "Found variables"},

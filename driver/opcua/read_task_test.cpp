@@ -1117,6 +1117,52 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should wait for a server that trusts the first certificate to pin one,
+/// then read with the pin without a new configuration.
+TEST_F(TestReadTask, testReadWaitsForServerCertificatePin) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto secured_cfg = testutil::ServerConfig::create_default();
+    secured_cfg.identity = server_id;
+    const auto secured = std::make_unique<testutil::Server>(secured_cfg);
+    ASSERT_TRUE(secured->start_and_wait());
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *ctx->client,
+            this->opc_server.rack,
+            testutil::secured_connection(
+                secured->endpoint(),
+                synnax::opcua::server::FirstUseTrust{}
+            )
+        )
+    );
+    task_cfg_json["device"] = server.key.to_string();
+    auto p = x::json::Parser(task_cfg_json);
+    UnaryReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto err = source.read(breaker, fr).error;
+    ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
+    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(conn_pool->size(), 0);
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            server.key.to_string(),
+            testutil::secured_connection(
+                secured->endpoint(),
+                secret::testutil::create_certificate(
+                    *ctx->client,
+                    server_id.certificate.pem()
+                )
+            )
+        )
+    );
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should log in to the server with the password in its secret.
 TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
