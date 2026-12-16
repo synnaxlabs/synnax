@@ -209,7 +209,8 @@ jobs:
             exit 1
           fi
 
-      # A PR branch can predate the wrapper, so the job runs this revision's copy.
+      # A PR branch can predate the wrapper or the submodule script, so the job runs
+      # this revision's copies.
       - name: Keep the wrapper
         run: |
           cp -R scripts/agent "$RUNNER_TEMP/agent"
