@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -418,7 +419,43 @@ class TestRenderBody:
             TEMPLATE, issue="", description=description, performance="p", labels=[]
         )
         assert f"\n## Description\n\n{section}\n\n## Performance\n" in body
-        assert body.count("## Linear issue") == 1
+        assert len(re.findall(r"^## Linear issue$", body, flags=re.MULTILINE)) == 1
+
+    def test_should_keep_a_linear_issue_heading_with_no_description_after_it(
+        self,
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description="## Linear issue\n\nSY-1\n\nFixed it.",
+            performance="p",
+            labels=[],
+            extra="Agent: claude.",
+        )
+        assert "### Linear issue\n\nSY-1\n\nFixed it.\n\nAgent: claude.\n" in body
+
+    @pytest.mark.parametrize(
+        ("performance", "section"), [("", "Fast."), ("Measured.", "Measured.")]
+    )
+    def test_should_take_the_sections_of_a_copied_template(
+        self, performance: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="SY-1",
+            description=(
+                "## Linear issue\n\nNone\n\n## Description\n\nFixed it.\n\n"
+                "## Performance\n\nFast.\n\n## Review tier\n\n`review/bot`"
+            ),
+            performance=performance,
+            labels=["review/bot"],
+            extra="![shot](u)\n\nAgent: claude.",
+        )
+        assert body.endswith(
+            "## Description\n\nFixed it.\n\n![shot](u)\n\nAgent: claude.\n\n"
+            f"## Performance\n\n{section}\n\n## Review tier\n\n`review/bot`\n"
+        )
+        assert "### " not in body
 
 
 @pytest.fixture(autouse=True)

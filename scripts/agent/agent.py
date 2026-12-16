@@ -416,24 +416,54 @@ def lower_headings(text: str) -> str:
     return "\n".join(lines)
 
 
-def render_body(
-    template: str, *, issue: str, description: str, performance: str, labels: list[str]
-) -> str:
-    body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
-    link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
-    body = body.replace("[SY-####](<>)", link)
-    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
-    # An agent that copies the template starts its text with these two sections.
-    description = re.sub(
-        r"\A#+ Linear issue[ \t]*\n.*?(?=^#+ |\Z)",
-        "",
+def split_template(description: str, performance: str) -> tuple[str, str]:
+    """Returns the description without the template sections that an agent copied into
+    it, and the performance text, which comes from the copy when there is none."""
+    copied = re.match(
+        r"\A#+ Linear issue[ \t]*\n.*?^(?=#+ Description[ \t]*$)",
         description,
         flags=re.DOTALL | re.MULTILINE,
     )
-    description = re.sub(r"\A#+ Description[ \t]*(\n\s*|\Z)", "", description)
+    if copied:
+        description = description[copied.end() :]
+    if not re.match(r"#+ Description[ \t]*$", description, flags=re.MULTILINE):
+        return description, performance
+    lines = description.split("\n")[1:]
+    fenced = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and re.match(r"#{1,2} (Performance|Review tier)[ \t]*$", line):
+            rest = lines[i:]
+            if not performance and rest[0].lstrip("#").strip() == "Performance":
+                end = next(
+                    (j for j, r in enumerate(rest[1:], 1) if re.match(r"#{1,2}\s", r)),
+                    len(rest),
+                )
+                performance = "\n".join(rest[1:end]).strip()
+            lines = lines[:i]
+            break
+    return "\n".join(lines).strip(), performance
+
+
+def render_body(
+    template: str,
+    *,
+    issue: str,
+    description: str,
+    performance: str,
+    labels: list[str],
+    extra: str = "",
+) -> str:
+    """Fills the template. Extra text, such as pictures, goes after the description."""
+    body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
+    link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
+    body = body.replace("[SY-####](<>)", link)
+    description, performance = split_template(description, performance)
+    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
     performance = lower_headings(performance)
-    # The rules check reads the first section named Performance.
     description = lower_headings(description)
+    description = "\n\n".join(p for p in (description, extra) if p)
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
     # From the last section to the first, so each heading found is the template's, not
     # one in the agent's text.
@@ -1280,7 +1310,6 @@ def deliver(argv: Sequence[str]) -> int:
     else:
         title = opts.title or read(out / "title.txt") or default_title(opts.prompt)
         description = read(out / "description.md") or message
-        description = "\n\n".join(p for p in (description, pictures, footer) if p)
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
         issue = read(out / "issue.txt")
         body = render_body(
@@ -1289,6 +1318,7 @@ def deliver(argv: Sequence[str]) -> int:
             description=description,
             performance=read(out / "performance.md"),
             labels=labels,
+            extra="\n\n".join(p for p in (pictures, footer) if p),
         )
         body_file = out / "body.md"
         body_file.write_text(body)
