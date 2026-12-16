@@ -1570,6 +1570,19 @@ describe("Task", async () => {
       );
     });
 
+    it("should return no replies for an empty batch", async () => {
+      const wait = client.tasks.executeCommandSync({
+        commands: [],
+        timeout: TimeSpan.milliseconds(100),
+        statusDataZ: z.unknown(),
+      });
+      const ended = await Promise.race([
+        wait,
+        sleep.sleep(TimeSpan.seconds(1)).then(() => "waiting"),
+      ]);
+      expect(ended).toEqual([]);
+    });
+
     it("should restart the wait for the final status on each loading reply", async () => {
       const r = await createRunningRack(client);
       const t = await r.createTask({
