@@ -265,9 +265,11 @@ func (db *DB) Run(ctx context.Context) error {
 // the pointer log layout, Run's return waits for each writer Sync or Close and each
 // DeleteTimeRange in progress, but neither Run's return nor Close waits for open
 // writers and iterators. After Run returns, make no call on them but Close: the Close
-// of a writer then returns ErrDBClosed at once, and only closes its own files. There,
-// Close waits for the file removals in progress until ctx ends, then closes the rest
-// and returns the error of ctx.
+// of a writer then returns ErrDBClosed at once, and only closes its own files.
+//
+// The end of ctx does not cut Close short. Close waits for the file removals and the
+// read calls in progress with no bound of its own, as a removal that outlives Close
+// could delete the directory of a new channel with the same key.
 func (db *DB) Close(ctx context.Context) error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -283,15 +285,13 @@ func (db *DB) Close(ctx context.Context) error {
 			return nil
 		}
 		if db.started.Load() {
-			err = db.engine.stop()
-		} else {
-			// The owners close only while they run, so a DB that never ran runs them
-			// with a done context, which closes them in order.
-			done, cancel := context.WithCancel(ctx)
-			cancel()
-			err = db.engine.run(done, db.removeDeleted)
+			return db.engine.close()
 		}
-		return errors.Join(err, db.engine.closeFiles(ctx))
+		// The owners close only while they run, so a DB that never ran runs them with a
+		// done context, which closes them in order.
+		done, cancel := context.WithCancel(ctx)
+		cancel()
+		return db.engine.run(done, db.removeDeleted)
 	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release
