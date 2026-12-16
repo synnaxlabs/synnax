@@ -36,6 +36,10 @@ jobs:
   pick:
     name: Pick the surfaces to compare
     runs-on: ubuntu-latest
+    # The hold reads the approvals of the head.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.sha }}
       matrix: ${{ steps.pick.outputs.matrix }}
@@ -49,6 +53,32 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Each compare job waits for this one, and the Core one runs on a build bot. A later
+      # push to the branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
 
       # A force-push to a stacked parent can drop the event's base SHA from every
       # branch, so the merge base comes from the base branch's current tip.
