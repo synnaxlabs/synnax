@@ -77,6 +77,18 @@ var _ = Describe("Errors", func() {
 			Expect(pathed).To(MatchError(validate.ErrValidation))
 			Expect(pathed).To(MatchError(base))
 		})
+		It("Should keep a digit in the word before it", func() {
+			pathErr := MustBeOk(errors.AsType[validate.PathError](
+				validate.PathedError(errors.New("cat"), "sync0_cycle", "y1"),
+			))
+			Expect(pathErr.Path).To(Equal([]string{"sync0_cycle", "y1"}))
+		})
+		It("Should convert a camel case segment to snake case", func() {
+			pathErr := MustBeOk(errors.AsType[validate.PathError](
+				validate.PathedError(errors.New("cat"), "maxRetries.HTTPServer2"),
+			))
+			Expect(pathErr.Path).To(Equal([]string{"max_retries", "http_server2"}))
+		})
 		It("Should return nil when the error is nil", func() {
 			Expect(validate.PathedError(nil, "field")).To(Succeed())
 		})
