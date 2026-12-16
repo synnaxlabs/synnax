@@ -93,10 +93,12 @@ Core, click <Icon.Arrow.Left /> at the top left.
    `http://synnax.example.com:9090`. For a Core with TLS, use `https://`.
 2. Enter your **Username** and **Password**, then click **Log in**.
 
-The browser Console logs in through a provider only over HTTPS. The browser Console
-keeps its session in a cookie. Browsers send this cookie to every port on the host, so
-give a Core that serves the browser Console a hostname it does not share with untrusted
-services. Another web page cannot show the browser Console in a frame.
+The browser Console logs in through a provider only over HTTPS.
+
+The browser Console keeps its session in a cookie. Browsers send this cookie to every
+port on the host, so give a Core that serves the browser Console a hostname it does not
+share with untrusted services. Another web page cannot show the browser Console in a
+frame.
 
 The browser Console connects to the Core that serves it. For a Core with a self-signed
 certificate, the browser warns about the certificate until you
