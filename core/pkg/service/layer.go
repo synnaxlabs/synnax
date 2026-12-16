@@ -463,10 +463,10 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
+	g.Go(func() error { return l.mqttFactory.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
-	g.Go(func() error { return l.mqttFactory.Run(ctx) })
 	return g.Wait()
 }
 
