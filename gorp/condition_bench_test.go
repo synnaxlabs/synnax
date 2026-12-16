@@ -37,10 +37,11 @@ const (
 	plainCommit commitMode = iota
 	lockedCommit
 	conditionCommit
+	requireCommit
 )
 
 func (m commitMode) String() string {
-	return [...]string{"plain", "lock", "condition"}[m]
+	return [...]string{"plain", "lock", "condition", "require"}[m]
 }
 
 func openCommitKV(b *testing.B, store string) kv.DB {
@@ -57,10 +58,18 @@ func openCommitKV(b *testing.B, store string) kv.DB {
 
 // BenchmarkCommit measures the throughput and latency of commits of one new entry, by
 // store, commit mode, and the number of concurrent committers. ns/op is wall time per
-// commit across all committers, so it is the inverse of throughput.
+// commit across all committers, so it is the inverse of throughput. Modes: plain has no
+// condition; lock holds a second mutex across the apply and the WAL sync; condition
+// adds
+// one condition to lock; require checks one condition under the DB lock alone.
 func BenchmarkCommit(b *testing.B) {
 	for _, store := range []string{"mem", "disk"} {
-		for _, mode := range []commitMode{plainCommit, lockedCommit, conditionCommit} {
+		for _, mode := range []commitMode{
+			plainCommit,
+			lockedCommit,
+			conditionCommit,
+			requireCommit,
+		} {
 			for _, committers := range []int{1, 8, 64} {
 				name := fmt.Sprintf(
 					"store=%s/mode=%s/committers=%d",
@@ -84,7 +93,7 @@ func benchCommit(b *testing.B, store string, mode commitMode, committers int) {
 			b.Fatal(err)
 		}
 	})
-	db.commitLocked = mode != plainCommit
+	db.commitLocked = mode == lockedCommit || mode == conditionCommit
 	table, err := OpenTable(b.Context(), TableConfig[int64, *commitEntry]{DB: db})
 	if err != nil {
 		b.Fatal(err)
@@ -106,7 +115,7 @@ func benchCommit(b *testing.B, store string, mode commitMode, committers int) {
 				k := next.Add(1)
 				start := time.Now()
 				if err := db.WithTx(b.Context(), func(tx Tx) error {
-					if mode == conditionCommit {
+					if mode == conditionCommit || mode == requireCommit {
 						Require(tx, table.Absent(k))
 					}
 					return table.NewCreate().
