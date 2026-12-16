@@ -96,6 +96,13 @@ export const measurementsOf = (
     const scale = Primitive.resolveScale(config.scale);
     for (const grip of dimensionsOf(config, tubesOf(key))) {
       const { min, max, label, value } = grip;
+      // Round inward in canvas pixels. Scaling a limit back to pixels can leave
+      // a whole value just above or below an integer.
+      const limits = {
+        lower: Math.ceil(min * scale - 1e-9),
+        upper: Math.floor(max * scale + 1e-9),
+      };
+      if (limits.lower > limits.upper) continue;
       result.push({
         key,
         config,
@@ -104,8 +111,8 @@ export const measurementsOf = (
         scale,
         field: grip.key,
         section: SECTIONS[grip.key],
-        value: value * scale,
-        limits: { lower: min * scale, upper: max * scale },
+        value: bounds.clamp(limits, Math.round(value * scale)),
+        limits,
         unit: "px",
       });
     }
@@ -131,7 +138,8 @@ export const beginEdit = (targets: Measurement[]): Edit => {
     })),
   );
   return (input, relative) => {
-    const value = relative ? bounds.clamp(travel, input) : input;
+    const rounded = Math.round(input);
+    const value = relative ? bounds.clamp(travel, rounded) : rounded;
     const updates = targets.map(
       ({ key, config, fitted, field, limits, scale, value: from }, i) => {
         const base = previous[i];

@@ -31,6 +31,45 @@ describe("editing probe depth", () => {
       pipes,
     );
 
+  it("snaps drags in displayed pixels and restores fractional starting lengths", () => {
+    const configs = new Map([
+      ["a", probe(1, 3.6)],
+      ["b", probe(1.25, 5)],
+    ]);
+    const inputs = measurementsOf(configs, pipes);
+    expect(inputs.map((t) => t.value)).toEqual([4, 6]);
+    const edit = beginEdit(inputs);
+    expect(edit(0.4, true).updates.map(({ next }) => next)).toEqual([
+      ...configs.values(),
+    ]);
+    const moved = edit(0.6, true);
+    expect(moved.value).toBe(1);
+    expect(moved.updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 5 },
+      { probeDepth: 5.6 },
+    ]);
+    expect(edit(0, true).updates.map(({ next }) => next)).toEqual([
+      ...configs.values(),
+    ]);
+  });
+
+  it("rounds typed lengths before converting them to each symbol's scale", () => {
+    const { updates } = beginEdit(targets())(4.5, false);
+    expect(updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 5 },
+      { probeDepth: 2.5 },
+    ]);
+  });
+
+  it("keeps edits inside scaled limits", () => {
+    const [input] = measurementsOf(new Map([["a", probe(1.4, 1)]]), pipes);
+    expect(input.limits).toEqual({ lower: 2, upper: 6 });
+    expect(input.value).toBe(2);
+    expect(beginEdit([input])(-5, false).updates[0].next).toMatchObject({
+      probeDepth: 2 / 1.4,
+    });
+  });
+
   it("stops the whole drag at the first limit and preserves offsets", () => {
     const change = beginEdit(targets());
     const first = change(10, true);
