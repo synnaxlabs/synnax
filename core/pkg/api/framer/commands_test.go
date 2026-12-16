@@ -169,6 +169,39 @@ var _ = Describe("Task commands", func() {
 			To(MatchError(access.ErrDenied))
 	})
 
+	DescribeTable("Create access on the records that a scan task connects to",
+		func(ctx SpecContext, taskType string, target, other resource.Type) {
+			t := createTask(ctx, taskType)
+			allowed := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, allowed, command(t, "test_connection", nil))).
+				To(Succeed())
+			denied := operator(ctx, access.ActionCreate, resource.ID{Type: other})
+			Expect(send(ctx, denied, command(t, "test_connection", nil))).
+				To(MatchError(access.ErrDenied))
+		},
+		Entry(
+			"Modbus",
+			"modbus_scan",
+			resource.TypeModbusServer,
+			resource.TypeOPCUAServer,
+		),
+		Entry(
+			"OPC UA",
+			"opc_scan",
+			resource.TypeOPCUAServer,
+			resource.TypeModbusServer,
+		),
+	)
+
+	It("Should allow a connection test on a scan task that the check does not cover",
+		func(ctx SpecContext) {
+			t := createTask(ctx, "mqtt_scan")
+			subject := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, subject, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+	)
+
 	DescribeTable("OPC UA commands",
 		func(
 			ctx SpecContext,
@@ -195,7 +228,17 @@ var _ = Describe("Task commands", func() {
 		Entry("browse of a stored server", "browse", msgpack.EncodedJSON{
 			"device": "server",
 		}, true),
+		Entry("browse with a server connection", "browse", msgpack.EncodedJSON{
+			"serverConnection": map[string]any{"endpoint": "opc.tcp://plc:4840"},
+		}, false),
 		Entry("get_certificate", "get_certificate", nil, true),
+		Entry("get_certificate with a grant", "get_certificate", msgpack.EncodedJSON{
+			"grant": uuid.New().String(),
+		}, false),
+		Entry("browse of a stored server with a grant", "browse", msgpack.EncodedJSON{
+			"device": "server",
+			"grant":  uuid.New().String(),
+		}, false),
 	)
 
 	It("Should allow an operator to start and stop a scan task", func(
@@ -221,6 +264,19 @@ var _ = Describe("Task commands", func() {
 			Key:  "cmd",
 		})).To(MatchError(access.ErrDenied))
 	})
+
+	It("Should allow a connection test for a task that does not exist from a subject "+
+		"that may update the task",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			subject := operator(ctx, access.ActionUpdate, task.ResourceID(key))
+			Expect(send(ctx, subject, task.Command{
+				Task: key,
+				Type: "test_connection",
+				Key:  "cmd",
+			})).To(Succeed())
+		},
+	)
 
 	It("Should refuse a sample that is not a command", func(ctx SpecContext) {
 		subject := operator(ctx, access.ActionRetrieve)

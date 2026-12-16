@@ -16,6 +16,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -34,15 +37,15 @@ type probe struct {
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
-	"kafka_scan": {
+	kafka.ScanTaskType: {
 		target:   resource.TypeKafkaCluster,
 		fromArgs: isType("test_connection"),
 	},
-	"modbus_scan": {
+	modbus.ScanTaskType: {
 		target:   resource.TypeModbusServer,
 		fromArgs: isType("test_connection"),
 	},
-	"opc_scan": {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
+	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
 
 func isType(t string) func(task.Command) bool {
@@ -61,8 +64,12 @@ func anyFromArgs(cmd task.Command) bool {
 
 // opcuaFromArgs returns whether an OPC UA scan command connects to the server in its
 // arguments. A browse or a read uses the stored server named by "device" when it has
-// one.
+// one. The Driver runs the command of a grant in place of the command that carries it,
+// so a command with a grant can connect to any server.
 func opcuaFromArgs(cmd task.Command) bool {
+	if _, ok := cmd.Args["grant"]; ok {
+		return true
+	}
 	switch cmd.Type {
 	case "test_connection", "get_endpoints":
 		return true
