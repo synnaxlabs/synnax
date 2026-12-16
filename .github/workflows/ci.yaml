@@ -970,7 +970,7 @@ jobs:
       directories: driver
       lint_inputs_moved: *lint
       macos: *full
-      targets: //driver/... //vendor/open62541:patch_test
+      targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
       vcan: true
