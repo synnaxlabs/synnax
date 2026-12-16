@@ -672,6 +672,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Start:          telem.SecondTS,
 					Keys:           keysB,
 					ControlSubject: testSubject,
+					Sync:           new(true),
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -684,21 +685,23 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// Writer A sends [idxA, dataA] — not enough inputs to compute
-				Expect(wA.Write(frame.NewMulti(
-					keysA,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](10, 20, 30),
-					},
-				))).To(BeTrue())
-
-				// Writer B sends [idxB, dataB] — now both inputs available
+				// dataA is the primary input, and a live join drops a primary stamp
+				// that
+				// comes before the other input. wB waits for its write, so dataB is
+				// stored before the frame of dataA.
 				Expect(wB.Write(frame.NewMulti(
 					keysB,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](1, 2, 3),
+					},
+				))).To(BeTrue())
+
+				Expect(wA.Write(frame.NewMulti(
+					keysA,
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV[float32](10, 20, 30),
 					},
 				))).To(BeTrue())
 
