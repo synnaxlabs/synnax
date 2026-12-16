@@ -10,6 +10,7 @@
 import "@/table/Table.css";
 
 import { table } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -26,6 +27,7 @@ import {
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
@@ -49,6 +51,7 @@ import {
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
+import { useDropChannels } from "@/table/useDropChannels";
 import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
@@ -56,6 +59,7 @@ const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDow
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
+const CELL_SELECTOR = `.${CSS.BE("table", "cell")}`;
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
 const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
@@ -225,6 +229,22 @@ export const Table = ({
     key,
     selected,
     onPaste: handlePaste,
+  });
+
+  const dropChannels = useDropChannels({ onSelectionChange });
+  const dropProps = Haul.useDropTarget({
+    type: "Table",
+    key,
+    canDrop: (props) => editable && Channel.canDropHaulItem(props),
+    onDrop: ({ items, event }) => {
+      const channels = Channel.filterHaulItems(items);
+      const target = event?.target instanceof Element ? event.target : null;
+      dropChannels(
+        channels.map((c) => c.key),
+        target?.closest(CELL_SELECTOR)?.id,
+      );
+      return channels;
+    },
   });
 
   const menuProps = Menu.useContextMenu();
@@ -511,6 +531,7 @@ export const Table = ({
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={menuProps.open}
+      {...dropProps}
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />

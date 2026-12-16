@@ -1,0 +1,95 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DisconnectedError, query, table } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
+import { id, math } from "@synnaxlabs/x";
+
+import { Synnax } from "@/synnax";
+import { Cell } from "@/table/cells";
+import { useDispatch } from "@/table/queries";
+import { Scope } from "@/table/scope";
+
+const BASE_ROW_SIZE = table.rowZ.parse({}).size;
+
+const valueCell = (ch: channel.Key): table.Cell => ({
+  key: id.create(),
+  config: { ...Cell.defaultConfig("value"), channel: ch },
+});
+
+const textCell = (): table.Cell => ({
+  key: id.create(),
+  config: Cell.defaultConfig("text"),
+});
+
+// newRow returns a row whose value cell sits in the column of the last row's first
+// value cell, or in the first column.
+const newRow = (t: table.Table, ch: channel.Key): table.Row => {
+  const last = t.rows.at(-1);
+  const at = Math.max(
+    0,
+    last?.cells.findIndex((c) => c.config.variant === "value") ?? 0,
+  );
+  const count = Math.max(1, t.columns.length);
+  const cells = Array.from({ length: count }, (_, x) =>
+    x === at ? valueCell(ch) : textCell(),
+  );
+  return { key: id.create(), size: last?.size ?? BASE_ROW_SIZE, cells };
+};
+
+/**
+ * Drops channels on the table. On a value cell, the first channel binds it. Elsewhere,
+ * each channel adds a row at the end with a value cell bound to it. The drop is one
+ * undo step, and it selects the cells it binds.
+ * @param target - The key of the cell under the pointer, if any.
+ */
+export type DropChannels = (keys: channel.Key[], target?: string) => void;
+
+export interface UseDropChannelsParams {
+  /** Called with the keys of the cells that a drop binds. */
+  onSelectionChange?: (keys: string[]) => void;
+}
+
+/** @returns a function that drops channels on the table in scope. */
+export const useDropChannels = ({
+  onSelectionChange,
+}: UseDropChannelsParams): DropChannels => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const { dispatch } = useDispatch();
+  const handleError = Status.useErrorHandler();
+  return (keys, target) =>
+    handleError(async () => {
+      if (client == null)
+        throw new DisconnectedError("Cannot drop channels: no Core connected.");
+      const t = client.tables.watch(key).getCached();
+      if (!query.isLive(t) || keys.length === 0) return;
+      const row = t.rows.find((r) => r.cells.some((c) => c.key === target));
+      const base = row?.cells.find((c) => c.key === target)?.config;
+      if (row != null && target != null && base?.variant === "value") {
+        const next = { ...base, channel: keys[0] };
+        dispatch({
+          key,
+          actions: table.setChanged({ row: row.key, key: target, base, next }),
+        });
+        onSelectionChange?.([target]);
+        return;
+      }
+      const rows = keys.map((ch) => newRow(t, ch));
+      const actions = rows.map(({ key: rowKey, size, cells }) =>
+        table.addRow({ index: math.MAX_UINT32, key: rowKey, size, cells }),
+      );
+      dispatch({ key, actions });
+      onSelectionChange?.(
+        rows
+          .flatMap((r) => r.cells.filter((c) => c.config.variant === "value"))
+          .map((c) => c.key),
+      );
+    }, "Failed to drop channels");
+};
