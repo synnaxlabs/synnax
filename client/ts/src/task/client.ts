@@ -1170,6 +1170,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
   if (frameClient == null) throw new Error("Task not created");
+  // No reply would ever end the wait, and no timeout would start.
+  if (commands.length === 0) return [];
   const rackOwners = new Set(
     racks
       .filter((r) => primitive.isNonZero(r))
