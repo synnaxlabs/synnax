@@ -118,10 +118,15 @@ export class PlanChangedError
   }
 }
 
-/** Raised when the Sift scan task of a rack refuses an upload. */
+/**
+ * Raised when the Sift scan task of a rack refuses an upload. Its message holds the
+ * heading and the reason of the reply, as the Python client's error does.
+ */
 export class UploadRejectedError
   extends /* @__PURE__ */ SynnaxError.sub("sift.upload_rejected")
 {
+  /** heading is the message of the reply, such as "Failed to upload to Sift". */
+  readonly heading: string;
   /** description says why the scan task refused the upload. */
   readonly description: string;
   static readonly encodedSchema = z.object({
@@ -129,13 +134,15 @@ export class UploadRejectedError
     description: z.string(),
   });
 
-  constructor(message: string, description: string = "") {
-    super(message);
+  constructor(heading: string, description: string = "") {
+    super(description === "" ? heading : `${heading}: ${description}`);
+    this.heading = heading;
     this.description = description;
   }
 
+  /** @returns the heading and the reason of the reply as separate fields. */
   toStatus(): { message: string; description: string } {
-    return { message: this.message, description: this.description };
+    return { message: this.heading, description: this.description };
   }
 }
 

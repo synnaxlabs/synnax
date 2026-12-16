@@ -60,13 +60,23 @@ describe("sift.upload", async () => {
 
   it("should send the time range, which the Core rejects in the future", async () => {
     const start = TimeStamp.now().add(TimeSpan.HOUR);
-    await expect(
-      client.sift.upload(env, {
+    const err = await client.sift
+      .upload(env, {
         asset: "Stand 1",
         channels: [data.key],
         timeRange: new TimeRange(start, start.add(TimeSpan.SECOND)),
-      }),
-    ).rejects.toThrow(/starts in the future/);
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UploadRejectedError);
+    const rejected = err as UploadRejectedError;
+    // The scan task puts the reason in the description of its reply.
+    expect(rejected.message).toMatch(
+      /^Failed to upload to Sift: .*starts in the future/,
+    );
+    expect(rejected.toStatus()).toEqual({
+      message: "Failed to upload to Sift",
+      description: expect.stringContaining("starts in the future"),
+    });
   });
 
   it("should keep a rejection matchable across an encode and decode", async () => {
@@ -75,9 +85,9 @@ describe("sift.upload", async () => {
       .catch((e: unknown) => e);
     const decoded = errors.decode(errors.encode(err));
     expect(UploadRejectedError.matches(decoded)).toBe(true);
-    expect(decoded).toHaveProperty(
-      "description",
-      (err as UploadRejectedError).description,
+    expect(decoded).toHaveProperty("message", (err as UploadRejectedError).message);
+    expect((decoded as UploadRejectedError).toStatus()).toEqual(
+      (err as UploadRejectedError).toStatus(),
     );
   });
 
