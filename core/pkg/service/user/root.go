@@ -35,7 +35,7 @@ func ProvisionRoot(
 	creds auth.Credentials,
 	rootRole role.Key,
 ) (User, bool, error) {
-	changed, err := passwordChanged(ctx, passwords, creds)
+	changed, err := passwordChanged(ctx, users.cfg.DB, passwords, creds)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -83,6 +83,7 @@ func ProvisionRoot(
 // and its username must hold a password.
 func passwordChanged(
 	ctx context.Context,
+	db *gorp.DB,
 	passwords *password.Service,
 	creds auth.Credentials,
 ) (bool, error) {
@@ -94,7 +95,7 @@ func passwordChanged(
 		}
 		exists, err := passwords.NewRetrieve().
 			Where(password.MatchUsernames(creds.Username)).
-			Exists(ctx, nil)
+			Exists(ctx, db)
 		if err != nil || exists {
 			return false, err
 		}

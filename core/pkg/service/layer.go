@@ -1046,6 +1046,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		if creds.Password == "" {
 			if creds.Password, err = generateRootPassword(
 				ctx,
+				cfg.Distribution.DB,
 				l.Password,
 				creds.Username,
 				cfg.RootPasswordFile,
@@ -2117,13 +2118,14 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 // when no password holds username. It returns an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
+	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 	path string,
 ) (string, error) {
 	exists, err := passwords.NewRetrieve().
 		Where(password.MatchUsernames(username)).
-		Exists(ctx, nil)
+		Exists(ctx, db)
 	if err != nil || exists {
 		return "", err
 	}
