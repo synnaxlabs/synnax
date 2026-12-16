@@ -37,7 +37,7 @@ export interface FilterProps<K extends string = string> extends Record<
   ReactElement | any
 > {
   exclude?: K[];
-  /** Tabs the block leaves out, each with the reason a reader sees when they choose it. */
+  /** Tabs the block leaves out, each with the reason a reader sees on choosing it. */
   unavailable?: Partial<Record<K, string>>;
   /** Tabs to show first, in this order. The other tabs keep their order. */
   priority?: K[];

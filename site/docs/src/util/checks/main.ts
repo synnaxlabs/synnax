@@ -26,8 +26,8 @@ import { styleText } from "util";
 
 import { warning } from "@/util/checks/annotation";
 import type { Check, Context, Source } from "@/util/checks/check";
-import { crawlPages, enumerateRoutes } from "@/util/checks/crawl";
 import { clients } from "@/util/checks/clients";
+import { crawlPages, enumerateRoutes } from "@/util/checks/crawl";
 import { createFetcher } from "@/util/checks/fetch";
 import { links } from "@/util/checks/links";
 import { media } from "@/util/checks/media";
