@@ -1548,22 +1548,19 @@ var _ = Describe("Parameters", func() {
 				stage press() {
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or "+
-			"sequence can have a parameter list"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("an empty parameter list on a sequence in a sequence", `
 			sequence main() {
 				sequence inner() {
 					0.0 -> valve_cmd
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or "+
-			"sequence can have a parameter list"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("an empty parameter list on an anonymous stage", `
 			start_cmd => stage() {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or "+
-			"sequence can have a parameter list"),
+		`, "invalid stage or sequence declaration: a stage in a flow cannot declare parameters"),
 		Entry("an empty parameter list on a sequence with no name", `
 			sequence() {
 				0.0 -> valve_cmd
@@ -1575,8 +1572,7 @@ var _ = Describe("Parameters", func() {
 				stage press(    ) {
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or "+
-			"sequence can have a parameter list"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("a default of the wrong type", `
 			sequence main(limit f64 = "high") {
 				stage press {

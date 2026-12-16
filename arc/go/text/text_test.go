@@ -11184,12 +11184,11 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(found).To(HaveLen(1), source)
 			Expect(found[0].Message).To(Equal(
 				"invalid stage or sequence declaration: " +
-					"only a top-level stage or sequence can have a parameter list",
+					"sequence members cannot declare parameters",
 			))
-			Expect(found[0].Notes).To(HaveLen(1))
-			Expect(found[0].Notes[0].Message).To(Equal("remove the parentheses"))
+			Expect(found[0].Notes).To(BeEmpty())
 			Expect(found[0].Fixes).To(HaveLen(1))
-			Expect(found[0].Fixes[0].Title).To(Equal("Remove the empty parentheses"))
+			Expect(found[0].Fixes[0].Title).To(Equal("Remove the parentheses"))
 			Expect(applyFix(source, found[0].Fixes[0])).To(Equal(fixed))
 			analyze(ctx, fixed)
 		},
@@ -11251,7 +11250,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"a := hold\nstart => a", "a := hold()\nstart => a"),
 	)
 
-	DescribeTable("Should remove the parameters of a member with a fix",
+	DescribeTable("Should remove the parentheses of a member with a fix",
 		func(ctx SpecContext, body, params, message string) {
 			source, fixed := fmt.Sprintf(body, params), fmt.Sprintf(body, "")
 			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -11262,7 +11261,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(d.Code).To(Equal(codes.BodyDeclaration.Code))
 			Expect(d.Message).To(HaveSuffix(": " + message))
 			Expect(d.Fixes).To(HaveLen(1))
-			Expect(d.Fixes[0].Title).To(Equal("Remove the parameters"))
+			Expect(d.Fixes[0].Title).To(Equal("Remove the parentheses"))
 			Expect(applyFix(source, d.Fixes[0])).To(Equal(fixed))
 			analyze(ctx, fixed)
 		},
@@ -11282,6 +11281,18 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"a stage in a flow",
 			"start => inline stage%s {\n1.0 -> valve\n}",
 			"(limit f64)",
+			"a stage in a flow cannot declare parameters",
+		),
+		Entry(
+			"a sequence in a stage, with empty parentheses",
+			"stage outer() {\nsequence main%s {\n1.0 -> valve\n}\n}\nstart => outer()",
+			"()",
+			"stage members cannot declare parameters",
+		),
+		Entry(
+			"a stage in a flow, with empty parentheses",
+			"start => inline stage%s {\n1.0 -> valve\n}",
+			"()",
 			"a stage in a flow cannot declare parameters",
 		),
 	)

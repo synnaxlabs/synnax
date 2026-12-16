@@ -543,8 +543,8 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				}
 			}
 		`, codes.BodyDeclaration.Code,
-			"invalid stage or sequence declaration: only a top-level stage or "+
-				"sequence can have a parameter list"),
+			"invalid stage or sequence declaration: stage members cannot declare "+
+				"parameters"),
 		Entry("a declaration in a function", `
 			func f() f64 {
 				a := stage {

@@ -467,13 +467,12 @@ func extraParentheses(
 		WithEdits("Remove the empty parentheses", protocol.TextEdit{Range: withBlanks})
 }
 
-// extraParameters returns the diagnostic for the parameters of decl, which who cannot
-// declare, with the fix that removes them.
+// extraParameters returns the diagnostic for the parentheses of decl, with a fix.
 func extraParameters(decl parser.Declaration, who string) diagnostics.Diagnostic {
-	_, withBlanks := parentheses(decl)
-	return codes.BodyDeclaration.Atf(
-		decl.InputList(), "%s cannot declare parameters", who,
-	).WithEdits("Remove the parameters", protocol.TextEdit{Range: withBlanks})
+	list, withBlanks := parentheses(decl)
+	return codes.BodyDeclaration.Atf(decl, "%s cannot declare parameters", who).
+		WithRange(list.Start, list.End).
+		WithEdits("Remove the parentheses", protocol.TextEdit{Range: withBlanks})
 }
 
 // missingParentheses returns the diagnostic for the top-level decl with no parentheses.
@@ -519,12 +518,7 @@ func collectParameters[T antlr.ParserRuleContext](
 		return nil
 	}
 	if holder != "" {
-		if decl.InputList() != nil {
-			ctx.Diagnostics.Add(extraParameters(decl, holder))
-		} else {
-			ctx.Diagnostics.Add(extraParentheses(decl,
-				"only a top-level stage or sequence can have a parameter list"))
-		}
+		ctx.Diagnostics.Add(extraParameters(decl, holder))
 		return nil
 	}
 	if name == "" {
