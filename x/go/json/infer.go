@@ -565,33 +565,7 @@ func (w *walker) addContainer(pointer string) error {
 func (w *walker) walk(pointer string, depth int) error {
 	switch w.dec.PeekKind() {
 	case '{':
-		if depth == maxInferDepth {
-			return errTooDeep
-		}
-		if _, err := w.dec.ReadToken(); err != nil {
-			return err
-		}
-		held := w.values()
-		for w.dec.PeekKind() != '}' {
-			name, err := w.dec.ReadToken()
-			if err != nil {
-				return err
-			}
-			child := pointer + Pointer{name.String()}.String()
-			if w.pointerBytes += len(child); w.pointerBytes > maxInferPointerBytes {
-				return errPointersTooLong
-			}
-			if err = w.walk(child, depth+1); err != nil {
-				return err
-			}
-		}
-		if depth > 0 && w.values() == held {
-			if err := w.addContainer(pointer); err != nil {
-				return err
-			}
-		}
-		_, err := w.dec.ReadToken()
-		return err
+		return w.walkObject(pointer, depth)
 	case '"', '0', 't', 'f':
 		if w.values() == maxInferValues {
 			return errTooManyValues
@@ -616,6 +590,37 @@ func (w *walker) walk(pointer string, depth int) error {
 	default:
 		return w.dec.SkipValue()
 	}
+}
+
+// walkObject reads the object at pointer, which depth objects hold.
+func (w *walker) walkObject(pointer string, depth int) error {
+	if depth == maxInferDepth {
+		return errTooDeep
+	}
+	if _, err := w.dec.ReadToken(); err != nil {
+		return err
+	}
+	held := w.values()
+	for w.dec.PeekKind() != '}' {
+		name, err := w.dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		child := pointer + Pointer{name.String()}.String()
+		if w.pointerBytes += len(child); w.pointerBytes > maxInferPointerBytes {
+			return errPointersTooLong
+		}
+		if err = w.walk(child, depth+1); err != nil {
+			return err
+		}
+	}
+	if depth > 0 && w.values() == held {
+		if err := w.addContainer(pointer); err != nil {
+			return err
+		}
+	}
+	_, err := w.dec.ReadToken()
+	return err
 }
 
 type inferGroup struct {
