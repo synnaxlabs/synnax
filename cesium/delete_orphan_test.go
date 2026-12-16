@@ -66,7 +66,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		write(ctx, db, 1)
 		write(ctx, db, 10)
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		gate := rootListGateFS{
 			FS:      disk,
 			armed:   &atomic.Bool{},
@@ -97,6 +97,6 @@ var _ = Describe("Orphan pass before a delete", func() {
 			telem.NewSeriesV[int64](10, 11, 12, 13, 14).Data,
 		))
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

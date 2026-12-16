@@ -91,7 +91,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		held := MustSucceed(files(fs))
 		Expect(held).ToNot(BeEmpty(), "the files of a segment a read holds")
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(files(fs)).To(Equal(held), "a file went during Close")
 		Expect(iter.Close()).To(Succeed())
 		done := make(chan struct{})
@@ -107,9 +107,9 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Eventually(func() []cesium.ChannelKey {
 			stored := MustSucceed(re.Keys())
@@ -169,7 +169,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		closed.Store(true)
 		Expect(iter.Close()).To(Succeed())
 		re := MustSucceed(cesium.Open(
@@ -181,9 +181,9 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
 		breakWrite(ctx, re, 30, 31, 32)

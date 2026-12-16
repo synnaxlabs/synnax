@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_drop_microsoft.sh"
 
@@ -40,10 +41,7 @@ class Harness:
     directory."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "sudo").write_text(SUDO)
-        (bin_dir / "sudo").chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"sudo": SUDO})
         self.sources = path / "sources.list.d"
         self.sources.mkdir()
         self.sudo_log = path / "sudo.log"

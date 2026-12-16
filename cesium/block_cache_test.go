@@ -72,7 +72,7 @@ func openCounted(
 	GinkgoHelper()
 	dir := strconv.FormatUint(uint64(counted), 10)
 	fs := countFS{FS: xfs.NewMem(), counted: dir, reads: reads}
-	db := MustOpen(cesium.Open(
+	db := MustOpenContext(cesium.Open(
 		ctx,
 		"",
 		cesium.WithFS(fs),

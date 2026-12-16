@@ -57,7 +57,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	// openOnly opens db on fs and does not run it.
 	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -73,23 +73,23 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		openOnly(ctx, opts...)
 		stop = StartRun(db.Run)
 	}
-	closeDB := func() {
+	closeDB := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		closeDB()
+		closeDB(ctx)
 		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		opens, written, handled = &segmentOpens{}, nil, nil
 		fs = segmentOpenFS{FS: xfs.NewMem(), opens: opens}
 		open(ctx)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, fixed, text = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
@@ -409,7 +409,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 		release := sync.OnceFunc(func() { close(gate.release) })
 		DeferCleanup(release)
-		closeDB()
+		closeDB(ctx)
 		fs = gate
 		openOnly(ctx)
 		gate.armed.Store(true)
@@ -458,7 +458,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 		release := sync.OnceFunc(func() { close(gate.release) })
 		DeferCleanup(release)
-		closeDB()
+		closeDB(ctx)
 		fs = gate
 		openOnly(ctx)
 		gate.armed.Store(true)

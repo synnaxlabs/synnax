@@ -34,7 +34,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		db := openDBOnFS(ctx, fs)
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		backUpMeta(fs, backup)
 		// convertAndRestore moves fs to the pointer log and writes samples from start
 		// seconds. It then zeroes the head and the log, so no identity passes, and
@@ -49,7 +49,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			for _, file := range []string{
 				"0000000000000001.head",
 				"0000000000000001.log",
@@ -83,7 +83,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		db = openDBOnFS(ctx, fs)
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 		Expect(frame.Len()).To(BeEquivalentTo(3))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
 
@@ -122,7 +122,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		db := openDBOnFS(ctx, fs)
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		backUpMeta(fs, backup)
 		// convert moves fs to the pointer log with the identity that PCG(1, 2) draws,
 		// and commits samples from start seconds until the log writes head.
@@ -153,7 +153,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		var undone func(dir string, into map[string][]byte)
 		undone = func(dir string, into map[string][]byte) {
@@ -199,6 +199,6 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		db = openDBOnFS(ctx, fs)
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 		Expect(frame.Len()).To(BeEquivalentTo(3))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

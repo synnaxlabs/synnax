@@ -37,7 +37,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -238,17 +238,17 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		if stopFirst {
 			stop()
 			Expect(iter.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		} else {
 			Expect(iter.Close()).To(Succeed())
 			Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		re, stopRe := open(ctx, fs)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Expect(stored(re)).To(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())

@@ -146,7 +146,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(iter.Close()).To(Succeed())
 		Expect(MustSucceed(disk.Exists(dir))).To(BeTrue(), "the read held the files")
 		Expect(MustSucceed(disk.Exists(path.Join(dir, "channel")))).To(BeFalse())
@@ -196,7 +196,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		}
 		Expect(keysOf(db)).To(Equal(keys))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		if after == nil {
 			// The first image keeps only what is durable.
 			Expect(MustSucceed(images[0].Exists(dir))).To(BeTrue())
@@ -218,7 +218,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 				Expect(read(ctx, re, breakData)).To(Equal(data))
 			}
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 			Expect(reFailed()).To(BeEmpty())
 			again, againFailed := open(ctx, kept)
 			stopAgain := StartRun(again.Run)
@@ -228,7 +228,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 				Expect(read(ctx, again, breakData)).To(Equal(data))
 			}
 			stopAgain()
-			Expect(again.Close()).To(Succeed())
+			Expect(again.Close(ctx)).To(Succeed())
 			Expect(againFailed()).To(BeEmpty())
 		}
 	},

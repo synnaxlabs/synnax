@@ -220,7 +220,11 @@ func openEngine(
 	if e.cesium, err = cesium.Open(ctx, "", cesium.WithFS(e.ts)); err != nil {
 		return nil, err
 	}
-	e.closers = append(e.closers, e.cesium.Close, goRun(ctx, e.cesium.Run))
+	e.closers = append(
+		e.closers,
+		func() error { return e.cesium.Close(ctx) },
+		goRun(ctx, e.cesium.Run),
+	)
 	if err = e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}

@@ -245,11 +245,11 @@ func (e *takeoverEngine) payload(ctx context.Context, id uint64) ([]byte, error)
 	return data, nil
 }
 
-func (e *takeoverEngine) Close(context.Context) error {
+func (e *takeoverEngine) Close(ctx context.Context) error {
 	if e.db == nil {
 		return nil
 	}
-	err := errors.Combine(e.stop(), e.db.Close())
+	err := errors.Combine(e.stop(), e.db.Close(ctx))
 	e.db = nil
 	return err
 }

@@ -73,7 +73,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
 	if o.pointerLog {
-		return openLog(o)
+		return openLog(ctx, o)
 	}
 
 	info, err := o.fs.List("")
@@ -108,13 +108,13 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	return db, nil
 }
 
 // openLog opens the database of o on its pointer log layout.
-func openLog(o *options) (*DB, error) {
+func openLog(ctx context.Context, o *options) (*DB, error) {
 	e, recovered, err := openEngine(o)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ func openLog(o *options) (*DB, error) {
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.loadChannels(recovered); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	if len(db.mu.deleting) > 0 {
 		e.askDelete()
