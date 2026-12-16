@@ -83,7 +83,8 @@ export const preserveKeys = <T extends z.ZodType>(schema: T): T => {
  * Marks a Zod schema so camelToSnake writes each array value it parses through encode,
  * as a color tuple is written as a hex string. snakeToCamel and snakeToCamelPath parse
  * the encoded value back through the schema, which must accept the encoded form. The
- * mark carries through optional, nullable, and default wrappers.
+ * mark carries through optional, nullable, and default wrappers, and through the input of
+ * a pipe, such as the one that zod.nullToUndefined builds.
  */
 export const encodeWith = <T extends z.ZodType>(
   schema: T,
@@ -100,8 +101,9 @@ const getEncoder = (
   const s = schema as ZodSchema;
   const encode = s[ENCODE_SYMBOL];
   if (encode != null) return encode as (value: unknown) => unknown;
-  const inner = s._zod?.def?.innerType;
-  return inner == null ? undefined : getEncoder(inner);
+  const def = s._zod?.def;
+  if (def?.innerType != null) return getEncoder(def.innerType);
+  return def?.type === "pipe" ? getEncoder(def.in) : undefined;
 };
 
 const hasPreserveKeysMarker = (schema: unknown): boolean =>
