@@ -13,7 +13,6 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
-import { project } from "@/project";
 import {
   type Action,
   addChannel,
@@ -61,10 +60,11 @@ import {
   X_AXIS_KEYS,
   type XAxisKey,
 } from "@/lineplot/types.gen";
+import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
-// The fields that path actions edit, as the Core's document of a line plot holds them. A
-// cleared group or project arrives as null.
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
   group: zod.nullToUndefined(group.keyZ),

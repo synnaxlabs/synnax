@@ -3472,6 +3472,9 @@ var _ = Describe("TS Types Plugin", func() {
 					bind      Bind {
 						@patch
 					}
+					binds     Bind[] {
+						@patch
+					}
 					transport Transport {
 						@patch
 					}
@@ -3508,6 +3511,47 @@ var _ = Describe("TS Types Plugin", func() {
 					resp := MustGenerate(source, "doc", loader, typesPlugin)
 					ExpectContent(resp, "types.gen.ts").ToContain(
 						"group: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should find a document whose Set action extends patch.Set", func() {
+				resp := MustGenerate(`
+					import "schemas/x/patch"
+
+					@ts output "out"
+
+					Doc struct {
+						group string? {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"group: zod.nullToUndefined(z.string()),",
+				)
+			})
+
+			It("Should parse null as absent in a struct with @patch on the type",
+				func() {
+					resp := MustGenerate(`
+						@ts output "out"
+
+						BaseConfig struct {
+							device string?
+						}
+
+						ReadConfig struct extends BaseConfig {
+							index string?
+
+							@patch
+						}
+					`, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"device: zod.nullToUndefined(z.string()),",
+						"index: zod.nullToUndefined(z.string()),",
 					)
 				},
 			)

@@ -13,7 +13,6 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
-import { project } from "@/project";
 import {
   type Action,
   addChannel,
@@ -35,9 +34,10 @@ import {
   swapChannel,
 } from "@/log/actions.gen";
 import { channelEntryZ, type Log } from "@/log/types.gen";
+import { project } from "@/project";
 
-// The fields that path actions edit, as the Core's document of a log holds them. A
-// cleared group or project arrives as null.
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
   group: zod.nullToUndefined(group.keyZ),

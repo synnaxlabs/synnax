@@ -13,7 +13,6 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
-import { project } from "@/project";
 import {
   type Action,
   createReduceAll,
@@ -30,12 +29,13 @@ import {
   ROOT_NODE_KEY,
   tabLeafPath,
 } from "@/panel/tree";
-import { type LeafNode, type Node, type Panel, type Tab } from "@/panel/types.gen";
+import type { LeafNode, Node, Panel, Tab } from "@/panel/types.gen";
+import { project } from "@/project";
 
 const NO_OP: HandlerResult = { inverse: [], targets: [] };
 
-// The fields that path actions edit, as the Core's document of a panel holds them. A
-// cleared group or project arrives as null.
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
   group: zod.nullToUndefined(group.keyZ),
