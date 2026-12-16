@@ -20,6 +20,7 @@ import {
   createTestClient,
   expectLive,
   RECONCILE_RETRY,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -455,9 +456,10 @@ describe("NI device", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_device"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_device"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_device"],
+      });
       await client.ni.devices.dispatch(d.key, rename(`${token} renamed`));
       const key = resource.idToString(ni.device.resourceID(d.key));
       await expect

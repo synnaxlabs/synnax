@@ -22,6 +22,7 @@ import {
   expectLive,
   RECONCILE_RETRY,
   spyOnSend,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -397,9 +398,10 @@ describe("NI chassis", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_chassis"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_chassis"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_chassis"],
+      });
       await client.ni.chassis.dispatch(c.key, rename(`${token} renamed`));
       const key = resource.idToString(ni.chassis.resourceID(c.key));
       await expect
@@ -413,9 +415,10 @@ describe("NI chassis", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_chassis"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_chassis"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_chassis"],
+      });
       const key = resource.idToString(ni.chassis.resourceID(c.key));
       expect(list.getCached()?.records.map((r) => r.key)).toContain(key);
       await client.ni.chassis.delete(c.key);

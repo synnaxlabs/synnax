@@ -15,7 +15,12 @@ import { NotFoundError, ValidationError } from "@/index";
 import { kafka } from "@/kafka";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -269,9 +274,7 @@ describe("Kafka cluster", async () => {
       const name = token();
       const b = await create(name);
       const types: resource.Type[] = ["kafka_cluster"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({ path: ["name"], value: `${name} renamed` }),

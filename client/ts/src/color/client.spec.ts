@@ -22,6 +22,7 @@ import {
   expectLive,
   requestsTo,
   spyOnSend,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -300,9 +301,10 @@ describe("color.Client", () => {
   describe("resource search", () => {
     it("should keep a subscribed search of named colors current", async () => {
       const name = `color${id.create()}`;
-      const list = client.resources.watch({ searchTerm: name, types: ["color"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: name,
+        types: ["color"],
+      });
       const named = await client.colors.create({ name, light: "#00ff00" });
       const key = resource.idToString(color.resourceID(named.key));
       const nameOf = () => list.getCached()?.records.find((r) => r.key === key)?.name;

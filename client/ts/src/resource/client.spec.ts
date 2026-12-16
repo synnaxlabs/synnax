@@ -18,7 +18,7 @@ import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createTestClient } from "@/testutil";
+import { createTestClient, subscribeSearch } from "@/testutil";
 
 const client = createTestClient();
 
@@ -91,9 +91,7 @@ describe("Resource", () => {
     const subscribe = async (
       params: resource.SearchParams,
     ): Promise<() => resource.Resource[] | undefined> => {
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       return () => list.getCached()?.records;
     };
 
