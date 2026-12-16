@@ -268,8 +268,8 @@ func NewInferrer() *Inferrer {
 	return &Inferrer{src: newInferSource("", maxInferredFields)}
 }
 
-// Add adds data, written at t, and returns true if data is one JSON value. Data that
-// is not adds nothing.
+// Add adds data, written at t, and returns true if data is one JSON value within the
+// bounds of Infer. Data that is not adds nothing.
 func (i *Inferrer) Add(data []byte, t telem.TimeStamp) bool {
 	doc, err := parseDocument(data)
 	if err != nil {
