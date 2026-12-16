@@ -39,7 +39,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 			DeferCleanup(func(ctx SpecContext) {
 				cancel()
 				Eventually(stopped, 5*time.Second).Should(BeClosed())
-				Expect(runErr).To(Succeed())
+				Expect(runErr).NotTo(HaveOccurred())
 				Expect(db.Close(ctx)).To(Succeed())
 			})
 			Expect(db.CreateChannel(ctx,
@@ -75,7 +75,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 				}
 				cancel()
 				Eventually(stopped, 5*time.Second).Should(BeClosed())
-				Expect(runErr).To(Succeed())
+				Expect(runErr).NotTo(HaveOccurred())
 				return emitErr
 			}
 			if wantErr == nil {
