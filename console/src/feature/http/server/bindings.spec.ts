@@ -160,6 +160,25 @@ describe("HTTP.Server bindings", () => {
       });
     });
 
+    it("should rebind a channel from a stale copy of the server", async () => {
+      const stale = await createHTTPServer(client);
+      const [a] = await createIndexed();
+      await HTTP.Server.bind(
+        client,
+        stale,
+        [{ request: GET_DATA, pointer: "/a", channel: a.key }],
+        [],
+      );
+      await HTTP.Server.bind(
+        client,
+        stale,
+        [{ request: GET_DATA, pointer: "/b", channel: a.key }],
+        [],
+      );
+      const stored = await client.http.servers.retrieve({ key: stale.key });
+      expect(stored.reads).toEqual([read(a.key, "/b", a.index)]);
+    });
+
     it("should swap the pointers of two stored reads", async () => {
       const [a, b] = await createIndexed();
       const server = await createHTTPServer(client, {
