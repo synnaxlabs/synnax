@@ -200,6 +200,7 @@ cc_test(
         "//client/cpp:synnax",
         "//client/cpp/connection",
         "//client/cpp/status",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/journal",
         "//driver/outbox",
         "//driver/spool",
@@ -211,6 +212,7 @@ cc_test(
         "//x/cpp/uuid",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",
+        "@grpc//:grpc++",
     ],
 )
 

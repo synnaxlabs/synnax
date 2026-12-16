@@ -77,12 +77,11 @@ struct Config {
     /// @brief the cluster that the calls are for. open deletes the calls of any other
     /// cluster.
     x::uuid::UUID cluster;
-    /// @brief called on the send thread before each send, with send_timeout as the time
-    /// it may take. An error keeps the call, and the outbox tries again after the retry
-    /// wait.
+    /// @brief called on the send thread before each send. An error keeps the call, and
+    /// the outbox tries again after the retry wait. The destructor waits for it, as for
+    /// a send.
     /// @returns an error when the Core is not reachable or is not of cluster.
-    std::function<x::errors::Error(const x::telem::TimeSpan &timeout)> check_cluster =
-        [](const x::telem::TimeSpan &) { return x::errors::NIL; };
+    std::function<x::errors::Error()> check_cluster = [] { return x::errors::NIL; };
     /// @brief the client that sends status sets to the Core.
     synnax::status::Client statuses;
     /// @brief the client that creates and ends ranges on the Core.
@@ -324,7 +323,13 @@ class Outbox {
     ) const;
     /// @brief queues the calls of a segment from pos on, or counts them as deleted when
     /// they are for another cluster.
-    x::errors::Error load(std::uint64_t key, std::uint64_t pos);
+    /// @param deleted_sets the statuses whose deleted sets are counted, so that a set
+    /// that a newer one replaced does not count.
+    x::errors::Error load(
+        std::uint64_t key,
+        std::uint64_t pos,
+        std::set<std::pair<x::uuid::UUID, std::string>> &deleted_sets
+    );
     /// @brief queues a call that is on the disk, and tracks its range. Requires mu.
     void enqueue(Call call);
     void open_range(const std::string &key);
@@ -457,7 +462,8 @@ public:
     /// power loss, or a damaged disk left. Not 0 means the outbox lost calls.
     [[nodiscard]] std::uint64_t cut() const;
 
-    /// @returns the number of calls of another cluster that open deleted.
+    /// @returns the number of calls of another cluster that open deleted. The sets of
+    /// one status count as one call, as only the last would have been sent.
     [[nodiscard]] std::uint64_t deleted() const;
 
     /// @returns the number of calls the outbox holds.

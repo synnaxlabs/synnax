@@ -254,9 +254,9 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     outbox_cfg.dir = data / OUTBOX_DIR;
     outbox_cfg.cluster = cfg.remote_info.cluster_key;
     // Each send checks, because the client connects to a new Core on its own.
-    outbox_cfg.check_cluster = [client, cluster = outbox_cfg.cluster](
-                                   const x::telem::TimeSpan &timeout
-                               ) { return check_cluster(*client, cluster, timeout); };
+    outbox_cfg.check_cluster = [client, cluster = outbox_cfg.cluster] {
+        return check_cluster(*client, cluster);
+    };
     outbox_cfg.statuses = client->statuses;
     outbox_cfg.ranges = client->ranges;
     outbox_cfg.on_stuck =

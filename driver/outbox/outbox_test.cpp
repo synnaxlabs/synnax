@@ -1072,6 +1072,31 @@ TEST_F(OutboxTest, CountsOnlyUnsentCallsOfAnotherCluster) {
     ASSERT_EQ(this->open_unreachable()->deleted(), 1);
 }
 
+/// @brief it should count the sets of one status of another cluster once, over all of
+/// its segments, and each range call.
+TEST_F(OutboxTest, CountsOneSetPerStatusOfAnotherCluster) {
+    {
+        const auto outbox = this->open_blocked(
+            {.cluster = x::uuid::create(), .segment_calls = 2}
+        );
+        for (const auto *message: {"1", "2", "3"})
+            ASSERT_NIL(outbox->set_status(set_of(message, "a"), nullptr));
+        ASSERT_NIL(outbox->set_status(set_of("4", "b"), nullptr));
+        const auto range = full_range();
+        ASSERT_NIL(outbox->create_range(range, nullptr));
+        ASSERT_NIL(outbox->end_range(range.key, x::telem::Timestamp(30), nullptr));
+    }
+    ASSERT_TRUE(std::filesystem::exists(this->dir / "1.calls"));
+    ASSERT_EQ(this->open_unreachable()->deleted(), 4);
+}
+
+/// @brief it should delete and count a call of another cluster that does not decode.
+TEST_F(OutboxTest, CountsDamagedCallOfAnotherCluster) {
+    this->write_call("not a call");
+    this->cluster = x::uuid::create();
+    ASSERT_EQ(this->open_unreachable()->deleted(), 1);
+}
+
 /// @brief it should keep its own calls next to a segment of another cluster that an
 /// earlier open failed to remove.
 TEST_F(OutboxTest, KeepsOwnCallsNextToAnotherCluster) {
@@ -1103,13 +1128,11 @@ TEST_F(OutboxTest, HoldsCallsUntilClusterCheckPasses) {
     std::atomic<std::size_t> sent_early = 0;
     Config cfg{
         .dir = this->dir,
-        .check_cluster = [&](const x::telem::TimeSpan &timeout) -> x::errors::Error {
-            EXPECT_EQ(timeout, 7 * x::telem::SECOND);
+        .check_cluster = [&]() -> x::errors::Error {
             sent_early += transport->sent().size();
             return ++checks < 3 ? x::errors::VALIDATION : x::errors::NIL;
         },
         .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
-        .send_timeout = 7 * x::telem::SECOND,
     };
     cfg.retry.base_interval = x::telem::MILLISECOND;
     cfg.retry.max_interval = x::telem::MILLISECOND;

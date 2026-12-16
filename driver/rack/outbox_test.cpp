@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
@@ -17,6 +20,10 @@
 
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
+#include <grpcpp/security/server_credentials.h>
+#include <grpcpp/server.h>
+#include <grpcpp/server_builder.h>
+#include <grpcpp/server_context.h>
 
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/connection/versions.h"
@@ -32,6 +39,7 @@
 #include <unistd.h>
 #endif
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
@@ -476,5 +484,83 @@ TEST_F(OpenOutboxClusterTest, HoldsCallsWhileTheCoreIsAnotherCluster) {
     )) << health.description;
     EXPECT_TRUE(sets->sent().empty());
     EXPECT_EQ(outbox->size(), 1);
+}
+
+/// @brief a Core whose connectivity check answers until it goes silent, and then holds
+/// each check until cut.
+class SilentCore final : public ::grpc::connectivity::ConnectivityService::Service {
+    const std::string cluster;
+    std::unique_ptr<::grpc::Server> server;
+    std::atomic<bool> ended = false;
+
+public:
+    int port = 0;
+    std::atomic<bool> silent = false;
+    std::atomic<int> held = 0;
+
+    explicit SilentCore(const x::uuid::UUID &cluster): cluster(cluster.to_string()) {
+        ::grpc::ServerBuilder builder;
+        builder.AddListeningPort(
+            "127.0.0.1:0",
+            ::grpc::InsecureServerCredentials(),
+            &this->port
+        );
+        builder.RegisterService(this);
+        this->server = builder.BuildAndStart();
+    }
+
+    ~SilentCore() override { this->cut(); }
+
+    /// @brief ends the checks that the Core holds.
+    void cut() {
+        this->ended = true;
+        this->ended.notify_all();
+        this->server->Shutdown(std::chrono::system_clock::now());
+    }
+
+    ::grpc::Status Exec(
+        ::grpc::ServerContext *,
+        const ::grpc::connectivity::CheckRequest *,
+        ::grpc::connectivity::CheckResponse *res
+    ) override {
+        if (this->silent) {
+            ++this->held;
+            this->ended.wait(false);
+        }
+        res->set_cluster_key(this->cluster);
+        res->set_node_time(x::telem::Timestamp::now().nanoseconds());
+        return ::grpc::Status::OK;
+    }
+};
+
+/// @brief it should close in time during a check that the Core does not answer, once
+/// the canceler that also ends its sends cancels, and keep the call.
+TEST_F(OpenOutboxClusterTest, ClosesDuringACheckOfASilentCore) {
+    SilentCore core(this->cfg.remote_info.cluster_key);
+    this->cfg.connection.host = "127.0.0.1";
+    this->cfg.connection.port = static_cast<std::uint16_t>(core.port);
+    this->cfg.connection.canceler = std::make_shared<freighter::Canceler>();
+    const auto client = this->cfg.new_client();
+    core.silent = true;
+    auto outbox = open_outbox(this->cfg, client);
+    ASSERT_NE(outbox, nullptr);
+    ASSERT_NIL(outbox->set_status(set_of("held"), nullptr));
+    ASSERT_EVENTUALLY_GE(core.held.load(), 1);
+    auto closing = std::async(std::launch::async, [&] { outbox.reset(); });
+    this->cfg.connection.canceler->cancel();
+    const auto status = closing.wait_for(std::chrono::seconds(5));
+    // Ends a check that the canceler did not end.
+    core.cut();
+    closing.get();
+    EXPECT_EQ(status, std::future_status::ready);
+    const auto sets = sets_of({x::errors::NIL});
+    const auto next = open_outbox(
+        this->cfg,
+        this->client_of(this->cfg.remote_info.cluster_key, sets)
+    );
+    ASSERT_NE(next, nullptr);
+    ASSERT_EVENTUALLY_EQ(next->size(), 0);
+    ASSERT_EQ(sets->sent().size(), 1);
+    EXPECT_EQ(sets->sent().front().message(), "held");
 }
 }

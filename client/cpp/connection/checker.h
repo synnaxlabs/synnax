@@ -14,7 +14,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -89,10 +88,7 @@ public:
 
     void stop();
 
-    /// @brief asks the Core for its cluster, version, and clock.
-    /// @param timeout how long the check waits for the Core, or std::nullopt for the
-    /// default of the transport.
-    State check(std::optional<x::telem::TimeSpan> timeout = std::nullopt);
+    State check();
 
     State state() const;
 

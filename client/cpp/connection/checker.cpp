@@ -103,7 +103,7 @@ void Checker::stop() {
     if (this->poll_thread.joinable()) this->poll_thread.join();
 }
 
-State Checker::check(const std::optional<x::telem::TimeSpan> timeout) {
+State Checker::check() {
     auto prev_status = Status::DISCONNECTED;
     bool prev_skew_exceeded = false;
     {
@@ -116,13 +116,7 @@ State Checker::check(const std::optional<x::telem::TimeSpan> timeout) {
     skew_calc.start();
     grpc::connectivity::CheckRequest req;
     req.set_replayable_hash(this->replayable->hash());
-    freighter::SendOptions opts;
-    if (timeout.has_value())
-        opts.deadline = std::chrono::time_point_cast<
-            std::chrono::system_clock::duration>(
-            std::chrono::system_clock::now() + timeout->chrono()
-        );
-    auto [res, err] = this->client->send_with("/connectivity/check", req, opts);
+    auto [res, err] = this->client->send("/connectivity/check", req);
 
     State snapshot;
     {

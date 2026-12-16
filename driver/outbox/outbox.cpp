@@ -17,6 +17,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -262,10 +263,12 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
         if (err = x::fs::remove(outbox->segment_path(key)); err) return {nullptr, err};
         seg = outbox->segments.erase(seg);
     }
+    std::set<std::pair<x::uuid::UUID, std::string>> deleted_sets;
     for (const auto &[key, size]: outbox->segments) {
         if (key < offset.segment) continue;
         const auto pos = key == offset.segment ? offset.pos : 0;
-        if (const auto err = outbox->load(key, pos)) return {nullptr, err};
+        if (const auto err = outbox->load(key, pos, deleted_sets))
+            return {nullptr, err};
     }
     for (const auto &[key, size]: outbox->segments)
         outbox->bytes += size;
@@ -284,7 +287,11 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
     return {std::move(outbox), x::errors::NIL};
 }
 
-x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) {
+x::errors::Error Outbox::load(
+    const std::uint64_t key,
+    const std::uint64_t pos,
+    std::set<std::pair<x::uuid::UUID, std::string>> &deleted_sets
+) {
     const auto path = this->segment_path(key);
     {
         // Cuts a call that a crash cut off, and syncs what an earlier process wrote.
@@ -328,11 +335,15 @@ x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) 
         if (record->type == HEADER_TYPE) continue;
         if (!cluster.has_value())
             return x::errors::Error(CORRUPT, path.string() + " has no cluster");
+        auto [request, decode_err] = decode(*record);
         if (*cluster != this->cfg.cluster) {
-            ++deleted;
+            // A call that does not decode still counts, as it is deleted too.
+            if (decode_err || !request.has_set_status() ||
+                deleted_sets.emplace(*cluster, request.set_status().key_or_name())
+                    .second)
+                ++deleted;
             continue;
         }
-        auto [request, decode_err] = decode(*record);
         if (decode_err) return decode_err;
         const auto size = journal::RECORD_PREFIX_SIZE + record->payload.size();
         const bool over_cap = request.has_end_range() &&
@@ -709,7 +720,7 @@ void Outbox::run() {
         for (const auto &fn: posted)
             fn();
         if (!has_call || skip) continue;
-        const auto check_err = this->cfg.check_cluster(this->cfg.send_timeout);
+        const auto check_err = this->cfg.check_cluster();
         const auto err = check_err ? check_err : this->send(call);
         if (check_err || (err && !rejected(err))) {
             if (++failures == 1) {

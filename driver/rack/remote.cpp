@@ -223,12 +223,9 @@ match_cluster(const synnax::connection::State &core, const x::uuid::UUID &cluste
 }
 }
 
-x::errors::Error check_cluster(
-    const synnax::Synnax &client,
-    const x::uuid::UUID &cluster,
-    const x::telem::TimeSpan &timeout
-) {
-    return match_cluster(client.connectivity->check(timeout), cluster);
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster) {
+    return match_cluster(client.connectivity->check(), cluster);
 }
 
 x::errors::Error

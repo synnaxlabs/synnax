@@ -757,14 +757,10 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
 }
 
 /// @brief checks that client reaches cluster.
-/// @param timeout how long the check waits for the Core.
 /// @returns CORE_CHANGED when the Core is another cluster, or the error of a check that
 /// failed.
-x::errors::Error check_cluster(
-    const synnax::Synnax &client,
-    const x::uuid::UUID &cluster,
-    const x::telem::TimeSpan &timeout
-);
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster);
 
 /// @brief opens the status keys and the outbox of client in the data directory of cfg,
 /// and sets cfg.outbox_err and cfg.status_keys_store. Raises cfg.keys_alert when the

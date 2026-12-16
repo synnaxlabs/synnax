@@ -649,9 +649,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
             outbox::Outbox::open({
                 .dir = dir,
                 .cluster = x::uuid::create(),
-                .check_cluster = [](const x::telem::TimeSpan &) {
-                    return freighter::UNREACHABLE;
-                },
+                .check_cluster = [] { return freighter::UNREACHABLE; },
             })
         );
         ASSERT_NIL(
@@ -742,10 +740,14 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
         ASSERT_NE(entry.path().extension(), ".seg");
 }
 
-/// @brief returns a config for the test Core whose state directory is new.
+/// @brief returns a config for the test Core and its cluster whose state directory is
+/// new.
 Config open_outbox_config() {
     Config cfg;
     cfg.connection = test_client_config();
+    cfg.remote_info.cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(new_test_client().connectivity->check().cluster_key)
+    );
     cfg.state_dir = std::filesystem::temp_directory_path() /
                     ("open_outbox_" + x::uuid::create().to_string());
     return cfg;
