@@ -196,6 +196,9 @@ public:
         return this->held.load(std::memory_order_relaxed);
     }
 
+    /// @returns the callers that block in wait.
+    [[nodiscard]] size_t waiting() const { return this->waiters.load(); }
+
     /// @returns the bytes that the budget holds at most, except for forced
     /// reservations.
     [[nodiscard]] size_t size() const { return this->cap; }
