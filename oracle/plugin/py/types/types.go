@@ -742,11 +742,30 @@ func addSamplesPerReadValidator(
         counted = %[3]s
         samples = (self.%[1]s / self.%[2]s) // 1 * max(counted, 1)
         if not samples <= %[4]d:
-            raise ValueError(%[5]s)
+            raise ValueError(
+%[5]s
+            )
         return self`,
 		sampleRate, streamRate, count, rule.Max,
-		strconv.Quote(rule.SampleRate+": "+rule.Message()),
+		splitString(rule.SampleRate+": "+rule.Message(), 16, 88),
 	)
+}
+
+// splitString returns s as Python string literals that implicit concatenation joins,
+// one per line at the given indent, each line within width columns where the words
+// allow.
+func splitString(s string, indent, width int) string {
+	pad := strings.Repeat(" ", indent)
+	var lines []string
+	line := ""
+	for _, word := range strings.SplitAfter(s, " ") {
+		if line != "" && indent+len(strconv.Quote(line+word)) > width {
+			lines = append(lines, pad+strconv.Quote(line))
+			line = ""
+		}
+		line += word
+	}
+	return strings.Join(append(lines, pad+strconv.Quote(line)), "\n")
 }
 
 func processStruct(
