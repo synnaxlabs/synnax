@@ -355,8 +355,9 @@ protected:
         const auto options = new_test_options();
         EXPECT_EQ(synnax_options_set_host(options.get(), "127.0.0.1", nullptr), OK);
         EXPECT_EQ(synnax_options_set_port(options.get(), this->port, nullptr), OK);
-        if (!secure_unset)
+        if (!secure_unset) {
             EXPECT_EQ(synnax_options_set_secure(options.get(), 1, nullptr), OK);
+        }
         EXPECT_EQ(synnax_options_set_ca_cert(options.get(), ca_cert, nullptr), OK);
         return synnax_client_open(options.get(), client, err);
     }
