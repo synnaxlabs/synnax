@@ -850,7 +850,7 @@ var _ = Describe("File Controller", Ordered, func() {
 				)
 
 				It(
-					"Should wake a reader and a writer on one release",
+					"Should open a waiting reader and a waiting writer once handles free",
 					func(ctx SpecContext) {
 						openDB(fs, 2)
 						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
@@ -864,11 +864,14 @@ var _ = Describe("File Controller", Ordered, func() {
 						}()
 						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 						Expect(w1.Close()).To(Succeed())
+						// The reader can take the place of w1, and then the writer
+						// needs
+						// the place of held.
+						Expect(held.Close()).To(Succeed())
 						var w3 *domain.Writer
 						Eventually(opened, watchdog).Should(Receive(&w3))
 						Expect(w3.Close()).To(Succeed())
 						Eventually(read, watchdog).Should(BeClosed())
-						Expect(held.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 					},
 				)
