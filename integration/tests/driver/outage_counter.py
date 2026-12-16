@@ -15,7 +15,13 @@ import numpy as np
 import synnax as sy
 from framework import wait
 from framework.utils import create_time_index
-from tests.driver.outage_case import OutageCase
+from tests.driver.outage_case import (
+    Outage,
+    OutageCase,
+    at_start,
+    check_gap,
+    loss,
+)
 
 PERIOD = 10 * sy.TimeSpan.MILLISECOND
 # The longest normal time between two samples of a counter.
@@ -26,6 +32,25 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 def running(status: sy.task.Status) -> bool:
     return status.details is not None and status.details.running
+
+
+def check_run(
+    channel: str, times: np.ndarray, counts: np.ndarray, *, outage: Outage
+) -> None:
+    """Checks that the counts of one run of a task miss none but the ones at the start
+    of outage.
+
+    :raises AssertionError: If the counts break the rule.
+    """
+    check_gap(channel, times, outage=outage, spacing=SPACING)
+    steps = np.diff(counts)
+    jumps = np.flatnonzero(steps != 1)
+    if len(jumps) == 0:
+        return
+    at = sy.Timestamp(int(times[jumps[0]]))
+    if len(jumps) > 1 or not at_start(at, outage, SPACING):
+        raise AssertionError(f"{channel} skips or repeats counts at {jumps.tolist()}")
+    loss(int(steps[jumps[0]]) - 1, outage=outage, period=PERIOD)
 
 
 class CounterCase(OutageCase):

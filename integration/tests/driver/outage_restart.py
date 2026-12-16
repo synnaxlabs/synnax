@@ -1,0 +1,106 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import synnax as sy
+from framework import wait
+from framework.utils import hold
+from tests.driver.outage_case import (
+    Fault,
+    eventually,
+    gap_bound,
+)
+from tests.driver.outage_counter import (
+    SPACING,
+    STATUS_TIMEOUT,
+    CounterCase,
+    check_run,
+    running,
+)
+
+AUTO = "outage_restart_auto"
+MANUAL = "outage_restart_manual"
+# The time that the tasks run in the outage after the Driver finds it.
+SPOOLED = 10 * sy.TimeSpan.SECOND
+# The time that the restarted Driver runs without its Core, in which a task could start.
+WITHOUT_CORE = 10 * sy.TimeSpan.SECOND
+# The samples of the task with auto start in which the other task could start too.
+AFTER_SAMPLES = 500
+DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
+
+
+def _stopped(status: sy.task.Status) -> bool:
+    return status.details is not None and not status.details.running
+
+
+class _OutageRestart(CounterCase):
+    """The Driver restarts during an outage. The counts that two Arcs took before the
+    restart reach the Core. Only the Arc with auto start runs again, once the Core is
+    back."""
+
+    def setup(self) -> None:
+        self.set_manual_timeout(300)
+        super().setup()
+
+    def _restart(self) -> None:
+        hold(SPOOLED, reason="the outage data that the Driver takes before its restart")
+        assert self._driver is not None
+        self._stopping = sy.Timestamp.now()
+        self._driver.restart()
+        self._restarted = sy.Timestamp.now()
+        self.log(f"The Driver restarted in {self._restarted - self._stopping}")
+        hold(WITHOUT_CORE, reason="a task could start without the Core")
+
+    def run(self) -> None:
+        start = sy.Timestamp.now()
+        auto = self.start_counter(AUTO, auto_start=True)
+        manual = self.start_counter(MANUAL)
+
+        outage = self.outage(gap_bound(self.fault) + SPOOLED, during=self._restart)
+        wait.task(
+            self.core, auto.key, running, since=outage.end, timeout=STATUS_TIMEOUT
+        )
+        wait.task(
+            self.core, manual.key, _stopped, since=outage.end, timeout=STATUS_TIMEOUT
+        )
+        wait.samples(
+            self.core, AUTO, AFTER_SAMPLES, since=outage.end, timeout=STATUS_TIMEOUT
+        )
+        end = sy.Timestamp.now()
+
+        def check() -> None:
+            for channel in (AUTO, MANUAL):
+                times, counts = self.read_counts(
+                    channel, sy.TimeRange(start, outage.end)
+                )
+                check_run(channel, times, counts, outage=outage)
+                last = sy.Timestamp(int(times[-1]))
+                if not self._stopping - SPACING <= last <= self._restarted:
+                    raise AssertionError(
+                        f"{channel} ends at {last}, not at the stop of the Driver from "
+                        f"{self._stopping} to {self._restarted}"
+                    )
+
+        eventually(check, DRAIN_TIMEOUT)
+
+        after = sy.TimeRange(outage.end, end)
+        times, counts = self.read_counts(AUTO, after)
+        if counts[0] != 1:
+            self.fail(f"{AUTO} starts again at {counts[0]}, not 1")
+        check_run(AUTO, times, counts, outage=outage)
+        times, _ = self.read_counts(MANUAL, after)
+        if len(times) > 0:
+            self.fail(f"{MANUAL} has {len(times)} samples after the restart")
+
+
+class OutageRestartKill(_OutageRestart):
+    fault = Fault.KILL
+
+
+class OutageRestartStall(_OutageRestart):
+    fault = Fault.STALL
