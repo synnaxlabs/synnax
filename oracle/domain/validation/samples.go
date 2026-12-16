@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // MaxSamplesPerReadRule is the name of the rule that SamplesPerRead holds.
@@ -61,14 +62,14 @@ func ParseSamplesPerRead(
 		"<items> [if|unless <flag>]"
 	v := expr.Values
 	if len(v) != 4 && len(v) != 6 {
-		return nil, fmt.Errorf("%s", usage)
+		return nil, errors.New(usage)
 	}
 	if v[0].Kind != resolution.ValueKindInt || v[0].IntValue <= 0 {
-		return nil, fmt.Errorf("its max must be a positive integer")
+		return nil, errors.New("its max must be a positive integer")
 	}
 	for _, name := range v[1:] {
 		if name.Kind != resolution.ValueKindIdent {
-			return nil, fmt.Errorf("%s", usage)
+			return nil, errors.New(usage)
 		}
 	}
 	rule := &SamplesPerRead{
@@ -85,7 +86,7 @@ func ParseSamplesPerRead(
 		rule.Counted = true
 	case "unless":
 	default:
-		return nil, fmt.Errorf("%s", usage)
+		return nil, errors.New(usage)
 	}
 	rule.Flag = v[5].IdentValue
 	return rule, nil
