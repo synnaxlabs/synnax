@@ -28,7 +28,8 @@ const std::string SYNTHETIC_TASK_TYPE = "opc_scan";
 const std::string ALT_SYNTHETIC_TASK_TYPE = "labjack_scan";
 
 /// @brief returns the config of the Core that tests connect to: SYNNAX_TEST_HOST and
-/// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode.
+/// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode, as the root user
+/// with the test password.
 /// @throws std::runtime_error if SYNNAX_TEST_PORT is not a port number.
 extern synnax::Config test_client_config();
 

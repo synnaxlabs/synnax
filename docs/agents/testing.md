@@ -15,8 +15,8 @@ in `tests/` (Python).
 ## Live-Core tests
 
 Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`seldon`). They read `SYNNAX_TEST_HOST` and
-`SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
+connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
+and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
 Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
 the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
 
@@ -25,8 +25,8 @@ free port. Never use, stop, or replace a Core that you did not start.
 
 ```bash
 cd core && go build -o synnax . && cd ..
-lsof -nP -iTCP:9190 -sTCP:LISTEN          # no output means the port is free
-./core/synnax start -mi -l localhost:9190 # -m in-memory storage, -i insecure
+lsof -nP -iTCP:9190 -sTCP:LISTEN # no output means the port is free
+./core/synnax start -mi -l localhost:9190 --password synnax-test-password
 ```
 
 Start it in the background; in-memory state is lost on restart. Then set
@@ -79,7 +79,7 @@ pnpm build:console-vite                                                 # 1. bui
 cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
 cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
-./path/to/synnax start -mi &
+./path/to/synnax start -mi --password synnax-test-password &
 cd integration && uv run tc console # 5. run tests
 ```
 

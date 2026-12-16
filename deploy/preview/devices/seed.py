@@ -40,7 +40,7 @@ def connect(url: str) -> sy.Synnax:
         host=parsed.hostname,
         port=parsed.port,
         username="synnax",
-        password="seldon",
+        password="synnax-test-password",
         insecure=parsed.scheme != "https",
     )
 

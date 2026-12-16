@@ -113,8 +113,8 @@ TEST(ClibClient, testConnectsToLocalCluster) {
     const int32_t code = synnax_client_open(
         cfg.host.c_str(),
         cfg.port,
-        "synnax",
-        "seldon",
+        cfg.username.c_str(),
+        cfg.password.c_str(),
         nullptr,
         0,
         0,

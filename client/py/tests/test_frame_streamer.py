@@ -375,7 +375,7 @@ def _connect_to_node(port: int) -> sy.Synnax:
         host="localhost",
         port=port,
         username="synnax",
-        password="seldon",
+        password="synnax-test-password",
         insecure=True,
     )
 

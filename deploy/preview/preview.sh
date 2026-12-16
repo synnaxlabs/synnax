@@ -361,7 +361,8 @@ up() {
         # No prune here: it would delete the image pulled above.
         remove "${others[i]}"
     done
-    local flags=(--listen 0.0.0.0:9090 --insecure --mem) memory=$PREVIEW_MEMORY
+    local flags=(--listen 0.0.0.0:9090 --insecure --mem --password synnax-test-password)
+    local memory=$PREVIEW_MEMORY
     # The embedded Driver and its mapped binary need more memory.
     if [[ -z $devices ]]; then
         flags+=(--no-driver)
