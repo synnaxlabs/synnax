@@ -32,7 +32,7 @@ Driver that restarts while the Core is down still starts with no tasks.
   no storage.
 - **The Driver gives up**: After about 2.8 hours it stops every task and exits
   (`driver/rack/rack.h:340-346`, `driver/rack/rack.cpp:72`). A Core on a new minor makes
-  it restart and refuse every integration (`driver/rack/remote.cpp:197-220`).
+  it restart and refuse every integration (`driver/rack/remote.cpp:231-249`).
 
 ## 2 Principles
 
@@ -298,6 +298,14 @@ outbox refuses and counts new calls. It still takes the first `range.end` of one
 last `max_open_ranges` ranges whose create it took, while it holds fewer than
 `max_ends_when_full` such ends.
 
+Each segment starts with a header record that holds the cluster key, as a spool segment
+does (§3.3). When the outbox opens, it deletes the segments of another cluster and
+counts their unsent calls, and the rack status shows the count. The sets of one status
+count once, because the outbox would send only the last. A segment with unsent calls and
+no header fails the open as corrupt. Before each send, the outbox checks that the Core
+is still the cluster of its calls. While it is another cluster, the outbox holds its
+calls, until the Driver restarts for the new cluster (§3.6) and deletes them.
+
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
 older than the stored status does not replace it.
@@ -333,7 +341,7 @@ interrupted enrollment is not sent again, since a rack create is not safe to sen
 On reconnect the task manager deploys again only tasks whose config changed
 (`driver/task/manager.cpp:714-724`).
 
-When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:209-218`), the
+When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the
 Core as unreachable except for one rack status: "Driver needs an update", whose
 description says the Console cannot stop its tasks until the Driver restarts, and keeps
