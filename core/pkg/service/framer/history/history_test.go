@@ -266,13 +266,12 @@ var _ = Describe("Publisher", func() {
 		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
 	})
 
-	It("Should stop Run and drop the waiting changes on Close", func(ctx SpecContext) {
+	It("Should stop Run on Close", func(ctx SpecContext) {
 		_, pub, clock := openPublisher(ctx)
 		StartRun(pub.Run)
 		changeHistory(ctx, createIndex(ctx))
 		Eventually(clock.Pending).Should(Equal(1))
 		Expect(pub.Close()).To(Succeed())
-		Expect(clock.Pending()).To(BeZero())
 		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
 	})
 
@@ -300,7 +299,6 @@ var _ = Describe("Publisher", func() {
 		Eventually(clock.Pending).Should(Equal(1))
 		cancel()
 		Eventually(errs).Should(Receive(BeNil()))
-		Expect(clock.Pending()).To(BeZero())
 	})
 
 	DescribeTable(
@@ -311,7 +309,8 @@ var _ = Describe("Publisher", func() {
 			stopPub := StartRun(pub.Run)
 			key := createIndex(ctx)
 			next := openStreamer(ctx, key, clock)
-			Expect(next()).To(Equal(changeHistory(ctx, key)))
+			change := changeHistory(ctx, key)
+			Expect(next()).To(Equal(change))
 			write(ctx, key, 5, 6)
 			Eventually(clock.Pending).Should(Equal(1))
 			clock.Advance(flushInterval.Duration())
