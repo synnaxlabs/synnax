@@ -1836,6 +1836,61 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
+		It(
+			"Should reset a union to its empty default in place of dropping its element",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\tfor i2 := range e.Tags {\n"+
+							"\t\t\t\t\tswitch v3 := e.Tags[i2].Command.Variant.(type) {\n"+
+							"\t\t\t\t\tcase ChannelCommand:\n"+
+							"\t\t\t\t\t\tif v3.Channel == t {\n"+
+							"\t\t\t\t\t\t\te.Tags[i2].Command.Variant = NoneCommand{}\n",
+						"Drop: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					)
+			},
+		)
+
+		It(
+			"Should drop the element when the union field has no empty default",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					).
+					ToNotContain("Variant = NoneCommand{}")
+			},
+		)
+
 		It("Should retarget a key in every variant of a union", func() {
 			generate(`
 				Base struct {
