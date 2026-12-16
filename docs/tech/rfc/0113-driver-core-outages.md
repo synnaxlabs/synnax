@@ -86,13 +86,18 @@ do not reach Core streamers. A Core error on either writer closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens just after the newest outage
-  frame, as the spool writer saw it, or at the open time when no frame has a time.
-  Without an outage, it opens at the first frame of a spill at the front of the queue. A
-  writer stores frames from before its start, and its claim moves back to them, so
-  frames that the task read just before the open, or queued during a backoff, reach the
-  live writer. For each channel, the live writer opens at the lower of the authority
-  last sent and the newest authority of the outage, so a reconnect never takes back a
-  channel that the task let go.
+  frame, as the spool writer saw it, or at the open time when no frame has a time. When
+  the task has no outage, the live writer opens at the first queued frame, or at the
+  open time, which the clock of the Core gives. When another task also spooled frames of
+  its channels, the live writer opens at the first queued frame, or at the time of the
+  Driver, so its claim leaves the outage of the other task free also when the clock of
+  the Core is behind. After an open that overlaps stored data, the next one starts at
+  the time of the Driver when another task spooled frames of its channels, and at the
+  open time otherwise. A third starts at the open time. A writer stores frames from
+  before its start, and its claim moves back to them, so frames that the task read just
+  before the open, or queued during a backoff, reach the live writer. For each channel,
+  the live writer opens at the lower of the authority last sent and the newest authority
+  of the outage, so a reconnect never takes back a channel that the task let go.
 - **Held range**: When the claim of another writer holds the range of the outage, the
   Core refuses the backlog writer with `sy.control.unauthorized.held` at an open, or
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
@@ -108,8 +113,8 @@ do not reach Core streamers. A Core error on either writer closes both.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
-  hold replayed frames. An overlap at the open makes the next open start at the task
-  start. An overlap at a commit marks the frames since the last commit, and the next
+  hold replayed frames. An overlap at the open makes the next open start later, as
+  above. An overlap at a commit marks the frames since the last commit, and the next
   writer commits each one alone. It finds the first frame that the Core does not hold
   with a binary search over writer opens at authority 0, which take no channel. A marked
   frame that the Core refuses as an overlap counts as delivered.
