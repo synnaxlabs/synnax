@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -46,6 +47,11 @@ type CommanderConfig struct {
 	//
 	// [REQUIRED]
 	Message string
+	// FaultGuard checks each panic that the Commander recovers from Exec. A recovered
+	// panic answers its command with an error.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 }
 
 var _ config.Config[CommanderConfig] = CommanderConfig{}
@@ -56,6 +62,8 @@ func (c CommanderConfig) Override(other CommanderConfig) CommanderConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Exec = override.Nil(c.Exec, other.Exec)
 	c.Message = override.String(c.Message, other.Message)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
@@ -174,13 +182,41 @@ func (c *Commander) exec(ctx context.Context) (result, bool) {
 		ctx, cancelLimit = context.WithTimeout(ctx, q.limit)
 		defer cancelLimit()
 	}
-	data, err := c.cfg.Exec(ctx, q.cmd)
+	data, err := c.execRecovered(ctx, q.cmd)
 	return result{
 		cmd:      q.cmd,
 		data:     data,
 		err:      err,
 		canceled: errors.Is(ctx.Err(), context.Canceled),
 	}, true
+}
+
+// execRecovered returns the result of Exec of the configuration, or an error for its
+// panic.
+func (c *Commander) execRecovered(
+	ctx context.Context,
+	cmd task.Command,
+) (data msgpack.EncodedJSON, err error) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		c.cfg.L.Error(
+			"command panicked",
+			zap.Stringer("command", cmd),
+			zap.Any("panic", p),
+			zap.Stack("stack"),
+		)
+		c.cfg.FaultGuard.Check(p)
+		data = nil
+		if pErr, ok := p.(error); ok {
+			err = errors.Wrap(pErr, "command panicked")
+		} else {
+			err = errors.Newf("command panicked: %v", p)
+		}
+	}()
+	return c.cfg.Exec(ctx, cmd)
 }
 
 // endTurn ends the turn of the command that exec started.

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,18 +47,27 @@ var _ = Describe("Commander", func() {
 		Expect(handler.Ack(ctx, driver.NoCommand, true)).To(Succeed())
 	})
 
-	open := func(
+	openGuarded := func(
+		guard fault.Guard,
 		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
 	) *driver.Commander {
 		GinkgoHelper()
 		c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
-			Status:  handler,
-			Exec:    exec,
-			Message: "Listed files",
+			Status:     handler,
+			Exec:       exec,
+			Message:    "Listed files",
+			FaultGuard: guard,
 		}))
 		DeferCleanup(func(ctx SpecContext) { Expect(c.Stop(ctx)).To(Succeed()) })
 		StartRun(c.Run)
 		return c
+	}
+
+	open := func(
+		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
+	) *driver.Commander {
+		GinkgoHelper()
+		return openGuarded(fault.Guard{}, exec)
 	}
 
 	run := func(ctx context.Context, c *driver.Commander, cmdType string) task.Command {
@@ -215,6 +225,60 @@ var _ = Describe("Commander", func() {
 				Expect(stat.Description).
 					To(Equal("The task does not accept the 'restart' command."))
 			})
+
+		Describe("Panic", func() {
+			var exits *ExitRecorder
+			BeforeEach(func() { exits = &ExitRecorder{} })
+
+			// panicExec returns an Exec that panics with value for a "panic" command
+			// and answers any other command.
+			panicExec := func(
+				value any,
+			) func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+				return func(
+					_ context.Context,
+					cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type == "panic" {
+						panic(value)
+					}
+					return nil, nil
+				}
+			}
+
+			It("Should run the command after a panic",
+				func(ctx SpecContext) {
+					c := open(panicExec("decoder broke"))
+					run(ctx, c, "panic")
+					next := run(ctx, c, "list")
+					Expect(answer(ctx, next).Variant).To(Equal(status.VariantSuccess))
+				})
+
+			It("Should answer the panicked command with its panic",
+				func(ctx SpecContext) {
+					c := open(panicExec("decoder broke"))
+					stat := answer(ctx, run(ctx, c, "panic"))
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Message).To(Equal("Failed to execute command"))
+					Expect(stat.Description).
+						To(Equal("command panicked: decoder broke"))
+					Expect(exits.Codes()).To(BeEmpty())
+				})
+
+			It("Should exit on a hardware fault on Windows", func(ctx SpecContext) {
+				c := openGuarded(exits.Guard("windows"), panicExec(HardwareFault))
+				answer(ctx, run(ctx, c, "panic"))
+				Expect(exits.Codes()).To(Equal([]int{2}))
+			})
+
+			It("Should still recover a hardware fault on other OSes",
+				func(ctx SpecContext) {
+					c := openGuarded(exits.Guard("linux"), panicExec(HardwareFault))
+					stat := answer(ctx, run(ctx, c, "panic"))
+					Expect(stat.Description).To(HavePrefix("command panicked"))
+					Expect(exits.Codes()).To(BeEmpty())
+				})
+		})
 
 		It("Should answer a command whose data is over 1 MiB with an error",
 			func(ctx SpecContext) {
