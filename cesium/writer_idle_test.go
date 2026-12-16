@@ -60,20 +60,6 @@ func (f writeHookFile) Write(p []byte) (int, error) {
 	return f.File.Write(p)
 }
 
-var _ = Describe("Writer with no start", func() {
-	Describe("On the default layout", func() {
-		f := newIdleFixture()
-		firstWriteSpecs(f)
-		freedTimeSpecs(f)
-		sharedClaimSpecs(f)
-	})
-	Describe("On the pointer log", func() {
-		f := newIdleFixture(cesium.WithPointerLog())
-		firstWriteSpecs(f)
-		soleWriterSpecs(f)
-	})
-})
-
 // idleFixture is a DB with an index and a data channel on it for each spec.
 type idleFixture struct {
 	db        *cesium.DB
@@ -169,8 +155,9 @@ func (f *idleFixture) expectStored(ctx context.Context, values ...int64) {
 	Expect(stored).To(Equal(values))
 }
 
-// firstWriteSpecs declares the specs that hold on each layout.
-func firstWriteSpecs(f *idleFixture) {
+var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option) {
+	f := newIdleFixture(opts...)
+
 	It("Should store late data while it has written nothing", func(ctx SpecContext) {
 		live := f.open(ctx, cesium.WriterConfig{})
 		Expect(mustCommit(ctx, live)).To(BeZero())
@@ -243,11 +230,14 @@ func firstWriteSpecs(f *idleFixture) {
 		Expect(live.Close(ctx)).To(Succeed())
 		f.expectStored(ctx, 2)
 	})
-}
+},
+	Entry("on the default layout"),
+	Entry("on the pointer log", cesium.WithPointerLog()),
+)
 
-// soleWriterSpecs declares the specs of the pointer log, where a key has one live
-// writer.
-func soleWriterSpecs(f *idleFixture) {
+var _ = Describe("Writer with no start on the pointer log", func() {
+	f := newIdleFixture(cesium.WithPointerLog())
+
 	It("Should fail, and hold no time, when ctx ends while its first write waits for "+
 		"a delete", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
@@ -283,11 +273,12 @@ func soleWriterSpecs(f *idleFixture) {
 		})).Error().To(MatchError(ContainSubstring("held by another writer")))
 		Expect(live.Close(ctx)).To(Succeed())
 	})
-}
+})
 
-// freedTimeSpecs declares the specs of the time that a closed writer gives back, next
-// to another live writer.
-func freedTimeSpecs(f *idleFixture) {
+// The pointer log gives a key one live writer, so these specs skip that layout.
+var _ = Describe("Writers with no start on the default layout", func() {
+	f := newIdleFixture()
+
 	Describe("Next to a writer that stores nothing", func() {
 		conflict := MatchError(ContainSubstring(
 			"cannot start writer because there is already data",
@@ -430,10 +421,7 @@ func freedTimeSpecs(f *idleFixture) {
 			f.expectStored(ctx, 1, 2)
 		})
 	})
-}
 
-// sharedClaimSpecs declares the specs of live writers that share one claim.
-func sharedClaimSpecs(f *idleFixture) {
 	It("Should hold the time of an unstored writer from its first write", func(
 		ctx SpecContext,
 	) {
@@ -512,4 +500,4 @@ func sharedClaimSpecs(f *idleFixture) {
 		Expect(live.Close(ctx)).To(Succeed())
 		f.expectStored(ctx, 1, 2)
 	})
-}
+})
