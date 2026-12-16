@@ -228,9 +228,9 @@ the box.
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 
-The agent deploy skips a stopped spot runner that AWS has no capacity to start, and puts
-a warning on the run. That runner updates its agent when it starts, but it keeps its old
-start scripts and services until a later agent deploy reaches it.
+The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
+on-demand, and puts a warning on the run. That runner updates its agent when it starts,
+but it keeps its old start scripts and services until a later agent deploy reaches it.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It
