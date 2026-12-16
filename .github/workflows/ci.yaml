@@ -1021,10 +1021,10 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Fails on the exported identifiers no other package uses that the change adds, and
-  # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
-  # checks each changed module and each module that depends on one. It counts the module
-  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
-  # fails on the entry. Check - Go exports reports every finding each night.
+  # on every one of a module and usage that .github/exports-go.json gates, for Linux and
+  # Windows. It checks each changed module and each module that depends on one. It counts
+  # the module of each entry in .github/exports-go/ as changed, so the change that adds
+  # its caller fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
