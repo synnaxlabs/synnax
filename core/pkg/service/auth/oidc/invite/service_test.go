@@ -223,7 +223,7 @@ var _ = Describe("Service", func() {
 				_, secret := MustSucceed2(auth.ParseToken("syi_", token))
 				sum := sha256.Sum256(secret)
 				i.Hash = sum[:]
-				Expect(gorp.WrapWriter[invite.Key, invite.Invite](db).Set(ctx, i)).
+				Expect(gorp.WrapWriter[invite.Key, *invite.Invite](db).Set(ctx, &i)).
 					To(Succeed())
 				Expect(svc.Redeem(ctx, token, noop)).
 					To(MatchError(auth.ErrInvalidCredentials))

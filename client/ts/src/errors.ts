@@ -16,7 +16,7 @@ import {
   Unreachable,
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
-import { array, errors, runtime, strings, type url } from "@synnaxlabs/x";
+import { array, errors, runtime, strings, url } from "@synnaxlabs/x";
 import * as z from "zod";
 
 export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
@@ -446,10 +446,10 @@ export const createErrorsMiddleware =
       return await next(ctx);
     } catch (err) {
       if (err instanceof Unreachable) {
-        const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+        const message = `Cannot reach Core at ${url.formatAddress(err.url.host, err.url.port)}`;
         err.message = err.hint == null ? message : `${message}. ${err.hint}`;
       }
-      const core = `${address.host}:${address.port}`;
+      const core = url.formatAddress(address.host, address.port);
       // A browser has no insecure or caCert setting to name.
       const browser = !runtime.usesNodeNetwork();
       const trust = caCertUnsupported

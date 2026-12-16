@@ -599,7 +599,7 @@ var _ = Describe("Service", func() {
 				Message: "Status unknown",
 			}
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
 			MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,
@@ -644,8 +644,8 @@ var _ = Describe("Service", func() {
 				Serial: "01A",
 				Model:  "PXI-6255",
 			}
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{DB: mDB}))
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entry(&old).Exec(ctx, mDB)).
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
 			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,
@@ -693,7 +693,7 @@ var _ = Describe("Service", func() {
 			// its name until the service opens.
 			oldTable := MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[v0.Key, v0.Device]{DB: mDB, Name: "ni_device"},
+				gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB, Name: "ni_device"},
 			))
 			newOld := func(serial string) v0.Device {
 				return v0.Device{
@@ -718,7 +718,10 @@ var _ = Describe("Service", func() {
 				configured,
 				unconfigured,
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entries(&olds).Exec(ctx, mDB)).
+			Expect(
+				gorp.NewCreate[v0.Key, *v0.Device]().Entries(new(lo.ToSlicePtr(olds))).
+					Exec(ctx, mDB),
+			).
 				To(Succeed())
 			for d, t := range map[v0.Key]telem.TimeStamp{
 				stale.Key:        1,
@@ -836,8 +839,8 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{DB: mDB}))
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entry(&old).Exec(ctx, mDB)).
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
 			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     mDB,

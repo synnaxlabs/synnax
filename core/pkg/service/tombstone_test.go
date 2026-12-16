@@ -121,9 +121,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	tombstones := func(ctx SpecContext) []channel.Tombstone {
 		GinkgoHelper()
 		var out []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&out).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &out).
+				Exec(ctx, db),
+		).To(Succeed())
 		return out
 	}
 

@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of Sift environments.
-func (s *Service) Resources() *resource.TableProvider[Key, Environment] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Environment]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Environment] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Environment]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

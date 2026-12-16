@@ -58,7 +58,7 @@ var _ = Describe("Modbus cut", func() {
 		Expect(tcp.Address.Host).To(Equal("127.0.0.1"))
 		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

@@ -313,7 +313,7 @@ func (n *edgeNode) brokerConfig(
 // never waits.
 func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {

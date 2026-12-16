@@ -62,8 +62,8 @@ func (c ServiceConfig) Validate() error {
 
 // Service opens the device table, runs its migrations, and reads and deletes its rows.
 type Service struct {
-	table  *gorp.Table[Key, Device]
-	parent *gorp.KeyReference[Key, Device, Key]
+	table  *gorp.Table[Key, *Device]
+	parent *gorp.KeyReference[Key, *Device, Key]
 	status *status.Service
 }
 
@@ -75,7 +75,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{status: cfg.Status, parent: newParentReference()}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		References: references(s.parent),
@@ -93,7 +93,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 func (s *Service) Close() error { return s.table.Close() }
 
 // NewRetrieve opens a query that reads legacy devices.
-func (s *Service) NewRetrieve() gorp.Retrieve[Key, Device] {
+func (s *Service) NewRetrieve() gorp.Retrieve[Key, *Device] {
 	return s.table.NewRetrieve()
 }
 
@@ -111,7 +111,9 @@ func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
 	if err = s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
 		return err
 	}
-	return s.table.NewDelete().Where(gorp.MatchKeys[Key, Device](keys...)).Exec(ctx, tx)
+	return s.table.NewDelete().
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
+		Exec(ctx, tx)
 }
 
 // held returns keys and the keys of every device that they hold, directly or through
@@ -120,10 +122,9 @@ func (s *Service) held(ctx context.Context, tx gorp.Tx, keys []Key) ([]Key, erro
 	out := set.New(keys...)
 	for level := keys; len(level) > 0; {
 		var children []Device
-		if err := s.table.NewRetrieve().
-			Where(s.parent.Filter(level...)).
-			Entries(&children).
-			Exec(ctx, tx); err != nil {
+		if err := gorp.BindValues(
+			s.table.NewRetrieve().Where(s.parent.Filter(level...)), &children,
+		).Exec(ctx, tx); err != nil {
 			return nil, err
 		}
 		level = level[:0:0]

@@ -70,7 +70,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores invites and redeems their tokens.
 type Service struct {
 	cfg     ServiceConfig
-	table   *gorp.Table[Key, Invite]
+	table   *gorp.Table[Key, *Invite]
 	indexes indexes
 }
 
@@ -81,7 +81,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{cfg: cfg, indexes: newIndexes()}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Invite]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Invite]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),

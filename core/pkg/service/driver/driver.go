@@ -342,7 +342,7 @@ func (d *Driver) registerRack(ctx context.Context) error {
 func (d *Driver) watchDeleted() io.NoFailCloserFunc {
 	return io.NoFailCloserFunc(d.cfg.Task.Observe().OnChange(func(
 		_ context.Context,
-		r gorp.TxReader[task.Key, task.Task],
+		r gorp.TxReader[task.Key, *task.Task],
 	) {
 		if d.markDeleted(r) {
 			select {
@@ -1008,7 +1008,7 @@ func (d *Driver) deploy(
 
 // markDeleted marks the instance of each task that r deletes and forgets a failed
 // deploy of it. It reports whether it marked an instance.
-func (d *Driver) markDeleted(r gorp.TxReader[task.Key, task.Task]) bool {
+func (d *Driver) markDeleted(r gorp.TxReader[task.Key, *task.Task]) bool {
 	marked := false
 	for ch := range r {
 		if ch.Kind != gorp.ChangeDelete {

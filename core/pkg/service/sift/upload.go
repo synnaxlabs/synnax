@@ -307,14 +307,14 @@ func (u *uploader) signal() {
 // upload starts on the new rack of an environment that moved.
 func (u *uploader) observeEnvironments(
 	_ context.Context,
-	_ gorp.TxReader[environment.Key, environment.Environment],
+	_ gorp.TxReader[environment.Key, *environment.Environment],
 ) {
 	u.signal()
 }
 
 func (u *uploader) observe(
 	_ context.Context,
-	r gorp.TxReader[status.Key, status.Status[any]],
+	r gorp.TxReader[status.Key, *status.Status[any]],
 ) {
 	for c := range r {
 		if !strings.HasPrefix(c.Key, uploadKeyPrefix) {

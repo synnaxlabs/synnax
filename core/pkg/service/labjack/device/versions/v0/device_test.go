@@ -36,6 +36,7 @@ var _ = Describe("Device", func() {
 
 	It("Should have a table prefix of its own", func() {
 		Expect(types.Name[v0.Device]()).To(Equal("labjack_device"))
+		Expect(types.Name[*v0.Device]()).To(Equal("labjack_device"))
 	})
 
 	It("Should identify itself by its key", func() {

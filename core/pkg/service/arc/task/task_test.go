@@ -251,7 +251,7 @@ var _ = Describe("Task", func() {
 	// writes a status of its own, so a spec sees only the statuses the factory writes.
 	createTask := func(ctx context.Context, t task.Task) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

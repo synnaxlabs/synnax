@@ -103,12 +103,12 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		m := newMaster(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[master.Key, master.Master]().
-					Where(gorp.MatchKeys[master.Key, master.Master](m.Key)).
+				return gorp.NewDelete[master.Key, *master.Master]().
+					Where(gorp.MatchKeys[master.Key, *master.Master](m.Key)).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		})
@@ -609,7 +609,7 @@ var _ = Describe("Service", func() {
 				Master:      m.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)
+				return gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) { deleteMaster(ctx, m.Key) })
 			grantWrites(ctx, m.Rack)

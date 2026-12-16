@@ -30,7 +30,7 @@ var _ = Describe("DeleteMembers", func() {
 	var (
 		db      *gorp.DB
 		svc     *group.Service
-		notes   *gorp.Table[string, note]
+		notes   *gorp.Table[string, *note]
 		calls   [][]group.Key
 		hookErr error
 		// kept makes the hook delete no member.
@@ -62,10 +62,10 @@ var _ = Describe("DeleteMembers", func() {
 				},
 			},
 		}))
-		notes = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, note]{
+		notes = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *note]{
 			DB:         db,
 			Name:       "note",
-			References: []gorp.Reference[string, note]{noteReference()},
+			References: []gorp.Reference[string, *note]{noteReference()},
 		}))
 	})
 
@@ -98,7 +98,7 @@ var _ = Describe("DeleteMembers", func() {
 		Expect(calls).To(Equal([][]group.Key{{g.Key}}))
 		Expect(exists(ctx, g.Key)).To(BeFalse())
 		Expect(notes.NewRetrieve().
-			Where(gorp.MatchKeys[string, note]("channels")).
+			Where(gorp.MatchKeys[string, *note]("channels")).
 			Exists(ctx, db)).To(BeFalse())
 	})
 
