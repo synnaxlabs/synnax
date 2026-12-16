@@ -384,8 +384,9 @@ func (c *Core) begin(stop context.CancelCauseFunc) error {
 // seconds. When ctx ends first, Run does not wait for them.
 //
 // Run returns nil after Stop, or an error that wraps context.Canceled when the stop
-// came before the Core committed an update of its data. Run then puts the data back,
-// and the next start updates it again. A second Run returns an error.
+// interrupted the open of a layer or came before the Core committed an update of its
+// data. Run then puts the data back, and the next start updates it again. A second Run
+// returns an error.
 func (c *Core) Run(ctx context.Context) (err error) {
 	// The components open on runCtx, so that Stop ends a slow start. Their lifetimes
 	// nest in ctx, which outlives Stop.
@@ -421,6 +422,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if runCtx.Err() != nil {
 		return nil
 	}
+	b.secretsKey, err = b.cfg.resolveSecretsKey()
+	if err != nil || runCtx.Err() != nil {
+		return err
+	}
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
@@ -455,6 +460,7 @@ type boot struct {
 	cacheDir     string
 	workDir      string
 	advertised   address.Address
+	secretsKey   secret.EncryptionKey
 }
 
 // close closes what b opened, the storage layer last, and returns err with the errors
@@ -596,11 +602,6 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 }
 
 func (b *boot) openService(ctx context.Context) (err error) {
-	secretsKey, err := b.cfg.resolveSecretsKey()
-	if err != nil {
-		return err
-	}
-
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
 		Instrumentation:    b.cfg.Child("service"),
 		Distribution:       b.distribution,
@@ -623,7 +624,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
 		ValidateChannelNames:   b.cfg.validateChannelNames,
-		SecretsKey:             secretsKey,
+		SecretsKey:             b.secretsKey,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
