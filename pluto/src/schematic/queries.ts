@@ -175,14 +175,11 @@ export interface NodesParams extends KeyParams {
 }
 
 export const useNodes = Scope.bindHook(
-  createSelector<schematic.Node[], NodesParams>(
-    ({ nodes }, { keys }) => {
-      if (keys.length === 0) return [];
-      const keySet = new Set(keys);
-      return nodes.filter((n) => keySet.has(n.key));
-    },
-    (a, b) => array.equal(a, b),
-  ),
+  createSelector<schematic.Node[], NodesParams>(({ nodes }, { keys }) => {
+    if (keys.length === 0) return [];
+    const keySet = new Set(keys);
+    return nodes.filter((n) => keySet.has(n.key));
+  }, array.equal),
 );
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
