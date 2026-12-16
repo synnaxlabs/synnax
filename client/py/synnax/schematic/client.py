@@ -11,7 +11,7 @@ from typing import Any, Literal, overload
 
 from pydantic import BaseModel
 
-from freighter import Empty, UnaryClient
+from freighter import Empty, FileTransport, UnaryClient
 from synnax import group as group_, project as project_
 from synnax.schematic import actions_gen, symbol
 from synnax.schematic.types_gen import (
@@ -45,9 +45,9 @@ class Client:
     symbols: symbol.Client
     _client: UnaryClient
 
-    def __init__(self, client: UnaryClient) -> None:
+    def __init__(self, client: UnaryClient, file_transport: FileTransport) -> None:
         self._client = client
-        self.symbols = symbol.Client(client)
+        self.symbols = symbol.Client(client, file_transport)
 
     @overload
     def create(self, *, name: str, project: project_.Key) -> Schematic: ...
