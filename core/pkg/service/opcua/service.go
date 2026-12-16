@@ -216,6 +216,7 @@ func validateReadConfig(c *ReadConfig) error {
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 	}
 	return v.Error()
 }

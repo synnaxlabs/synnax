@@ -163,6 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 				for i, ch := range c.Channels {
 					v.Exec(func() error {
 						return validate.PathedError(

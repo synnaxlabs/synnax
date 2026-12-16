@@ -507,6 +507,20 @@ public:
     }
 };
 
+/// @brief a factory whose configure throws, as a failed allocation does.
+class ThrowingConfigureFactory final : public Factory {
+public:
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        throw std::bad_alloc();
+    }
+};
+
 /// @brief a task that answers each command twice.
 class DoubleAnswerTask final : public Task {
     const std::shared_ptr<Context> ctx;
@@ -2558,6 +2572,25 @@ TEST_F(TaskManagerTest, StartForUnhandledTypeAnswersWithError) {
     );
     EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
     EXPECT_TRUE(s.details.config_hash.empty());
+}
+
+/// @brief it should answer a start with an error when the configure throws.
+TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
+    start_manager(std::make_unique<ThrowingConfigureFactory>());
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    send_start(client, task);
+    auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.variant == synnax::status::VARIANT_ERROR;
+    });
+    EXPECT_EQ(s.message, "Failed to configure task");
+    EXPECT_EQ(
+        s.description,
+        "The Driver could not configure the task: std::bad_alloc. Check the task "
+        "configuration."
+    );
+    EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
+    EXPECT_FALSE(s.details.running);
 }
 
 /// @brief it should stop each running task when the manager stops.

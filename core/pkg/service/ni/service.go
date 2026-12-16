@@ -161,6 +161,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 				return v.Error()
 			},
 		},
@@ -210,6 +211,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 				return v.Error()
 			},
 		},
@@ -237,6 +239,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 				return v.Error()
 			},
 		},

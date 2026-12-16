@@ -12,6 +12,7 @@ package modbus
 import (
 	"strconv"
 
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -52,6 +53,7 @@ func validateReadConfig(c *ReadConfig) error {
 	v := validate.New()
 	v.Exec(c.Validate)
 	v.GreaterThan("stream_rate", c.StreamRate, 0)
+	config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
 	for i, ch := range c.Channels {
 		switch variant := ch.Variant.(type) {
 		case HoldingRegisterReadChannel:
