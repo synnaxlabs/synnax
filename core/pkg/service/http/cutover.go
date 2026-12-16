@@ -225,21 +225,30 @@ func (m *move) warn(msg string) {
 }
 
 // parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
+// address and a base path. Its errors leave out the user info and query of location.
 func parseLocation(location string) (net.Address, string, error) {
 	rest := location
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
+	shown := withoutCredentials(location)
 	u, err := url.Parse("http://" + rest)
 	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
+		return net.Address{}, "", errors.Newf("location %q is not a valid URL", shown)
 	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
+	var problem string
+	switch {
+	case u.Hostname() == "":
+		problem = "has no host"
+	case u.User != nil:
+		problem = "has user info"
+	case u.RawQuery != "":
+		problem = "has a query"
+	case u.Fragment != "":
+		problem = "has a fragment"
+	}
+	if problem != "" {
+		return net.Address{}, "", errors.Newf("location %q %s", shown, problem)
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
@@ -247,12 +256,23 @@ func parseLocation(location string) (net.Address, string, error) {
 		if err != nil || port == 0 {
 			return net.Address{}, "", errors.Newf(
 				"location %q has a bad port",
-				location,
+				shown,
 			)
 		}
 		addr.Port = new(uint16(port))
 	}
 	return addr, u.EscapedPath(), nil
+}
+
+// withoutCredentials returns location without its user info, query, and fragment.
+func withoutCredentials(location string) string {
+	if i := strings.IndexAny(location, "?#"); i >= 0 {
+		location = location[:i]
+	}
+	if i := strings.LastIndex(location, "@"); i >= 0 {
+		location = location[i+1:]
+	}
+	return location
 }
 
 func transport(p legacyProperties) tls.Transport {

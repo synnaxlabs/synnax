@@ -35,6 +35,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("DeviceMigration", func() {
@@ -364,6 +367,31 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
 		Expect(got.Message).To(Equal("Connected"))
 	})
+
+	DescribeTable("Should keep credentials out of the warning for a dropped device",
+		func(ctx SpecContext, location string) {
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			ins := alamos.New("http", alamos.WithLogger(logger))
+			create(ctx, "http", location, map[string]any{})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.DeviceMigration(devices).Run(ctx, tx, ins)
+			})).To(Succeed())
+			entries := logs.FilterMessage(
+				"dropped a legacy device that cannot move to its typed table",
+			).All()
+			Expect(entries).To(HaveLen(1))
+			reason := entries[0].ContextMap()["reason"]
+			Expect(reason).To(ContainSubstring("10.0.0.5"))
+			Expect(reason).ToNot(ContainSubstring("hunter2"))
+		},
+		Entry("user info", "me:hunter2@10.0.0.5"),
+		Entry("a query", "10.0.0.5/a?token=hunter2"),
+		Entry("a fragment", "10.0.0.5/a#hunter2"),
+		Entry("user info in a URL that does not parse", "me:hunter2@10.0.0.5/%zz"),
+	)
 
 	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, location string, props map[string]any) {
