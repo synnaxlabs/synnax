@@ -131,6 +131,10 @@ const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
 /// @brief the message of the rack status when the outbox fails to write to its disk.
 const std::string OUTBOX_WRITE_MSG = "Failed to write to outbox";
 
+/// @brief the message of the rack status when the outbox deleted calls of another
+/// cluster.
+const std::string OUTBOX_LOST_MSG = "Dropped Arc statuses and range changes";
+
 /// @brief the message of the rack status when the Arc status keys file has a fault.
 const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
 
@@ -151,6 +155,9 @@ status::Health outbox_stuck(
 /// disk with err.
 status::Health
 outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err);
+
+/// @brief returns the warning of an outbox that deleted calls of another cluster.
+status::Health outbox_lost(std::uint64_t calls);
 
 /// @brief returns the error that tells the user why the outbox in dir cannot open and
 /// what to do. It matches err.
@@ -372,6 +379,10 @@ struct Config {
     /// memory, which the rack status reports.
     std::shared_ptr<status::Alert>
         outbox_write_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an outbox that deleted calls of another cluster, which the
+    /// rack status reports.
+    std::shared_ptr<status::Alert>
+        outbox_lost_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
@@ -746,9 +757,16 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
            (reconnecting && kind == synnax::errors::Kind::INTERRUPTED);
 }
 
+/// @brief checks that client reaches cluster.
+/// @returns CORE_CHANGED when the Core is another cluster, or the error of a check that
+/// failed.
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster);
+
 /// @brief opens the status keys and the outbox of client in the data directory of cfg,
 /// and sets cfg.outbox_err and cfg.status_keys_store. Raises cfg.keys_alert when the
-/// keys file has a fault.
+/// keys file has a fault, and cfg.outbox_lost_alert when the outbox deleted calls of
+/// another cluster. The outbox sends only while client reaches the cluster of cfg.
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
