@@ -26,8 +26,8 @@ class ProjectGroups(ConsoleCase):
     group_a: str
     group_b: str
     _pages: list[str]
-    """The pages to delete. Each goes in before its create call, since that call can fail
-    after the Core has the page."""
+    """The pages to delete. Each goes in before its create call, since that call can
+    fail after the Core has the page."""
 
     def setup(self) -> None:
         super().setup()
