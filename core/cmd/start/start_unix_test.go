@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -24,7 +23,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/start"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/unix"
@@ -90,16 +88,9 @@ var _ = Describe("Stop during a start", func() {
 
 	It("Should undo an update and not record it as failed", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, false)
-		layer := MustSucceed(storage.OpenLayer(
-			ctx,
-			storage.LayerConfig{Dirname: data, Version: "0.63.0"},
-		))
-		Expect(layer.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
-		Expect(layer.Close(ctx)).To(Succeed())
+		createData(ctx, data)
 		Expect(stopAtKey(ctx, newCore(start.CoreConfig{Version: "0.64.0"}))).
 			To(MatchError(context.Canceled))
-		Expect(fs.ReadFile(os.DirFS(data), "VERSION")).To(BeEquivalentTo("0.63.0"))
-		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
-		Expect(filepath.Join(data, "UPDATE_FAILED")).ToNot(BeAnExistingFile())
+		expectData(ctx, data, "0.63.0")
 	})
 })
