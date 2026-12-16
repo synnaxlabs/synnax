@@ -77,18 +77,21 @@ var _ = Describe("Errors", func() {
 			Expect(pathed).To(MatchError(validate.ErrValidation))
 			Expect(pathed).To(MatchError(base))
 		})
-		It("Should keep a digit in the word before it", func() {
-			pathErr := MustBeOk(errors.AsType[validate.PathError](
-				validate.PathedError(errors.New("cat"), "sync0_cycle", "y1"),
-			))
-			Expect(pathErr.Path).To(Equal([]string{"sync0_cycle", "y1"}))
-		})
-		It("Should convert a camel case segment to snake case", func() {
-			pathErr := MustBeOk(errors.AsType[validate.PathError](
-				validate.PathedError(errors.New("cat"), "maxRetries.HTTPServer2"),
-			))
-			Expect(pathErr.Path).To(Equal([]string{"max_retries", "http_server2"}))
-		})
+		DescribeTable("Segment case",
+			func(segment, expected string) {
+				pathErr := MustBeOk(errors.AsType[validate.PathError](
+					validate.PathedError(errors.New("cat"), segment),
+				))
+				Expect(pathErr.Path).To(Equal([]string{expected}))
+			},
+			Entry("digit before a separator", "sync0_cycle", "sync0_cycle"),
+			Entry("digit at the end", "y1", "y1"),
+			Entry("digit before an upper case letter", "sync0Cycle", "sync0_cycle"),
+			Entry("digit before a lower case letter", "2d", "2d"),
+			Entry("camel case", "maxRetries", "max_retries"),
+			Entry("acronym before a word", "HTTPServer2", "http_server2"),
+			Entry("separators at the ends", "_max-retries_", "max_retries"),
+		)
 		It("Should return nil when the error is nil", func() {
 			Expect(validate.PathedError(nil, "field")).To(Succeed())
 		})
