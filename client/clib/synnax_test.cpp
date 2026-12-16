@@ -259,9 +259,10 @@ TEST(ClibClient, OpenWithWrongAPIKeyReturnsLoginError) {
     EXPECT_EQ(err.type, auth::ERR_INVALID_CREDENTIALS.type());
 }
 
-/// @brief it should reject a CA certificate given without TLS.
+/// @brief it should reject a CA certificate given with TLS off.
 TEST(ClibClient, OpenWithCACertAndNoTLSReturnsValidationError) {
     const auto options = new_options();
+    ASSERT_EQ(synnax_options_set_secure(options.get(), 0, nullptr), OK);
     ASSERT_EQ(
         synnax_options_set_ca_cert(options.get(), "/etc/synnax/ca.pem", nullptr),
         OK
@@ -343,12 +344,19 @@ protected:
         if (this->server != nullptr) this->server->Shutdown();
     }
 
-    /// @brief opens a client with TLS and the given CA certificate.
-    int32_t open(const char *ca_cert, SynnaxClient **client, SynnaxError *err) const {
+    /// @brief opens a client with the given CA certificate, and with secure set to 1
+    /// unless secure_unset is true.
+    int32_t open(
+        const char *ca_cert,
+        SynnaxClient **client,
+        SynnaxError *err,
+        const bool secure_unset = false
+    ) const {
         const auto options = new_test_options();
         EXPECT_EQ(synnax_options_set_host(options.get(), "127.0.0.1", nullptr), OK);
         EXPECT_EQ(synnax_options_set_port(options.get(), this->port, nullptr), OK);
-        EXPECT_EQ(synnax_options_set_secure(options.get(), 1, nullptr), OK);
+        if (!secure_unset)
+            EXPECT_EQ(synnax_options_set_secure(options.get(), 1, nullptr), OK);
         EXPECT_EQ(synnax_options_set_ca_cert(options.get(), ca_cert, nullptr), OK);
         return synnax_client_open(options.get(), client, err);
     }
@@ -360,6 +368,15 @@ TEST_F(ClibTLS, ConnectsWithPrivateCA) {
     SynnaxError err;
     SynnaxClient *client = nullptr;
     ASSERT_EQ(open(CA_CERT_PATH.c_str(), &client, &err), OK) << err.message;
+    ASSERT_NE(client, nullptr);
+    synnax_client_close(client);
+}
+
+/// @brief it should use TLS when a CA certificate is set and secure is unset.
+TEST_F(ClibTLS, ConnectsWithPrivateCAAndSecureUnset) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    ASSERT_EQ(open(CA_CERT_PATH.c_str(), &client, &err, true), OK) << err.message;
     ASSERT_NE(client, nullptr);
     synnax_client_close(client);
 }

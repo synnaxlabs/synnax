@@ -77,8 +77,8 @@ SYNNAX_EXPORT int32_t synnax_options_set_api_key(
     SynnaxError *err
 );
 
-/// @brief sets whether to connect with TLS: 0 connects in plaintext, the default, and
-/// any other value uses TLS.
+/// @brief sets whether to connect with TLS: 0 connects in plaintext, and any other
+/// value uses TLS. When unset, the open uses TLS only if a CA certificate is set.
 SYNNAX_EXPORT int32_t
 synnax_options_set_secure(SynnaxOptions *options, int32_t secure, SynnaxError *err);
 
@@ -109,9 +109,9 @@ SYNNAX_EXPORT int32_t synnax_options_set_clock_skew_threshold(
 
 /// @brief connects to a Synnax Core and logs in. The caller keeps options and may free
 /// them after the call. A wrong password or API key fails with the login error. An API
-/// key given with a username or password, or a CA certificate given without TLS, is a
-/// validation error. Without an API key, an unset username or password falls back to
-/// synnax or seldon.
+/// key given with a username or password, or a CA certificate given with secure set to
+/// 0, is a validation error. Without an API key, an unset username or password falls
+/// back to synnax or seldon.
 /// @param options the options of the open. NULL is a validation error.
 /// @param out_client receives the client on success. Free it with synnax_client_close.
 /// @param err receives the error on failure. May be NULL.

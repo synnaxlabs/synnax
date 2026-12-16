@@ -21,8 +21,6 @@ struct SynnaxOptions {
     synnax::Config config;
     std::optional<std::string> username;
     std::optional<std::string> password;
-
-    SynnaxOptions() { this->config.secure = false; }
 };
 
 namespace {
@@ -187,6 +185,7 @@ int32_t synnax_client_open(
         return validation_err(err, "null options or out_client");
     try {
         synnax::Config c = options->config;
+        if (!c.secure.has_value()) c.secure = !c.ca_cert.empty();
         if (c.api_key.empty()) {
             if (options->username) c.username = *options->username;
             if (options->password) c.password = *options->password;
