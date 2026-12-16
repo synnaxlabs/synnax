@@ -831,6 +831,20 @@ var _ = Describe("Framer", func() {
 			},
 		)
 
+		It("Should refuse a first request that is not an open command", func(
+			ctx SpecContext,
+		) {
+			client, server := newStreams(ctx)
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: apiframer.WriterCommandWrite,
+			})).To(Succeed())
+			Expect(apiSvc.Write(rootCtx(ctx), server)).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("must be an open command")),
+				))
+		})
+
 		It("Should open a writer on a channel that holds no changes", func(
 			ctx SpecContext,
 		) {
