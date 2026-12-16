@@ -14,16 +14,15 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.password.actions_gen import Action
+from synnax.auth.password.actions_gen import Action, SetUsernamePayload
 from synnax.auth.password.types_gen import Key, Password
 from synnax.auth.types_gen import Session
 from synnax.exceptions import AuthError, NotFoundError, ValidationError
 from synnax.util import DispatchRequest
 
 
-class _CreateRequest(BaseModel):
+class _CreateRequest(SetUsernamePayload):
     subject: resource.ID | None = None
-    username: str
     password: str
 
 
@@ -103,7 +102,9 @@ class Client:
             or the subject already has a password.
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the username or password is empty.
+        :raises ValidationError: if the password is empty.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or has a space, control character, or invisible character.
         """
         self._client.send(
             _CREATE_ENDPOINT,
@@ -184,7 +185,8 @@ class Client:
         :raises AuthError: if another user holds the username that the actions set.
         :raises AccessDenied: if the caller may not update the password's user.
         :raises NotFoundError: if no password has the key.
-        :raises ValidationError: if an action sets an empty username.
+        :raises ValidationError: if an action sets a username that breaks the
+            username rule of the Core.
         """
         self._client.send(
             _DISPATCH_ENDPOINT,

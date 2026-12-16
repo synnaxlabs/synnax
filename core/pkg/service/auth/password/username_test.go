@@ -86,6 +86,14 @@ var _ = Describe("Username", func() {
 		username := strings.Repeat("é", 28) + id
 		Expect(set(ctx, subject(), username)).To(Succeed())
 	})
+	It("Should accept 64 characters with one outside the BMP", func(ctx SpecContext) {
+		username := "\U00020000" + strings.Repeat("a", 27) + id
+		Expect(set(ctx, subject(), username)).To(Succeed())
+	})
+	It("Should refuse an empty username", func(ctx SpecContext) {
+		Expect(set(ctx, subject(), "")).
+			To(MatchError(ContainSubstring("username: required")))
+	})
 	It("Should store the username with its case", func(ctx SpecContext) {
 		alice := subject()
 		Expect(set(ctx, alice, "Alice-"+id)).To(Succeed())
