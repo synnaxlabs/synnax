@@ -206,7 +206,11 @@ jobs:
         id: cpu
         run: |
           lscpu | grep -E "Model name|op-mode"
-          docker pull --quiet --platform linux/arm/v7 "$IMAGE"
+          for wait in 10 30 0; do
+            docker pull --quiet --platform linux/arm/v7 "$IMAGE" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
           if docker run --rm --platform linux/arm/v7 "$IMAGE" true; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           fi
