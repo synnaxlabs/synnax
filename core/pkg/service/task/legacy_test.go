@@ -125,6 +125,9 @@ var legacyDiscarded = map[string]set.Set[string]{
 	// The channels of a write move into the messages of a new ICD, and each channel
 	// gets a target that carries the topic and the record key.
 	"kafka_write": set.New("channels", "record", "record_key", "topic"),
+	// These write tasks write no state channels, so data saving never applied.
+	"modbus_write": set.New("data_saving"),
+	"opc_write":    set.New("data_saving"),
 }
 
 // legacySecrets maps each task type whose import moves a plain value into a new secret
