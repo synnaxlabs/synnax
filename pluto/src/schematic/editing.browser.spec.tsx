@@ -119,12 +119,12 @@ const agitator = (key: string, mount: xy.XY, name: string = "agitator"): NewNode
 };
 
 /** junction is a tee's junction, centered on at. */
-const junction = (key: string, at: xy.XY): NewNode => ({
+const junction = (key: string, at: xy.XY, name = "cross_junction"): NewNode => ({
   key,
   position: xy.translate(at, { x: -16, y: -16 }),
   config: {
     variant: "symbol",
-    spec: { type: "builtin", name: "cross_junction" },
+    spec: { type: "builtin", name },
     orientation: "left",
   },
 });
@@ -5039,37 +5039,45 @@ describe("Schematic editing", () => {
       },
     );
 
-    it("should keep the open arms of a placed tee while joining a pipe and undoing it", async () => {
-      const s = await renderSchematic([], [], [], {
-        listed: "t_junction",
-        theme: Theming.SYNNAX_LIGHT,
-      });
-      await s.add();
-      const [tee] = await nodesOf(s, 1);
-      await waitFor(() => expect(bores()).toHaveLength(3));
-      await s.haul(
-        [
-          Schematic.createHaulItem({
-            key: "a",
-            config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
-          }),
-        ],
-        xy.translate(body(tee.key), { x: 180, y: 50 }),
-      );
-      await nodesOf(s, 2);
-      await drag(port("a", "1"), port(tee.key, "2"));
-      await waitFor(async () => {
-        const { edges } = await s.stored();
-        expect(edges).toHaveLength(1);
-        expect(edges[0].target.node).toBe(tee.key);
-        expect(bores()).toHaveLength(3);
-      });
-      s.undo();
-      await waitFor(async () => {
-        expect((await s.stored()).edges).toHaveLength(0);
-        expect(bores()).toHaveLength(3);
-      });
-    });
+    it.each([
+      ["t_junction", 3, 3],
+      ["cross_junction", 4, 1],
+      ["block_tee", 4, 4],
+      ["olet_tee", 3, 3],
+    ] as const)(
+      "should update the arms of a placed %s on joining a pipe and undoing it",
+      async (listed, loose, joined) => {
+        const s = await renderSchematic([], [], [], {
+          listed,
+          theme: Theming.SYNNAX_LIGHT,
+        });
+        await s.add();
+        const [tee] = await nodesOf(s, 1);
+        await waitFor(() => expect(bores()).toHaveLength(loose));
+        await s.haul(
+          [
+            Schematic.createHaulItem({
+              key: "a",
+              config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+            }),
+          ],
+          xy.translate(body(tee.key), { x: 180, y: 50 }),
+        );
+        await nodesOf(s, 2);
+        await drag(port("a", "1"), port(tee.key, "2"));
+        await waitFor(async () => {
+          const { edges } = await s.stored();
+          expect(edges).toHaveLength(1);
+          expect(edges[0].target.node).toBe(tee.key);
+          expect(bores()).toHaveLength(joined);
+        });
+        s.undo();
+        await waitFor(async () => {
+          expect((await s.stored()).edges).toHaveLength(0);
+          expect(bores()).toHaveLength(loose);
+        });
+      },
+    );
 
     it.each([1, 2])(
       "should leave a cross with %i lines to its pipes",
@@ -5078,6 +5086,17 @@ describe("Schematic editing", () => {
         expect(bores()).toHaveLength(count);
       },
     );
+
+    it.each([
+      [2, 4],
+      [3, 3],
+    ])("should draw a block tee with %i pipes as %i arms", async (count, arms) => {
+      await renderSchematic(
+        [...NODES.slice(0, 3), junction("j", { x: 300, y: 118 }, "block_tee")],
+        [...EDGES.slice(0, 2), pipe("jc", ["j", "3"], ["c", "2"])].slice(0, count),
+      );
+      expect(bores()).toHaveLength(arms);
+    });
 
     it("should size a junction's box to the junction, so its lines meet at its center", async () => {
       await renderSchematic(NODES, EDGES);
@@ -5452,25 +5471,34 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
-    it("should draw no pipe look at the ports a plate exchanger flanges", async () => {
-      const plate = (key: string, position: xy.XY): NewNode => ({
-        key,
-        position,
-        config: {
-          variant: "symbol",
-          spec: { type: "builtin", name: "heat_exchanger_plate" },
-        },
-      });
-      const s = await renderSchematic(
-        [valve("a", { x: 100, y: 100 }), plate("b", { x: 400, y: 40 })],
-        [pipe("ab", ["a", "2"], ["b", "1"])],
-      );
-      await setEnds(s.key, "flanged");
-      // The valve shows that the look has drawn: it mates its own ring. flanges() adds
-      // and removes nodes, so a waitFor that fails on it calls it again on each change.
-      await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
-      expect(flanges()).toHaveLength(1);
-    });
+    it.each([
+      ["heat_exchanger_plate", "1", 1],
+      ["cryopump", "1", 1],
+      ["cryopump", "2", 2],
+      ["cold_trap", "2", 1],
+      ["cold_trap", "3", 2],
+    ] as const)(
+      "should respect built-in flanges at %s port %s",
+      async (name, handle, count) => {
+        const symbol = (key: string, position: xy.XY): NewNode => ({
+          key,
+          position,
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name },
+          },
+        });
+        const s = await renderSchematic(
+          [valve("a", { x: 100, y: 100 }), symbol("b", { x: 400, y: 140 })],
+          [pipe("ab", ["a", "2"], ["b", handle])],
+        );
+        await setEnds(s.key, "flanged");
+        // Wait for the valve's ring before counting. Measuring flanges changes the
+        // DOM and would trigger a retry on every failed count.
+        await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
+        expect(flanges()).toHaveLength(count);
+      },
+    );
 
     /** flangeAt returns the count of rings and the width of the seam of the flange
      * that a pipe draws at a port, and where its seam and its first ring start on the

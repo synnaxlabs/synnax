@@ -400,7 +400,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       }
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return {};
-      if (!Node.takesEnds(config)) return {};
+      if (!Node.takesEnds(config, port)) return {};
       const look = config.ends ?? ends;
       const { spec } = config;
       const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);

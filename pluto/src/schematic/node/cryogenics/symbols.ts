@@ -51,16 +51,22 @@ const FITTED = {
 
 export const SIZED = record.map(FITTED, ([kind, behavior]) => sized(kind, behavior));
 
-/** FIXED_ENDS lists symbols that draw both flange faces at every port. */
-export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
+/** FIXED_ENDS lists symbols that draw both flange faces at every pipe connection. */
+const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
   "vacuum_chamber",
-  "cryopump",
   "ion_pump",
-  "cold_trap",
   "vacuum_gauge",
   "residual_gas_analyzer",
   "leak_detector",
 ]);
+
+/** fixedEnds returns whether the drawing flanges the given port, or all pipe
+ * connections if the caller omits the port. */
+export const fixedEnds = (name: string, port?: string): boolean => {
+  if (name === "cryopump") return port === "1";
+  if (name === "cold_trap") return port === "1" || port === "2";
+  return FIXED_ENDS.has(name);
+};
 
 /** PARTS maps the name of each vacuum or cryogenic part that sits on a pipe to the
  * function that draws it for a pipe of a given outer width. */

@@ -10,7 +10,7 @@
 export { GROUP } from "@/schematic/node/cryogenics/group";
 export {
   BUILTINS,
-  FIXED_ENDS,
+  fixedEnds,
   NAMES,
   PARTS,
   SIZED,

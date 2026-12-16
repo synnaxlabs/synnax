@@ -107,17 +107,15 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
   FRAMED.get(name)?.frame;
 
 /**
- * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, an agitator draws the flange it stands on, an
- * olet or block tee draws a body in their place, and some drawings flange their own
- * ports.
+ * fixedEnds returns whether the drawing sets the ends at the given port. Without a
+ * port it returns whether the drawing sets the ends at every pipe connection.
  */
-export const fixedEnds = (name: string): boolean =>
+export const fixedEnds = (name: string, port?: string): boolean =>
   PARTS.has(name) ||
   Object.hasOwn(Sensors.SIZED, name) ||
   Agitators.MOUNTED.has(name) ||
   Vessels.TEE_BODIES.has(name) ||
-  Cryogenics.FIXED_ENDS.has(name) ||
+  Cryogenics.fixedEnds(name, port) ||
   Exchangers.FIXED_ENDS.has(name);
 
 /**

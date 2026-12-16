@@ -251,6 +251,8 @@
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
   meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
   px out of the wall to the seam of its blind flange, as a tank's does.
+- Pipe ends apply to the helium fittings on a cryopump and the nitrogen neck on a cold
+  trap. Both symbols draw their own flanges on the vacuum ports.
 - A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
   and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
   cells glow, and the leak detector's turbo and the cold head's displacer draw in the
@@ -740,9 +742,10 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
-- A tee placed from the toolbar shows open pipe arms. Each pipe replaces the arm it
-  joins. Drag a loose tee by its body. A junction formed on a line shows only its
-  connected arms.
+- A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
+  arms they join. The third pipe hides any unused arm on a block tee.
+- A loose cross shows four open arms. Once a pipe joins it, the cross shows only
+  connected arms, just like a junction formed on a line.
 - The tee grip shows a ring on hover and a filled dot when selected. A drag on the grip
   moves the junction and keeps the arms square. Hover on a tee tints the lines that
   follow it in the hover blue of a line.
