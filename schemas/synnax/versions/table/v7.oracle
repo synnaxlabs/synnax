@@ -38,7 +38,7 @@ CellConfig union on variant extends v6.CellConfig {
         }
     }
     value {
-        rolling_average   uint16 = 1     {
+        rolling_average   uint16 = 1 {
             @doc value    """
                 is the number of samples in the rolling average. 1 shows each sample as
                 it arrives.
