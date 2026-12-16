@@ -78,8 +78,8 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(breakData).Len()).To(BeEquivalentTo(3))
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
@@ -165,7 +165,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		stop()

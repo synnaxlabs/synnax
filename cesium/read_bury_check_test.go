@@ -90,7 +90,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
-			Expect(iters[i].SeekFirst()).To(BeTrue())
+			Expect(iters[i].SeekFirst(ctx)).To(BeTrue())
 		}
 		// Each read seeks in a loop until it sees the delete, so a seek of one read
 		// likely lands in the publish that buries the segments, and loads after it.
@@ -100,7 +100,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 			go func() {
 				defer GinkgoRecover()
 				defer close(seen[i])
-				for iter.SeekFirst() {
+				for iter.SeekFirst(ctx) {
 				}
 			}()
 		}
@@ -113,7 +113,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 		}
 		Eventually(func(g Gomega) int {
 			for _, iter := range iters {
-				g.Expect(iter.SeekFirst()).To(BeFalse())
+				g.Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			}
 			return segments()
 		}).WithTimeout(10 * time.Second).Should(BeZero())

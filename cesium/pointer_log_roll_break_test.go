@@ -143,7 +143,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 				Bounds:   telem.TimeRangeMax,
 			}))
 			defer func() { Expect(iter.Close()).To(Succeed()) }()
-			Expect(iter.SeekLE(telem.TimeStampMax)).To(BeTrue())
+			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
 		},
 		Entry("old layout"),
 		Entry("pointer log", cesium.WithPointerLog()),

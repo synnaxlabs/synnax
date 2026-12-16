@@ -231,7 +231,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		// scan reads data from the first sample of the full segment, per samples at a
 		// time, and returns the number of samples and the index of the first that is
 		// not the sample of its index, or -1.
-		scan := func() (int, int) {
+		scan := func(ctx context.Context) (int, int) {
 			GinkgoHelper()
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:        stamp(0).Range(telem.TimeStampMax),
@@ -239,7 +239,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				AutoChunkSize: per,
 			}))
 			n, wrong := 0, -1
-			for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+			for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 				for _, s := range iter.Value().Get(data).Series {
 					for b := range s.Samples() {
 						if wrong < 0 && (len(b) != big ||
@@ -262,7 +262,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(read(ctx, stamp(0).Range(stamp(10)))).To(Equal(values(0, 10)))
 			Expect(read(ctx, stamp(sealed-5).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed-5, sealed)))
-			n, wrong := scan()
+			n, wrong := scan(ctx)
 			Expect(wrong).To(Equal(-1))
 			Expect(n).To(Equal(sealed))
 		}

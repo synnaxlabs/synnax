@@ -197,10 +197,10 @@ func (db *DB) Read(
 		return frame, err
 	}
 	defer func() { err = errors.Combine(err, iter.Close()) }()
-	if !iter.SeekFirst() {
+	if !iter.SeekFirst(ctx) {
 		return frame, err
 	}
-	for iter.Next(telem.TimeSpanMax) {
+	for iter.Next(ctx, telem.TimeSpanMax) {
 		frame = frame.Extend(iter.Value())
 	}
 	return frame, err

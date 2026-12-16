@@ -234,16 +234,16 @@ var _ = Describe("Writer on the pointer log", func() {
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(
 				MatchSeriesDataV[int64](10, 11, 12),
 			)
 			MustSucceed2(w.Write(ctx, frame(13, 14), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.SeekGE(ctx, 13*telem.SecondTS)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](13, 14))
 			Expect(iter.Close()).To(Succeed())
@@ -258,10 +258,10 @@ var _ = Describe("Writer on the pointer log", func() {
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			MustSucceed2(w.Write(ctx, frame(13, 14), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(
 				MatchSeriesDataV[int64](10, 11, 12),

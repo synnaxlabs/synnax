@@ -95,14 +95,14 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							cfg.Reduction = limit
 						}
 						it := MustOpen(db.OpenIterator(cfg))
-						Expect(it.SeekFirst()).To(BeTrue())
-						Expect(it.Next(10 * telem.Second)).To(BeTrue())
+						Expect(it.SeekFirst(ctx)).To(BeTrue())
+						Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						By("Reading to the end of the last domain")
-						Expect(it.Next(10 * telem.Second)).To(BeTrue())
+						Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 						By("Stepping back to the domain before it")
-						Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+						Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						Expect(it.Error()).To(Succeed())
 					},
@@ -173,17 +173,17 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							cfg.Reduction = limit
 						}
 						it := MustOpen(db.OpenIterator(cfg))
-						Expect(it.SeekFirst()).To(BeTrue())
-						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.SeekFirst(ctx)).To(BeTrue())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
-						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 						By("Stepping past the last domain")
-						Expect(it.Next(cesium.AutoSpan)).To(BeFalse())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 						By("Stepping back through both domains")
-						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
-						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						Expect(it.Error()).To(Succeed())
 					},
