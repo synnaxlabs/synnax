@@ -73,7 +73,7 @@ type Identity struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Identity) Validate() error {
-	v := validate.New("Identity")
+	v := validate.New()
 	v.NonZero("rack", i.Rack)
 	v.NotEmptyString("resource_name", i.ResourceName)
 	v.NotEmptyString("model", i.Model)

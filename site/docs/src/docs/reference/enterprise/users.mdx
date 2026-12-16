@@ -123,6 +123,14 @@ The key table shows when each key expires. The key acts as its user, with the sa
 To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
 sessions. To delete one, right-click it, select **Delete**, and confirm.
 
+A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
+Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
+secret. The session and its streams stay open, and the client uses the new token for
+later logins. The old token works until the first login with the new token, so a client
+that loses the response can rotate again. The returned token is the only copy of the new
+secret, so save it where the old key was stored. The key that `sy login` saves does not
+change, so run `sy login` again.
+
 <Divider.Divider x />
 
 ## Manage users from code
@@ -166,18 +174,47 @@ user. To change a username, call `client.users.change_username(key, username)` i
 or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
 `client.users.delete` with their keys.
 
-To set a password in TypeScript, call
-`client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
-`currentPassword` to set your own. To create an API key, call
-`client.auth.api_keys.create(name, subject)` in Python or
+Set the password of another user, or your own with your current password:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.auth.passwords.set("new-secret", subject=sy.user.resource_id(user.key))
+client.auth.passwords.set("my-new-secret", current_password="my-secret")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.auth.passwords.set({
+  subject: user.resourceID(jane.key),
+  password: "new-secret",
+});
+await client.auth.passwords.set({
+  password: "my-new-secret",
+  currentPassword: "my-secret",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When you set your own password, the client goes on in a new session.
+
+To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
 a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
 
-On a Core that accepts provider accounts, invite a user to link one, then list and
-remove links. An invite works once, for 24 hours. The token is the only copy of its
-secret, so keep it private:
+Invite a user to link a provider account or to set a first password. On a Core that
+accepts provider accounts, you can also list and remove links. An invite works once, for
+24 hours. The token is the only copy of its secret, so keep it private:
 
 <Client.Tabs exclude={["console"]}>
 

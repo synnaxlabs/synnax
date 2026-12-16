@@ -27,8 +27,8 @@ from freighter import (
 )
 from synnax import resource
 from synnax.auth import apikey, oidc, password, session
-from synnax.auth.types_gen import PasswordProof, Proof, Session
-from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
+from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
+from synnax.exceptions import AuthError, ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
 
 _API_KEY_PREFIX = "syk_"
@@ -70,9 +70,19 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
+class _APIKeyRotateRequest(BaseModel):
+    token: str
+
+
+class _APIKeyRotateResponse(BaseModel):
+    token: str
+    key: apikey.APIKey
+
+
 _METHODS_ENDPOINT = "/auth/methods"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
+_API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
@@ -104,11 +114,20 @@ class Client:
         self.session = None
         self.user = None
         self.authenticated = False
-        self._login_lock = threading.Lock()
+        self._login_lock = threading.RLock()
+        # Passwords besides the proof's that the Core may hold, because the answers to
+        # the changes that set them were lost.
+        self._unanswered: list[str] = []
         self.api_keys = apikey.Client(transport)
         self.oidc = oidc.Client(transport)
         self.sessions = session.Client(transport)
-        self.passwords = password.Client(transport, self._on_username)
+        self.passwords = password.Client(
+            transport,
+            on_username=self._on_username,
+            on_session=self._on_session,
+            on_unanswered=self._on_unanswered,
+            hold_logins=self._login_lock,
+        )
         # Scoped to the caller's thread or task, so only the logout's own request
         # carries the ended token.
         self._logout_token: ContextVar[str | None] = ContextVar(
@@ -117,15 +136,40 @@ class Client:
 
     def authenticate(self) -> None:
         """Opens a session with the stored proof."""
-        res = self.client.send(
-            _SESSION_CREATE_ENDPOINT,
-            _SessionCreateRequest(proof=self.proof),
-            _SessionCreateResponse,
-        )
+        res = self._create_session()
         self.token = res.token
         self.session = res.session
         self.user = res.user
         self.authenticated = True
+
+    def _create_session(self) -> _SessionCreateResponse:
+        """Opens a session with the proof, or else with the first unanswered password
+        that the Core accepts, which then changes places with the proof's.
+        """
+        try:
+            return self._prove(self.proof)
+        except AuthError:
+            if not isinstance(self.proof, PasswordProof):
+                raise
+            for i, password in enumerate(self._unanswered):
+                proof = self.proof.model_copy(update={"password": password})
+                try:
+                    res = self._prove(proof)
+                except AuthError:
+                    continue
+                # A change that the Core still applies can end this session later, so
+                # the other password stays a candidate.
+                self._unanswered[i] = self.proof.password
+                self.proof = proof
+                return res
+            raise
+
+    def _prove(self, proof: Proof) -> _SessionCreateResponse:
+        return self.client.send(
+            _SESSION_CREATE_ENDPOINT,
+            _SessionCreateRequest(proof=proof),
+            _SessionCreateResponse,
+        )
 
     def retrieve_methods(self) -> list[str]:
         """Returns the login methods the Core accepts. Needs no session."""
@@ -145,21 +189,57 @@ class Client:
         self.user = res.user
         return res.session
 
+    def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
+        """Gives the API key that the client logged in with a new secret. The session
+        stays open, and later logins use the new token. The old token logs in until the
+        new token does. The key lasts as long as it did before, at most the Core's
+        lifetime limit.
+
+        :returns: the new token, the only copy of the new secret, and the key.
+        :raises ValidationError: if the client did not log in with an API key.
+        :raises AuthError: if the key has expired.
+        """
+        token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+        res = self.client.send(
+            _API_KEY_ROTATE_ENDPOINT,
+            _APIKeyRotateRequest(token=token),
+            _APIKeyRotateResponse,
+        )
+        with self._login_lock:
+            self.proof = APIKeyProof(key=res.token)
+        return res.token, res.key
+
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key
         if own and isinstance(self.proof, PasswordProof):
             self.proof = self.proof.model_copy(update={"username": username})
 
+    def _on_session(self, password: str, token: str, session: Session) -> None:
+        if isinstance(self.proof, PasswordProof):
+            self.proof = self.proof.model_copy(update={"password": password})
+        self._unanswered.clear()
+        self.token = token
+        self.session = session
+        self.authenticated = True
+
+    def _on_unanswered(self, password: str, subject: resource.ID | None) -> None:
+        own = subject is None or subject == self.subject
+        if own and isinstance(self.proof, PasswordProof):
+            self._unanswered.append(password)
+
     def log_out(self) -> None:
         """Ends the client's own session and forgets it. A later request logs in
         again. A session the Core already ended counts as logged out.
         """
-        if not self.authenticated or self.session is None:
-            return
-        key, reset = self.session.key, self._logout_token.set(self.token)
-        self.authenticated = False
-        self.token = ""
-        self.session = None
+        # A login or password change in flight would open a session that this logout
+        # never ends.
+        with self._login_lock:
+            if not self.authenticated or self.session is None:
+                return
+            key, reset = self.session.key, self._logout_token.set(self.token)
+            self.authenticated = False
+            self.token = ""
+            self.session = None
         try:
             self.sessions.delete(key)
         except _RETRY_ON_ERRORS:

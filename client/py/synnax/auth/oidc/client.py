@@ -33,7 +33,7 @@ _UNLINK_ENDPOINT = "/auth/oidc/unlink"
 
 class Client:
     """Lists and removes the OpenID Connect provider accounts linked to users. Its
-    invites client invites users to link one.
+    invites client lets users without a session link one or set a first password.
     """
 
     _client: UnaryClient

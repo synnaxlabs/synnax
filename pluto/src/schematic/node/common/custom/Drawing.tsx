@@ -20,6 +20,7 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
+import { paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -97,6 +98,10 @@ const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 export interface Placement {
   /** frame is the size of the frame. */
   frame: dimensions.Dimensions;
+  /** padded passes presses outside the body through to the canvas while editing. */
+  padded?: boolean;
+  /** effects keeps the labels clear of a drawing's light, field or sound. */
+  effects?: boolean;
   /** inset is how far the drawing sits inside the frame on each side. */
   inset: Record<location.Outer, number>;
 }
@@ -158,6 +163,37 @@ export const placeInFrame = ({
   if (rest.frame == null) return null;
   const dims = Region.measure(spec.drawing.markup);
   return dims == null ? null : place(dims, spec.scale, rest);
+};
+
+/** bodyInFrame places edit controls around the body, excluding the space a symbol
+ * keeps in its drawing to center its pipe. */
+export const bodyInFrame = ({
+  spec,
+  frame,
+  scale,
+  orientation = "left",
+  mirrored,
+}: PlaceInFrameParams): Placement | null => {
+  const padding = paddingOf(spec);
+  if (padding == null)
+    return placeInFrame({ spec, frame, scale, orientation, mirrored });
+  const dims = Region.measure(spec.drawing.markup);
+  if (dims == null) return null;
+  const placed = place(dims, spec.scale, { frame, scale, orientation, mirrored });
+  const px = Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale);
+  const inset = placed?.inset ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  for (const side of location.OUTER_LOCATIONS) {
+    const edge =
+      mirrored && direction.construct(side) === "x" ? location.swap(side) : side;
+    inset[Handle.smart(edge, orientation)] += padding[side] * px;
+  }
+  const turned = direction.construct(orientation) === "y";
+  return {
+    frame: placed?.frame ?? dimensions.scale(turned ? dimensions.swap(dims) : dims, px),
+    padded: padding.keepFrame !== true,
+    effects: padding.effects,
+    inset,
+  };
 };
 
 const NO_READINGS: Record<string, Reading> = {};

@@ -23,12 +23,13 @@ Key: TypeAlias = UUID
 
 
 class Invite(BaseModel):
-    """Lets one provider account link to a user without a session. A user holds at most
-    one invite, and it works once.
+    """Lets a user without a session link one provider account or set a first password.
+    A user holds at most one invite, and it works once.
 
     Attributes:
         key: Is the unique identifier for this invite.
-        user: Is the user a provider account links to when it redeems the invite.
+        user: Is the user that redeeming the invite links a provider account or sets a
+            first password for.
         expiry: Is when the invite stops working.
     """
 

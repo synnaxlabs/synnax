@@ -55,8 +55,9 @@ class Client:
 
         :returns: the token that redeems the invite, the only copy of its secret, and
             the invite.
-        :raises ValidationError: if the Core does not accept the oidc method or the
-            user does not exist.
+        :raises ValidationError: if the Core accepts neither the oidc nor the password
+            method, if it accepts only passwords and the user already has one, or if
+            the user does not exist.
         :raises AccessDenied: if the caller may not invite another user.
         """
         res = self._client.send(

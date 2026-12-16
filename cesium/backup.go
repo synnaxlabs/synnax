@@ -78,19 +78,6 @@ func isOrphansDir(name string) bool {
 	return ok && err == nil
 }
 
-// IsEntry reports whether a database gives name to an entry of its root, the channels
-// that a restore set aside included. The root can hold other entries, for example when
-// it is the top of a disk.
-func IsEntry(name string) bool {
-	if name == intentsFile || layoutFile(name) || undoneFile(name) ||
-		isOrphansDir(name) {
-		return true
-	}
-	dir, _, _ := strings.Cut(name, deletedDirInfix)
-	_, err := dirNameToKey(dir)
-	return err == nil
-}
-
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
 // the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
