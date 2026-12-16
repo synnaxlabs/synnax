@@ -78,6 +78,7 @@ var _ = Describe("Calculation announcements", func() {
 			APIKey:      layer.APIKey,
 			Password:    layer.Password,
 			Rack:        layer.Rack,
+			Task:        layer.Task,
 			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 				DB:      db,
 				Channel: channelSvc,
