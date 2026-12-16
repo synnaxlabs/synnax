@@ -15,7 +15,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -52,7 +52,8 @@ describe("Code editor channel drops", () => {
         />
       );
     };
-    const Wrapper = createSynnaxWrapper({ client });
+    const log = vi.fn();
+    const Wrapper = createSynnaxWrapper({ client, log });
     await render(
       <Haul.Provider>
         <Wrapper>
@@ -93,7 +94,7 @@ describe("Code editor channel drops", () => {
         clientY: rect.top + at.top + at.height / 2,
       });
     };
-    return { editor: ed, box, first, second, drag, drop };
+    return { editor: ed, box, first, second, drag, drop, log };
   };
 
   const keys = (...chs: channel.Channel[]): Haul.Item[] =>
@@ -119,6 +120,39 @@ describe("Code editor channel drops", () => {
     drop(3);
     await expect.poll(() => editor.getValue()).toBe(`f(${first.name})`);
     expect(editor.getPosition()?.column).toBe(3 + first.name.length);
+  });
+
+  it("should insert at the drop point after an edit moves it", async () => {
+    const { editor, first, drag, drop } = await setUp();
+    drag(keys(first));
+    drop(3);
+    editor.executeEdits("test", [
+      {
+        range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 },
+        text: "x = ",
+      },
+    ]);
+    await expect.poll(() => editor.getValue()).toBe(`x = f(${first.name})`);
+  });
+
+  it("should undo the drop as one step", async () => {
+    const { editor, first, drag, drop } = await setUp();
+    editor.trigger("keyboard", "type", { text: "a" });
+    drag(keys(first));
+    drop(4);
+    await expect.poll(() => editor.getValue()).toBe(`af(${first.name})`);
+    editor.trigger("keyboard", "undo", null);
+    expect(editor.getValue()).toBe(`a${CODE}`);
+  });
+
+  it("should leave the editor unchanged when a channel does not exist", async () => {
+    const { editor, first, drag, drop, log } = await setUp();
+    drag([...keys(first), Channel.createHaulItem(2 ** 30)]);
+    drop(3);
+    await expect
+      .poll(() => log.mock.calls.flat().join())
+      .toContain("Failed to insert channels");
+    expect(editor.getValue()).toBe(CODE);
   });
 
   it("should separate the names of several channels with commas", async () => {

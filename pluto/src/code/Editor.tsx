@@ -60,8 +60,6 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   showFoldingControls: "mouseover",
   hover: { above: false },
   autoClosingQuotes: "always",
-  // Channels drop through Haul, which inserts their names, not the drag's raw text.
-  dropIntoEditor: { enabled: false },
 };
 
 // applyMinimalEdit reflects next into the model as the single contiguous edit that

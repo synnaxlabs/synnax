@@ -13,7 +13,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { RefObject } from "react";
 
 import { Channel } from "@/channel";
-import type { Monaco } from "@/code/Provider";
+import { type Monaco, useMonaco } from "@/code/Provider";
 import { Synnax } from "@/synnax";
 
 const HAUL_TYPE = "code-editor";
@@ -30,46 +30,65 @@ const positionAt = (
   editor.getTargetAtClientPoint(clientX, clientY)?.position ??
   model.getPositionAt(model.getValueLength());
 
+const collapsedRange = ({ lineNumber, column }: Monaco.IPosition): Monaco.IRange => ({
+  startLineNumber: lineNumber,
+  startColumn: column,
+  endLineNumber: lineNumber,
+  endColumn: column,
+});
+
 /**
  * @returns props that make an element a drop target for channels. A drop inserts the
- * names of the channels at the editor position under the pointer, as one undo step.
+ * names of the channels at the editor position under the pointer, as one undo step. It
+ * copies the channels, so the drag source keeps them.
  */
 export const useDropChannels = (
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>,
 ): Haul.UseDropTargetReturn => {
   const client = Synnax.use();
+  const monaco = useMonaco();
   const handleError = Status.useErrorHandler();
   return Haul.useDropTarget({
     type: HAUL_TYPE,
     canDrop: Channel.canDropHaulItem,
     onDrop: ({ items, event }) => {
-      const dropped = Channel.filterHaulItems(items);
       const editor = editorRef.current;
       const model = editor?.getModel();
       if (editor == null || model == null || event == null) return [];
-      const position = positionAt(editor, model, event);
+      const keys = Channel.filterHaulItems(items).map((item) => item.key);
+      // The drop point moves with the edits that land while the names load.
+      const point = editor.createDecorationsCollection([
+        {
+          range: collapsedRange(positionAt(editor, model, event)),
+          options: {
+            stickiness:
+              monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+          },
+        },
+      ]);
       handleError(async () => {
-        if (client == null)
-          throw new DisconnectedError("Cannot insert channels: no Core connected.");
-        const keys = dropped.map((item) => item.key);
-        const names = new Map(
-          (await client.channels.retrieve(keys)).map((ch) => [ch.key, ch.name]),
-        );
-        const text = keys.flatMap((k) => names.get(k) ?? []).join(CHANNEL_SEPARATOR);
-        const { lineNumber, column } = position;
-        const range = {
-          startLineNumber: lineNumber,
-          startColumn: column,
-          endLineNumber: lineNumber,
-          endColumn: column,
-        };
-        editor.executeEdits(HAUL_TYPE, [{ range, text, forceMoveMarkers: true }]);
-        editor.setPosition(
-          model.getPositionAt(model.getOffsetAt(position) + text.length),
-        );
-        editor.focus();
+        try {
+          if (client == null)
+            throw new DisconnectedError("Cannot insert channels: no Core connected.");
+          const channels = await client.channels.lookUp(keys);
+          const range = model.isDisposed() ? null : point.getRange(0);
+          if (range == null) return;
+          const text = channels.map((ch) => ch.name).join(CHANNEL_SEPARATOR);
+          const start = range.getStartPosition();
+          editor.pushUndoStop();
+          editor.executeEdits(HAUL_TYPE, [
+            { range: collapsedRange(start), text, forceMoveMarkers: true },
+          ]);
+          editor.pushUndoStop();
+          editor.setPosition(
+            model.getPositionAt(model.getOffsetAt(start) + text.length),
+          );
+          editor.focus();
+        } finally {
+          point.clear();
+        }
       }, "Failed to insert channels");
-      return dropped;
+      return [];
     },
   });
 };
