@@ -27,7 +27,7 @@ var _ = Describe("Rate", func() {
 				telem.ValidateRate(v, "rate", rate, zeroAllowed),
 			).To(Equal(msg != ""))
 			if msg == "" {
-				Expect(v.Error()).ToNot(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 				return
 			}
 			Expect(v.Error()).To(MatchError(validate.ErrValidation))
