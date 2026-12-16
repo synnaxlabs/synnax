@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -122,12 +121,5 @@ var _ = Describe("Root password", func() {
 		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-	})
-
-	It("Should refuse an in-memory Core with no password", func() {
-		viper.Set(start.FlagMem, true)
-		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
-		Expect(start.New(cfg)).Error().
-			To(MatchError(ContainSubstring("required with mem")))
 	})
 })

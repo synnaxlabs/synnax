@@ -176,11 +176,6 @@ func (c CoreConfig) Validate() error {
 		"must include api_key while the embedded Driver is on",
 	)
 	v.NotEmptyString("username", c.rootCredentials.Username)
-	v.Ternary(
-		"password",
-		c.memBacked != nil && *c.memBacked && c.rootCredentials.Password == "",
-		"required with mem, because an in-memory Core keeps no generated password",
-	)
 	v.NonZero("task_op_timeout", c.taskOpTimeout)
 	v.NonZero("task_poll_interval", c.taskPollInterval)
 	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)
@@ -621,15 +616,20 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 
 func (b *boot) openService(ctx context.Context) (err error) {
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
-		Instrumentation:    b.cfg.Child("service"),
-		Distribution:       b.distribution,
-		Security:           b.security,
-		CA:                 b.ca,
-		Listeners:          b.presented,
-		Storage:            b.storage,
-		ErrorHandler:       b.faults.Handle,
-		RootCredentials:    b.cfg.rootCredentials,
-		RootPasswordFile:   filepath.Join(b.cfg.dataPath, rootPasswordFilename),
+		Instrumentation: b.cfg.Child("service"),
+		Distribution:    b.distribution,
+		Security:        b.security,
+		CA:              b.ca,
+		Listeners:       b.presented,
+		Storage:         b.storage,
+		ErrorHandler:    b.faults.Handle,
+		RootCredentials: b.cfg.rootCredentials,
+		RootPasswordFile: lo.Ternary(
+			*b.cfg.memBacked,
+			"",
+			filepath.Join(b.cfg.dataPath, rootPasswordFilename),
+		),
+		RootPasswordOutput: os.Stderr,
 		FIPS:               b.cfg.fips,
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,

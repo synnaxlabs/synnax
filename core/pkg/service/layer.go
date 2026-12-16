@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	nethttp "net/http"
 	"os"
@@ -153,15 +154,21 @@ type LayerConfig struct {
 	// RootCredentials are the credentials for the root user. If provided, the root
 	// user will be provisioned during service layer initialization. An empty password
 	// keeps the stored one. When no password holds the username, the layer generates a
-	// random password and writes it to RootPasswordFile.
+	// random password and writes it to RootPasswordFile or RootPasswordOutput.
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
 	// generates. Only the OS user of the Core can read it.
 	//
-	// [OPTIONAL] - Required when RootCredentials has a username and no password.
+	// [OPTIONAL] - RootPasswordFile or RootPasswordOutput is required when
+	// RootCredentials has a username and no password.
 	RootPasswordFile string
+	// RootPasswordOutput gets the root password that the layer generates, as text for
+	// a person to read. The layer uses it only when RootPasswordFile is empty.
+	//
+	// [OPTIONAL]
+	RootPasswordOutput io.Writer
 	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -238,6 +245,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
 	c.RootPasswordFile = override.String(c.RootPasswordFile, other.RootPasswordFile)
+	c.RootPasswordOutput = override.Nil(c.RootPasswordOutput, other.RootPasswordOutput)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
 		c.WeakPasswordHashes,
@@ -280,8 +288,10 @@ func (c LayerConfig) Validate() error {
 		"root_password_file",
 		c.RootCredentials.Username != "" &&
 			c.RootCredentials.Password == "" &&
-			c.RootPasswordFile == "",
-		"required when the root credentials have no password",
+			c.RootPasswordFile == "" &&
+			c.RootPasswordOutput == nil,
+		"required when the root credentials have no password and there is no "+
+			"root_password_output",
 	)
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -1049,17 +1059,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				cfg.Distribution.DB,
 				l.Password,
 				creds.Username,
-				cfg.RootPasswordFile,
 			); !ok(err, nil) {
 				return nil, err
 			}
 			if creds.Password != "" {
-				cfg.L.Info(
-					"generated the root password. Change it after the first login, "+
-						"then delete the file",
-					zap.String("username", creds.Username),
-					zap.String("file", cfg.RootPasswordFile),
-				)
+				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
+					return nil, err
+				}
 			}
 		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
@@ -2124,7 +2130,6 @@ func generateRootPassword(
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
-	path string,
 ) (string, error) {
 	exists, err := passwords.NewRetrieve().
 		Where(password.MatchUsernames(username)).
@@ -2133,11 +2138,36 @@ func generateRootPassword(
 		return "", err
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
-	pwd := rand.Text()
-	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
+	return rand.Text(), nil
+}
+
+// publishRootPassword writes a generated root password to the owner-only
+// RootPasswordFile, or prints it to RootPasswordOutput when there is no file.
+func publishRootPassword(cfg LayerConfig, creds auth.Credentials) error {
+	if cfg.RootPasswordFile == "" {
+		_, err := fmt.Fprintf(
+			cfg.RootPasswordOutput,
+			"generated root password for %s: %s\n"+
+				"The Core keeps its data in memory, so this password is lost when it "+
+				"stops. Use --password to set a fixed password.\n",
+			creds.Username,
+			creds.Password,
+		)
+		return err
 	}
-	return pwd, secret.WriteFile(path, pwd)
+	if err := os.MkdirAll(filepath.Dir(cfg.RootPasswordFile), 0o700); err != nil {
+		return err
+	}
+	if err := secret.WriteFile(cfg.RootPasswordFile, creds.Password); err != nil {
+		return err
+	}
+	cfg.L.Info(
+		"generated the root password. Change it after the first login, then delete "+
+			"the file",
+		zap.String("username", creds.Username),
+		zap.String("file", cfg.RootPasswordFile),
+	)
+	return nil
 }
 
 // sharedRootPassword is the root password that every Core had before it generated one.

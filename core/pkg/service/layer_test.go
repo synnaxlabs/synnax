@@ -10,11 +10,13 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 	"uuid"
@@ -1441,6 +1443,21 @@ var _ = Describe("Layer", func() {
 					Credentials: auth.Credentials{Username: "admin", Password: second},
 				},
 			}))
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should print the password to the output when there is no file", func(
+			ctx SpecContext,
+		) {
+			var out bytes.Buffer
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:    auth.Credentials{Username: "root"},
+				RootPasswordOutput: &out,
+			}))
+			match := regexp.MustCompile(`for root: ([A-Z2-7]{26})\n`).
+				FindStringSubmatch(out.String())
+			Expect(match).To(HaveLen(2))
+			Expect(out.String()).To(ContainSubstring("--password"))
+			Expect(logIn(ctx, l, match[1])).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should require the file when no password is given", func(
