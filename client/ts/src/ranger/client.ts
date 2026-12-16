@@ -10,7 +10,7 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
-  type color as xcolor,
+  color as xcolor,
   type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
@@ -64,6 +64,14 @@ import type { resource } from "@/resource";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
+
+// The setters send actions in the form the Core stores, as a send skips the encode of a
+// dispatch. A string of nanoseconds keeps a timestamp exact, and the Core reads a fixed
+// color as hex.
+const nanoseconds = (time: TimeStamp): string => time.valueOf().toString();
+
+const encodeColor = (ref: color.Ref): unknown =>
+  ref.type === "fixed" ? { ...ref, value: xcolor.hex(ref.value) } : ref;
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
 // A range key never holds the separator, but a pair key can.
@@ -438,10 +446,11 @@ export class Client extends query.Retriever<
   /**
    * Sets the end of the time range of a range.
    * @throws {NotFoundError} if no range has the key.
+   * @throws {ValidationError} if the end is before the start of the range.
    */
   async setEnd(key: Key, end: CrudeTimeStamp): Promise<void> {
-    const value = new TimeStamp(end).valueOf();
-    await this.dispatcher.send(key, [set({ path: ["timeRange", "end"], value })]);
+    const value = nanoseconds(new TimeStamp(end));
+    await this.dispatcher.send(key, [set({ path: ["time_range", "end"], value })]);
   }
 
   /**
@@ -451,9 +460,8 @@ export class Client extends query.Retriever<
    */
   async setTimeRange(key: Key, timeRange: CrudeTimeRange): Promise<void> {
     const { start, end } = new TimeRange(timeRange);
-    // Bigints keep each stamp exact. A number rounds it by up to 128 ns.
-    const value = { start: start.valueOf(), end: end.valueOf() };
-    await this.dispatcher.send(key, [set({ path: ["timeRange"], value })]);
+    const value = { start: nanoseconds(start), end: nanoseconds(end) };
+    await this.dispatcher.send(key, [set({ path: ["time_range"], value })]);
   }
 
   /**
@@ -466,7 +474,7 @@ export class Client extends query.Retriever<
     const action =
       value == null
         ? remove({ path: [], key: "color" })
-        : set({ path: ["color"], value: color.toRef(value) });
+        : set({ path: ["color"], value: encodeColor(color.toRef(value)) });
     await this.dispatcher.send(key, [action]);
   }
 

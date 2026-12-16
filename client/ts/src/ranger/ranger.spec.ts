@@ -261,12 +261,22 @@ describe("range", () => {
     });
     it("should reject a time range that starts after it ends", async () => {
       const r = await createRange("set-time-range-invalid");
-      await expect(
-        client.ranges.setTimeRange(r.key, {
-          start: TimeStamp.seconds(5),
-          end: TimeStamp.seconds(4),
-        }),
-      ).rejects.toThrow();
+      const err = await client.ranges
+        .setTimeRange(r.key, { start: TimeStamp.seconds(5), end: TimeStamp.seconds(4) })
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringContaining("time_range.start cannot be after time_range.end"),
+      );
+      expect((await createTestClient().ranges.retrieve(r.key)).timeRange).toEqual(
+        r.timeRange,
+      );
+    });
+    it("should reject an end before the start of the range", async () => {
+      const r = await createRange("set-end-invalid");
+      const err = await client.ranges.setEnd(r.key, 0).catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
     });
     it("should set a range to a fixed color, then clear it", async () => {
       const r = await createRange("set-color");
