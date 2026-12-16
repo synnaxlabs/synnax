@@ -46,7 +46,9 @@ var _ = Describe("Hold-all checks", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fsys = openFS()
 				db = openDBOnFS(ctx, fsys)
-				DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+				)
 				stop = StartRun(db.Run)
 				idx = GenerateChannelKey()
 				a, b = GenerateChannelKey(), GenerateChannelKey()
@@ -201,7 +203,7 @@ var _ = Describe("Hold-all checks", func() {
 					expectStored(ctx, key, values...)
 				}
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fsys)
 				stop = StartRun(db.Run)
 				for key, values := range want {

@@ -585,6 +585,22 @@ void send_start(
     );
 }
 
+/// @brief sends a start of task that the Driver runs only at the config hash of task.
+void send_pinned_start(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::task::Task &task,
+    const std::string &cmd_key
+) {
+    send_cmd(
+        client,
+        {.task = task.key,
+         .type = synnax::task::START_CMD_TYPE,
+         .key = cmd_key,
+         .config_hash = task.config_hash,
+         .pinned = true}
+    );
+}
+
 /// @brief creates a task on rack and writes it to task. Call it in
 /// ASSERT_NO_FATAL_FAILURE so a failed create stops the test.
 void create_task(
@@ -2194,14 +2210,7 @@ TEST_F(TaskManagerTest, RefusedRedeployOfARunningTaskKeepsItRunning) {
         task,
         {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
     );
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("start-2"),
-         .config_hash = task.config_hash,
-         .pinned = true}
-    );
+    send_pinned_start(client, task, unique_key("start-2"));
     const auto s = WAIT_FOR_TASK_STATUS(
         streamer,
         task,
@@ -2249,14 +2258,7 @@ TEST_F(TaskManagerTest, RefusedRedeployReportsATaskThatStoppedDuringTheBuild) {
         task,
         {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
     );
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("start-2"),
-         .config_hash = task.config_hash,
-         .pinned = true}
-    );
+    send_pinned_start(client, task, unique_key("start-2"));
     const auto s = WAIT_FOR_TASK_STATUS(
         streamer,
         task,
@@ -2736,12 +2738,8 @@ TEST_F(TaskManagerTest, StopAnswersAfterEveryQueuedStartItRemoved) {
     f->held = true;
     x::defer::defer release([f] { f->held = false; });
     start_manager(std::move(factory));
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("start-cmd") &&
@@ -2798,12 +2796,8 @@ TEST_F(TaskManagerTest, CommandForFailedInitialTaskAnswersWithConfigureError) {
 /// since another Driver may still run it after a rack move.
 TEST_F(TaskManagerTest, CommandForUndeployedTaskStaysSilent) {
     start_manager(std::make_unique<EchoTaskFactory>());
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_cmd(client, {.task = task.key, .type = "tare", .key = unique_key("tare-cmd")});
     expect_no_driver_status(task);
 }
@@ -2811,12 +2805,8 @@ TEST_F(TaskManagerTest, CommandForUndeployedTaskStaysSilent) {
 /// @brief it should answer commands after a fast series of config edits and starts.
 TEST_F(TaskManagerTest, RapidReconfigure) {
     start_manager(std::make_unique<EchoTaskFactory>());
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-0"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "configured";
@@ -2936,21 +2926,11 @@ TEST_F(TaskManagerTest, PinnedStartWithStoredHashDeploys) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("s1"),
-         .config_hash = task.config_hash,
-         .pinned = true}
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
     );
+    send_pinned_start(client, task, unique_key("s1"));
     EVENTUALLY(
         [&] {
             std::lock_guard lock(f->mu);
@@ -3010,13 +2990,10 @@ TEST_F(TaskManagerTest, ConfiguresAgainWhenHashMovesDuringConfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     send_start(client, task, unique_key("s1"));
     EVENTUALLY(
         [&] {
@@ -3041,21 +3018,11 @@ TEST_F(TaskManagerTest, PinnedStartIsRefusedWhenHashMovesDuringConfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("s1"),
-         .config_hash = task.config_hash,
-         .pinned = true}
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
     );
+    send_pinned_start(client, task, unique_key("s1"));
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("s1") &&
                s.variant != synnax::status::VARIANT_LOADING;
@@ -3081,13 +3048,10 @@ TEST_F(TaskManagerTest, StartFailsWhenHashKeepsMovingDuringConfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     send_start(client, task, unique_key("s1"));
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("s1") &&
@@ -3124,12 +3088,8 @@ TEST_F(TaskManagerTest, StopsTaskDeletedDuringConfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("s1"));
     std::shared_ptr<TrackingTaskState> state;
     EVENTUALLY(
@@ -3184,12 +3144,8 @@ TEST_F(TaskManagerTest, StartFailsWhenTheHashCheckFails) {
     start_piped_manager(std::move(factory));
     ASSERT_TRUE(wait_for_run(1));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("s1"));
     ASSERT_EVENTUALLY_TRUE(state->stopped.load());
     pipe->resume();
@@ -3224,13 +3180,10 @@ TEST_F(TaskManagerTest, ReleasesTaskMovedToAnotherRackDuringConfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     send_start(client, task, unique_key("s1"));
     std::shared_ptr<TrackingTaskState> state;
     EVENTUALLY(
@@ -3272,23 +3225,13 @@ TEST_F(TaskManagerTest, JoinedPinnedStartIsRefusedWhenHashMovesDuringConfigure) 
     x::defer::defer release([f] { f->released = true; });
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     send_start(client, task, unique_key("s1"));
     ASSERT_EVENTUALLY_TRUE(f->stuck.load());
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("s2"),
-         .config_hash = task.config_hash,
-         .pinned = true}
-    );
+    send_pinned_start(client, task, unique_key("s2"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("s2") && s.message == "Starting task";
     });
@@ -3332,21 +3275,11 @@ TEST_F(TaskManagerTest, JoinedStartDeploysNewerConfigWhenPinnedStartIsRefused) {
     x::defer::defer release([f] { f->released = true; });
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("s1"),
-         .config_hash = task.config_hash,
-         .pinned = true}
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
     );
+    send_pinned_start(client, task, unique_key("s1"));
     ASSERT_EVENTUALLY_TRUE(f->stuck.load());
     send_start(client, task, unique_key("s2"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
@@ -3384,13 +3317,10 @@ TEST_F(TaskManagerTest, JoinedStartDeploysNewerConfigWhenPinnedStartIsRefused) {
 TEST_F(TaskManagerTest, PinnedStartWithStaleHashKeepsRunningStatus) {
     start_manager(std::make_unique<EchoTaskFactory>());
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     send_start(client, task, unique_key("s1"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("s1") && s.details.running;
@@ -3424,13 +3354,10 @@ TEST_F(TaskManagerTest, PinnedStartWithStaleHashKeepsRunningStatus) {
 TEST_F(TaskManagerTest, PinnedStartWithStaleHashAndNoStatusClaimsNothing) {
     start_manager(std::make_unique<EchoTaskFactory>());
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(
+        create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, {{"rate", 50}})
+    );
     const auto created = ASSERT_NIL_P(
         rack.tasks.retrieve(task.key, {.include_status = true})
     );
@@ -3462,14 +3389,7 @@ TEST_F(TaskManagerTest, PinnedStartOnCurrentDeployRunsLiveInstance) {
     std::shared_ptr<TrackingTaskState> state;
     ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
 
-    send_cmd(
-        client,
-        {.task = task.key,
-         .type = synnax::task::START_CMD_TYPE,
-         .key = unique_key("s2"),
-         .config_hash = task.config_hash,
-         .pinned = true}
-    );
+    send_pinned_start(client, task, unique_key("s2"));
     ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 2);
     std::lock_guard lock(f->mu);
     ASSERT_EQ(f->task_states.size(), 1);
@@ -3485,12 +3405,8 @@ TEST_F(TaskManagerTest, StartPastItsLimitWarnsWithoutAFinal) {
         {.op_timeout = 500 * x::telem::MILLISECOND,
          .poll_interval = 100 * x::telem::MILLISECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     std::vector<synnax::task::Status> answers;
     const auto warning = WAIT_FOR_TASK_STATUS(
@@ -3538,12 +3454,8 @@ TEST_F(TaskManagerTest, TaskOwnsTheLimitOfItsStep) {
         {.op_timeout = 60 * x::telem::SECOND,
          .poll_interval = 100 * x::telem::MILLISECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     const auto warning = WAIT_FOR_TASK_STATUS(
         streamer,
@@ -3570,12 +3482,8 @@ TEST_F(TaskManagerTest, SlowStartMovedToAnotherRackWarnsNothing) {
         std::move(factory),
         {.op_timeout = op_timeout, .poll_interval = 100 * x::telem::MILLISECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     ASSERT_EVENTUALLY_EQ(f->configures.load(), 1);
     auto other = ASSERT_NIL_P(client->racks.create("move_target"));
@@ -3598,12 +3506,8 @@ TEST_F(TaskManagerTest, SlowStartMovedToAnotherRackWarnsNothing) {
 /// command gets exactly one final status.
 TEST_F(TaskManagerTest, SecondAnswerAnswersNoCommand) {
     start_manager(std::make_unique<DoubleAnswerTaskFactory>());
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     const auto first = WAIT_FOR_TASK_STATUS(
         streamer,
@@ -3637,12 +3541,8 @@ TEST_F(TaskManagerTest, StopCancelsARunningStart) {
     auto factory = std::make_unique<SlowStartTaskFactory>();
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -3778,12 +3678,8 @@ TEST_F(TaskManagerTest, StopCancelsTheRunningStartAndAnswersTheQueuedOne) {
     auto factory = std::make_unique<SlowStartTaskFactory>();
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("running-start"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" &&
@@ -3825,12 +3721,8 @@ TEST_F(TaskManagerTest, StopOfACancelledConfigureAnswersStopped) {
         std::make_unique<CancelledConfigureFactory>(),
         {.poll_interval = 100 * x::telem::MILLISECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -3857,12 +3749,8 @@ TEST_F(TaskManagerTest, StopOfACancelledConfigureEndsTheStartWithNoHash) {
         std::make_unique<CancelledConfigureFactory>(),
         {.poll_interval = 100 * x::telem::MILLISECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -3886,12 +3774,8 @@ TEST_F(TaskManagerTest, StopKeepsTheErrorOfAStartThatFailedOnItsOwn) {
     auto factory = std::make_unique<CancelledConfigureFactory>();
     factory->error = "Npcap is not installed";
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -3914,12 +3798,8 @@ TEST_F(TaskManagerTest, StopKeepsTheErrorOfAStartThatFailedOnItsOwn) {
 /// @brief it should cancel a slow auto-start at boot when a stop arrives, and then run
 /// the stop.
 TEST_F(TaskManagerTest, StopCancelsASlowAutoStartAtBoot) {
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     auto factory = std::make_unique<SlowStartTaskFactory>();
     factory->auto_start = true;
     auto *f = factory.get();
@@ -3941,12 +3821,8 @@ TEST_F(TaskManagerTest, StopCancelsASlowAutoStartAtBoot) {
 /// @brief it should answer a stop that cancelled a boot configure as a stop, even over
 /// a start that the last run left loading.
 TEST_F(TaskManagerTest, StopOfACancelledBootConfigureAnswersStopped) {
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_LOADING, "Starting task", false);
     auto factory = std::make_unique<CancelledConfigureFactory>();
     auto *f = factory.get();
@@ -3969,12 +3845,8 @@ TEST_F(TaskManagerTest, StopOfACancelledBootConfigureAnswersStopped) {
 /// @brief it should answer a stop with the error of a boot configure that failed on its
 /// own while the stop waited.
 TEST_F(TaskManagerTest, StopKeepsTheErrorOfABootConfigureThatFailedOnItsOwn) {
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     auto factory = std::make_unique<CancelledConfigureFactory>();
     factory->error = "Npcap is not installed";
     auto *f = factory.get();
@@ -4000,12 +3872,8 @@ TEST_F(TaskManagerTest, RepeatedStartJoinsTheRunningStart) {
     auto factory = std::make_unique<SlowStartTaskFactory>();
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -4037,21 +3905,10 @@ TEST_F(TaskManagerTest, RepeatedPinnedStartJoinsTheRunningStart) {
     auto factory = std::make_unique<SlowStartTaskFactory>();
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     const auto send_pinned = [&](const std::string &key) {
-        send_cmd(
-            client,
-            {.task = task.key,
-             .type = synnax::task::START_CMD_TYPE,
-             .key = key,
-             .config_hash = task.config_hash,
-             .pinned = true}
-        );
+        send_pinned_start(client, task, key);
     };
     send_pinned(unique_key("start-cmd"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
@@ -4082,12 +3939,8 @@ TEST_F(TaskManagerTest, JoinedStartRunsAloneWhenItsStartGivesNoAnswer) {
     factory->silent = true;
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     // The configure runs after "Starting task", and the task counts a start only when
     // the start runs.
@@ -4108,12 +3961,8 @@ TEST_F(TaskManagerTest, ManagerStopCancelsARunningStart) {
         std::make_unique<SlowStartTaskFactory>(),
         {.shutdown_timeout = 10 * x::telem::SECOND}
     );
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -4140,12 +3989,8 @@ TEST_F(TaskManagerTest, ManagerStopFailsASilentStartAndItsJoin) {
     factory->silent = true;
     auto *f = factory.get();
     start_manager(std::move(factory), {.shutdown_timeout = 10 * x::telem::SECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -4179,12 +4024,8 @@ TEST_F(TaskManagerTest, StopAnswersASilentStartAndItsJoinOnce) {
     factory->silent = true;
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
@@ -4238,12 +4079,8 @@ TEST_F(TaskManagerTest, CommandFIFO) {
         {.channels = {cmd_ch.key}, .start = x::telem::Timestamp::now()}
     ));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("c0"));
     EVENTUALLY(
         [&] {
@@ -4286,12 +4123,8 @@ TEST_F(TaskManagerTest, ReconfigureStopsOld) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("s1"));
 
     std::shared_ptr<TrackingTaskState> first_state;
@@ -4381,12 +4214,8 @@ TEST_F(TaskManagerTest, ReconfigureCallsDestructor) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("s1"));
 
     WAIT_FOR_TASK_STATUS(streamer, task, [](auto &s) {

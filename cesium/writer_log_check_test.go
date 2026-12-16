@@ -74,7 +74,7 @@ var _ = Describe("Pointer log writer check", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -84,7 +84,7 @@ var _ = Describe("Pointer log writer check", func() {
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, opts...)
 	}
 	start := func(ctx context.Context, opts ...cesium.Option) {

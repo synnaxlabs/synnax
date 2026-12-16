@@ -143,11 +143,11 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			runErr = db.Run(runCtx)
 			close(done)
 		}()
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			cancel()
 			Eventually(done).Should(BeClosed())
 			// Close returns the failure that ended Run, if any.
-			Expect(db.Close()).To(Or(Succeed(), MatchError(errBrkSync)))
+			Expect(db.Close(ctx)).To(Or(Succeed(), MatchError(errBrkSync)))
 		})
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
@@ -242,7 +242,7 @@ var _ = Describe("Pointer log breaker", func() {
 			}
 			closed = true
 			Expect(run()).To(Succeed())
-			Expect(opened.Close()).To(Succeed())
+			Expect(opened.Close(ctx)).To(Succeed())
 		}
 		closeDB = stopAndClose
 		DeferCleanup(stopAndClose)

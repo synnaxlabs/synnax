@@ -195,7 +195,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			session(true, 10)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		c.mu.Lock()
 		image, synced, err := c.image, c.synced, c.err
 		c.mu.Unlock()
@@ -226,7 +226,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
-			DeferClose(re)
+			DeferCloseContext(re)
 			id := MustSucceed(strconv.ParseUint(
 				strings.TrimSuffix(path.Base(synced), ".seg"),
 				16,
@@ -260,7 +260,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))
-		DeferClose(re)
+		DeferCloseContext(re)
 		id := MustSucceed(strconv.ParseUint(
 			strings.TrimSuffix(path.Base(synced), ".seg"),
 			16,

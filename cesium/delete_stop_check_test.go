@@ -71,13 +71,13 @@ var _ = Describe(
 					faults = syncFaults{}
 					base = makeFS()
 					open(ctx)
-					DeferCleanup(func() {
+					DeferCleanup(func(ctx SpecContext) {
 						if !live {
 							return
 						}
 						faults.logFull.Store(false)
 						live = false
-						if err := xerrors.Join(stop(), db.Close()); err != nil {
+						if err := xerrors.Join(stop(), db.Close(ctx)); err != nil {
 							GinkgoWriter.Printf("cleanup: %v\n", err)
 						}
 					})
@@ -141,7 +141,7 @@ var _ = Describe(
 					Expect(stop()).To(Succeed())
 					faults.logHold.Store(nil)
 					live = false
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					open(ctx)
 					_, firstFind := db.RetrieveChannel(ctx, first)
 					_, findErr := db.RetrieveChannel(ctx, other)
@@ -191,7 +191,7 @@ var _ = Describe(
 						var delErr error
 						Eventually(deleted).Should(Receive(&delErr))
 						live = false
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						open(ctx)
 						want := []int64{10, 13, 14, 15}
 						if delErr != nil {

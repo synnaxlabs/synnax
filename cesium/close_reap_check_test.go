@@ -166,12 +166,12 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			MustSucceed2(e.clean.Commit(ctx, nil))
 			Expect(e.clean.Sync(ctx)).To(Succeed())
 		}
-		shut := func(e *reapEnv) {
+		shut := func(ctx context.Context, e *reapEnv) {
 			GinkgoHelper()
 			e.release()
 			e.cancelRun()
 			Expect(e.stop()).To(Succeed())
-			Expect(e.db.Close()).To(Succeed())
+			Expect(e.db.Close(ctx)).To(Succeed())
 		}
 
 		It("Should return only the writer's own error from its Close, and hand the "+
@@ -200,7 +200,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
 			Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 			Expect(e.clean.Close(ctx)).To(Succeed())
-			shut(e)
+			shut(ctx, e)
 		})
 
 		It("Should unlink the dead segments that it can, name only the failed one, "+
@@ -226,7 +226,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				))
 				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
-				shut(e)
+				shut(ctx, e)
 				reopened := make(chan error, 8)
 				db := MustSucceed(cesium.Open(
 					ctx,
@@ -245,7 +245,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Consistently(reopened).ShouldNot(Receive())
 				cancel()
 				Expect(stop()).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			})
 
 		It("Should close the writer with no panic when the handler is nil",
@@ -255,7 +255,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				discard(ctx, e)
 				Expect(e.clean.Close(ctx)).To(Succeed())
 				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
-				shut(e)
+				shut(ctx, e)
 				e.faults.segmentRemoves.Store(false)
 				Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
 				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))

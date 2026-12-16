@@ -144,7 +144,7 @@ var _ = Describe("Device", func() {
 					},
 				}}
 			},
-			"analog_output.dac_0.command",
+			"analog_output.dac0.command",
 		),
 		Entry(
 			"an unknown connection",

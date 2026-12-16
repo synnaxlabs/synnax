@@ -58,7 +58,7 @@ var _ = Describe("Stream task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
@@ -144,7 +144,7 @@ var _ = Describe("Stream task", func() {
 		cfg := factoryConfig()
 		// Only the stop makes Sift confirm.
 		cfg.CheckpointInterval = telem.Hour
-		f = MustOpen(sift.OpenFactory(cfg))
+		f = openFactory(cfg)
 		t = task.Task{
 			Key:    uuid.New(),
 			Rack:   rackSvc.EmbeddedKey,
@@ -295,7 +295,7 @@ var _ = Describe("Stream task", func() {
 			setProgress(ctx, deleted, nil)
 			Expect(f.Close()).To(Succeed())
 			renameAndDelete(ctx, "renamed", deleted)
-			f = MustOpen(sift.OpenFactory(factoryConfig()))
+			f = openFactory(factoryConfig())
 			Eventually(func() error {
 				_, err := rawProgress(ctx, deleted)
 				return err
@@ -782,7 +782,7 @@ var _ = Describe("Stream task", func() {
 
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
-			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+			f = openFactory(heldRetryConfig(clock))
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			start(ctx, streamConfig(l.Key))
 			endedRange(ctx, l.Key)
@@ -867,7 +867,7 @@ var _ = Describe("Stream task", func() {
 	It("Should send after a restart the values of a channel written without its index",
 		func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
-			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+			f = openFactory(heldRetryConfig(clock))
 			other := createData(ctx, idx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -908,7 +908,7 @@ var _ = Describe("Stream task", func() {
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
-			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+			f = openFactory(heldRetryConfig(clock))
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(ConsistOf(1.0))
@@ -932,7 +932,7 @@ var _ = Describe("Stream task", func() {
 			cfg := heldRetryConfig(clock)
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
-			f = MustOpen(sift.OpenFactory(cfg))
+			f = openFactory(cfg)
 			other := createData(ctx, idx)
 			taskCfg := streamConfig()
 			taskCfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -989,7 +989,7 @@ var _ = Describe("Stream task", func() {
 	It("Should clear the warning once Sift answers a task with nothing to send",
 		func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
-			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+			f = openFactory(heldRetryConfig(clock))
 			server.FailConfigs(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))

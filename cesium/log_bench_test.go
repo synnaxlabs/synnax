@@ -214,7 +214,7 @@ func BenchmarkOpenPointerLog(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err = db.Close(); err != nil {
+		if err = db.Close(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -268,7 +268,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		file.Close(),
 		w.Close(b.Context()),
 		stop(),
-		db.Close(),
+		db.Close(b.Context()),
 	); err != nil {
 		b.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func BenchmarkSeekPointerLog(b *testing.B) {
 		}
 		r := rand.New(rand.NewPCG(1, 2))
 		for pb.Next() {
-			if !iter.SeekGE(stamps[r.IntN(n)]) {
+			if !iter.SeekGE(b.Context(), stamps[r.IntN(n)]) {
 				b.Error("seek found no sample")
 				break
 			}
@@ -445,7 +445,7 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 			}
 			rng := rand.New(rand.NewPCG(1, uint64(r)))
 			for i := r; i < b.N; i += readers {
-				if !iter.SeekGE(stamps[rng.IntN(n)]) {
+				if !iter.SeekGE(b.Context(), stamps[rng.IntN(n)]) {
 					b.Error("seek found no sample")
 					break
 				}
