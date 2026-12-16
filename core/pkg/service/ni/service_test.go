@@ -522,14 +522,24 @@ var _ = Describe("Service", func() {
 			if err := parsed.Validate(); err != nil {
 				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
 			}
-			By(
-				"Raising the stream rate of an imported config, counting enabled channels",
-			)
-			out := MustSucceed(
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			current := MustSucceed(
 				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version(), in)).
 					Normalize(ctx, db),
 			)
-			Expect(out["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+			_, importErr := svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", current)
+			Expect(importErr).To(MatchError(saveErr.Error()))
+			By("Raising the stream rate of an older import, counting enabled channels")
+			older := MustSucceed(
+				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version()-1, in)).
+					Normalize(ctx, db),
+			)
+			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 		})
 
 		It("Should give a v2 divisor of 0 the default on import", func(

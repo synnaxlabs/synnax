@@ -163,10 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *ReadConfig) error {
-				fitRead(c)
-				return nil
-			},
+			UpgradeEntry: fitRead,
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)

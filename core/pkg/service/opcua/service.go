@@ -158,10 +158,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:   (*ReadConfig).SetKey,
 			PatchEntry:    (*ReadConfig).Patch,
 			HashEntry:     (*ReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *ReadConfig) error {
-				fitRead(c)
-				return nil
-			},
+			UpgradeEntry:  fitRead,
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {

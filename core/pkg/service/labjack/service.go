@@ -155,9 +155,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, validateRanges(ctx, snap, s.Devices, *c)
 			},
+			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
-				fitRead(c)
 				_, err := reconcileRanges(ctx, tx, s.Devices, c)
 				return err
 			},

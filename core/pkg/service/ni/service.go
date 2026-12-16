@@ -158,10 +158,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogReadConfig) error {
-				fitAnalogRead(c)
-				return nil
-			},
+			UpgradeEntry:    fitAnalogRead,
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -212,10 +209,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *CounterReadConfig) error {
-				fitCounterRead(c)
-				return nil
-			},
+			UpgradeEntry:    fitCounterRead,
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -244,10 +238,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalReadConfig).SetKey,
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *DigitalReadConfig) error {
-				fitDigitalRead(c)
-				return nil
-			},
+			UpgradeEntry:    fitDigitalRead,
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)

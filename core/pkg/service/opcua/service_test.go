@@ -115,10 +115,24 @@ var _ = Describe("Service", func() {
 		if err := parsed.Validate(); err != nil {
 			Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
 		}
-		By("Raising the stream rate of an imported config, counting enabled channels")
-		out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
-			Normalize(ctx, db))
-		Expect(out["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100000000 times the stream rate",
+		)))
+		current := MustSucceed(
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				Normalize(ctx, db),
+		)
+		Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+		_, importErr := svc.Read.Prepare(ctx, db, uuid.New(), "", current)
+		Expect(importErr).To(MatchError(saveErr.Error()))
+		By("Raising the stream rate of an older import, counting enabled channels")
+		older := MustSucceed(
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				Normalize(ctx, db),
+		)
+		Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 	})
 
 	Describe("Normalize", func() {
