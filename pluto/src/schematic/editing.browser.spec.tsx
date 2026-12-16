@@ -412,6 +412,27 @@ const boxSelect = async (
   expect(caught).toBe(selected.length > 1);
 };
 
+/** pixels samples the screen colors of the schematic at the points. */
+const pixels = async (points: xy.XY[]): Promise<number[][]> => {
+  const el = query(".react-flow");
+  const r = el.getBoundingClientRect();
+  const shot = await page.screenshot({ element: el, save: false });
+  const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+  const image = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const ctx = canvas.getContext("2d");
+  if (ctx == null) throw new Error("no 2D canvas context");
+  ctx.drawImage(image, 0, 0);
+  const ratio = image.width / r.width;
+  return points.map((p) => {
+    const x = Math.floor((p.x - r.x) * ratio);
+    const y = Math.floor((p.y - r.y) * ratio);
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+      throw new Error(`${x},${y} is off the schematic`);
+    return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+  });
+};
+
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
 
 interface Rendered {
@@ -425,6 +446,8 @@ interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the channels from outside the schematic, with no drop. */
+  drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
@@ -701,6 +724,15 @@ const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
+    drag: async (channels) => {
+      hauled = channels.map((key) => Channel.createHaulItem(key));
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channels"), {
+          dataTransfer: new DataTransfer(),
+        });
+        await frame();
+      });
+    },
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     order: async (step) => await arranged((a) => a.order(step)),
@@ -4067,6 +4099,45 @@ describe("Schematic editing", () => {
       });
     });
 
+    describe("highlight", () => {
+      const canvas = (): Element => query(".react-flow");
+
+      it("should mark the canvas as a drop target while channels drag in edit mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+        await s.drag([ch.key]);
+        expect(canvas()).toHaveAttribute("data-droppable");
+        fireEvent.dragEnter(canvas());
+        expect(canvas()).toHaveAttribute("data-drag-over");
+      });
+
+      it("should not mark the canvas while channels drag in view mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drag([ch.key]);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+      });
+
+      it("should paint the highlight where the canvas is empty", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { theme: Theming.SYNNAX_LIGHT });
+        const at = pane();
+        const points = Array.from({ length: 25 }, (_, i) =>
+          xy.translate(at, { x: (i % 5) * 3, y: Math.floor(i / 5) * 3 }),
+        );
+        const before = await pixels(points);
+        await s.drag([ch.key]);
+        fireEvent.dragEnter(canvas());
+        const after = await pixels(points);
+        // A dot of the grid draws over the highlight, so only most points change.
+        const changed = after.filter(
+          (c, i) => Math.hypot(...c.map((v, j) => v - before[i][j])) > 8,
+        );
+        expect(changed.length).toBeGreaterThan(points.length / 2);
+      });
+    });
+
     it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
       const s = await renderSchematic(FAR);
@@ -5363,26 +5434,6 @@ describe("Schematic editing", () => {
 
       /** pixels returns the red, green, and blue on screen at each point, in screen
        * pixels. */
-      const pixels = async (points: xy.XY[]): Promise<number[][]> => {
-        const el = query(".react-flow");
-        const r = el.getBoundingClientRect();
-        const shot = await page.screenshot({ element: el, save: false });
-        const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
-        const image = await createImageBitmap(blob);
-        const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext("2d");
-        if (ctx == null) throw new Error("no 2D canvas context");
-        ctx.drawImage(image, 0, 0);
-        const ratio = image.width / r.width;
-        return points.map((p) => {
-          const x = Math.floor((p.x - r.x) * ratio);
-          const y = Math.floor((p.y - r.y) * ratio);
-          if (x < 0 || y < 0 || x >= image.width || y >= image.height)
-            throw new Error(`${x},${y} is off the schematic`);
-          return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
-        });
-      };
-
       // A pixel on a thin curve can blend the wall and its background at unit zoom.
       const wallColor = (): number[] => {
         const ring = query(`.react-flow__node[data-id="a"] .${CSS.BE("tank", "ring")}`);
