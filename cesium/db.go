@@ -292,8 +292,7 @@ func (db *DB) Close(ctx context.Context) error {
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release
 	// there keeps the files of its index for the next Open. The wait holds no lock, so
-	// a
-	// call that passed the closed check before Close does not wait for the removals.
+	// a call that passed the closed check before Close does not wait for the removals.
 	db.removals.Wait()
 	return db.closeChannels(first)
 }
