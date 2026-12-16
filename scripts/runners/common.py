@@ -362,6 +362,6 @@ def connect(args: argparse.Namespace, *, store: ParameterStore) -> sy.Synnax:
         port=args.port,
         username=args.username,
         password=args.password or secret("SYNNAX_PASSWORD", store=store),
-        secure=args.secure,
+        insecure=not args.secure,
         ca_cert=args.ca_cert,
     )

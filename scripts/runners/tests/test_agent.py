@@ -446,7 +446,7 @@ class TestConnect:
                 "host": "core.example",
                 "port": 9090,
                 "api_key": "syk_test",
-                "secure": False,
+                "insecure": True,
                 "ca_cert": None,
             }
         ]

@@ -17,6 +17,7 @@ from common import (
     ChannelCreateError,
     Channels,
     add_connection_args,
+    connect,
     instance_for,
     instance_prefix,
     secret,
@@ -71,6 +72,24 @@ class TestConnectionArgs:
 
     def test_should_skip_channel_creation_when_asked(self) -> None:
         assert not parse("--no-create-channels").create_channels
+
+
+class TestConnect:
+    """Tests for connecting a script to the Core."""
+
+    @pytest.mark.parametrize(("argv", "insecure"), [((), True), (("--secure",), False)])
+    def test_should_pass_insecure_as_the_inverse_of_secure(
+        self,
+        ssm: SSM,
+        monkeypatch: pytest.MonkeyPatch,
+        argv: tuple[str, ...],
+        insecure: bool,
+    ) -> None:
+        made: list[dict] = []
+        monkeypatch.setattr(sy, "Synnax", lambda **kw: made.append(kw))
+        connect(parse("--password", "pw", *argv), store=ssm)
+        assert made[0]["insecure"] is insecure
+        assert "secure" not in made[0]
 
 
 class TestInstanceFor:
