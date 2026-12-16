@@ -711,43 +711,6 @@ var _ = Describe("Router", func() {
 		)
 
 		It(
-			"should cancel in-flight streams when the router stops",
-			func(specCtx SpecContext) {
-				router := MustSucceed(
-					fhttp.NewRouter(
-						GinkgoT().Context(),
-						fhttp.RouterConfig{Errors: errorCodec()},
-					),
-				)
-
-				handlerEntered := make(chan struct{})
-				handlerCtxDone := make(chan struct{})
-				server := router.NewStreamServer[testutil.Request, testutil.Response](
-					"/stream",
-				)
-				server.BindHandler(func(
-					ctx context.Context,
-					_ freighter.ServerStream[testutil.Request, testutil.Response],
-				) error {
-					close(handlerEntered)
-					<-ctx.Done()
-					close(handlerCtxDone)
-					return ctx.Err()
-				})
-				addr := serveRouter(router)
-
-				stream := MustSucceed(
-					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
-				)
-				Eventually(handlerEntered).Should(BeClosed())
-
-				router.Stop()
-				Eventually(handlerCtxDone).Should(BeClosed())
-				Expect(stream.CloseSend()).To(Succeed())
-			},
-		)
-
-		It(
 			"should deliver a handler's result when it returns normally",
 			func(specCtx SpecContext) {
 				router := MustSucceed(
@@ -1064,4 +1027,214 @@ var _ = Describe("ConnContext", func() {
 			func(l net.Listener) net.Listener { return netConnListener{Listener: l} },
 		),
 	)
+})
+
+var _ = Describe("Router.Run", func() {
+	// newEchoRouter returns a router with an echo stream server at /stream, whose
+	// handler sends each ctx it runs on to handled.
+	newEchoRouter := func(
+		ctx context.Context,
+		handled chan<- context.Context,
+	) *fhttp.Router {
+		router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			Errors:              errorCodec(),
+			StreamWriteDeadline: testutil.WriteDeadline,
+		}))
+		router.NewStreamServer[testutil.Request, testutil.Response]("/stream").
+			BindHandler(func(
+				ctx context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				handled <- ctx
+				for {
+					req, err := stream.Receive()
+					if err != nil {
+						return errors.Skip(err, io.EOF)
+					}
+					if err = stream.Send(testutil.Response(req)); err != nil {
+						return err
+					}
+				}
+			})
+		return router
+	}
+
+	// endableRequests serves router, and ends the context of each request in flight
+	// when end closes.
+	endableRequests := func(
+		router *fhttp.Router,
+		end <-chan struct{},
+	) address.Address {
+		GinkgoHelper()
+		_, addr := serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			go func() {
+				select {
+				case <-end:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			router.ServeHTTP(w, r.WithContext(ctx))
+		}), true)
+		return addr
+	}
+
+	echo := func(stream freighter.ClientStream[testutil.Request, testutil.Response]) {
+		GinkgoHelper()
+		Expect(stream.Send(testutil.Request{ID: 4, Message: "dog"})).To(Succeed())
+		Expect(stream.Receive()).To(Equal(testutil.Response{ID: 4, Message: "dog"}))
+	}
+
+	It("should run a stream that opens before Run starts", func(ctx SpecContext) {
+		handled := make(chan context.Context, 1)
+		router := newEchoRouter(ctx, handled)
+		_, addr := serve(router, true)
+		opened := make(
+			chan freighter.ClientStream[testutil.Request, testutil.Response],
+			1,
+		)
+		go func() {
+			defer GinkgoRecover()
+			opened <- MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
+		}()
+		Consistently(opened, 20*time.Millisecond).ShouldNot(Receive())
+		StartRun(router.Run)
+		var stream freighter.ClientStream[testutil.Request, testutil.Response]
+		Eventually(opened).Should(Receive(&stream))
+		Eventually(handled).Should(Receive())
+		echo(stream)
+		Expect(stream.CloseSend()).To(Succeed())
+		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+	})
+
+	It("should fail a stream that opens after Run ends", func(ctx SpecContext) {
+		handled := make(chan context.Context, 1)
+		router := newEchoRouter(ctx, handled)
+		StartRun(router.Run)()
+		_, addr := serve(router, true)
+		Expect((&plainStreamClient{}).Stream(ctx, addr+"/stream")).Error().
+			To(MatchError(freighter.ErrStreamClosed))
+		Consistently(handled, 20*time.Millisecond).ShouldNot(Receive())
+	})
+
+	It("should fail a stream whose request ends before Run starts", func(
+		ctx SpecContext,
+	) {
+		handled := make(chan context.Context, 1)
+		router := newEchoRouter(ctx, handled)
+		end := make(chan struct{})
+		addr := endableRequests(router, end)
+		errs := make(chan error, 1)
+		go func() {
+			_, err := (&plainStreamClient{}).Stream(ctx, addr+"/stream")
+			errs <- err
+		}()
+		Consistently(errs, 20*time.Millisecond).ShouldNot(Receive())
+		close(end)
+		Eventually(errs).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+		StartRun(router.Run)
+		Consistently(handled, 20*time.Millisecond).ShouldNot(Receive())
+	})
+
+	It("should end a stream when its request ends", func(ctx SpecContext) {
+		handled := make(chan context.Context, 1)
+		router := newEchoRouter(ctx, handled)
+		StartRun(router.Run)
+		end := make(chan struct{})
+		addr := endableRequests(router, end)
+		stream := MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
+		var handlerCtx context.Context
+		Eventually(handled).Should(Receive(&handlerCtx))
+		echo(stream)
+		Consistently(handlerCtx.Done(), 20*time.Millisecond).ShouldNot(BeClosed())
+		close(end)
+		Eventually(handlerCtx.Done()).Should(BeClosed())
+		Expect(context.Cause(handlerCtx)).To(MatchError(context.Canceled))
+		Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
+	})
+
+	It("should end an open stream when its ctx ends and wait for its handler", func(
+		ctx SpecContext,
+	) {
+		router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			Errors:              errorCodec(),
+			StreamWriteDeadline: testutil.WriteDeadline,
+		}))
+		var (
+			entered = make(chan struct{})
+			ended   = make(chan struct{})
+			release = make(chan struct{})
+		)
+		router.NewStreamServer[testutil.Request, testutil.Response]("/stream").
+			BindHandler(func(
+				ctx context.Context,
+				_ freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				close(entered)
+				<-ctx.Done()
+				close(ended)
+				<-release
+				return nil
+			})
+		stop := StartRun(router.Run)
+		_, addr := serve(router, true)
+		stream := MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
+		Eventually(entered).Should(BeClosed())
+		Consistently(ended, 20*time.Millisecond).ShouldNot(BeClosed())
+		stopped := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			stop()
+			close(stopped)
+		}()
+		Eventually(ended).Should(BeClosed())
+		Consistently(stopped, 20*time.Millisecond).ShouldNot(BeClosed())
+		close(release)
+		Eventually(stopped).Should(BeClosed())
+		Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
+	})
+
+	It("should fail a Run after the router stops", func(ctx SpecContext) {
+		router := MustSucceed(
+			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+		)
+		router.Stop()
+		Expect(router.Run(ctx)).
+			To(MatchError(ContainSubstring("run called after the router stopped")))
+	})
+
+	It("should fail a second Run", func(ctx SpecContext) {
+		router := MustSucceed(
+			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+		)
+		StartRun(router.Run)
+		Expect(router.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+
+	It("should leave no goroutine of a stream after Run returns", func(
+		ctx SpecContext,
+	) {
+		ShouldNotLeakGoroutines()
+		handled := make(chan context.Context, 3)
+		router := newEchoRouter(ctx, handled)
+		stop := StartRun(router.Run)
+		_, addr := serve(router, true)
+		streams := make(
+			[]freighter.ClientStream[testutil.Request, testutil.Response],
+			3,
+		)
+		for i := range streams {
+			streams[i] = MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
+			Eventually(handled).Should(Receive())
+			echo(streams[i])
+		}
+		Expect(streams[0].CloseSend()).To(Succeed())
+		Expect(streams[0].Receive()).Error().To(MatchError(io.EOF))
+		stop()
+		for _, s := range streams[1:] {
+			Expect(s.Receive()).Error().To(MatchError(context.Canceled))
+		}
+	})
 })
