@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ranger } from "@synnaxlabs/client";
+import { context } from "@synnaxlabs/lyra/context";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Color, Ranger } from "@synnaxlabs/pluto";
+import type { DragEvent, PropsWithChildren, ReactElement, RefObject } from "react";
+
+interface DropState {
+  /**
+   * The dragged ranges and the ranges nested in them, which cannot take the drag. Null
+   * while no range drags or the nested ranges load.
+   */
+  refused: Set<ranger.Key> | null;
+  /** Only a drag preview reads the colors, so a color change renders no item. */
+  resolveColorRef: RefObject<ReturnType<typeof Color.useResolve>>;
+}
+
+const [Context, useContext] = context.create<DropState>({
+  displayName: "Tree.DropContext",
+  providerName: "Tree.DropProvider",
+});
+
+/** Reads, once for each drag, the ranges that the dragged ranges cannot move under. */
+export const DropProvider = ({ children }: PropsWithChildren): ReactElement => {
+  const { items } = Haul.useDraggingState();
+  const dragged = Ranger.filterHaulItems(items).map(({ key }) => key);
+  const nested = Ranger.useResultList(
+    dragged.length === 0 ? null : { where: { ancestors: dragged } },
+  );
+  const resolveColorRef = useSyncedRef(Color.useResolve());
+  const refused =
+    nested.variant === "success"
+      ? new Set([...dragged, ...nested.data.map(({ key }) => key)])
+      : null;
+  return <Context value={{ refused, resolveColorRef }}>{children}</Context>;
+};
+
+export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
+  /** Starts a drag of the range. */
+  start: (event: DragEvent, range: ranger.Range) => void;
+  onDragEnd: (event: DragEvent) => void;
+}
+
+/**
+ * Makes a range a drag source and a drop target. A range dropped on it becomes its
+ * child. It refuses itself and the ranges nested in it.
+ */
+export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
+  const { refused, resolveColorRef } = useContext("Tree.useDragAndDrop");
+  const { update } = Ranger.useSetParent();
+  const { startDrag, onDragEnd, ...drop } = Haul.useDragAndDrop({
+    type: Ranger.HAUL_TYPE,
+    key,
+    canDrop: () => refused != null && !refused.has(key),
+    onDrop: ({ items }) => {
+      const dropped = Ranger.filterHaulItems(items);
+      dropped.forEach((item) => update({ key: item.key, parent: key }));
+      return dropped;
+    },
+  });
+  const start = (event: DragEvent, range: ranger.Range): void =>
+    startDrag({
+      event,
+      items: [Ranger.createHaulItem(range.payload)],
+      preview: (
+        <Ranger.HaulPreview
+          range={range.payload}
+          color={resolveColorRef.current(range.color)}
+        />
+      ),
+    });
+  return { ...drop, start, onDragEnd };
+};
