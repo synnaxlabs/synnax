@@ -14,6 +14,7 @@ import numpy as np
 import synnax as sy
 from framework import wait
 from tests.driver.outage_case import (
+    GAP_MARGIN,
     Fault,
     Outage,
     at_start,
@@ -36,6 +37,9 @@ QUEUE_SIZE = 32_000
 QUEUE_SAMPLES = QUEUE_SIZE // 320
 # The samples after the outage that show that the task runs as before.
 AFTER_SAMPLES = 500
+# The longest time that the Driver may drop samples once the Core is back: the 5 s
+# between two of its tries to reach the Core, then the time to free the spool.
+RECOVERY = 5 * sy.TimeSpan.SECOND + GAP_MARGIN
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
@@ -55,10 +59,16 @@ def check_drops(
     spacing = np.diff(times)
     if (spacing <= 0).any() or (spacing[steps == 1] > int(SPACING)).any():
         raise AssertionError(f"The times of {COUNTER} do not fit its counts")
-    if len(gaps) > 0 and at_start(sy.Timestamp(int(times[gaps[0]])), outage, SPACING):
-        loss(int(steps[gaps[0]]) - 1, outage=outage, period=PERIOD)
-        gaps = gaps[1:]
     missing = int((steps[gaps] - 1).sum())
+    # The spool can fill soon after the start window of a stall. So the first gap is the
+    # start gap only when the reported drops do not include it.
+    if (
+        len(gaps) > 0
+        and missing != reported
+        and at_start(sy.Timestamp(int(times[gaps[0]])), outage, SPACING)
+    ):
+        missing -= loss(int(steps[gaps[0]]) - 1, outage=outage, period=PERIOD)
+        gaps = gaps[1:]
     if missing == 0 or missing != reported:
         raise AssertionError(
             f"{COUNTER} misses {missing} samples after the spool filled, but the task "
@@ -70,6 +80,12 @@ def check_drops(
         raise AssertionError(f"The Driver kept new samples over old ones: {spans}")
     if times[gaps[-1]] >= int(outage.end):
         raise AssertionError(f"{COUNTER} misses samples after the outage: {spans}")
+    resumed = sy.Timestamp(int(times[gaps[-1] + 1]))
+    if resumed > outage.end + RECOVERY:
+        raise AssertionError(
+            f"The Driver drops samples until {resumed}, over {RECOVERY} after the end "
+            f"of the outage at {outage.end}: {spans}"
+        )
 
 
 class _OutageSpoolFull(CounterCase):
