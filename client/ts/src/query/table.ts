@@ -269,7 +269,7 @@ export const fetchSurvivors = async <Key extends record.Key, Value extends state
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
 
-/** Paces the retries of a background refetch that failed while the Core was reachable. */
+/** Paces the retries of a background refetch that failed with the Core reachable. */
 export const REFETCH_RETRY = {
   baseInterval: TimeSpan.seconds(1),
   maxRetries: 3,

@@ -1966,20 +1966,23 @@ describe("delete rollback", () => {
   });
 
   it("should report a failed fetch of the restored entries", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const onError = vi.fn();
     const table = newTable(async () => {
       throw new Error("boom");
     }, onError);
     table.set("k1", doc("a"));
     table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "Failed to refresh cached data",
-          cause: expect.objectContaining({ message: "boom" }),
-        }),
-      );
+    await vi.advanceTimersByTimeAsync(TimeSpan.seconds(8).milliseconds);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: "Failed to refresh cached data",
+        cause: expect.objectContaining({ message: "boom" }),
+      }),
+    );
   });
 
   it.each([
