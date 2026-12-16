@@ -93,7 +93,7 @@ class _CRIOOutageCase(RemoteOutageCase[_ProxiedCRIO]):
 
         eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")
-        self.check_dropped(task.key, missing // FRAME)
+        self.check_dropped(task.key, round(missing / FRAME))
 
     def teardown(self) -> None:
         try:

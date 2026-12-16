@@ -24,8 +24,8 @@ from tests.driver.outage_case import (
     dropped,
     gap_bound,
     hold_outage,
-    loss,
     rack_running,
+    start_loss,
 )
 from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT, running
 from tests.hitl.remote_driver import RemoteDriver, RemoteDriverCase
@@ -63,15 +63,11 @@ def check_rate(
     :returns: The samples missing at the start of outage.
     :raises AssertionError: If the times break the rule.
     """
-    length = check_gap(channel, times, outage=outage, spacing=SPACING)
-    period = rate.period
-    missing = 0
-    if length > 0:
-        missing = loss(
-            round(int(length) / int(period)) - 1, outage=outage, period=period
-        )
+    check_gap(channel, times, outage=outage, spacing=SPACING)
+    # A gap shorter than SPACING passes check_gap, but its samples still count.
+    missing = start_loss(times, outage=outage, period=rate.period, spacing=SPACING)
     span = sy.TimeSpan(int(times[-1]) - int(times[0]))
-    expected = round(int(span) / int(period)) + 1 - missing
+    expected = round(int(span) / int(rate.period)) + 1 - missing
     if abs(len(times) - expected) > frame:
         raise AssertionError(
             f"{channel} has {len(times)} samples over {span}, but {rate} less the "
@@ -144,7 +140,9 @@ class RemoteOutageCase[DriverT: RemoteDriver](RemoteDriverCase[DriverT]):
             )
 
     def check_dropped(self, task: sy.task.Key, frames: int) -> None:
-        """Fails if task reports more dropped frames than frames, those of its gap."""
+        """Fails if task reports more dropped frames than frames, those of its gap. A
+        caller rounds the frames of a gap measured in samples: steering moves its ends
+        by much less than half a frame, and a ceiling would let one more drop pass."""
         found = self.client.tasks.retrieve(task, include_status=True)
         if (reported := dropped(found.status)) > frames:
             self.fail(f"{found.name} reports {reported} dropped frames, over its gap")

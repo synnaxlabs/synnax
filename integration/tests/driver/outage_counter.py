@@ -54,6 +54,12 @@ def check_run(
     return loss(int(steps[jumps[0]]) - 1, outage=outage, period=PERIOD)
 
 
+def delete_arcs(client: sy.Synnax, name: str) -> None:
+    """Deletes each Arc named name."""
+    if arcs := client.arcs.retrieve(names=[name]):
+        client.arcs.delete([arc.key for arc in arcs])
+
+
 def start_counter(
     client: sy.Synnax,
     rack: sy.rack.Key,
@@ -62,15 +68,23 @@ def start_counter(
     auto_start: bool = False,
     body: str = "",
 ) -> tuple[sy.Arc, sy.Task]:
-    """Starts an Arc on rack that writes 1, 2, 3 and so on to a new channel, one count
-    each PERIOD, and waits until its first samples reach the Core.
+    """Starts an Arc on rack that writes 1, 2, 3 and so on to channel, one count each
+    PERIOD, and waits until its first samples reach the Core. Creates the channel if it
+    does not exist, and replaces each Arc named channel.
 
     :param body: More statements of the function that counts, which reads the count as
         `count`.
     :returns: The Arc and its task.
     """
     index = create_time_index(client, f"{channel}_time")
-    client.channels.create(name=channel, data_type=sy.DataType.INT64, index=index.key)
+    client.channels.create(
+        name=channel,
+        data_type=sy.DataType.INT64,
+        index=index.key,
+        retrieve_if_name_exists=True,
+    )
+    # An Arc that a failed run left on a Core that persists holds the name.
+    delete_arcs(client, channel)
     source = f"""
 func tick() {{
     count i64 $= 0

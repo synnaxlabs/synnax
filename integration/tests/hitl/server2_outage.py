@@ -17,8 +17,6 @@ DAC0 | AIN0
 FIO0 | FIO1
 """
 
-from uuid import UUID
-
 import numpy as np
 
 import synnax as sy
@@ -31,6 +29,7 @@ from tests.driver.outage_counter import (
     STATUS_TIMEOUT,
     WARM_UP_SAMPLES,
     check_run,
+    delete_arcs,
     read_counts,
     start_counter,
 )
@@ -87,7 +86,6 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
     machine = _Server2Outage
     target: str
     """The iptables target that cuts the link."""
-    _arc: UUID | None = None
 
     def run(self) -> None:
         arduino = self._create_arduino_read()
@@ -95,10 +93,7 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
         started = sy.Timestamp.now()
         for task in (arduino, t7, write):
             task.start()
-        program, arc = start_counter(
-            self.client, self.rack.key, ARC_COUNT, body=ARC_BODY
-        )
-        self._arc = program.key
+        _, arc = start_counter(self.client, self.rack.key, ARC_COUNT, body=ARC_BODY)
         for channel in (COUNT, AIN, STATE):
             wait.samples(
                 self.client,
@@ -139,7 +134,7 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
         eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")
         self.check_dropped(arduino.key, missing[COUNT])
-        self.check_dropped(t7.key, missing[AIN] // T7_FRAME)
+        self.check_dropped(t7.key, round(missing[AIN] / T7_FRAME))
         self.check_dropped(arc.key, missing[ARC_COUNT])
 
     def _check_commanded(self, outage: Outage) -> None:
@@ -260,9 +255,8 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
         try:
             super().teardown()
         finally:
-            if self._arc is not None:
-                with self._try_to("delete the Arc"):
-                    self.client.arcs.delete(self._arc)
+            with self._try_to("delete the Arc"):
+                delete_arcs(self.client, ARC_COUNT)
 
 
 class Server2OutageReset(_Server2OutageCase):
