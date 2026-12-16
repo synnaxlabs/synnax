@@ -114,7 +114,7 @@ describe("Write", () => {
 
     const updated = await client.modbus.servers.retrieve({ key: dev.key });
     expect(updated.writes).toContainEqual({
-      key: String(coil.channel),
+      key: expect.any(String),
       location: { table: "coil", address: 0 },
       channel: coil.channel,
     });

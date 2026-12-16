@@ -735,7 +735,7 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert srv.reads == [
             sy.modbus.server.Read(
-                key=str(chs[0].key),
+                key=srv.reads[0].key,
                 location=sy.modbus.server.InputRegisterLocation(
                     address=0,
                     value=sy.modbus.server.WholeValue(data_type="uint8"),
@@ -744,7 +744,7 @@ class TestModbusBindings:
                 channel=chs[0].key,
             ),
             sy.modbus.server.Read(
-                key=str(chs[1].key),
+                key=srv.reads[1].key,
                 location=sy.modbus.server.HoldingRegisterLocation(
                     address=5,
                     value=sy.modbus.server.WholeValue(data_type="uint16"),
@@ -772,12 +772,12 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert srv.writes == [
             sy.modbus.server.Write(
-                key=str(chs[0].key),
+                key=srv.writes[0].key,
                 location=sy.modbus.server.CoilWriteLocation(address=10),
                 channel=chs[0].key,
             ),
             sy.modbus.server.Write(
-                key=str(chs[1].key),
+                key=srv.writes[1].key,
                 location=sy.modbus.server.HoldingRegisterWriteLocation(
                     address=20,
                     value=sy.modbus.server.WholeWriteValue(data_type="float32"),
@@ -1028,6 +1028,58 @@ class TestModbusBindings:
             )
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [r.channel for r in srv.reads] == [chs[0].key]
+
+    def test_concurrent_reads_of_one_channel(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should raise a ValidationError, and keep the first read, when two tasks bind
+        one channel to different values at once."""
+        _, (ch,) = self._channels(client, 1)
+        first, second = (
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=i)
+                ],
+            )
+            for i in range(2)
+        )
+        unary = client._transport.unary
+        with pytest.raises(sy.ValidationError, match="must be unique"):
+            second.write_bindings(
+                InterleavedClient(unary, lambda: first.write_bindings(unary))
+            )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [(r.channel, r.location.address) for r in srv.reads] == [(ch.key, 0)]
+
+    def test_concurrent_move_keeps_the_moved_write(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep a write that another task moves while a deploy takes its old
+        address."""
+        _, chs = self._channels(client, 2)
+        unary = client._transport.unary
+
+        def task(ch: sy.Channel, address: int) -> sy.modbus.WriteTask:
+            return sy.modbus.WriteTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterWriteChannel(
+                        channel=ch.key, address=address
+                    )
+                ],
+            )
+
+        task(chs[0], 1).write_bindings(unary)
+        move = task(chs[0], 2)
+        task(chs[1], 1).write_bindings(
+            InterleavedClient(unary, lambda: move.write_bindings(unary))
+        )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [(w.channel, w.location.address) for w in srv.writes] == [
+            (chs[0].key, 2),
+            (chs[1].key, 1),
+        ]
 
     def test_redeploy_sends_nothing(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key

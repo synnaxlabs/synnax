@@ -123,7 +123,10 @@ def _bind(
     binding: server.Read | server.Write,
     replaced: Sequence[server.Read | server.Write],
 ) -> list[server.Action]:
-    """Returns the actions that put binding in the list at path in place of replaced."""
+    """Returns the actions that put binding in the list at path in place of replaced.
+    The binding needs a key that no other binding ever had. With a reused key, the Core
+    would skip the insert, or a remove from a stale copy would delete a newer binding.
+    """
     value = binding.model_dump(mode="json")
     # No entry has an empty key, so the binding goes last.
     insert = server.InsertPayload(path=[path], value=value, after="")
@@ -147,7 +150,8 @@ def write(
     write binding that sets one of its addresses.
 
     :raises NotFoundError: If the server or a read channel does not exist.
-    :raises ValidationError: If a binding overlaps another value on the server.
+    :raises ValidationError: If another deploy bound the channel, or the value, of a
+        binding at the same time.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key)
@@ -166,9 +170,7 @@ def write(
             for b in stored_reads
         ):
             continue
-        read = server.Read(
-            key=str(r.channel), location=loc, index=index, channel=r.channel
-        )
+        read = server.Read(location=loc, index=index, channel=r.channel)
         same_reads = [
             b
             for b in stored_reads
@@ -184,7 +186,7 @@ def write(
         wloc = _write_location(w)
         if any(b.location == wloc and b.channel == w.channel for b in stored_writes):
             continue
-        new = server.Write(key=str(w.channel), location=wloc, channel=w.channel)
+        new = server.Write(location=wloc, channel=w.channel)
         same_writes = [
             b
             for b in stored_writes

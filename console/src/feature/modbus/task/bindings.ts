@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
-import { caseconv, DataType } from "@synnaxlabs/x";
+import { caseconv, DataType, id } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -152,7 +152,9 @@ interface Binding {
 }
 
 // Returns the actions that bind each wanted binding in the list at path, in order. A
-// binding that the list already holds gives no action.
+// binding that the list already holds gives no action. Each wanted binding needs a key
+// that no other binding ever had. With a reused key, the Core would skip the insert, or
+// a remove from a stale copy would delete a newer binding.
 const stage = <B extends Binding>(
   path: "reads" | "writes",
   stored: B[],
@@ -187,6 +189,8 @@ const sameRead = (a: modbus.server.Read, b: modbus.server.Read): boolean =>
  * Binds channels to their values on the server. A binding replaces the binding of the
  * same channel, a read binding of the same value and index, and a write binding that
  * sets one of its addresses. Sends nothing when the server already holds each binding.
+ * @throws {ValidationError} if another deploy bound the channel, or the value, of a
+ * binding since the server was read.
  */
 export const bind = async (
   client: Synnax,
@@ -197,14 +201,14 @@ export const bind = async (
     ...stage(
       "reads",
       server.reads,
-      reads.map((r) => ({ ...r, key: String(r.channel) })),
+      reads.map((r) => ({ ...r, key: id.create() })),
       sameRead,
       sameRead,
     ),
     ...stage(
       "writes",
       server.writes,
-      writes.map((w) => ({ ...w, key: String(w.channel) })),
+      writes.map((w) => ({ ...w, key: id.create() })),
       (a, b) => locationKey(a.location) === locationKey(b.location),
       (a, b) => writesOverlap(a.location, b.location),
     ),
