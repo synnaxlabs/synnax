@@ -119,6 +119,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/api-key/delete",
 		),
+		AuthAPIKeyRotate: unary[apikey.RotateRequest, apikey.CreateResponse](
+			router,
+			"/api/v1/auth/api-key/rotate",
+		),
 		AuthOIDCLink: unary[oidc.LinkRequest, oidc.LinkResponse](
 			router,
 			"/api/v1/auth/oidc/link",
@@ -206,6 +210,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ImpactApply: unary[apiimpact.ApplyRequest, apiimpact.Response](
 			router,
 			"/api/v1/impact/apply",
+		),
+		ImpactImportPlan: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/plan",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
+		ImpactImportApply: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/apply",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,

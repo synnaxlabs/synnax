@@ -10,6 +10,8 @@
 import asyncio
 import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
@@ -19,9 +21,15 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
-from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.client import (
+    _APIKeyRotateResponse,
+    _SessionCreateRequest,
+    _SessionCreateResponse,
+)
+from synnax.auth.password.client import _SetResponse
+from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
-from tests.loop import ticks_while
+from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user
 
@@ -33,6 +41,13 @@ def _log_in(
     return sy.Synnax(
         host=host, port=port, username=username, password=password, insecure=True
     )
+
+
+def _sends(ctx: Context, endpoint: str) -> bool:
+    """Reports whether ctx is a request to the endpoint. The HTTP transport ends each
+    target with a slash.
+    """
+    return ctx.target.rstrip("/").endswith(endpoint)
 
 
 @pytest.mark.auth
@@ -222,10 +237,9 @@ class TestAuthRetryLimit:
         assert len(login.requests) == 4
 
 
-def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
-    """Returns an auth client whose logins each block for half a second, and the
-    transport they go through.
-    """
+def _slow_login(
+    count: int, wait: Callable[[], None]
+) -> tuple[sy.auth.Client, MockUnaryClient]:
     session = sy.auth.Session(
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
@@ -237,7 +251,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     )
 
     def slow(ctx: Context, _next: Next) -> Context:
-        time.sleep(0.5)
+        wait()
         return _next(ctx)
 
     login.use(slow)
@@ -248,27 +262,63 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     return auth, login
 
 
+class _LoginLock:
+    """Calls on_held only when a caller finds the login lock held."""
+
+    def __init__(self, lock: threading.RLock, on_held: Callable[[], None]) -> None:
+        self._lock = lock
+        self._on_held = on_held
+
+    def locked(self) -> bool:
+        """Reports whether another thread holds the lock."""
+        if not self._lock.acquire(blocking=False):
+            return True
+        self._lock.release()
+        return False
+
+    def __enter__(self) -> None:
+        if not self._lock.acquire(blocking=False):
+            self._on_held()
+            self._lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._lock.release()
+
+
 @pytest.mark.auth
 class TestAuthRenewal:
     @pytest.mark.asyncio
     async def test_async_login_keeps_loop_running(self) -> None:
         """Should keep the event loop running while the async middleware logs in."""
-        auth, _ = _slow_login(1)
+        response = LoopResponse()
+        auth, _ = _slow_login(1, response.request_and_wait)
 
         async def finish(ctx: Context) -> Context:
             return ctx
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, finish))
-        assert ticks > 10
+        await auth.async_middleware()(ctx, finish)
+        assert response.received
         assert ctx.params["Authorization"] == "Bearer abc"
 
     @pytest.mark.asyncio
-    async def test_async_failure_during_login_keeps_loop_running(self) -> None:
+    async def test_async_failure_during_login_keeps_loop_running(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Should keep the event loop running when an async request fails while
         another thread logs in.
         """
-        auth, login = _slow_login(1)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        response = LoopResponse()
+
+        def hold_login() -> None:
+            loop.call_soon_threadsafe(started.set)
+            response.wait()
+
+        auth, login = _slow_login(1, hold_login)
+        lock = _LoginLock(auth._login_lock, response.request)
+        monkeypatch.setattr(auth, "_login_lock", lock)
         auth.token = "old"
         auth.authenticated = True
         thread = threading.Thread(target=auth._log_in)
@@ -278,20 +328,20 @@ class TestAuthRenewal:
                 return ctx
             auth.authenticated = False
             thread.start()
-            while not auth._login_lock.locked():
-                await asyncio.sleep(0)
+            await asyncio.wait_for(started.wait(), timeout=5)
+            assert lock.locked()
             raise sy.ExpiredToken("expired")
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, expire_once))
+        await auth.async_middleware()(ctx, expire_once)
         thread.join()
-        assert ticks > 10
+        assert response.received
         assert len(login.requests) == 1
         assert ctx.params["Authorization"] == "Bearer abc"
 
     def test_concurrent_renewals_open_one_session(self) -> None:
         """Should log in once when several threads renew the token together."""
-        auth, login = _slow_login(8)
+        auth, login = _slow_login(8, lambda: time.sleep(0.5))
         client = MockUnaryClient(responses=[Empty()] * 8)
         client.use(auth.middleware())
         threads = [
@@ -303,6 +353,59 @@ class TestAuthRenewal:
         for t in threads:
             t.join()
         assert len(login.requests) == 1
+
+    def test_log_out_during_login(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should wait for a login in another thread, then end the session it opens."""
+        started, waiting = threading.Event(), threading.Event()
+
+        def hold_login() -> None:
+            started.set()
+            waiting.wait(5)
+
+        auth, login = _slow_login(1, hold_login)
+        login.responses.append(Empty())
+        lock = _LoginLock(auth._login_lock, waiting.set)
+        monkeypatch.setattr(auth, "_login_lock", lock)
+        thread = threading.Thread(target=auth._log_in)
+        thread.start()
+        assert started.wait(5)
+        auth.log_out()
+        thread.join()
+        assert not auth.authenticated
+        assert len(login.requests) == 2
+
+    def test_log_out_during_password_change(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait for a password change in another thread, then end the session
+        that replaces the old one.
+        """
+        started, waiting = threading.Event(), threading.Event()
+
+        def hold_change() -> None:
+            # The login before the change runs at once.
+            if auth.authenticated:
+                started.set()
+                waiting.wait(5)
+
+        auth, transport = _slow_login(1, hold_change)
+        auth._log_in()
+        assert auth.session is not None
+        replacement = auth.session.model_copy(update={"key": uuid4()})
+        transport.responses.extend(
+            [_SetResponse(token="def", session=replacement), Empty()]
+        )
+        lock = _LoginLock(auth._login_lock, waiting.set)
+        monkeypatch.setattr(auth, "_login_lock", lock)
+        thread = threading.Thread(target=auth.passwords.set, args=("new",))
+        thread.start()
+        assert started.wait(5)
+        auth.log_out()
+        thread.join()
+        assert not auth.authenticated
+        ended = transport.requests[-1]
+        assert isinstance(ended, _DeleteRequest)
+        assert ended.keys == [replacement.key]
 
 
 @pytest.mark.auth
@@ -497,6 +600,99 @@ class TestAPIKeys:
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
+    def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should give the key a new secret, and keep the session and the lifetime."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        lifetime = sy.TimeSpan.DAY * 30
+        token, key = admin.auth.api_keys.create(
+            "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
+        )
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        session = keyed.auth.session.key
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.key == key.key
+        assert new_token != token
+        assert keyed.auth.proof == sy.auth.APIKeyProof(key=new_token)
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.name == "rotated"
+        assert new_key.subject == key.subject
+        kept = sy.TimeSpan(new_key.expires - new_key.created)
+        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        assert keyed.auth.session.key == session
+        sy.Synnax(host=host, port=port, api_key=new_token, insecure=True).close()
+        admin.auth.api_keys.delete(new_key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_twice(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should keep the token that the second rotation was sent with, and refuse the
+        first token.
+        """
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        first, _ = admin.auth.api_keys.create("rotated twice")
+        keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        second, _ = keyed.auth.rotate_api_key()
+        third, key = keyed.auth.rotate_api_key()
+        with pytest.raises(sy.AuthError):
+            sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        sy.Synnax(host=host, port=port, api_key=second, insecure=True).close()
+        sy.Synnax(host=host, port=port, api_key=third, insecure=True).close()
+        admin.auth.api_keys.delete(key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_password_session(
+        self, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should refuse to rotate when the client logged in with a password."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        with pytest.raises(sy.ValidationError):
+            admin.auth.rotate_api_key()
+        admin.close()
+
+    def test_rotated_key_after_lost_password_change(self) -> None:
+        """Should log in with only the rotated key after the answer to a password
+        change is lost.
+        """
+        subject = sy.resource.ID(key=str(uuid4()), type="user")
+        key = sy.auth.apikey.APIKey(
+            subject=subject,
+            name="rotated",
+            created=sy.Timestamp(0),
+            expires=sy.Timestamp.MAX,
+        )
+        transport = MockUnaryClient(
+            responses=[_APIKeyRotateResponse(token="second", key=key), Empty()],
+            response_errors=[
+                None,
+                sy.Unreachable(message="answer lost"),
+                sy.AuthError("refused"),
+            ],
+        )
+        auth = sy.auth.Client(
+            transport=transport, proof=sy.auth.APIKeyProof(key="first")
+        )
+        auth.rotate_api_key()
+        with pytest.raises(sy.Unreachable, match="answer lost"):
+            auth.passwords.set("new", current_password="old")
+        with pytest.raises(sy.AuthError, match="refused"):
+            auth.authenticate()
+        logins = [r for r in transport.requests if isinstance(r, _SessionCreateRequest)]
+        assert [r.proof for r in logins] == [sy.auth.APIKeyProof(key="second")]
+
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject a key the Core never issued."""
         host, port, _, _ = login_info
@@ -544,6 +740,227 @@ class TestPasswords:
             fresh_client.auth.passwords.create(
                 username, "p", subject=sy.user.resource_id(user.key)
             )
+
+    def test_set_for_another_user(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should let an owner set another user's password, and keep its own session."""
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        before = fresh_client.auth.session
+        assert before is not None
+        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        assert fresh_client.auth.renew().key == before.key
+        _log_in(login_info, new_username, "new").close()
+        with pytest.raises(sy.AuthError):
+            _log_in(login_info, new_username, "old")
+
+    def test_set_own(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should switch to a new session when setting its own password, and log in
+        again with the new password.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        old = client.auth.session
+        assert old is not None
+        client.auth.passwords.set("new", current_password="old")
+        replacement = client.auth.session
+        assert replacement is not None
+        assert replacement.key != old.key
+        assert [s.key for s in client.auth.sessions.retrieve()] == [replacement.key]
+        client.auth.log_out()
+        reopened = client.auth.sessions.retrieve()
+        assert replacement.key not in [s.key for s in reopened]
+        client.close()
+
+    def test_set_own_with_rotated_key(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should keep the session and the rotated key of a client that logged in with
+        an API key.
+        """
+        host, port, _, _ = login_info
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        token, _ = fresh_client.auth.api_keys.create(
+            "rotated", subject=sy.user.resource_id(user.key)
+        )
+        client = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        client.auth.rotate_api_key()
+        proof, before = client.auth.proof, client.auth.session
+        assert before is not None
+        client.auth.passwords.set("new", current_password="old")
+        assert client.auth.renew().key == before.key
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        assert client.auth.proof == proof
+        _log_in(login_info, new_username, "new").close()
+        client.close()
+
+    @pytest.mark.parametrize(
+        ("current", "error"),
+        [(None, sy.ValidationError), ("wrong", sy.AuthError)],
+    )
+    def test_set_own_without_proof(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+        current: str | None,
+        error: type[Exception],
+    ) -> None:
+        """Should refuse a wrong or missing current password, and keep the session."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        before = client.auth.session
+        assert before is not None
+        with pytest.raises(error):
+            client.auth.passwords.set("new", current_password=current)
+        assert client.auth.renew().key == before.key
+        client.close()
+
+    def test_set_denied(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should refuse a caller that may not update the user."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        owner = fresh_client.auth.subject
+        assert owner is not None
+        with pytest.raises(sy.AccessDenied):
+            client.auth.passwords.set("new", subject=owner)
+        client.close()
+
+    def test_set_without_password(
+        self, fresh_client: sy.Synnax, empty_role: sy.Role
+    ) -> None:
+        """Should refuse to set the password of a user that has none."""
+        user = fresh_client.users.create(name="No Password", role=empty_role.key)
+        with pytest.raises(sy.NotFoundError):
+            fresh_client.auth.passwords.set(
+                "new", subject=sy.user.resource_id(user.key)
+            )
+
+    def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse an empty password."""
+        user = create_user(fresh_client, str(uuid4()), "old", empty_role.key)
+        with pytest.raises(sy.ValidationError):
+            fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
+
+    def test_set_own_while_another_request_runs(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should let a request that started in the old session, and that the password
+        change ended, go on in the new session.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        started, changed, rejected = (threading.Event() for _ in range(3))
+
+        def gate(ctx: Context, _next: Next) -> Context:
+            if _sends(ctx, "/auth/password/set"):
+                ctx = _next(ctx)
+                changed.set()
+                # The client holds the answer until the Core rejects the other request.
+                assert rejected.wait(5)
+                return ctx
+            if _sends(ctx, "/auth/session/retrieve") and not started.is_set():
+                started.set()
+                assert changed.wait(5)
+                try:
+                    return _next(ctx)
+                except sy.AuthError:
+                    rejected.set()
+                    raise
+            return _next(ctx)
+
+        client._transport.use(gate)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            retrieve = pool.submit(client.auth.sessions.retrieve)
+            assert started.wait(5)
+            client.auth.passwords.set("new", current_password="old")
+            sessions = retrieve.result()
+        assert client.auth.session is not None
+        assert [s.key for s in sessions] == [client.auth.session.key]
+        client.close()
+
+    def test_set_own_answer_lost(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should raise the transport error, then log in with the new password when the
+        Core set it.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+
+        def lose_answer(ctx: Context, _next: Next) -> Context:
+            res = _next(ctx)
+            if _sends(ctx, "/auth/password/set"):
+                raise sy.Unreachable(message="answer lost")
+            return res
+
+        client._transport.use(lose_answer)
+        with pytest.raises(sy.Unreachable, match="answer lost"):
+            client.auth.passwords.set("new", current_password="old")
+        assert client.auth.sessions.retrieve() != []
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        client.close()
+
+    def test_set_own_request_lost(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should raise the transport error, keep logging in with the old password when
+        the Core did not set the new one, and change over if the Core sets it later.
+        """
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        before = client.auth.session
+        assert before is not None
+
+        def lose_request(ctx: Context, _next: Next) -> Context:
+            if _sends(ctx, "/auth/password/set"):
+                raise sy.Unreachable(message="request lost")
+            return _next(ctx)
+
+        client._transport.use(lose_request)
+        with pytest.raises(sy.Unreachable, match="request lost"):
+            client.auth.passwords.set("new", current_password="old")
+        assert client.auth.renew().key == before.key
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        assert client.auth.sessions.retrieve() != []
+        client.close()
 
     def test_retrieve_own(
         self,

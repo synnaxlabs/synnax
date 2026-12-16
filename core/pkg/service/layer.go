@@ -439,6 +439,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	}
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return l.Channel.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.OIDC.Run(ctx) })
@@ -448,13 +449,13 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
-	g.Go(func() error { return l.Driver.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	return g.Wait()
 }
 
 // Close shuts down the service layer, returning any error encountered. Call it after
-// Run returns: while Run runs, Close returns an error and closes nothing.
+// Run and the runs of the Driver return: while one of them runs, Close returns an
+// error.
 func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err

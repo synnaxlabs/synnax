@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { FreighterError, type Middleware } from "@synnaxlabs/freighter";
+import {
+  FreighterError,
+  HTTPStatusError,
+  type Middleware,
+  RequestTooLarge,
+} from "@synnaxlabs/freighter";
 import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
@@ -64,6 +69,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 

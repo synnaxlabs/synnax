@@ -26,6 +26,8 @@ import {
   fireFileDrop,
   startFileDrag,
 } from "@/platform/fs/testutil";
+import { confirmImport } from "@/platform/import/testutil";
+import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import {
   createPanelWrapper,
@@ -33,6 +35,7 @@ import {
   getMosaicLeaf,
   primePanel,
 } from "@/platform/panel/testutil";
+import { Tree } from "@/platform/tree";
 import { awaitGranted, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -72,11 +75,16 @@ describe("Mosaic file drop", () => {
     });
     await awaitGranted(client, project.resourceID(proj.key), "update");
     await primePanel(Console, existing.key);
+    // The Console draws its modals under the tree provider of its root, which the
+    // change dialog reads.
     const Harness = ({ children }: PropsWithChildren): ReactElement => (
       <Console>
-        <Panel.RendererContext value={REGISTRY}>
-          <Haul.Provider>{children}</Haul.Provider>
-        </Panel.RendererContext>
+        <Tree.Provider items={{}}>
+          <Panel.RendererContext value={REGISTRY}>
+            <Haul.Provider>{children}</Haul.Provider>
+          </Panel.RendererContext>
+          <Modals.Stack />
+        </Tree.Provider>
       </Console>
     );
     await renderSuspended(
@@ -88,7 +96,8 @@ describe("Mosaic file drop", () => {
     );
     await screen.findByText("seed content");
     startFileDrag();
-    // A legacy Console log state: the Core names the log it creates after the file.
+    // A legacy Console log state: the Core names the log it creates after the file. It
+    // names its channels by key, so its import shows the change dialog.
     fireFileDrop(getMosaicLeaf(), [
       fakeFileEntry(
         createJSONFile("Mosaic Drop.json", {
@@ -98,6 +107,7 @@ describe("Mosaic file drop", () => {
         }),
       ),
     ]);
+    await confirmImport("Mosaic Drop.json");
     await waitFor(
       async () => {
         const { root } = await client.panels.retrieve(existing.key);

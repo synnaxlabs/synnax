@@ -100,7 +100,7 @@ func (r *Row) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Row) Validate() error {
-	v := validate.New("Row")
+	v := validate.New()
 	v.NotEmptyString("key", r.Key)
 	v.GreaterThanEq("size", r.Size, 1)
 	return v.Error()
@@ -141,7 +141,7 @@ func (c *Column) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Column) Validate() error {
-	v := validate.New("Column")
+	v := validate.New()
 	v.NotEmptyString("key", c.Key)
 	v.GreaterThanEq("size", c.Size, 1)
 	return v.Error()
@@ -168,7 +168,7 @@ type Table struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Table) Validate() error {
-	v := validate.New("Table")
+	v := validate.New()
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

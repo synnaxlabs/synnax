@@ -311,7 +311,7 @@ type Builtin struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Builtin) Validate() error {
-	v := validate.New("Builtin")
+	v := validate.New()
 	for i := range b.States {
 		v.Exec(func() error { return validate.PathedError(b.States[i].Validate(), "states", strconv.Itoa(i)) })
 	}

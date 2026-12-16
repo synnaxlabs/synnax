@@ -214,6 +214,22 @@ or `false`.
   seconds.
 </Field.Item>
 
+<Field.Item name="--renew-lead" default="0.2">
+  The part of the API key's lifetime that is left when the Driver renews the key. It
+  must be greater than 0 and less than 1. See [API key
+  renewal](/reference/enterprise/driver/configuration#api-key-renewal).
+</Field.Item>
+
+<Field.Item name="--renew-retry-base-interval" default="10s">
+  How long the Driver waits after the first failed renewal, such as `10s`, or a number
+  of seconds. Each next wait is two times as long.
+</Field.Item>
+
+<Field.Item name="--renew-retry-max-interval" default="10m">
+  How long the Driver waits at most between two renewal attempts, such as `10m`, or a
+  number of seconds.
+</Field.Item>
+
 <Field.Item name="--enable-integrations">
   The only integrations to run, separated by commas: `arc`, `can`, `ethercat`, `file`,
   `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, or `websocket`. For

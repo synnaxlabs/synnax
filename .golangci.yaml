@@ -25,6 +25,7 @@ linters:
     - teardown
     - wrapverb
     - errvar
+    - receive
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -250,6 +251,11 @@ linters:
         description: >
           Requires an Err prefix on each exported package-level variable of type error
           and an err prefix on each unexported one.
+      receive:
+        type: "module"
+        description: >
+          Forbids a bare channel receive in the body of a Ginkgo node. Eventually with
+          Receive or BeClosed fails the spec when no value comes.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().
