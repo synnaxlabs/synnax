@@ -124,7 +124,6 @@ protected:
         );
 
         x::json::json task_cfg = {
-            {"data_saving_disabled", false},
             {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
@@ -332,7 +331,6 @@ protected:
     [[nodiscard]] std::unique_ptr<WriteTaskSink>
     create_secured_sink(const std::string &node_id) const {
         x::json::json task_cfg = {
-            {"data_saving_disabled", false},
             {"device", this->secured_server.key.to_string()},
             {"channels",
              x::json::json::array(
@@ -566,7 +564,6 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         true
     ));
     x::json::json task_cfg = {
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
@@ -684,7 +681,6 @@ std::unique_ptr<WriteTaskSink> sink_for(
     const std::string &node_id
 ) {
     x::json::json task_cfg = {
-        {"data_saving_disabled", false},
         {"device", device},
         {"channels",
          x::json::json::array({
@@ -1033,7 +1029,6 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
 /// channel bound to it.
 TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     x::json::json task_cfg{
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -1055,11 +1050,10 @@ TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     EXPECT_TRUE(parsed->channels.contains(this->bool_cmd_channel.key));
 }
 
-/// @brief it should parse the device key and the persist fields of a stored config.
-TEST_F(TestWriteTask, testParsesDeviceAndPersistFields) {
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(TestWriteTask, testParsesDeviceAndStartFields) {
     x::json::json task_cfg{
         {"auto_start", true},
-        {"data_saving_disabled", true},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -1074,7 +1068,6 @@ TEST_F(TestWriteTask, testParsesDeviceAndPersistFields) {
     ASSERT_NIL(p.error());
     EXPECT_EQ(parsed->device_key, this->opc_server.key.to_string());
     EXPECT_TRUE(parsed->auto_start);
-    EXPECT_TRUE(parsed->data_saving_disabled);
 }
 
 /// @brief it should reject a config with no device or an empty device.
@@ -1103,7 +1096,6 @@ TEST_F(TestWriteTask, testRequiresDevice) {
 /// @brief it should reject two channels that take commands from one channel.
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
