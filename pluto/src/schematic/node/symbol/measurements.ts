@@ -111,7 +111,7 @@ export const measurementsOf = (
         scale,
         field: grip.key,
         section: SECTIONS[grip.key],
-        value: bounds.clamp(limits, Math.round(value * scale)),
+        value: Math.round(value * scale),
         limits,
         unit: "px",
       });
@@ -141,9 +141,12 @@ export const beginEdit = (targets: Measurement[]): Edit => {
     const rounded = Math.round(input);
     const value = relative ? bounds.clamp(travel, rounded) : rounded;
     const updates = targets.map(
-      ({ key, config, fitted, field, limits, scale, value: from }, i) => {
+      ({ key, config, fitted, field, grip, limits, scale, value: from }, i) => {
         const base = previous[i];
-        const adjusted = bounds.clamp(limits, relative ? from + value : value) / scale;
+        const units = bounds.clamp(limits, relative ? from + value : value) / scale;
+        // Division can put an exact pixel limit just outside the stored bounds.
+        const adjusted =
+          grip == null ? units : Math.max(grip.min, Math.min(grip.max, units));
         const next =
           relative && value === 0
             ? config
