@@ -20,6 +20,7 @@ import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 
@@ -197,9 +198,16 @@ class OutageCase(TestCase):
     _driver: drivers.Process | None = None
     _proxy: SeverableProxy | None = None
 
+    def first_driver(self) -> Path | None:
+        """Returns the Driver binary that setup starts."""
+        return self.options.driver_binary
+
+    def prepare_link(self, proxy: SeverableProxy) -> None:
+        """Runs before the Driver first dials the Core through proxy."""
+
     def setup(self) -> None:
         core_binary = self.options.core_binary
-        driver_binary = self.options.driver_binary
+        driver_binary = self.first_driver()
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
         connection = dataclasses.replace(
@@ -221,6 +229,7 @@ class OutageCase(TestCase):
         self._proxy = SeverableProxy(
             target_host="localhost", target_port=connection.port
         )
+        self.prepare_link(self._proxy)
         self._driver = drivers.Process(
             binary=driver_binary,
             connection=dataclasses.replace(
