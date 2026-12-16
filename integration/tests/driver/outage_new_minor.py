@@ -139,7 +139,9 @@ class _OutageNewMinor(CounterCase):
             since=restarted,
             timeout=STATUS_TIMEOUT,
         )
-        wait.task(self.core, task.key, running, since=restarted, timeout=STATUS_TIMEOUT)
+        again = wait.task(
+            self.core, task.key, running, since=restarted, timeout=STATUS_TIMEOUT
+        )
         wait.samples(
             self.core, COUNTER, AFTER_SAMPLES, since=restarted, timeout=STATUS_TIMEOUT
         )
@@ -159,6 +161,11 @@ class _OutageNewMinor(CounterCase):
         times, counts = self.read_counts(COUNTER, sy.TimeRange(restarted, end))
         if counts[0] != 1:
             self.fail(f"{COUNTER} starts again at {counts[0]}, not 1")
+        first = sy.Timestamp(int(times[0]))
+        if first > again.time + SPACING:
+            self.fail(
+                f"{COUNTER} starts again at {first}, after the task ran at {again.time}"
+            )
         check_run(COUNTER, times, counts, outage=outage)
 
 
