@@ -353,6 +353,9 @@ struct WriteConfig : public ::synnax::task::PersistConfig {
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
+    /// @brief execution_rate is the rate of the hardware clock that applies commands to
+    /// the outputs, in Hertz. 0 writes each command at once, with no clock.
+    ::x::telem::Rate execution_rate = ::x::telem::Rate(0);
 
     static WriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

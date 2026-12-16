@@ -131,7 +131,7 @@ func waitCheckWrite(
 		values,
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its
@@ -180,6 +180,10 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		hold    *segReadHold
 		db      *cesium.DB
 		closeDB func()
+	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(
+		func() { DeferCleanup(func() { fs, hold, db, closeDB = nil, nil, nil, nil }) },
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs, hold = xfs.NewMem(), newSegReadHold()

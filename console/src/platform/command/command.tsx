@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -30,8 +30,8 @@ export interface Command extends FC<CommandProps> {
    */
   useVisible: () => boolean;
   /**
-   * Provides the command to the window while it is visible and a key or a menu runs
-   * it. Mount it once per window. Undefined when an area provides the command.
+   * Provides the command to the window while it is visible and a key or a menu runs it.
+   * Mount it once per window. Undefined when an area provides the command.
    */
   Handler?: FC<HandlerProps>;
 }
@@ -68,9 +68,7 @@ const ListItem = ({
     {...props}
   >
     <Text.Text gap="medium">
-      <span className={CSS.BE("palette", "icon")}>
-        <Icon.Colored>{icon}</Icon.Colored>
-      </span>
+      <span className={CSS.BE("palette", "icon")}>{icon}</span>
       {name}
     </Text.Text>
     {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}

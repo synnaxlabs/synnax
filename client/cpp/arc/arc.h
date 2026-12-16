@@ -27,6 +27,9 @@
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
 
 namespace synnax::arc {
+/// @brief the name of the channel that carries the stored form of each calculation that
+/// a commit sets.
+const std::string CALCULATION_SET_CHANNEL = "sy_calculation_set";
 
 /// @brief Freighter client for creating Arc programs.
 using CreateClient = freighter::
@@ -168,13 +171,10 @@ public:
     calculations(const std::vector<channel::Key> &channels) const;
 
 private:
-    /// @brief Client for retrieving Arc programs.
     std::shared_ptr<RetrieveClient> retrieve_client;
 
-    /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
 
-    /// @brief Client for compiling calculations.
     std::shared_ptr<CalculationsClient> calculations_client;
 };
 

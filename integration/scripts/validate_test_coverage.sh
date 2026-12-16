@@ -34,10 +34,13 @@ EXEMPT="example hitl hitl_perf"
 # suite waits on its devices more than it computes, so it runs its sequences on four
 # Cores at once. A hosted runner has the CPU for one browser, so the Console suite
 # runs as shards.
+# The outage suite runs Cores and Drivers of its own and holds each outage for its
+# length, so it runs apart from the Driver suite.
 MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"
     "driver:driver,latency:false:1:--cores 4 --browsers 1"
+    "outage:outage:false:1:"
 )
 
 covered=""

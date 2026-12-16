@@ -274,8 +274,8 @@ public:
 };
 
 /// @brief renders ts in zone. An empty format selects ISO 8601.
-inline std::string format_time_stamp(
-    const x::telem::TimeStamp ts,
+inline std::string format_timestamp(
+    const x::telem::Timestamp ts,
     const std::string_view format,
     const x::tz::Info &zone
 ) {
@@ -296,7 +296,7 @@ class Module : public stl::Module {
     /// @brief the current cycle's stamp, set by the runtime loop before each
     /// pass. The `now` WASM binding is called from guest code, which has no node
     /// Context to read, so the value is pushed here instead.
-    x::telem::TimeStamp now;
+    x::telem::Timestamp now;
     /// @brief backs the `format` return value.
     std::shared_ptr<strings::State> str_state;
     /// @brief receives the warnings `format` raises.
@@ -313,7 +313,7 @@ public:
 
     /// @brief binds the cycle stamp the `now` host function returns for the
     /// coming pass. The runtime loop calls it before every Scheduler::next.
-    void set_now(const x::telem::TimeStamp now) { this->now = now; }
+    void set_now(const x::telem::Timestamp now) { this->now = now; }
 
     /// @brief returns the shortest literal interval or wait span seen during node
     /// creation, or TimeSpan::max() if there is none.
@@ -394,7 +394,7 @@ public:
                         info = z->at(sec);
                     }
                     return ss->create(
-                        format_time_stamp(x::telem::TimeStamp(v), ss->get(format), info)
+                        format_timestamp(x::telem::Timestamp(v), ss->get(format), info)
                     );
                 }
             )

@@ -574,7 +574,7 @@ inline x::json::json TaggedTextField::to_json() const {
 inline ConstantTimestampDefault
 ConstantTimestampDefault::parse(x::json::Parser parser) {
     ConstantTimestampDefault result;
-    result.value = parser.field<::x::telem::TimeStamp>("value");
+    result.value = parser.field<::x::telem::Timestamp>("value");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1161,7 +1161,7 @@ inline x::json::json BooleanWriteValue::to_json() const {
 
 inline TimestampWriteValue TimestampWriteValue::parse(x::json::Parser parser) {
     TimestampWriteValue result;
-    result.value = parser.field<::x::telem::TimeStamp>("value");
+    result.value = parser.field<::x::telem::Timestamp>("value");
     result.type = parser.field<std::string>("type");
     return result;
 }

@@ -597,6 +597,8 @@ func (r *reader) convertEvent(now time.Time, msg message, b *batch) {
 		sparkplug.NCmd,
 		sparkplug.DCmd,
 		sparkplug.State:
+	default:
+		panic("unexpected " + string(ev.Type) + " event")
 	}
 	for _, m := range ev.Metrics {
 		r.appendMetric(now, msg.received, scope, m, birth, b)

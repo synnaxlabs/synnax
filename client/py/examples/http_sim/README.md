@@ -53,7 +53,8 @@ This script will:
 **Configuration**: Edit the constants at the top of `connect_server.py`:
 
 - `DEVICE_NAME`: A friendly name for your HTTP server
-- `HOST`: Host and port of the server (e.g., `127.0.0.1:8081`)
+- `HOST`: The IP address or host name of the server (e.g., `127.0.0.1`)
+- `PORT`: The port of the server (`8081` for the mock server)
 
 ### 3. Read data from HTTP endpoints
 
@@ -112,7 +113,7 @@ Credentials are secrets. Create the secret, then reference its key:
 
 ```python
 token = client.secrets.create(name="HTTP token", value="my-token").key
-server.auth = sy.http.server.BearerAuth(token=token)
+server.auth = sy.http.auth.BearerAuth(token=token)
 ```
 
 `BasicAuth`, `APIKeyHeaderAuth`, and `APIKeyQueryParamAuth` work the same way.
@@ -251,17 +252,18 @@ sy.http.WriteEndpoint(
 
 - Verify the Synnax driver is running
 - Check that the host is correct
-- For HTTPS: ensure `secure=True` and the certificate is valid (or set
-  `verify_ssl=False`)
+- For HTTPS: set `transport=sy.tls.TLSTransport()` and make sure the server certificate
+  is valid. To accept any certificate, set
+  `server_trust=sy.tls.ValidationDisabledServerTrust()` on the transport.
 
 ### "Task configuration failed"
 
-- Ensure the device was connected successfully first
+- Ensure the server was connected successfully first
 - Verify the endpoint paths are correct
 - Check that JSON Pointers match the response structure
 - Ensure channel data types are compatible
 
-### Health check shows device as unhealthy
+### Health check shows the server as unhealthy
 
 - Verify the health check path returns a 2xx status code
 - If using response validation, confirm the response matches the expected value

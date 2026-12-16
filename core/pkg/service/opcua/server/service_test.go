@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -141,6 +143,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(e.status))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -714,4 +727,41 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"server",
+		func() racktestutil.Groups[server.Key, server.Action] {
+			return racktestutil.Groups[server.Key, server.Action]{
+				Tx:    tx,
+				Racks: e.racks,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (server.Key, rack.Key, error) {
+					s := newServer()
+					s.Group = g
+					if err := e.svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return s.Key, s.Rack, nil
+				},
+				Apply: func(
+					ctx context.Context,
+					key server.Key,
+					acts ...server.Action,
+				) error {
+					_, err := e.svc.NewWriter(tx).Apply(ctx, key, acts...)
+					return err
+				},
+				Set: func(path string, value any) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key server.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

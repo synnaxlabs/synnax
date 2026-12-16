@@ -69,7 +69,6 @@ func firstBound(m codec.BinaryMessage) codec.BinaryMessage {
 	return m
 }
 
-// firstBoundText returns m with only its first binding.
 func firstBoundText(m codec.TextMessage) codec.TextMessage {
 	m.Bindings = m.Bindings[:1]
 	return m

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type destructor, type record, scheduler, sync, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";

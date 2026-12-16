@@ -55,15 +55,7 @@ var _ = Describe("Service", func() {
 			DB:        db,
 			NameRules: channeltestutil.NameRules(),
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 		svc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
@@ -417,8 +409,8 @@ var _ = Describe("Service", func() {
 					Device:   goneLegacy,
 					Channels: []v2.ReadChannel{analog},
 				}
-				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
-					Entries(&[]v2.ReadConfig{stored, orphan}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
+					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -427,8 +419,8 @@ var _ = Describe("Service", func() {
 				}
 				storedWrite := writeConfig(t7Legacy)
 				orphanWrite := writeConfig(goneLegacy)
-				Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
-					Entries(&[]v2.WriteConfig{storedWrite, orphanWrite}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
+					Entries(&[]*v2.WriteConfig{&storedWrite, &orphanWrite}).
 					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
@@ -436,9 +428,12 @@ var _ = Describe("Service", func() {
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
 					var got labjack.ReadConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				got := retrieve(stored.Key)
@@ -451,9 +446,12 @@ var _ = Describe("Service", func() {
 				By("Keying and clearing the devices of write configs the same way")
 				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
 					var got labjack.WriteConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.WriteConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.WriteConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				Expect(retrieveWrite(storedWrite.Key).Device).

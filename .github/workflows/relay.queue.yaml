@@ -8,8 +8,11 @@
 # included in the file licenses/APL.txt.
 
 # Requeues the pull request of a merge group for which GitHub started no workflow, so
-# the queue does not wait 120 minutes for checks that never come. requeue_stalled.py
-# holds the rule. It runs apart from Relay - Sweep, which runs only every 15 minutes.
+# the queue does not wait 120 minutes for checks that never come. Then removes the first
+# entry that cannot merge, and comments why, so no person must find and pull it, or
+# reruns its CI run when only an infrastructure job failed.
+# requeue_stalled.py and pull_unmergeable.py hold the rules. It runs apart from Relay -
+# Sweep, which runs only every 15 minutes.
 
 name: Relay - Queue
 
@@ -27,8 +30,11 @@ concurrency:
 jobs:
   requeue:
     name: Requeue stalled merge groups
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
+    # Lets GITHUB_TOKEN rerun the failed jobs of a merge group, as Merge - Rerun does.
+    permissions:
+      actions: write
     steps:
       # A queue add by GITHUB_TOKEN starts no workflow for the new merge group.
       - name: Create an App token
@@ -37,6 +43,7 @@ jobs:
         with:
           client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
           private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-actions: read
           permission-checks: read
           permission-contents: write
           permission-pull-requests: write
@@ -55,19 +62,30 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
 
-      # It also runs after a failure, which can print the pull request it left out of
-      # the queue.
-      - name: Post the requeue to Slack
+      # A removal by the App token starts Cancel - Merge group, which frees the runners
+      # of the group.
+      - name: Remove the first entry that cannot merge
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RERUN_TOKEN: ${{ github.token }}
+        run:
+          python3 -I .github/scripts/pull_unmergeable.py | tee -a
+          "$RUNNER_TEMP/line.txt"
+
+      # The removal script prints only a line that a person must act on, since its
+      # comment tells the author of a removal. This step also runs after a failure,
+      # which can print the pull request it left out of the queue. Each line ends with
+      # its own link.
+      - name: Post the lines to Slack
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          RUN_URL:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
-            github.run_id }}
         run: |
           line=$(cat "$RUNNER_TEMP/line.txt" 2> /dev/null || true)
           [ -n "$line" ] || exit 0
-          jq --null-input --arg text "$line $RUN_URL" '{text: $text}' |
+          jq --null-input --arg text "$line" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 

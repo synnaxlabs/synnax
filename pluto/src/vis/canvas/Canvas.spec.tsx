@@ -16,7 +16,7 @@ import {
 } from "@testing-library/react";
 import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";

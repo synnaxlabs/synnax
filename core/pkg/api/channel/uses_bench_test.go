@@ -83,22 +83,24 @@ func benchRetrieve(
 ) freighter.UnaryHandler[apichannel.RetrieveRequest, apichannel.RetrieveResponse] {
 	b.Helper()
 	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		Holders: layer.TaskHolders,
-		DB:      db,
-		RBAC:    layer.RBAC,
-		Channel: layer.Channel,
-		Status:  layer.Status,
-		Impact:  layer.Impact,
-		Tree:    layer.Tree,
+		DB:          db,
+		RBAC:        layer.RBAC,
+		Channel:     layer.Channel,
+		Status:      layer.Status,
+		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
+		Impact:      layer.Impact,
+		Tree:        layer.Tree,
 	})
 	if err != nil {
 		b.Fatalf("failed to open the API service: %v", err)
 	}
 	binder, err := bind.NewService(bind.ServiceConfig{
-		Holders: layer.TaskHolders,
-		DB:      db,
-		RBAC:    layer.RBAC,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           layer.TaskHolders,
+		DB:                db,
+		RBAC:              layer.RBAC,
+		Held:              apiauth.HeldTables(),
 	})
 	if err != nil {
 		b.Fatalf("failed to open the binder: %v", err)

@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type task } from "@synnaxlabs/client";
+import { ni, rack, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "ni";
+export const PREFIX = rack.integrationZ.enum.ni;
 
 export type Units = ni.Units;
 export type AccelUnits = ni.AccelUnits;

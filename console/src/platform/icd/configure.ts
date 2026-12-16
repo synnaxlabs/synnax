@@ -284,8 +284,8 @@ export const planMessages = <B extends BoundMessage<ReadSource>>(
 
 /**
  * Gives each field that a message reads its channel, as plan plans it. Rewrites the
- * read of the source in place. When a create fails, the read binds each channel
- * created before the failure, and each other field keeps its binding.
+ * read of the source in place. When a create fails, the read binds each channel created
+ * before the failure, and each other field keeps its binding.
  *
  * @param plan - The plan of planMessage for bound.
  */

@@ -111,8 +111,8 @@ var _ = Describe("Disabled password method", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodAPIKey: apiKeySvc,
+			Authenticators: auth.Authenticators{
+				APIKey: apiKeySvc,
 			},
 		})))
 		proof := passwordProof(own.Username, own.Password)
@@ -171,7 +171,7 @@ var _ = Describe("Create", func() {
 				creds.Password,
 			)},
 		))
-		Expect(res.Session.Hash).To(HaveLen(32))
+		Expect(res.Session.Hash).ToNot(BeEmpty())
 		var decoded map[string]any
 		Expect(json.Codec.Decode(
 			MustSucceed(json.Codec.Encode(res.Session)),

@@ -26,11 +26,11 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 )
 
-// MoveWriter writes the entries of a service whose entries sit in a project and can
-// sit in a group of that project.
+// MoveWriter writes the entries of a service whose entries sit in a project and can sit
+// in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
 	// Create creates e and sets its key.
-	Create(ctx context.Context, e *E) error
+	Create(ctx context.Context, e E) error
 	// Delete deletes the entries with the given keys.
 	Delete(ctx context.Context, keys ...K) error
 	// Apply applies acts to the entry with the given key and returns the actions that
@@ -92,8 +92,8 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	RemoveProject A
 }
 
-// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
-// names one entry in the spec text. moves runs in each spec, after the suite setup.
+// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun names
+// one entry in the spec text. moves runs in each spec, after the suite setup.
 func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	noun string,
 	moves func() Moves[K, E, A, W],
@@ -230,7 +230,7 @@ func (m Moves[K, E, A, W]) createTemp(ctx context.Context, name string) E {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.NewWriter(tx).Create(ctx, &e)
+		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
 	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

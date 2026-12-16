@@ -189,7 +189,7 @@ std::int64_t measure_waits(
     const auto cpu_start = thread_cpu_time();
     const auto wall = x::telem::Stopwatch();
     for (int i = 0; i < count; i++) {
-        const auto stamp = x::telem::TimeStamp::now();
+        const auto stamp = x::telem::Timestamp::now();
         const auto sw = x::telem::Stopwatch();
         auto elapsed = x::telem::TimeSpan(0);
         while (elapsed < duration) {
@@ -199,7 +199,7 @@ std::int64_t measure_waits(
             elapsed = sw.elapsed();
             wakes++;
         }
-        const auto stamped_ns = x::telem::TimeStamp::now().nanoseconds() -
+        const auto stamped_ns = x::telem::Timestamp::now().nanoseconds() -
                                 stamp.nanoseconds();
         skew_ns = std::max(skew_ns, std::abs(stamped_ns - elapsed.nanoseconds()));
         errors_ns.push_back((elapsed - duration).nanoseconds());
@@ -266,11 +266,11 @@ std::vector<std::int64_t> sweep(
 TEST(StampClockTest, StepsFinerThanOneMillisecond) {
     const auto span = 20 * x::telem::MILLISECOND;
     const auto sw = x::telem::Stopwatch();
-    auto last_ns = x::telem::TimeStamp::now().nanoseconds();
+    auto last_ns = x::telem::Timestamp::now().nanoseconds();
     std::int64_t longest_ns = 0;
     int steps = 0;
     while (sw.elapsed() < span) {
-        const auto now_ns = x::telem::TimeStamp::now().nanoseconds();
+        const auto now_ns = x::telem::Timestamp::now().nanoseconds();
         if (now_ns == last_ns) continue;
         longest_ns = std::max(longest_ns, now_ns - last_ns);
         last_ns = now_ns;

@@ -194,6 +194,7 @@ const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
         onChange={handleWidthChange}
         dragScale={STROKE_WIDTH_DRAG_SCALE}
         bounds={STROKE_WIDTH_BOUNDS}
+        integer
         shrink={false}
         tooltip="Stroke width"
       />

@@ -36,6 +36,8 @@ import type { status } from "@/status";
  */
 export type Event =
   | { type: "check.started" }
+  /** The check ended with a result aimed at an earlier state. */
+  | { type: "check.discarded" }
   | { type: "check.success"; info: Info }
   /** `info` comes from a check without auth, when one answered. */
   | { type: "check.failure"; error: Error; attempt: number; info?: Info }
@@ -316,6 +318,8 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
   switch (event.type) {
     case "check.started":
       return update(prev, { checking: true });
+    case "check.discarded":
+      return update(prev, { checking: false });
     case "check.success":
       return update(reduceCheckSuccess(prev, event.info, config), { checking: false });
     case "check.failure":

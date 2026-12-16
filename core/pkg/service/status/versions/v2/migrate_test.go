@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -74,20 +75,20 @@ var _ = Describe("Migration", func() {
 
 	write := func(ctx SpecContext, statuses ...v1.Status[json.RawMessage]) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[string, v1.Status[json.RawMessage]](db).
-			Set(ctx, statuses...)).To(Succeed())
+		Expect(gorp.WrapWriter[string, *v1.Status[json.RawMessage]](db).
+			Set(ctx, lo.ToSlicePtr(statuses)...)).To(Succeed())
 	}
 	define := func(ctx SpecContext, ids ...resource.ID) {
 		GinkgoHelper()
 		for _, id := range ids {
-			Expect(gorp.WrapWriter[string, ontology.Resource](db).
-				Set(ctx, ontology.Resource{ID: id})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](db).
+				Set(ctx, &ontology.Resource{ID: id})).To(Succeed())
 		}
 	}
 	relate := func(ctx SpecContext, rels ...ontology.Relationship) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).
-			Set(ctx, rels...)).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).
+			Set(ctx, lo.ToSlicePtr(rels)...)).To(Succeed())
 	}
 	var logs *observer.ObservedLogs
 	migrate := func(ctx SpecContext) {
@@ -107,9 +108,10 @@ var _ = Describe("Migration", func() {
 	relationships := func(ctx SpecContext) []ontology.Relationship {
 		GinkgoHelper()
 		var rels []ontology.Relationship
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&rels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+				Exec(ctx, db),
+		).To(Succeed())
 		return rels
 	}
 	dropLogs := func() []observer.LoggedEntry {
@@ -120,16 +122,15 @@ var _ = Describe("Migration", func() {
 	get := func(ctx SpecContext, key string) v2.Status[json.RawMessage] {
 		GinkgoHelper()
 		var s v2.Status[json.RawMessage]
-		Expect(gorp.NewRetrieve[string, v2.Status[json.RawMessage]]().
-			Where(gorp.MatchKeys[string, v2.Status[json.RawMessage]](key)).
-			Entry(&s).
+		Expect(gorp.BindValue(gorp.NewRetrieve[string, *v2.Status[json.RawMessage]]().
+			Where(gorp.MatchKeys[string, *v2.Status[json.RawMessage]](key)), &s).
 			Exec(ctx, db)).To(Succeed())
 		return s
 	}
 	missing := func(ctx SpecContext, key string) {
 		GinkgoHelper()
-		Expect(gorp.NewRetrieve[string, v2.Status[json.RawMessage]]().
-			Where(gorp.MatchKeys[string, v2.Status[json.RawMessage]](key)).
+		Expect(gorp.NewRetrieve[string, *v2.Status[json.RawMessage]]().
+			Where(gorp.MatchKeys[string, *v2.Status[json.RawMessage]](key)).
 			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 	}
 	stored := func(name, key, details string) v1.Status[json.RawMessage] {
@@ -196,9 +197,10 @@ var _ = Describe("Migration", func() {
 		migrate(ctx)
 		Expect(get(ctx, "alarm").Labels).To(Equal([]uuid.UUID{kept}))
 		var rels []ontology.Relationship
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&rels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(rels).To(BeEmpty())
 	})
 
@@ -218,9 +220,10 @@ var _ = Describe("Migration", func() {
 			key, _ := v2.MigrateKey(owner.String())
 			Expect(get(ctx, key).Labels).To(Equal([]uuid.UUID{uuid.MustParse(lbl.Key)}))
 			var rels []ontology.Relationship
-			Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-				Entries(&rels).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(rels).To(BeEmpty())
 		},
 	)
@@ -239,15 +242,16 @@ var _ = Describe("Migration", func() {
 		missing(ctx, owner.String())
 		key, _ := v2.MigrateKey(owner.String())
 		missing(ctx, key)
-		Expect(gorp.NewRetrieve[string, ontology.Resource]().
-			Where(gorp.MatchKeys[string, ontology.Resource](
+		Expect(gorp.NewRetrieve[string, *ontology.Resource]().
+			Where(gorp.MatchKeys[string, *ontology.Resource](
 				statusID(owner.String()).String(),
 			)).
 			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		var rels []ontology.Relationship
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&rels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(rels).To(BeEmpty())
 	})
 
@@ -267,18 +271,19 @@ var _ = Describe("Migration", func() {
 			key, _ := v2.MigrateKey(owner.String())
 			newID := statusID(key)
 			var res ontology.Resource
-			Expect(gorp.NewRetrieve[string, ontology.Resource]().
-				Where(gorp.MatchKeys[string, ontology.Resource](newID.String())).
-				Entry(&res).
+			Expect(gorp.BindValue(gorp.NewRetrieve[string, *ontology.Resource]().
+				Where(gorp.MatchKeys[string, *ontology.Resource](newID.String())),
+				&res).
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.ID).To(Equal(newID))
-			Expect(gorp.NewRetrieve[string, ontology.Resource]().
-				Where(gorp.MatchKeys[string, ontology.Resource](oldID.String())).
+			Expect(gorp.NewRetrieve[string, *ontology.Resource]().
+				Where(gorp.MatchKeys[string, *ontology.Resource](oldID.String())).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			var rels []ontology.Relationship
-			Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-				Entries(&rels).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(rels).To(ConsistOf(ontology.Relationship{
 				From: parent,
 				Type: ontology.RelationshipTypeParentOf,

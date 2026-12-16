@@ -136,12 +136,12 @@ const stage = <B extends http.server.Read | http.server.Write>(
 };
 
 /**
- * Stores the bindings of a task on its server. A binding replaces the stored binding
- * of its channel. A read binding also replaces the stored read of its request and
- * pointer, and a write binding the stored write of its request and field. Only the
- * first binding of a channel, or of a request and pointer or field, counts. The Core
- * stores a read only with an index, so a read of a channel that has none or no longer
- * exists is skipped.
+ * Stores the bindings of a task on its server. A binding replaces the stored binding of
+ * its channel. A read binding also replaces the stored read of its request and pointer,
+ * and a write binding the stored write of its request and field. Only the first binding
+ * of a channel, or of a request and pointer or field, counts. The Core stores a read
+ * only with an index, so a read of a channel that has none or no longer exists is
+ * skipped.
  */
 export const bind = async (
   client: Synnax,

@@ -54,7 +54,8 @@ using Header = std::function<std::pair<Encode, x::errors::Error>(
 /// with no period sends a message for each row of commands, and a target with a period
 /// sends the last good command of each field once per period. Each message goes out in
 /// one write to the transport: in the header of the transport when it has one, or else
-/// in the framing of its ICD. It is not safe for concurrent use.
+/// in the framing of its ICD, and in the frame kind that frame_kind gives its message.
+/// It is not safe for concurrent use.
 class Sender {
     /// @brief Delivery sends the message of one target.
     struct Delivery {
@@ -62,6 +63,8 @@ class Sender {
         /// @brief encode gives the transport bytes of each payload, and is empty when a
         /// payload goes as it is.
         Encode encode;
+        /// @brief kind is the frame kind of the message of the target.
+        transport::FrameKind kind = transport::FrameKind::TEXT;
         std::optional<x::telem::TimeSpan> period;
         /// @brief next is the time at which a target with a period sends next.
         std::chrono::steady_clock::time_point next;

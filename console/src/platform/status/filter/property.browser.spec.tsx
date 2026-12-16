@@ -14,7 +14,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Status } from "@/platform/status";
 import { View } from "@/platform/view";

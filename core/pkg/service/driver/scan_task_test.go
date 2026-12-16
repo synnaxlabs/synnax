@@ -21,13 +21,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -35,8 +35,8 @@ import (
 type mapScanner struct {
 	mu sync.Mutex
 	// unreachable holds the check error of each device that is not reachable.
-	unreachable map[device.Key]error
-	checks      map[device.Key]int
+	unreachable map[broker.Key]error
+	checks      map[broker.Key]int
 	// delay is the time that each check takes. A spec sets it before the task starts.
 	delay time.Duration
 	// started, when not nil, receives a value as each check starts, if it has room. A
@@ -50,13 +50,13 @@ type mapScanner struct {
 
 func newMapScanner() *mapScanner {
 	return &mapScanner{
-		unreachable: make(map[device.Key]error),
-		checks:      make(map[device.Key]int),
+		unreachable: make(map[broker.Key]error),
+		checks:      make(map[broker.Key]int),
 		release:     make(chan struct{}),
 	}
 }
 
-func (s *mapScanner) setUnreachable(key device.Key, err error) {
+func (s *mapScanner) setUnreachable(key broker.Key, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {
@@ -66,13 +66,13 @@ func (s *mapScanner) setUnreachable(key device.Key, err error) {
 	s.unreachable[key] = err
 }
 
-func (s *mapScanner) checkCount(key device.Key) int {
+func (s *mapScanner) checkCount(key broker.Key) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.checks[key]
 }
 
-func (s *mapScanner) Check(ctx context.Context, dev device.Device) error {
+func (s *mapScanner) Check(ctx context.Context, dev broker.Broker) error {
 	if s.started != nil {
 		select {
 		case s.started <- struct{}{}:
@@ -166,7 +166,6 @@ var _ = Describe("ScanTask", func() {
 		t            task.Task
 		scanner      *mapScanner
 		rackKey      rack.Key
-		deviceMake   string
 		checkTimeout time.Duration
 	)
 
@@ -176,7 +175,6 @@ var _ = Describe("ScanTask", func() {
 			return rackService.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		rackKey = r.Key
-		deviceMake = "make-" + uuid.New().String()
 		t = task.Task{
 			Key:  uuid.New(),
 			Name: "scan-task-test",
@@ -190,49 +188,61 @@ var _ = Describe("ScanTask", func() {
 
 	open := func(interval time.Duration) *driver.ScanTask {
 		GinkgoHelper()
-		st := MustSucceed(driver.NewScanTask(deviceScanTaskConfig{
+		st := MustSucceed(driver.NewScanTask(brokerScanTaskConfig{
 			Channel:            channelSvc,
 			Scanner:            scanner,
 			DB:                 db,
 			Status:             statusSvc,
-			Resources:          newDeviceResources(db, deviceSvc, deviceMake, rackKey),
+			Resources:          newBrokerResources(rackKey),
 			ReachableMessage:   "Broker connected",
 			UnreachableMessage: "Failed to reach broker",
 			Task:               t,
 			Interval:           interval,
 			CheckTimeout:       checkTimeout,
 		}))
-		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(st.Stop(ctx)).To(Succeed()) })
 		StartRun(st.Run)
 		return st
 	}
 
-	// writeDevices runs write in one transaction, as the API does, so a device and its
-	// status change together.
-	writeDevices := func(ctx context.Context, write func(device.Writer) error) {
+	// setBroker stores dev with no change to its status.
+	setBroker := func(ctx context.Context, dev broker.Broker) {
+		GinkgoHelper()
+		Expect(gorp.WrapWriter[broker.Key, *broker.Broker](db).Set(ctx, &dev)).
+			To(Succeed())
+	}
+
+	// storeBroker stores dev with an unknown status, and no action.
+	storeBroker := func(ctx context.Context, dev broker.Broker) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return write(deviceSvc.NewWriter(tx))
+			if err := gorp.WrapWriter[broker.Key, *broker.Broker](tx).
+				Set(ctx, &dev); err != nil {
+				return err
+			}
+			return statusSvc.NewWriter(tx).Set(ctx, &broker.Status{
+				Owner:   new(dev.ResourceID()),
+				Name:    dev.Name,
+				Time:    telem.Now(),
+				Variant: status.VariantDisabled,
+				Message: "Device status unknown",
+				Details: broker.StatusDetails{Rack: dev.Rack, Broker: dev.Key},
+			})
 		})).To(Succeed())
 	}
 
-	createDevice := func(ctx context.Context, deviceMake string) device.Device {
+	createBroker := func(ctx context.Context) broker.Broker {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      uuid.New().String(),
-			Rack:     rackKey,
-			Location: "localhost:1883",
-			Name:     "Broker",
-			Make:     deviceMake,
-			Model:    "broker",
-		}
-		writeDevices(ctx, func(w device.Writer) error { return w.Create(ctx, &dev) })
+		dev := broker.Broker{Key: uuid.New(), Rack: rackKey, Name: "Broker"}
+		dev.SetDefaults()
+		dev.Address.Host = "localhost"
+		storeBroker(ctx, dev)
 		return dev
 	}
 
-	deviceStatus := func(ctx context.Context, dev device.Device) device.Status {
+	brokerStatus := func(ctx context.Context, dev broker.Broker) broker.Status {
 		GinkgoHelper()
-		return retrieveStatus[device.StatusDetails](ctx, dev.ResourceID())
+		return retrieveStatus[broker.StatusDetails](ctx, dev.ResourceID())
 	}
 
 	taskStatus := func(ctx context.Context) task.Status {
@@ -241,16 +251,17 @@ var _ = Describe("ScanTask", func() {
 	}
 
 	Describe("NewScanTask", func() {
-		type deviceResources = driver.Resources[
-			device.Key,
-			device.Device,
-			device.StatusDetails,
+		type brokerResources = driver.Resources[
+			broker.Key,
+			broker.Broker,
+			*broker.Broker,
+			broker.StatusDetails,
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
-			func(field string, unset func(*deviceResources)) {
-				res := newDeviceResources(db, deviceSvc, deviceMake, rackKey)
+			func(field string, unset func(*brokerResources)) {
+				res := newBrokerResources(rackKey)
 				unset(&res)
-				Expect(driver.NewScanTask(deviceScanTaskConfig{
+				Expect(driver.NewScanTask(brokerScanTaskConfig{
 					Channel:            channelSvc,
 					Scanner:            scanner,
 					DB:                 db,
@@ -262,35 +273,41 @@ var _ = Describe("ScanTask", func() {
 				})).Error().To(MatchError(ContainSubstring(field)))
 			},
 			Entry("observe", "resources.observe",
-				func(r *deviceResources) { r.Observe = nil }),
+				func(r *brokerResources) { r.Observe = nil }),
 			Entry("retrieve", "resources.retrieve",
-				func(r *deviceResources) { r.Retrieve = nil }),
-			Entry("owns", "resources.owns", func(r *deviceResources) { r.Owns = nil }),
-			Entry("name", "resources.name", func(r *deviceResources) { r.Name = nil }),
+				func(r *brokerResources) { r.Retrieve = nil }),
+			Entry("owns", "resources.owns", func(r *brokerResources) { r.Owns = nil }),
+			Entry("name", "resources.name", func(r *brokerResources) { r.Name = nil }),
 			Entry("details", "resources.details",
-				func(r *deviceResources) { r.Details = nil }),
+				func(r *brokerResources) { r.Details = nil }),
 			Entry("connected", "resources.connected",
-				func(r *deviceResources) { r.Connected = nil }),
+				func(r *brokerResources) { r.Connected = nil }),
 		)
 	})
 
 	Describe("Device checks", func() {
-		It("Should report each device of its make as reachable or not",
+		It("Should report each broker of its rack as reachable or not",
 			func(ctx SpecContext) {
-				up := createDevice(ctx, deviceMake)
-				down := createDevice(ctx, deviceMake)
-				other := createDevice(ctx, "other-make")
+				up := createBroker(ctx)
+				down := createBroker(ctx)
+				otherRack := rack.Rack{Name: "other-rack"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackService.NewWriter(tx).Create(ctx, &otherRack)
+				})).To(Succeed())
+				other := createBroker(ctx)
+				other.Rack = otherRack.Key
+				setBroker(ctx, other)
 				scanner.setUnreachable(down.Key, errors.New("dial timeout"))
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					stat := deviceStatus(ctx, up)
+					stat := brokerStatus(ctx, up)
 					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 					g.Expect(stat.Message).To(Equal("Broker connected"))
 					g.Expect(stat.Owner).To(HaveValue(Equal(up.ResourceID())))
 					g.Expect(stat.Details.Rack).To(Equal(rackKey))
 				}).Should(Succeed())
-				stat := deviceStatus(ctx, down)
+				stat := brokerStatus(ctx, down)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Failed to reach broker"))
 				Expect(stat.Description).To(Equal("dial timeout"))
@@ -301,24 +318,24 @@ var _ = Describe("ScanTask", func() {
 		It("Should check a device when it is created", func(ctx SpecContext) {
 			st := open(time.Hour)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
-			dev := createDevice(ctx, deviceMake)
+			dev := createBroker(ctx)
 			Eventually(func(g Gomega) {
-				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
+				g.Expect(brokerStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
 		})
 
 		It("Should report a change of health on the next interval",
 			func(ctx SpecContext) {
-				dev := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
 				st := open(5 * time.Millisecond)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					g.Expect(deviceStatus(ctx, dev).Variant).
+					g.Expect(brokerStatus(ctx, dev).Variant).
 						To(Equal(status.VariantSuccess))
 				}).Should(Succeed())
 				scanner.setUnreachable(dev.Key, errors.New("connection reset"))
 				Eventually(func(g Gomega) {
-					stat := deviceStatus(ctx, dev)
+					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Description).To(Equal("connection reset"))
 				}).Should(Succeed())
@@ -328,11 +345,11 @@ var _ = Describe("ScanTask", func() {
 		It("Should allow a check to take longer than the interval",
 			func(ctx SpecContext) {
 				scanner.delay = 50 * time.Millisecond
-				dev := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
 				st := open(5 * time.Millisecond)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					g.Expect(deviceStatus(ctx, dev).Variant).
+					g.Expect(brokerStatus(ctx, dev).Variant).
 						To(Equal(status.VariantSuccess))
 				}).Should(Succeed())
 			},
@@ -342,11 +359,11 @@ var _ = Describe("ScanTask", func() {
 			func(ctx SpecContext) {
 				scanner.delay = time.Hour
 				checkTimeout = 5 * time.Millisecond
-				dev := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					stat := deviceStatus(ctx, dev)
+					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 					g.Expect(stat.Description).To(Equal("context deadline exceeded"))
 				}).Should(Succeed())
@@ -354,37 +371,37 @@ var _ = Describe("ScanTask", func() {
 		)
 
 		It("Should write a status only when the health changes", func(ctx SpecContext) {
-			dev := createDevice(ctx, deviceMake)
+			dev := createBroker(ctx)
 			st := open(5 * time.Millisecond)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(func(g Gomega) {
-				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
+				g.Expect(brokerStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
-			first := deviceStatus(ctx, dev).Time
+			first := brokerStatus(ctx, dev).Time
 			checks := scanner.checkCount(dev.Key)
 			Eventually(func() int { return scanner.checkCount(dev.Key) }).
 				Should(BeNumerically(">", checks+2))
-			Expect(deviceStatus(ctx, dev).Time).To(Equal(first))
+			Expect(brokerStatus(ctx, dev).Time).To(Equal(first))
 		})
 
 		It(
 			"Should restore a status that a stale write replaced",
 			func(ctx SpecContext) {
-				dev := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
 				st := open(5 * time.Millisecond)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					g.Expect(deviceStatus(ctx, dev).Message).
+					g.Expect(brokerStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
 				}).Should(Succeed())
-				stale := deviceStatus(ctx, dev)
+				stale := brokerStatus(ctx, dev)
 				stale.Variant = status.VariantWarning
 				stale.Message = "Broker state unknown"
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(ctx, &stale)
 				})).To(Succeed())
 				Eventually(func(g Gomega) {
-					stat := deviceStatus(ctx, dev)
+					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 					g.Expect(stat.Message).To(Equal("Broker connected"))
 				}).Should(Succeed())
@@ -394,24 +411,23 @@ var _ = Describe("ScanTask", func() {
 		It("Should keep a name that changes during a check", func(ctx SpecContext) {
 			scanner.delay = 200 * time.Millisecond
 			scanner.started = make(chan struct{}, 1)
-			dev := createDevice(ctx, deviceMake)
+			dev := createBroker(ctx)
 			st := open(time.Hour)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(scanner.started).Should(Receive())
-			writeDevices(ctx, func(w device.Writer) error {
-				return w.Rename(ctx, dev.Key, "Renamed broker")
-			})
+			dev.Name = "Renamed broker"
+			setBroker(ctx, dev)
 			Eventually(func(g Gomega) {
-				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
+				g.Expect(brokerStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
-			Expect(deviceStatus(ctx, dev).Name).To(Equal("Renamed broker"))
+			Expect(brokerStatus(ctx, dev).Name).To(Equal("Renamed broker"))
 		})
 
 		It("Should write no status of a device that leaves the rack during a check",
 			func(ctx SpecContext) {
 				scanner.delay = 200 * time.Millisecond
 				scanner.started = make(chan struct{}, 1)
-				dev := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
 				other := rack.Rack{Name: "other-rack"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rackService.NewWriter(tx).Create(ctx, &other)
@@ -419,52 +435,46 @@ var _ = Describe("ScanTask", func() {
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(scanner.started).Should(Receive())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Apply(ctx, dev.Key, device.NewSetRackAction(
-						device.SetRackPayload{Rack: other.Key},
-					))
-				})
+				dev.Rack = other.Key
+				setBroker(ctx, dev)
 				Eventually(func() int { return scanner.checkCount(dev.Key) }).
 					Should(BeNumerically(">", 0))
 				Consistently(func(g Gomega) {
-					stat := deviceStatus(ctx, dev)
+					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Message).To(Equal("Device status unknown"))
-					g.Expect(stat.Details.Rack).To(Equal(other.Key))
 				}, 100*time.Millisecond).Should(Succeed())
 			},
 		)
 
 		It("Should give a status to a device that is deleted and created again",
 			func(ctx SpecContext) {
-				dev := createDevice(ctx, deviceMake)
-				witness := createDevice(ctx, deviceMake)
+				dev := createBroker(ctx)
+				witness := createBroker(ctx)
 				st := open(5 * time.Millisecond)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
-					g.Expect(deviceStatus(ctx, dev).Message).
+					g.Expect(brokerStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
 				}).Should(Succeed())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Delete(ctx, dev.Key)
-				})
-				Expect(deviceStatus(ctx, dev).Message).To(BeEmpty())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return brokers.NewWriter(tx).Delete(ctx, dev.Key)
+				})).To(Succeed())
+				Expect(brokerStatus(ctx, dev).Message).To(BeEmpty())
 				// The second check of witness belongs to a scan that began after the
 				// delete, so that scan forgets dev.
 				checks := scanner.checkCount(witness.Key)
 				Eventually(func() int { return scanner.checkCount(witness.Key) }).
 					Should(BeNumerically(">", checks+1))
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Create(ctx, &dev)
-				})
+				storeBroker(ctx, dev)
 				Eventually(func(g Gomega) {
-					g.Expect(deviceStatus(ctx, dev).Message).
+					g.Expect(brokerStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
 				}).Should(Succeed())
 			},
 		)
 
 		It("Should warn with the error of a scan that fails", func(ctx SpecContext) {
-			dev := createDevice(ctx, deviceMake)
+			dev := createBroker(ctx)
 			var devStatus status.Status[any]
 			Expect(statusSvc.NewRetrieve[any]().
 				Where(status.MatchOwners[any](dev.ResourceID())).
@@ -480,11 +490,11 @@ var _ = Describe("ScanTask", func() {
 				g.Expect(stat.Description).To(Equal("commit failed"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}).Should(Succeed())
-			Expect(deviceStatus(ctx, dev).Message).ToNot(Equal("Broker connected"))
+			Expect(brokerStatus(ctx, dev).Message).ToNot(Equal("Broker connected"))
 		})
 
 		It("Should stop the checks on a stop command", func(ctx SpecContext) {
-			dev := createDevice(ctx, deviceMake)
+			dev := createBroker(ctx)
 			st := open(5 * time.Millisecond)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(func() int { return scanner.checkCount(dev.Key) }).
@@ -646,7 +656,7 @@ var _ = Describe("ScanTask", func() {
 				Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-11"})).
 					To(Succeed())
 				Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-				Expect(st.Stop()).To(Succeed())
+				Expect(st.Stop(ctx)).To(Succeed())
 				Expect(scanner.waiting.Load()).To(BeZero())
 				Expect(taskStatus(ctx).Details.Cmd).To(BeEmpty())
 			},
@@ -657,7 +667,7 @@ var _ = Describe("ScanTask", func() {
 			Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-12"})).
 				To(Succeed())
 			Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-			Expect(st.Stop()).To(Succeed())
+			Expect(st.Stop(ctx)).To(Succeed())
 			Expect(st.Exec(ctx, task.Command{Type: "test_connection", Key: "cmd-13"})).
 				To(Succeed())
 			Eventually(func() string { return taskStatus(ctx).Details.Cmd }).
@@ -666,74 +676,35 @@ var _ = Describe("ScanTask", func() {
 	})
 })
 
-type deviceScanTaskConfig = driver.ScanTaskConfig[
-	device.Key,
-	device.Device,
-	device.StatusDetails,
+type brokerScanTaskConfig = driver.ScanTaskConfig[
+	broker.Key,
+	broker.Broker,
+	*broker.Broker,
+	broker.StatusDetails,
 ]
 
-// observeDevices notifies its caller of the device changes of each commit to db.
-func observeDevices(
-	db *gorp.DB,
-) observe.Observable[gorp.TxReader[device.Key, device.Device]] {
-	return observe.Translator[gorp.Commit, gorp.TxReader[device.Key, device.Device]]{
-		Observable: db.Observe(),
-		Translate: func(
-			_ context.Context,
-			c gorp.Commit,
-		) (gorp.TxReader[device.Key, device.Device], bool) {
-			r := func(yield func(gorp.EntryChange[device.Key, device.Device]) bool) {
-				defer GinkgoRecover()
-				for _, ch := range c.Changes {
-					if ch.Record.Table != "device" {
-						continue
-					}
-					change := gorp.EntryChange[device.Key, device.Device]{
-						Key:  ch.Record.Key,
-						Kind: ch.Kind,
-					}
-					if ch.Kind != gorp.ChangeDelete {
-						Expect(db.Decode(ch.Value, &change.Value)).To(Succeed())
-					}
-					if !yield(change) {
-						return
-					}
-				}
-			}
-			for range r {
-				return r, true
-			}
-			return nil, false
-		},
-	}
-}
-
-func newDeviceResources(
-	db *gorp.DB,
-	devices *device.Service,
-	deviceMake string,
+func newBrokerResources(
 	rackKey rack.Key,
-) driver.Resources[device.Key, device.Device, device.StatusDetails] {
-	return driver.Resources[device.Key, device.Device, device.StatusDetails]{
-		Observe: observeDevices(db),
-		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]device.Device, error) {
-			var devs []device.Device
-			err := devices.NewRetrieve().
-				Where(device.And(
-					device.MatchMakes(deviceMake),
-					device.MatchRacks(rackKey),
-				)).
-				Entries(&devs).
+) driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
+		Observe: brokers.Observe(),
+		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
+			var found []broker.Broker
+			err := brokers.NewRetrieve().
+				Where(broker.MatchRacks(rackKey)).
+				Entries(&found).
 				Exec(ctx, snap)
-			return devs, err
+			return found, err
 		},
-		Owns: func(d device.Device) bool {
-			return d.Make == deviceMake && d.Rack == rackKey
+		Owns: func(b broker.Broker) bool { return b.Rack == rackKey },
+		Name: func(b broker.Broker) string { return b.Name },
+		Details: func(b broker.Broker, connected bool) broker.StatusDetails {
+			return broker.StatusDetails{
+				Rack:      b.Rack,
+				Broker:    b.Key,
+				Connected: connected,
+			}
 		},
-		Name: func(d device.Device) string { return d.Name },
-		Details: func(d device.Device, connected bool) device.StatusDetails {
-			return device.StatusDetails{Rack: d.Rack, Connected: connected}
-		},
-		Connected: func(d device.StatusDetails) bool { return d.Connected },
+		Connected: func(d broker.StatusDetails) bool { return d.Connected },
 	}
 }

@@ -37,7 +37,6 @@ class Setpoint(Symbol):
         self.state_channel_name = state_channel_name
 
     def _apply_properties(self) -> None:
-        """Apply setpoint configuration after being added to schematic."""
         self.set_properties(
             channel_name=self.channel_name, state_channel_name=self.state_channel_name
         )

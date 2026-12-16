@@ -13,6 +13,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -32,8 +33,7 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 		"v63_rename_calculation_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var channels []Channel
-			if err := gorp.NewRetrieve[Key, Channel]().
-				Entries(&channels).
+			if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -62,16 +62,18 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 					changed = append(changed, c)
 				}
 			}
-			return gorp.WrapWriter[Key, Channel](tx).Set(ctx, changed...)
+			return gorp.WrapWriter[Key, *Channel](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(changed)...)
 		},
 	)
 }
 
 // TextRename returns how text that a v0.62 Core stored reads each channel name, or nil
 // when the upgrade staged no rename. channels holds each channel as it is now, by key.
-// A name in text reads the channel that a v0.62 Core bound it to: of the channels that
-// held it before the upgrade (each staged rename put back), the one with the highest
-// key.
+// A name in text reads, of the channels that held it before the upgrade (each staged
+// rename put back), the one with the highest key, since a v0.62 Core read any one of
+// them, in no fixed order.
 func TextRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	renames, err := StagedRenames(r)
 	if err != nil || len(renames) == 0 {

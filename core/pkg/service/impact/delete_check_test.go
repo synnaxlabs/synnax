@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -60,15 +61,14 @@ var _ = Describe("Delete checks", func() {
 				}
 				return layer.Channel.NewWriter(tx).Create(ctx, &input)
 			})).To(Succeed())
-			calc := channel.Channel{
+			calc := MustSucceed(calctestutil.Creator{
+				DB:          db,
+				Channel:     layer.Channel,
+				Calculation: layer.Calculation,
+			}.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: "return " + input.Name + " * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &calc)
-			})).To(Succeed())
+			}))
 			Expect(calc.Index()).ToNot(BeZero())
 			// The plot holds the calculation's synthesized index, which the delete of
 			// the calculation also removes.

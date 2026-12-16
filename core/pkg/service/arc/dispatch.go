@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -42,8 +42,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		module      bool
 		pathChanged bool
 	)
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Arc](key)).
-		ChangeErr(func(_ gorp.Context, a Arc) (Arc, error) {
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Arc](key)).
+		ChangeErr(func(_ gorp.Context, a *Arc) (*Arc, error) {
 			sweep = nil
 			var dead []crdt.ID
 			src, isText := a.Base().Source.Variant.(TextSource)
@@ -51,12 +51,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				dead = w.sweeper.forgettable(src.Text.Doc)
 			}
 			prev := a.Base()
-			a, err := Reduce(a, acts...)
+			reduced, err := Reduce(*a, acts...)
 			if err != nil {
-				return a, err
+				return nil, err
 			}
+			*a = reduced
 			if err = a.Validate(); err != nil {
-				return Arc{}, err
+				return nil, err
 			}
 			module = a.Type() == TypeModule
 			next := a.Base()
@@ -66,16 +67,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				if err = w.validateEntry(
 					ctx, *next.Directory, ResourceID(key), next.Name, module,
 				); err != nil {
-					return Arc{}, err
+					return nil, err
 				}
 			}
 			if len(dead) > 0 {
 				sweep = []Action{
 					NewForgetCharsAction(ForgetCharsPayload{IDs: dead}),
 				}
-				if a, err = Reduce(a, sweep...); err != nil {
-					return a, err
+				if reduced, err = Reduce(*a, sweep...); err != nil {
+					return nil, err
 				}
+				*a = reduced
 			}
 			return a, nil
 		}).Exec(ctx, w.tx); err != nil {
@@ -89,11 +91,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // dispatch of acts and sweep, and the resyncs. moved is true when a module changed its
 // path.
 func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
-	// The edit time moves before the lock releases, so a later transaction cannot sweep
-	// the characters that this one deletes.
+	// The edit time and the write stamp move before the lock releases, so a later
+	// transaction cannot sweep the characters that this one deletes or read the new
+	// text without its stamp.
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
+			w.written.Move(key)
 			return nil
 		})
 	}
@@ -116,13 +120,13 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	for _, key := range s.resyncs.Of(c) {
-		s.taskSync.Trigger(syncKey{arc: key})
+		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}
 	for _, key := range s.editedModules.Of(c) {
-		s.importerSync.Trigger(key)
+		trigger(s.cfg.L, s.importerSync, key)
 	}
 	if len(s.pathChanges.Of(c)) > 0 {
-		s.pathSync.Trigger(struct{}{})
+		trigger(s.cfg.L, s.pathSync, struct{}{})
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
@@ -145,8 +149,8 @@ type syncKey struct {
 func (s *Service) resync(ctx context.Context, k syncKey) {
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
 		b, err := s.Build(ctx, k.arc)
-		if errors.Is(err, channel.ErrLookupsChanged) {
-			s.taskSync.Trigger(k)
+		if errors.Is(err, resolver.ErrLookupsChanged) {
+			trigger(s.cfg.L, s.taskSync, k)
 			return nil
 		}
 		if err != nil {
@@ -160,12 +164,11 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			// A write committed after the compile. A channel change schedules no resync
 			// of its own, so skip the write and resync again.
 			if !same {
-				s.taskSync.Trigger(k)
+				trigger(s.cfg.L, s.taskSync, k)
 				return nil
 			}
-			if err = s.table.NewRetrieve().
-				Where(gorp.MatchKeys[Key, Arc](k.arc)).
-				Entry(&a).
+			if err = gorp.BindValue(s.table.NewRetrieve().
+				Where(gorp.MatchKeys[Key, *Arc](k.arc)), &a).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -181,11 +184,16 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 // text. Call it once the stored text is current, after the migrations that rewrite it.
 func (s *Service) FillLists(ctx context.Context) error {
 	var arcs []Arc
-	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
+		Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, a := range arcs {
-		s.taskSync.Trigger(syncKey{arc: a.Base().Key, fill: true})
+		if err := s.taskSync.Trigger(
+			syncKey{arc: a.Base().Key, fill: true},
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -200,7 +208,7 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 		}
 		keys, err := s.importersOf(ctx, s.cfg.DB, path)
 		for _, k := range keys {
-			s.taskSync.Trigger(syncKey{arc: k})
+			trigger(s.cfg.L, s.taskSync, syncKey{arc: k})
 		}
 		return err
 	})
@@ -215,9 +223,8 @@ func (s *Service) withArc(
 	fn func(Arc) error,
 ) {
 	var a Arc
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, s.cfg.DB)
 	if err == nil {
 		err = fn(a)

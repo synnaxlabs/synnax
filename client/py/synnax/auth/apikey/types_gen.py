@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -22,6 +22,35 @@ from x import telem
 Key: TypeAlias = UUID
 
 
+class LongestExpiry(BaseModel):
+    """Is the latest expiry the Core allows: its maximum key lifetime from now, or never
+    when it sets no maximum.
+    """
+
+    type: Literal["longest"] = "longest"
+
+
+class LifetimeExpiry(BaseModel):
+    """Is a lifetime from when the Core creates the key."""
+
+    type: Literal["lifetime"] = "lifetime"
+    value: telem.TimeSpan = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class AtExpiry(BaseModel):
+    """Is a fixed time."""
+
+    type: Literal["at"] = "at"
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+# Is when a new API key stops logging in.
+Expiry = Annotated[
+    LongestExpiry | LifetimeExpiry | AtExpiry,
+    Field(discriminator="type"),
+]
+
+
 class APIKey(BaseModel):
     """Is an API key as the API returns it: the stored record without its hash.
 
@@ -29,7 +58,7 @@ class APIKey(BaseModel):
         key: Is the unique identifier for this API key.
         subject: Is the user or rack the key logs in as.
         name: Is a label that tells the subject's keys apart.
-        created: Is when the key was created.
+        created: Is when the key's current secret was created.
         expires: Is when the key stops logging in. TimeStamp max means never.
     """
 

@@ -157,7 +157,6 @@ var _ = Describe("Deployed program reference changes", func() {
 			Eventually(stopped).WithTimeout(5 * time.Second).Should(BeClosed())
 		})
 	}
-	// received returns the targets of each response since open.
 	received := func() []string {
 		mu.Lock()
 		defer mu.Unlock()

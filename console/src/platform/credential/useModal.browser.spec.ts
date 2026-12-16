@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, rack, TimeSpan, TimeStamp, user } from "@synnaxlabs/client";
+import {
+  type auth,
+  rack,
+  type Synnax,
+  TimeSpan,
+  TimeStamp,
+  user,
+} from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -25,6 +32,7 @@ import { answerMethods } from "@/platform/core/testutil";
 import { Credential } from "@/platform/credential";
 import {
   findButton,
+  findDismissButton,
   openModal,
   pressEscape,
   renderModalOpener,
@@ -45,10 +53,12 @@ const type = async (label: string, value: string): Promise<void> => {
   });
 };
 
-// Fills and submits the create modal over the dialog.
+// Fills and submits the create modal over the dialog. Create waits for the expiry
+// choices, which show once the Core's key lifetime limit loads.
 const createKey = async (name: string): Promise<void> => {
   fireEvent.click(await screen.findByText("Create key"));
   await type("Key name", name);
+  await screen.findByText("Custom");
   fireEvent.click(findButton("Create"));
 };
 
@@ -110,6 +120,33 @@ const expectPassword = async (username: string, password: string): Promise<void>
     .toBe(true);
 };
 
+// The stub answers invites and accepts OIDC, and each invite create waits for the
+// release.
+const holdInviteCreate = (subject: user.Key) => {
+  const real = globalThis.fetch;
+  const held = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const json = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      headers: { "Content-Type": "application/json" },
+    });
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.endsWith("/auth/methods"))
+      return json({ methods: ["password", "api_key", "oidc"], providers: [] });
+    if (url.endsWith("/auth/oidc/invite/retrieve")) return json({ invites: [] });
+    if (url.endsWith("/auth/oidc/invite/create")) {
+      held.resolve();
+      await released.promise;
+      const key = crypto.randomUUID();
+      return json({ token: `syi_${key}`, invite: { key, user: subject, expiry: 1 } });
+    }
+    return await real(input, init);
+  });
+  onTestFinished(() => spy.mockRestore());
+  return { held: held.promise, release: () => released.resolve() };
+};
+
 describe("useModal", () => {
   it("should create a key, show it once, list it, and delete it", async () => {
     const client = createTestClient();
@@ -151,22 +188,136 @@ describe("useModal", () => {
     await screen.findByText("in 90 days");
   });
 
-  it("should count the expiry from the clock that the dialog reads", async () => {
+  it("should start a custom expiry from the clock that the dialog reads", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
     const subject = await client.users.create({ name: uniqueName("user"), role });
     const id = user.resourceID(subject.key);
-    const now = TimeStamp.now().add(TimeSpan.days(10));
+    // The dialog holds a custom date as a number, exact only to whole seconds.
+    const now = TimeStamp.now().add(TimeSpan.days(10)).truncate(TimeSpan.SECOND);
     await openModal(Credential.useModal, {
       client,
       params: { subject: id },
       clock: () => now,
     });
     await screen.findByText("No API keys");
-    await createKey(uniqueName("key"));
+    fireEvent.click(await screen.findByText("Create key"));
+    await type("Key name", uniqueName("key"));
+    fireEvent.click(await screen.findByText("Custom"));
+    fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
     const [created] = await client.auth.apiKeys.retrieve([id]);
     expect(created.expires.equals(now.add(TimeSpan.days(90)))).toBe(true);
+  });
+
+  describe("with a maximum key lifetime", () => {
+    // Opens the create dialog against a Core that reports maxLifetime.
+    const openCreate = async (maxLifetime: TimeSpan, clock?: () => TimeStamp) => {
+      const client = createTestClient();
+      vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockResolvedValue(
+        maxLifetime,
+      );
+      const { key: role } = await createEmptyRole(client);
+      const subject = await client.users.create({ name: uniqueName("user"), role });
+      const id = user.resourceID(subject.key);
+      await openModal(Credential.useModal, { client, params: { subject: id }, clock });
+      await screen.findByText("No API keys");
+      fireEvent.click(await screen.findByText("Create key"));
+      await type("Key name", uniqueName("key"));
+      // Every limit allows a custom date, so it shows once the limit loads.
+      await screen.findByText("Custom");
+      return { client, id };
+    };
+
+    // Creates the key and returns the expiry the dialog sent.
+    const create = async (client: Synnax): Promise<auth.apiKey.New["expiry"]> => {
+      const sent = vi.spyOn(client.auth.apiKeys, "create");
+      fireEvent.click(findButton("Create"));
+      await screen.findByText(/^syk_/);
+      return sent.mock.calls[0][0].expiry;
+    };
+
+    it("should offer the longest key and keep the 90 day default when it fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(400));
+      await screen.findByText("1 year");
+      await screen.findByText("As long as allowed");
+      expect(screen.queryByText("No expiry")).toBeNull();
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(90),
+      });
+    });
+
+    it("should preselect the longest preset that fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(60));
+      await screen.findByText("30 days");
+      expect(screen.queryByText("90 days")).toBeNull();
+      expect(screen.queryByText("1 year")).toBeNull();
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(30),
+      });
+    });
+
+    it("should send a preset at the limit as its lifetime", async () => {
+      const { client } = await openCreate(TimeSpan.days(30));
+      await screen.findByText("30 days");
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(30),
+      });
+    });
+
+    it("should preselect the longest key when no preset fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(7));
+      await screen.findByText(
+        "The key works for 7d, the longest that the Core allows.",
+      );
+      expect(screen.queryByText("30 days")).toBeNull();
+      expect(await create(client)).toEqual({ type: "longest" });
+    });
+
+    it("should send a custom date as a time", async () => {
+      const { client } = await openCreate(TimeSpan.days(7));
+      fireEvent.click(await screen.findByText("Custom"));
+      const at = TimeStamp.now().add(TimeSpan.days(6));
+      await setExpiryDate(localTime(at.date()));
+      const expiry = await create(client);
+      expect(expiry).toMatchObject({ type: "at" });
+    });
+
+    it("should preselect a custom date an hour short of the limit", async () => {
+      const now = TimeStamp.now().truncate(TimeSpan.SECOND);
+      const { client } = await openCreate(TimeSpan.days(7), () => now);
+      fireEvent.click(await screen.findByText("Custom"));
+      expect(await create(client)).toEqual({
+        type: "at",
+        value: now.add(TimeSpan.days(7)).sub(TimeSpan.HOUR),
+      });
+    });
+
+    it("should refuse a custom date past the limit", async () => {
+      await openCreate(TimeSpan.days(7));
+      fireEvent.click(await screen.findByText("Custom"));
+      await setExpiryDate(localTime(TimeStamp.now().add(TimeSpan.days(8)).date()));
+      await screen.findByText("Expiry must be at most 7d from now");
+    });
+  });
+
+  it("should show why it cannot read the key lifetime limit", async () => {
+    const client = createTestClient();
+    vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockRejectedValue(
+      new Error("Core restarted"),
+    );
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    fireEvent.click(await screen.findByText("Create key"));
+    await screen.findByText("Failed to retrieve the key lifetime limit");
+    expect(screen.queryByText("Custom")).toBeNull();
   });
 
   it("should create a key with no expiry", async () => {
@@ -236,7 +387,7 @@ describe("useModal", () => {
       await client.auth.apiKeys.create({
         subject: id,
         name: uniqueName("key"),
-        expires: TimeStamp.now().add(left),
+        expiry: { type: "lifetime", value: left },
       });
     };
     await soon(TimeSpan.hours(5));
@@ -255,7 +406,7 @@ describe("useModal", () => {
     await client.auth.apiKeys.create({
       subject: id,
       name: uniqueName("key"),
-      expires: clock.now().add(TimeSpan.minutes(5)),
+      expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(5)) },
     });
     await openModal(Credential.useModal, {
       client,
@@ -297,7 +448,7 @@ describe("useModal", () => {
     await client.auth.apiKeys.create({
       subject: id,
       name: uniqueName("key"),
-      expires: clock.now().add(TimeSpan.minutes(1)),
+      expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(1)) },
     });
     await clock.advance(TimeSpan.minutes(2));
     await openModal(Credential.useModal, {
@@ -516,6 +667,45 @@ describe("useModal", () => {
     // the password form shows once the methods answer arrives
     await screen.findByLabelText(/^Password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
+  });
+
+  it("should offer invites on a Core that accepts only passwords", async () => {
+    answerMethods(["password", "api_key"]);
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    expect(await screen.findByText("Create invite")).toBeTruthy();
+    expect(screen.queryByText("Provider accounts")).toBeNull();
+  });
+
+  it("should offer no invite on a Core that accepts only passwords to a user with one", async () => {
+    answerMethods(["password", "api_key"]);
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    // the password's form shows once the read that also gates the invite answers, and
+    // the permission reads that would show the invite answer after it
+    await screen.findByLabelText(/^New password/);
+    await expectAlways(() => expect(screen.queryByText("Create invite")).toBeNull());
+  });
+
+  it("should stay open while an invite is being created", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const { held, release } = holdInviteCreate(subject.key);
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    fireEvent.click(await screen.findByText("Create invite"));
+    await held;
+    fireEvent.click(findDismissButton());
+    expect(screen.queryByText("Create invite")).not.toBeNull();
+    release();
+    await screen.findByText(/^syi_/);
   });
 
   it("should hide provider accounts for a rack", async () => {

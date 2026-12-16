@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -546,9 +547,9 @@ TEST(HTTPReadTask, SoftwareTimingIndex) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
-    const auto after = x::telem::TimeStamp::now();
+    const auto after = x::telem::Timestamp::now();
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 2);
     const auto ts = fr.at<std::int64_t>(ep.index.key, 0);
@@ -1214,12 +1215,12 @@ TEST(HTTPReadTask, SampleClockRegulatesRate) {
     );
     auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
     breaker.start();
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     for (int i = 0; i < 5; i++) {
         x::telem::Frame fr;
         ASSERT_NIL(source->read(breaker, fr).error);
     }
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
     breaker.stop();
     // 5 reads at 20 Hz take at least 250ms. Allow some tolerance.
     EXPECT_GE(elapsed, 200 * x::telem::MILLISECOND);
@@ -1485,7 +1486,8 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
         cfg.nan_fill_enabled = true;
         const auto [fr, res] = read_once(client, std::move(cfg), server.base_url());
         ASSERT_NIL(res.error);
-        EXPECT_FALSE(res.warning.empty());
+        EXPECT_EQ(res.warning.message, "Failed to read some data");
+        EXPECT_THAT(res.warning.description, ::testing::HasSubstr("/api/down"));
         EXPECT_FALSE(fr.contains(down.channels[0].key));
         EXPECT_FALSE(fr.contains(down.index.key));
         EXPECT_EQ(fr.at<double>(up.channels[0].key, 0), 1.5);
@@ -1530,7 +1532,7 @@ TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
     ASSERT_EQ(readers.endpoints.size(), 2);
     EXPECT_EQ(readers.fields.at(b.channels[0].key), "/v");
     EXPECT_EQ(readers.channels.at(b.channels[0].key).name, b.channels[0].name);
-    const x::telem::TimeStamp received(1000);
+    const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
         ASSERT_NIL_P(readers.endpoints[1].read(bytes(R"({"v": 2.5})"), received, fr)),

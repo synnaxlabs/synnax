@@ -70,9 +70,31 @@ channel::OutputRegisterBit holding_bit(
     return ch;
 }
 
-testutil::SlaveConfig coils_on(const int port) {
+/// @brief a sink that converts a frame to commands as a write task does.
+class CommandSink final : public common::Sink {
+public:
+    explicit CommandSink(const std::vector<Output> &outputs): Sink(outputs) {}
+
+    /// @returns the commands of fr.
+    const Commands &commands(const x::telem::Frame &fr) { return this->convert(fr); }
+
+    x::errors::Error write(x::telem::Frame &) override { return x::errors::NIL; }
+};
+
+/// @brief writes the commands of fr to dev with writer, each converted to the data type
+/// of its output.
+x::errors::Error write_frame(
+    Writer &writer,
+    const std::shared_ptr<device::Device> &dev,
+    const x::telem::Frame &fr
+) {
+    CommandSink sink(writer.outputs());
+    return writer.write(dev, sink.commands(fr));
+}
+
+testutil::SlaveConfig coils_on() {
     testutil::SlaveConfig cfg;
-    cfg.port = port;
+    cfg.port = 0;
     for (int i = 0; i < 10; i++)
         cfg.coils[i] = 1;
     return cfg;
@@ -82,18 +104,18 @@ testutil::SlaveConfig coils_on(const int port) {
 /// @brief it should write only the commanded coil and leave the coils between the
 /// task's channels untouched, even after the device changes them.
 TEST(CoilWriter, LeavesGapsUntouched) {
-    testutil::Slave slave(coils_on(1640));
+    testutil::Slave slave(coils_on());
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1640}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     CoilWriter writer({coil(1, 3, "a"), coil(2, 7, "b")});
 
     x::telem::Frame first(1);
     first.emplace(1, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, first));
+    ASSERT_NIL(write_frame(writer, dev, first));
     slave.set_coil(5, 0);
     x::telem::Frame second(1);
     second.emplace(2, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, second));
+    ASSERT_NIL(write_frame(writer, dev, second));
 
     EXPECT_EQ(slave.get_coil(3), 0);
     EXPECT_EQ(slave.get_coil(4), 1);
@@ -107,16 +129,16 @@ TEST(CoilWriter, LeavesGapsUntouched) {
 
 /// @brief it should write coils on a device that rejects reading coils.
 TEST(CoilWriter, WritesWithoutReadingCoils) {
-    auto cfg = coils_on(1641);
+    auto cfg = coils_on();
     cfg.reject_function_codes = {MODBUS_FC_READ_COILS};
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1641}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     CoilWriter writer({coil(1, 2, "a"), coil(2, 8, "b")});
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(2), 0);
     EXPECT_EQ(slave.get_coil(5), 1);
     slave.stop();
@@ -125,25 +147,25 @@ TEST(CoilWriter, WritesWithoutReadingCoils) {
 /// @brief it should turn a coil on for any non-zero command of any data type.
 TEST(CoilWriter, NonZeroCommandOfAnyType) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1642;
+    cfg.port = 0;
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1642}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     CoilWriter writer({coil(1, 0, "a")});
 
     x::telem::Frame on(1);
     on.emplace(1, x::telem::Series(1.0f));
-    ASSERT_NIL(writer.write(dev, on));
+    ASSERT_NIL(write_frame(writer, dev, on));
     EXPECT_EQ(slave.get_coil(0), 1);
 
     x::telem::Frame off(1);
     off.emplace(1, x::telem::Series(0.0));
-    ASSERT_NIL(writer.write(dev, off));
+    ASSERT_NIL(write_frame(writer, dev, off));
     EXPECT_EQ(slave.get_coil(0), 0);
 
     x::telem::Frame wide(1);
     wide.emplace(1, x::telem::Series(static_cast<uint16_t>(256)));
-    ASSERT_NIL(writer.write(dev, wide));
+    ASSERT_NIL(write_frame(writer, dev, wide));
     EXPECT_EQ(slave.get_coil(0), 1);
     slave.stop();
 }
@@ -152,17 +174,17 @@ TEST(CoilWriter, NonZeroCommandOfAnyType) {
 /// separate requests.
 TEST(CoilWriter, MergesAdjacentCoils) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1643;
+    cfg.port = 0;
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1643}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     CoilWriter writer({coil(1, 3, "a"), coil(2, 4, "b"), coil(3, 6, "c")});
 
     x::telem::Frame fr(3);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(3, x::telem::Series(static_cast<uint8_t>(1)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(3), 1);
     EXPECT_EQ(slave.get_coil(4), 1);
     EXPECT_EQ(slave.get_coil(5), 0);
@@ -171,15 +193,64 @@ TEST(CoilWriter, MergesAdjacentCoils) {
     slave.stop();
 }
 
+/// @brief it should split adjacent coils into requests of at most the device's
+/// maximum.
+TEST(CoilWriter, SplitsAtMaxWriteBits) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 0;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
+    device::RequestConfig requests;
+    requests.max_write_bits = 2;
+    CoilWriter writer({coil(1, 0, "a"), coil(2, 1, "b"), coil(3, 2, "c")}, requests);
+
+    x::telem::Frame fr(3);
+    fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(3, x::telem::Series(static_cast<uint8_t>(1)));
+    ASSERT_NIL(write_frame(writer, dev, fr));
+    EXPECT_EQ(slave.get_coil(2), 1);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
+    slave.stop();
+}
+
+/// @brief it should split adjacent registers into requests of at most the device's
+/// maximum.
+TEST(RegisterWriter, SplitsAtMaxWriteRegisters) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 0;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
+    device::RequestConfig requests;
+    requests.max_write_registers = 2;
+    RegisterWriter writer(
+        {holding(1, 0, x::telem::UINT16_T, "a"),
+         holding(2, 1, x::telem::UINT16_T, "b"),
+         holding(3, 2, x::telem::UINT16_T, "c")},
+        requests
+    );
+
+    x::telem::Frame fr(3);
+    fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
+    fr.emplace(2, x::telem::Series(static_cast<uint16_t>(2)));
+    fr.emplace(3, x::telem::Series(static_cast<uint16_t>(3)));
+    ASSERT_NIL(write_frame(writer, dev, fr));
+    EXPECT_EQ(slave.get_holding_register(2), 3);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
+    slave.stop();
+}
+
 /// @brief it should write adjacent registers in one request and leave the gap between
 /// channels untouched.
 TEST(RegisterWriter, MergesAdjacentRegisters) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1644;
+    cfg.port = 0;
     cfg.holding_registers[5] = static_cast<uint16_t>(999);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1644}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     RegisterWriter writer(
         {holding(1, 0, x::telem::FLOAT32_T, "a"),
          holding(2, 2, x::telem::UINT16_T, "b"),
@@ -190,7 +261,7 @@ TEST(RegisterWriter, MergesAdjacentRegisters) {
     fr.emplace(1, x::telem::Series(1.5f));
     fr.emplace(2, x::telem::Series(static_cast<uint16_t>(42)));
     fr.emplace(3, x::telem::Series(static_cast<uint16_t>(7)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
 
     uint16_t words[2] = {slave.get_holding_register(0), slave.get_holding_register(1)};
     const auto value = ASSERT_NIL_P(
@@ -209,15 +280,15 @@ TEST(RegisterWriter, MergesAdjacentRegisters) {
 /// write the server rejects.
 TEST(RegisterWriter, IllegalAddressNamesChannel) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1645;
+    cfg.port = 0;
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1645}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     RegisterWriter writer({holding(1, 500, x::telem::UINT16_T, "setpoint")});
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
-    const auto err = writer.write(dev, fr);
+    const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "setpoint (holding registers 500): Illegal data address");
     slave.stop();
@@ -239,11 +310,11 @@ TEST(FindOverlap, MultiRegisterChannels) {
 /// keep the bits the device set since the last command.
 TEST(RegisterBitWriter, KeepsOtherBits) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1673;
+    cfg.port = 0;
     cfg.holding_registers[3] = static_cast<uint16_t>(0b0000'0000'1111'0000);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1673}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     RegisterBitWriter writer(
         {holding_bit(1, 3, 0, "set"), holding_bit(2, 3, 4, "clear")}
     );
@@ -251,7 +322,7 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
     x::telem::Frame fr(2);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_holding_register(3), 0b0000'0000'1110'0001);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 1);
@@ -259,7 +330,7 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
     slave.set_holding_register(3, 0b1000'0000'0000'0001);
     x::telem::Frame second(1);
     second.emplace(2, x::telem::Series(1.0f));
-    ASSERT_NIL(writer.write(dev, second));
+    ASSERT_NIL(write_frame(writer, dev, second));
     EXPECT_EQ(slave.get_holding_register(3), 0b1000'0000'0001'0001);
     slave.stop();
 }
@@ -268,13 +339,13 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
 /// registers without a command untouched.
 TEST(RegisterBitWriter, OneWritePerRegister) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1674;
+    cfg.port = 0;
     cfg.holding_registers[1] = static_cast<uint16_t>(0);
     cfg.holding_registers[2] = static_cast<uint16_t>(0xFFFF);
     cfg.holding_registers[9] = static_cast<uint16_t>(0);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1674}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     RegisterBitWriter writer(
         {holding_bit(1, 9, 15, "c"),
          holding_bit(2, 1, 2, "a"),
@@ -284,7 +355,7 @@ TEST(RegisterBitWriter, OneWritePerRegister) {
     x::telem::Frame fr(2);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_holding_register(1), 0b100);
     EXPECT_EQ(slave.get_holding_register(2), 0xFFFF);
     EXPECT_EQ(slave.get_holding_register(9), 0x8000);
@@ -296,15 +367,15 @@ TEST(RegisterBitWriter, OneWritePerRegister) {
 /// rejects the read of the register.
 TEST(RegisterBitWriter, IllegalAddressNamesChannel) {
     testutil::SlaveConfig cfg;
-    cfg.port = 1675;
+    cfg.port = 0;
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1675}));
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
     RegisterBitWriter writer({holding_bit(1, 500, 3, "alarm")});
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
-    const auto err = writer.write(dev, fr);
+    const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "alarm (holding registers 500): Illegal data address");
     slave.stop();

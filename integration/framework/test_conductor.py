@@ -76,7 +76,6 @@ class _TestConductor:
         :param shard: The part of the loaded suite to run. None runs all of it.
         """
 
-        # Generate or validate name
         if name is None:
             random_id = "".join(
                 random.choices(string.ascii_lowercase + string.digits, k=6)
@@ -85,21 +84,19 @@ class _TestConductor:
         else:
             self.name = validate_and_sanitize_name(str(name).lower())
 
-        # Establish the run directory before anything else writes artifacts.
-        # Capture the server log's current size so that the run-scoped slice
-        # at exit doesn't include lines from prior server sessions.
+        # Establish the run directory before anything else writes artifacts. Capture the
+        # server log's current size so that the run-scoped slice at exit doesn't include
+        # lines from prior server sessions.
         self.run_dir = run_dir.create(self.name)
         self.started_at = time.time()
         self._server_log_path = server_log_path
         self._server_log_start_offset = server_log.current_offset(server_log_path)
 
-        # Use provided connection or create default
         if synnax_connection is None:
             self.synnax_connection = SynnaxConnection()
         else:
             self.synnax_connection = synnax_connection
 
-        # Initialize client
         try:
             self.client = self.synnax_connection.create_client()
         except Exception as e:
@@ -113,7 +110,6 @@ class _TestConductor:
             ],
         )
 
-        # Initialize range
         self.range: sy.Range | None = None
         try:
             self.range = self.client.ranges.create(
@@ -409,13 +405,15 @@ The layout and inspection workflow are identical between local dev and CI.
    ```bash
    jq '.tests[] | select(.status | IN("FAILED", "TIMEOUT", "KILLED"))' summary.json
    ```
-3. **Drill into `tests/<case>/`** for the raw artifacts behind a section:
+3. **Drill into the test's `bundle_dir`** for the raw artifacts behind a section.
+   A test that ran again has one bundle for each attempt: `tests/<case>/`, then
+   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:
    ```bash
-   pnpm dlx --package @playwright/test playwright trace open tests/<case>/trace.zip
+   pnpm dlx --package @playwright/test playwright trace open <bundle_dir>/trace.zip
    pnpm dlx --package @playwright/test playwright trace actions --errors-only
    pnpm dlx --package @playwright/test playwright trace action <id>
    pnpm dlx --package @playwright/test playwright trace requests --failed
@@ -649,7 +647,6 @@ def main() -> None:
         conductor.shutdown()
         raise
     finally:
-        # Update conductor range end time
         if conductor.range is not None:
             try:
                 conductor.client.ranges.set_end(conductor.range.key, sy.Timestamp.now())

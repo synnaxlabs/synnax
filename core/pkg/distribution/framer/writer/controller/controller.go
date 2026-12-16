@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package controller controls write access to a channel over discrete time regions.
 package controller
 
 import (
@@ -50,7 +51,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("controller")
+	v := validate.New()
 	v.NonZero("key", c.Key)
 	return v.Error()
 }
@@ -130,7 +131,7 @@ func defaultGateConfig() GateConfig {
 
 // Validate implements config.Config.
 func (c GateConfig) Validate() error {
-	v := validate.New("gate_config")
+	v := validate.New()
 	v.NotEmptyString("subject.key", c.Subject.Key)
 	v.NonZeroable("time_range", c.TimeRange)
 	v.NotNil("err_if_controlled", c.ErrIfControlled)

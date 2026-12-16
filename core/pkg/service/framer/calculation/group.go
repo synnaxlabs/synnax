@@ -67,7 +67,7 @@ func (c groupConfig) Override(other groupConfig) groupConfig {
 }
 
 func (c groupConfig) Validate() error {
-	v := validate.New("calculation.group.config")
+	v := validate.New()
 	v.NotNil("framer", c.framer)
 	v.NotNil("writer", c.writer)
 	v.NotEmptySlice("calculators", c.calculators)
@@ -105,16 +105,17 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		SendOpenAck: new(true),
 	})
 	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close())
+		return nil, errors.Join(err, cfg.calculators.Close(ctx))
 	}
 
 	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
 		ControlSubject: control.Subject{Name: "Calculation"},
 		Keys:           writeKeys,
 		Start:          telem.Now(),
+		Aligned:        new(true),
 	})
 	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close())
+		return nil, errors.Join(err, cfg.calculators.Close(ctx))
 	}
 
 	streamerRequests := confluence.NewStream[framer.StreamerRequest](10)

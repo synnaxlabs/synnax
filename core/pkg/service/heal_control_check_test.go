@@ -66,8 +66,7 @@ var _ = Describe(
 
 		// healed creates a channel in a new folder and a schematic whose one node binds
 		// the channel as bind does, deletes the channel, and creates a channel at its
-		// path.
-		// It returns the stored node config, the deleted key, and the new key.
+		// path. It returns the stored node config, the deleted key, and the new key.
 		healed := func(
 			ctx SpecContext,
 			bind func(channel.Key) schematic.NodeConfig,

@@ -190,13 +190,13 @@ var _ = Describe("Pointer log replay breaker", func() {
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				if i%3 == 0 {
-					Expect(w.Sync()).To(Succeed())
+					Expect(w.Sync(ctx)).To(Succeed())
 				}
 				if i%17 == 0 {
 					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
 		// Run removes the files of other after Delete returns. The stop waits for the

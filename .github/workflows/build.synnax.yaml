@@ -43,10 +43,6 @@ on:
         description: "Build: Console web assets"
         type: boolean
         default: false
-      flags_enabled:
-        description: "Console web assets: turn on every flag in console/src/flags"
-        type: boolean
-        default: false
       console_tauri:
         description: "Build: Console Tauri desktop app"
         type: boolean
@@ -102,9 +98,6 @@ on:
         type: boolean
         default: false
       console:
-        type: boolean
-        default: false
-      flags_enabled:
         type: boolean
         default: false
       console_tauri:
@@ -650,7 +643,7 @@ jobs:
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID != '' && inputs.core &&
           env.CORE_REF_RUN_ID == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           # A cached run names its artifacts without the version.
           name:
@@ -658,7 +651,6 @@ jobs:
             }}
           path: ${{ runner.temp }}/cached-driver
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       # The cached binary carries the version stamp of the run that built it.
       - name: Rename cached Driver
@@ -828,21 +820,19 @@ jobs:
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         env:
           NODE_OPTIONS: --max_old_space_size=8192
-          VITE_FLAGS_ENABLED: ${{ inputs.flags_enabled }}
         run: pnpm build:console-vite
 
       - name: Download cached Console assets
         if:
           inputs.console && env.CONSOLE_REF_RUN_ID != '' && inputs.core &&
           env.CORE_REF_RUN_ID == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name:
             ${{ env.CONSOLE_REF_ARTIFACT || format('synnax-console-assets-{0}',
             matrix.os-name) }}
           path: console/dist
           run-id: ${{ env.CONSOLE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload Console assets as artifact
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
@@ -917,8 +907,8 @@ jobs:
         run: .github/scripts/go_mod_download.sh core
 
       # A cold Core build keeps a copy of each package's output in $WORK until it ends,
-      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
-      # moves to RUNNER_TEMP on the NVMe drive.
+      # as much as it adds to the Go cache. On a Windows bot $WORK is in the system temp
+      # folder on C:, so it moves to RUNNER_TEMP on the NVMe drive.
       - name: Move the Go build scratch off the OS disk
         if:
           inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
@@ -1215,6 +1205,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       actions: read
+      contents: read
     env:
       VERSION: ${{ needs.setup.outputs.VERSION }}
       OS_NAME: ${{ matrix.os-name }}
@@ -1230,14 +1221,21 @@ jobs:
         include: ${{ fromJSON(needs.setup.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout the download action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
       - name: Download cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-${{ matrix.os-name }}
           path: driver-in
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Stamp cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''
@@ -1262,12 +1260,11 @@ jobs:
 
       - name: Download cached release-stamped Driver
         if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-release-${{ matrix.os-name }}
           path: driver-release
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload release-stamped Driver as artifact
         if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
@@ -1280,12 +1277,11 @@ jobs:
 
       - name: Download cached Console assets
         if: inputs.console && env.CONSOLE_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-console-assets-${{ matrix.os-name }}
           path: console-dist
           run-id: ${{ env.CONSOLE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload Console assets as artifact
         if: inputs.console && env.CONSOLE_REF_RUN_ID != ''
@@ -1301,12 +1297,11 @@ jobs:
 
       - name: Download cached Core
         if: inputs.core && env.CORE_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-core-${{ matrix.os-name }}
           path: core-in
           run-id: ${{ env.CORE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Stamp cached Core
         if: inputs.core && env.CORE_REF_RUN_ID != ''

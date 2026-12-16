@@ -92,7 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("http.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -109,20 +109,20 @@ type Service struct {
 	// Servers stores HTTP servers.
 	Servers *server.Service
 	// Read stores http_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores http_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores http_scan task configuration records.
-	Scan     *config.Service[ScanConfig]
+	Scan     *config.Service[ScanConfig, *ScanConfig]
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
 	cfg      ServiceConfig
 }
 
-// OpenService opens the HTTP service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the HTTP service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -155,7 +155,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:               cfg.DB,
 			References:       readConfigReferences(),
 			Instrumentation:  cfg.Instrumentation,
@@ -179,7 +179,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:               cfg.DB,
 			References:       writeConfigReferences(),
 			Instrumentation:  cfg.Instrumentation,
@@ -203,7 +203,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "http_scan",

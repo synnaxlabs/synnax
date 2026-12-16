@@ -15,8 +15,8 @@ import (
 	"strconv"
 
 	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	socket "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -24,8 +24,8 @@ import (
 // ICD messages and writes their fields to channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the UDP device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the UDP socket the task reads from, if any.
+	Device *socket.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Entries contains the devices on the socket and the messages each one sends.
 	Entries []bus.ReadEntry `json:"entries" msgpack:"entries"`
 }
@@ -33,7 +33,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -44,8 +44,8 @@ func (r ReadConfig) Validate() error {
 // from the commands of channels.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the UDP device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the UDP socket the task writes to, if any.
+	Device *socket.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the messages the task sends to the remote.
 	Targets []bus.WriteTarget `json:"targets" msgpack:"targets"`
 }
@@ -53,7 +53,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}

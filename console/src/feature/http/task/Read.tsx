@@ -165,7 +165,6 @@ const readsICD = (ep: ReadEndpoint): ep is ICDEndpoint => ep.icd != null;
  */
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
 
-/** @returns the key of the request of an endpoint. */
 const requestKey = (ep: ReadEndpoint): string =>
   Server.requestKey(Server.requestOf(ep));
 
@@ -588,8 +587,8 @@ const Endpoints: FC<EndpointsProps> = ({
   /**
    * Appends the picked fields of each endpoint to the message of its read, and reads
    * each picked pointer. One request first creates the enumerations that the appended
-   * fields link. A pointer that the message holds by then is not appended, and the
-   * read reads the held field.
+   * fields link. A pointer that the message holds by then is not appended, and the read
+   * reads the held field.
    */
   const addPicks = async (additions: Additions) => {
     if (client == null) throw new DisconnectedError();

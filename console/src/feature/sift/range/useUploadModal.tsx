@@ -32,7 +32,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
 import { Environment } from "@/feature/sift/environment";
@@ -67,7 +67,7 @@ const CHANNEL_QUERY: Channel.ListQuery = {
 };
 
 // The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+const isStored = (ch: channel.Channel): boolean => !ch.calculated;
 
 const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to upload",

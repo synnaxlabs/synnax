@@ -198,6 +198,26 @@ var _ = Describe("Plugin", func() {
 			},
 		)
 
+		It("Should hold an enum that drops unknown values as strings", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Port enum {
+					dio0 = "DIO0"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					ports Port[]
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").
+				ToContain("repeated string ports = 1;").
+				ToNotContain("enum Port")
+		})
+
 		It("Should key a map by a string for a string enum key", func() {
 			resp := MustGenerate(`
 				@go output "core/pkg/service/thing"
@@ -252,6 +272,24 @@ var _ = Describe("Plugin", func() {
 				)))
 			},
 		)
+
+		It("Should not mark an optional map field optional", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Ports = map<string, uint32>
+
+				Thing struct {
+					ports   map<string, uint32>?
+					aliased Ports?
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+				"\n  map<string, uint32> ports = 1;",
+				"\n  map<string, uint32> aliased = 2;",
+			)
+		})
 
 		It("Should fail on a list map value", func() {
 			req := MustGenerateRequest(`

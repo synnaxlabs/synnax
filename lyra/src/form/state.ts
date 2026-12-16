@@ -16,7 +16,8 @@ import {
   strings,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import type { z } from "zod";
+import { $ZodAsyncError } from "zod/v4/core";
 
 import type { Entry, Store } from "@/form/store";
 import type { Status } from "@/status";
@@ -79,7 +80,7 @@ const refusesEmpty = (schema: z.ZodType, value: unknown): boolean => {
   try {
     return !schema.safeParse(empty).success;
   } catch (e) {
-    if (e instanceof z.core.$ZodAsyncError) return false;
+    if (e instanceof $ZodAsyncError) return false;
     throw errors.fromUnknown(e);
   }
 };
@@ -315,29 +316,19 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
 
   private checkTouched(path: string, value: unknown, options: SetValueOptions = {}) {
     const { markTouched = true } = options;
-    const initialValue = deep.get(this.initialValues, path);
-    const equalsInitial = deep.equal(initialValue, value);
-    if (equalsInitial) {
-      this.clearTouched(path);
-      // When a value equals its initial value, we should also clear
-      // any touched child paths that no longer exist in the current value
-      this.clearOrphanedTouchedPaths(path);
-    } else if (markTouched) this.setTouched(path);
+    if (deep.equal(deep.get(this.initialValues, path), value)) this.clearTouched(path);
+    else if (markTouched) this.setTouched(path);
+    this.clearRestored(path);
   }
 
-  private clearOrphanedTouchedPaths(parentPath: string) {
-    const pathsToRemove = new Set<string>();
-    this.touched.forEach((touchedPath) => {
-      if (
-        deep.pathsMatch(touchedPath, parentPath) &&
-        touchedPath !== parentPath &&
-        !deep.has(this.values, touchedPath)
-      )
-        pathsToRemove.add(touchedPath);
-    });
-    pathsToRemove.forEach((path) => {
-      this.touched.delete(path);
-      this.cachedRefs.delete(path);
+  /** Clears each touched path above or below the path that holds its initial value. */
+  private clearRestored(path: string) {
+    this.touched.forEach((touched) => {
+      if (touched === path) return;
+      if (!deep.pathsMatch(touched, path) && !deep.pathsMatch(path, touched)) return;
+      const initial = deep.get(this.initialValues, touched);
+      if (deep.equal(initial, deep.get(this.values, touched)))
+        this.clearTouched(touched);
     });
   }
 
@@ -414,9 +405,9 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     this.statuses.delete(path);
     this.clearTouched(path);
     this.cachedRefs.delete(path);
-    if (parent == null) return;
-    const list = deep.get(this.values, parent);
-    if (Array.isArray(list)) this.checkTouched(parent, list);
+    const list = parent == null ? undefined : deep.get(this.values, parent);
+    if (parent != null && Array.isArray(list)) this.checkTouched(parent, list);
+    else this.clearRestored(path);
   }
 
   validate(validateUntouched?: boolean, path?: string): boolean {
@@ -447,9 +438,8 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
         issue.errors != null &&
         issue.errors.length > 0
       ) {
-        // If we're operating on a union, we need to find the most favored error by
-        // finding the error with the least number of errors whose path exists in the
-        // current value, but has at least one error.
+        // For a union, show the branch with the fewest issues on paths in the value. A
+        // branch with no such issue does not count.
         const rankedIssues = issue.errors.map((subIssues) =>
           subIssues.filter((e) =>
             deep.has(this.values, [...issuePath, ...e.path].join(".")),

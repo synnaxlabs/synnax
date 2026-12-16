@@ -76,7 +76,7 @@ def block_config_writes(clusters: Clusters) -> None:
     """Replaces the config file with a directory. Opening it for writing then raises
     IsADirectoryError on POSIX and PermissionError on Windows."""
     path = clusters.internal.config_file
-    path.unlink()
+    path.unlink(missing_ok=True)
     path.mkdir()
 
 
@@ -256,6 +256,25 @@ class TestLogin:
         assert ("synnax", "default") not in keyring.values
         delete_new_keys(client, before)
 
+    def test_key_never_expires_without_a_limit(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should save a key that never expires when the Core sets no limit."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        assert connect.log_in(
+            Scripted(host, port, username, password, "y").prompt, clusters
+        )
+        saved = clusters.get()
+        assert saved is not None
+        key = sy.auth.api_key_id(saved.options.api_key)
+        [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
+        assert record.expires == sy.Timestamp.MAX
+        delete_new_keys(client, before)
+
     def test_replaces_previous_key(
         self,
         clusters: Clusters,
@@ -301,6 +320,43 @@ class TestLogin:
         assert first_key in {k.key for k in client.auth.api_keys.retrieve()}
         client.users.delete(other.key)
         delete_new_keys(client, before)
+
+    def test_ends_its_session(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should end the session it logged in with once the key is saved."""
+        host, port, _, _ = login_info
+        username = f"cli-{uuid4()}"
+        user = create_user(client, username, "password123", empty_role.key)
+        subject = sy.user.resource_id(user.key)
+        assert connect.log_in(
+            Scripted(host, port, username, "password123", "y").prompt, clusters
+        )
+        assert client.auth.sessions.retrieve([subject]) == []
+        client.users.delete(user.key)
+
+    def test_ends_its_session_when_save_fails(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should end the session it logged in with when the config write fails."""
+        host, port, _, _ = login_info
+        username = f"cli-{uuid4()}"
+        user = create_user(client, username, "password123", empty_role.key)
+        subject = sy.user.resource_id(user.key)
+        block_config_writes(clusters)
+        assert not connect.log_in(
+            Scripted(host, port, username, "password123", "y").prompt, clusters
+        )
+        assert client.auth.sessions.retrieve([subject]) == []
+        client.users.delete(user.key)
 
     def test_rejects_invalid_credentials(
         self,

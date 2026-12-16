@@ -197,7 +197,7 @@ func openEngine(
 	e := &crashEngine{fs: fs, removing: &atomic.Int32{}}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, e.Close())
+			err = errors.Combine(err, e.Close(ctx))
 		}
 	}()
 	kv, err := fs.Sub("kv")
@@ -268,7 +268,7 @@ func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
 		return err
 	}
 	// Closing Gorp closes the store and Pebble under it.
-	e.store = pebblekv.Wrap(e.pebble, logger)
+	e.store = pebblekv.Wrap(e.pebble, pebblekv.Config{Logger: logger})
 	e.db = gorp.Wrap(e.store)
 	e.closers = append(e.closers, e.db.Close, goRun(ctx, e.db.Run))
 	return nil
@@ -318,7 +318,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 	}); err != nil {
 		return err
 	}
-	e.closers = append(e.closers, e.svc.Close)
+	e.closers = append(e.closers, e.svc.Close, goRun(ctx, e.svc.Run))
 	return nil
 }
 
@@ -557,7 +557,7 @@ func (e *crashEngine) durable(ch channel.Channel) (bool, error) {
 
 func (e *crashEngine) Audit(context.Context) error { return e.broken }
 
-func (e *crashEngine) Close() error {
+func (e *crashEngine) Close(context.Context) error {
 	var err error
 	for _, c := range slices.Backward(e.closers) {
 		err = errors.Combine(err, c())
@@ -684,7 +684,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
 		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
-		DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(e.Close(ctx)).To(Succeed()) })
 	})
 	// write creates the channels d1 and s1, and writes payload to both.
 	write := func(
@@ -714,7 +714,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	It("Should recover the samples of each data channel after a reopen",
 		func(ctx SpecContext) {
 			write(ctx, []byte("taco"))
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			e = MustSucceed(openCrashEngine(ctx, disk))
 			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{
 				{ID: 1, Payload: []byte("taco")},
@@ -725,7 +725,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 
 	It("Should make each Cesium directory change durable at once, in that mode",
 		func(ctx SpecContext) {
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			e = MustSucceed(openEngine(ctx, disk, true))
 			Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 				Key:      99,
@@ -793,5 +793,5 @@ func commitFrame(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }

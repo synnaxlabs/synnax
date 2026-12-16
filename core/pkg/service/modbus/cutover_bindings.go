@@ -227,19 +227,17 @@ func taskConfigs(
 		storedReads  []ReadConfig
 		storedWrites []WriteConfig
 	)
-	if err = gorp.NewRetrieve[uuid.UUID, ReadConfig]().
+	if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
-		})).
-		Entries(&storedReads).
+		})), &storedReads).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	if err = gorp.NewRetrieve[uuid.UUID, WriteConfig]().
+	if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
-		})).
-		Entries(&storedWrites).
+		})), &storedWrites).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
@@ -585,6 +583,8 @@ func (b binding) location(o taskOverride) server.Location {
 	base := server.BaseLocation{Address: b.loc.address}
 	var value server.Value
 	switch b.loc.value {
+	case "":
+		// A coil or a discrete input holds no value.
 	case server.BitValueType:
 		value.Variant = server.BitValue{Bit: b.loc.bit}
 	case server.StringValueType:
@@ -594,6 +594,8 @@ func (b binding) location(o taskOverride) server.Location {
 		}
 	case server.WholeValueType:
 		value.Variant = server.WholeValue{Number: b.number(o)}
+	default:
+		panic("unknown Modbus value type " + string(b.loc.value))
 	}
 	switch b.loc.table {
 	case server.CoilLocationType:
@@ -612,8 +614,9 @@ func (b binding) location(o taskOverride) server.Location {
 			BaseLocation: base,
 			Value:        value,
 		}}
+	default:
+		panic("unknown Modbus location type " + string(b.loc.table))
 	}
-	panic("unknown Modbus location type " + string(b.loc.table))
 }
 
 func (b binding) write(o taskOverride) server.Write {

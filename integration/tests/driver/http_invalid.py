@@ -22,9 +22,9 @@ from synnax import http
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
+    assert_configure_not_found,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
-    cleanup_task,
     create_channel,
     create_index,
 )
@@ -62,13 +62,7 @@ class HTTPInvalidConfig(SimulatorCase):
             self._float_channel("http_inv_dev_idx", "http_inv_dev_ch"),
             device=uuid4(),
         )
-        try:
-            self.client.tasks.configure(task)
-        except sy.NotFoundError as e:
-            self.log(f"  Correctly rejected (nonexistent server): {e}")
-            return
-        cleanup_task(self.client, task)
-        self.fail("Configure did not refuse a nonexistent server")
+        assert_configure_not_found(self, task, "a nonexistent server")
 
     def test_no_messages(self) -> None:
         """Start a read task whose endpoint reads no ICD messages."""
@@ -90,17 +84,8 @@ class HTTPInvalidConfig(SimulatorCase):
         refuses it when it binds the channel to the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("HTTP Invalid Channel Key Test", 999999999)
-        try:
-            self.client.tasks.configure(task)
-        except sy.NotFoundError as e:
-            message = str(e)
-        else:
-            cleanup_task(self.client, task)
-            raise AssertionError("Client did not refuse nonexistent channel key")
-        assert "999999999" in message, (
-            f"Refusal should name the missing channel, got {message!r}"
-        )
-        self.log(f"  Correctly refused (nonexistent channel key): {message}")
+        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        assert "999999999" in message, f"Refusal should name the channel, got {message}"
 
     def test_invalid_json_pointer(self) -> None:
         """Start a read task with a JSON pointer that doesn't exist in the response."""

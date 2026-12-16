@@ -146,7 +146,11 @@ class RemoteDriver(ABC):
         while log.exists():
             attempt += 1
             log = results_dir / f"{self.rack_name}-driver-{attempt}.log"
-        self._scp([f"{self.host}:hitl/driver.log", str(log)])
+        self.fetch("hitl/driver.log", log)
+
+    def fetch(self, source: str, dest: pathlib.Path) -> None:
+        """Copies source, a path from the home directory of the machine, to dest."""
+        self._scp([f"{self.host}:{source}", str(dest)])
 
     def ssh(self, command: str) -> str:
         """Runs a shell command on the machine and returns its output.
@@ -262,13 +266,6 @@ class RemoteDriverCase[DriverT: RemoteDriver](HardwareCase):
                         driver.stop()
                     with self._try_to(f"copy the Driver log of {driver.rack_name}"):
                         driver.copy_log(self.results_dir)
-                # Setup can fail before the Driver enrolls its rack.
-                rack = getattr(driver, "rack", None)
-                if rack is not None:
-                    with self._try_to(f"track the devices of {driver.rack_name}"):
-                        self.track_test_devices(
-                            self.client.devices.retrieve(rack=rack.key)
-                        )
         finally:
             super().teardown()
 

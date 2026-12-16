@@ -18,7 +18,7 @@ import {
 } from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 
@@ -413,6 +413,12 @@ describe("applyField", () => {
   it("should remove a field that parses to undefined", () => {
     const { next } = apply(setAt(["group"], null));
     expect(next).toEqual({ key: "a", maxSize: 1 });
+  });
+
+  it("should throw when a required field is set to null", () => {
+    expect(() => apply(setAt(["max_size"], null))).toThrow(
+      "Failed to parse maxSize (1 issue)",
+    );
   });
 
   it.each([[["key"]], [["missing"]], [["constructor"]], [["__proto__"]], [[]]])(

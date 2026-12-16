@@ -13,7 +13,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { compare } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { bucket, CDN, OUT_ROOT, ROOT, run, select } from "@/cli/common";
 import { versionOf } from "@/cli/hash";

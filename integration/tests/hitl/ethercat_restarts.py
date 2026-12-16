@@ -19,7 +19,6 @@ import psutil
 import synnax as sy
 from tests.driver.task import (
     StatusWatch,
-    expect_status,
     is_running,
     status_text,
 )
@@ -187,18 +186,7 @@ class EtherCATCrashWithAutoStart(_Restart):
         tsk.start(timeout=START_TIMEOUT)
         with StatusWatch(self.client, [tsk.key]) as watch:
             self._wait_for_driver(self._kill_driver())
-            started = watch.wait(
-                lambda s: s.message == "Started task",
-                timeout=_RESTART_TIMEOUT,
-                expected='"Started task"',
-            )
-            expect_status(
-                started,
-                variant="success",
-                message="Started task",
-                description="",
-                running=True,
-            )
+            watch.wait_started(timeout=_RESTART_TIMEOUT)
             watch.collect(_QUIET)
             if any(s.message == "Task stopped" for s in watch.seen):
                 raise AssertionError(

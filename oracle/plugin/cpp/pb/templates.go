@@ -77,7 +77,7 @@ inline std::pair<{{if .IsIntEnum}}{{.CppName}}{{else}}std::string{{end}}, x::err
 {{- range .Values}}
     case {{$enum.PBNamespace}}::{{.PBValue}}: return {{lbrace}}{{.CppValue}}, x::errors::NIL};
 {{- end}}
-    default: return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} protobuf value")};
+    default: return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "unrecognized {{.Name}} protobuf value")};
     }
 }
 {{- end}}
@@ -251,7 +251,7 @@ inline std::pair<{{.CppName}}, x::errors::Error> {{.SnakeName}}_from_proto(const
     }
 {{- end}}
     default:
-        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::VALIDATION, "{{.CppName}}: no variant set")};
+        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "{{.CppName}}: no variant set")};
     }
 }
 {{- end}}

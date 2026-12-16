@@ -17,10 +17,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -79,6 +85,17 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) socket.Action {
 		return socket.NewSetAction(socket.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[socket.Key]{
+				Keys: []socket.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the socket, and write an unmonitored status", func(
@@ -189,7 +206,7 @@ var _ = Describe("Service", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("local.port")),
 			))
-			Expect(retrieve(ctx, s.Key).Remote).ToNot(BeNil())
+			Expect(retrieve(ctx, s.Key).Remote).To(Equal(s.Remote))
 		})
 
 		It("Should refuse a create action", func(ctx SpecContext) {
@@ -235,31 +252,13 @@ var _ = Describe("Service", func() {
 			return lo.Map(res, func(s socket.Socket, _ int) string { return s.Name })
 		}
 
-		DescribeTable(
-			"Should walk the sockets by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, socket.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"sockets",
+			socket.OrderByName,
+			func(dir gorp.Direction) socket.Order {
+				return socket.OrderByNameAfter(dir, middle.Name, middle.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := socket.OrderByNameAfter(dir, middle.Name, middle.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -324,5 +323,226 @@ var _ = Describe("Service", func() {
 				Key:  "not-a-uuid",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a socket only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
+					Entries(&[]*group.Group{&under, &top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := socket.NewSetAction(socket.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got socket.Socket
+				Expect(svc.NewRetrieve().
+					Where(socket.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Other"}
+				Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := socket.NewSetAction(socket.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = socket.Socket{}
+				Expect(svc.NewRetrieve().
+					Where(socket.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
+	})
+})
+
+var _ = Describe("Channels", func() {
+	var (
+		channelSvc *channel.Service
+		ch         channel.Keys
+		svc        *socket.Service
+		rackKey    rack.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		groups := channeltestutil.OpenGroups(ctx, db)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		svc = MustOpen(socket.OpenService(
+			ctx,
+			socket.ServiceConfig{DB: db, Status: stat},
+		))
+		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      db,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			Group:   groups,
+		}))
+		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
+	})
+
+	createWithChannels := func(ctx context.Context) socket.Socket {
+		GinkgoHelper()
+		s := socket.Socket{
+			Rack:   rackKey,
+			Name:   "Telemetry downlink",
+			Local:  net.BindAddress{Port: new(uint16(5020))},
+			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
+			Reads: map[string]socket.ReadChannels{
+				"entry#message": {
+					Index:    ch[0],
+					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
+				},
+			},
+			Writes: map[string]socket.WriteChannel{"target#cmd": {Channel: ch[3]}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		return s
+	}
+	retrieve := func(ctx context.Context, key socket.Key) socket.Socket {
+		GinkgoHelper()
+		var s socket.Socket
+		Expect(svc.NewRetrieve().
+			Where(socket.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		return s
+	}
+	deleteChannel := func(ctx context.Context, key channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channeltestutil.Delete(ctx, channelSvc, tx, key)
+		})).To(Succeed())
+	}
+
+	It("Should keep the channels that deploys made", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		got := retrieve(ctx, s.Key)
+		Expect(got.Reads).To(Equal(s.Reads))
+		Expect(got.Writes).To(Equal(s.Writes))
+	})
+
+	It("Should make the socket a use that writes its read channels and reads its "+
+		"command channels", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		holder := HaveField("Holder.Key", gorp.FormatKey(s.Key))
+		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch[1], ch[3]})).
+			To(HaveExactElements(
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionWrite),
+				)),
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionRead),
+				)),
+			))
+	})
+
+	It("Should drop a deleted field channel from its message", func(
+		ctx SpecContext,
+	) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[1])
+		Expect(retrieve(ctx, s.Key).Reads["entry#message"].Channels).
+			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
+	})
+
+	It("Should clear a deleted index channel", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[0])
+		read := retrieve(ctx, s.Key).Reads["entry#message"]
+		Expect(read.Index).To(BeZero())
+		Expect(read.Channels).To(HaveLen(2))
+	})
+
+	It("Should clear a deleted command channel", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[3])
+		Expect(retrieve(ctx, s.Key).Writes["target#cmd"].Channel).To(BeZero())
+	})
+
+	It("Should replace the reads as one set", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		reads := map[string]socket.ReadChannels{
+			"entry#other": {
+				Index:    ch[0],
+				Channels: map[string]channel.Key{"/alt": ch[2]},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, s.Key, socket.NewSetAction(
+				socket.SetPayload{Path: []string{"reads"}, Value: reads},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Reads).To(Equal(reads))
+	})
+
+	DescribeTable("Should refuse a set into one entry",
+		func(ctx SpecContext, path []string) {
+			s := createWithChannels(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, s.Key, socket.NewSetAction(
+					socket.SetPayload{Path: path, Value: ch[2]},
+				))
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the value takes only a whole set")),
+			))
+			got := retrieve(ctx, s.Key)
+			Expect(got.Reads).To(Equal(s.Reads))
+			Expect(got.Writes).To(Equal(s.Writes))
+		},
+		Entry("of the reads", []string{"reads", "entry#message", "index"}),
+		Entry("of the writes", []string{"writes", "target#cmd", "channel"}),
+	)
+
+	It("Should replace the writes as one set", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		writes := map[string]socket.WriteChannel{"target#other": {Channel: ch[2]}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, s.Key, socket.NewSetAction(
+				socket.SetPayload{Path: []string{"writes"}, Value: writes},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Writes).To(Equal(writes))
 	})
 })

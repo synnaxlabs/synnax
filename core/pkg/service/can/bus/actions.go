@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package bus defines the CAN buses that a rack's Driver opens, and the actions
-// that change their settings. Only the Core creates a bus.
+// Package bus defines the CAN buses that a rack's Driver opens, and the actions that
+// change their settings. Only the Core creates a bus.
 package bus
 
 import (

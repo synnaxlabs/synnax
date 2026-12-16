@@ -57,8 +57,8 @@ type browsedTopic struct {
 	Topic string `json:"topic"`
 	// Count is the number of messages heard, with a retained message.
 	Count int `json:"count"`
-	// Rate is the number of messages per second over the time that the browse
-	// listened, without a retained message.
+	// Rate is the number of messages per second over the time that the browse listened,
+	// without a retained message.
 	Rate float64 `json:"rate"`
 	// LastSeen is the time that the last message arrived.
 	LastSeen telem.TimeStamp `json:"last_seen"`
@@ -83,10 +83,10 @@ type scanner struct {
 	ins     alamos.Instrumentation
 	pool    *pool
 	brokers brokers
-	// rack is the rack of the scan task. A command names a broker on this rack.
+	// rack is the rack that each broker a command names must be on.
 	rack rack.Key
-	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
-	// a browse.
+	// operationTimeout bounds one connect, subscribe, or publish of a probe or a
+	// browse.
 	operationTimeout time.Duration
 }
 
@@ -96,8 +96,8 @@ var _ driver.Scanner[broker.Broker] = (*scanner)(nil)
 func brokerResources(
 	brokers *broker.Service,
 	rackKey rack.Key,
-) driver.Resources[broker.Key, broker.Broker, broker.StatusDetails] {
-	return driver.Resources[broker.Key, broker.Broker, broker.StatusDetails]{
+) driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Observe: brokers.Observe(),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
 			var found []broker.Broker

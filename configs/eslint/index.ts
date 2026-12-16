@@ -28,6 +28,7 @@ import { jsxFilenameExtension } from "./rules/jsxFilenameExtension";
 import { namedHookCallers } from "./rules/namedHookCallers";
 import { namedHookValues } from "./rules/namedHookValues";
 import { reactCompiler } from "./rules/reactCompiler";
+import { zodImports } from "./rules/zodImports";
 
 // ESLint matches files only by glob, so a rule skips Aether worker code itself.
 const skipWorkers = (rule: Rule.RuleModule): Rule.RuleModule => ({
@@ -43,6 +44,7 @@ const synnax: ESLint.Plugin = {
     "named-hook-callers": skipWorkers(namedHookCallers),
     "named-hook-values": skipWorkers(namedHookValues),
     "react-compiler": skipWorkers(reactCompiler),
+    "zod-imports": zodImports,
   },
 };
 
@@ -203,6 +205,7 @@ const config: Linter.Config[] = [
       "synnax/alias-imports": "error",
       "synnax/barrel-imports": "error",
       "synnax/jsx-filename-extension": "error",
+      "synnax/zod-imports": "error",
       "new-cap": ["error", { capIsNew: false }],
       "no-constant-condition": ["error", { checkLoops: false }],
       "no-duplicate-imports": "error",

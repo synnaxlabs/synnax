@@ -410,6 +410,11 @@ describe("Group", () => {
         client.groups.moveRequests([{ type: "label", key: id.create() }]),
       ).toThrow("a label cannot sit in a group");
     });
+    it("should throw for a device of the legacy type", () => {
+      expect(() =>
+        client.groups.moveRequests([{ type: "device", key: id.create() }]),
+      ).toThrow("a device cannot sit in a group");
+    });
   });
   describe("delete", () => {
     it("should correctly delete the group", async () => {

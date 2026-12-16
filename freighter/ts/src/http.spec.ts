@@ -10,18 +10,26 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { binary, type CrudeTimeSpan, TimeSpan, url, zod } from "@synnaxlabs/x";
+import { binary, type CrudeTimeSpan, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
+  type Connector,
+  defaultConnector,
   type FetchResponse,
   HTTPClient,
+  HTTPStatusError,
+  Interrupted,
   NoTLS,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
+  RequiresTLS,
   Timeout,
   unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
+  viaTLSProxy,
 } from "@/index";
 
 const ENDPOINT = new url.URL({
@@ -43,6 +51,27 @@ const paramsZ = z.object({ fileName: z.string(), project: z.string() });
 const encodeJSON = (value: unknown): Uint8Array<ArrayBuffer> =>
   new TextEncoder().encode(JSON.stringify(value));
 
+const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
+  new HTTPClient({
+    endpoint: ENDPOINT,
+    codec: new binary.JSONCodec(),
+    connector: {
+      fetch: async () => ({
+        ok: false,
+        status,
+        statusText,
+        body: null,
+        arrayBuffer: async () =>
+          typeof body === "string"
+            ? new TextEncoder().encode(body).buffer
+            : encodeJSON(body).buffer,
+      }),
+      dial: async () => {
+        throw new Error("no dial");
+      },
+    },
+  });
+
 describe("http", () => {
   test("echo", async () => {
     const response = await client.send(
@@ -55,8 +84,144 @@ describe("http", () => {
   });
 
   test("not found", async () => {
-    await expect(client.send("/not-found", {}, messageZ, messageZ)).rejects.toThrow(
-      "Not Found",
+    const send = client.send("/not-found", {}, messageZ, messageZ);
+    await expect(send).rejects.toThrow("Not Found");
+    await expect(send).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("keeps the service error of HTTP 400", async () => {
+    const c = answering(400, "Bad Request", {
+      type: "freighter.interrupted",
+      data: "stopped",
+    });
+    await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toBeInstanceOf(
+      Interrupted,
+    );
+  });
+
+  describe("an HTTP status with no error that the client decodes", () => {
+    test.each(["", "<html>Bad Request</html>", "{", { message: "Invalid input" }])(
+      "keeps HTTP 400 and the decode error for %j",
+      async (body) => {
+        const c = answering(400, "Bad Request", body);
+        const err = await c
+          .upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({ status: 400, cause: expect.any(Error) });
+      },
+    );
+
+    test.each([
+      [500, "Internal Server Error", {}],
+      [400, "Bad Request", { type: "nil", data: "" }],
+    ])("throws an HTTPStatusError for HTTP %d", async (status, statusText, body) => {
+      const c = answering(status, statusText, body);
+      for (const send of [
+        () => c.send("/echo", {}, messageZ, messageZ),
+        () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({
+          status,
+          message: `[freighter] HTTP ${status} from ${ENDPOINT.child("/echo").toString()}: ${statusText}`,
+        });
+      }
+    });
+  });
+
+  describe("a request larger than the target takes", () => {
+    // counting returns a client of the test server that lists the target of each
+    // fetch.
+    const counting = (): { c: HTTPClient; fetched: string[] } => {
+      const base = defaultConnector();
+      const fetched: string[] = [];
+      const connector: Connector = {
+        fetch: async (target, init) => {
+          fetched.push(target);
+          return await base.fetch(target, init);
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      return { c, fetched };
+    };
+
+    // padded returns the message whose JSON body has size bytes.
+    const padded = (size: number): string => {
+      const empty = new binary.JSONCodec().encode({ id: 1, message: "" }).byteLength;
+      return "a".repeat(size - empty);
+    };
+
+    test("sends a body of exactly REQUEST_SIZE_LIMIT bytes", async () => {
+      const { c, fetched } = counting();
+      const message = padded(REQUEST_SIZE_LIMIT);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      expect(await c.send("/echo", { id: 1, message }, messageZ, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(await c.upload("/echo", body, { encoding: "JSON" }, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(fetched).toHaveLength(2);
+    });
+
+    test("refuses a body one byte larger before it sends it", async () => {
+      const { c, fetched } = counting();
+      const size = REQUEST_SIZE_LIMIT + 1;
+      const message = padded(size);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(size);
+      for (const send of [
+        () => c.send("/echo", { id: 1, message }, messageZ, messageZ),
+        () => c.upload("/echo", body, { encoding: "JSON" }, messageZ),
+        () => c.upload("/echo", new Blob([body]), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(RequestTooLarge);
+        expect(err).toMatchObject({
+          size,
+          limit: REQUEST_SIZE_LIMIT,
+          message:
+            `[freighter] the request to ${ENDPOINT.child("/echo").toString()} has ` +
+            `${size} bytes, and the client sends at most ${REQUEST_SIZE_LIMIT}`,
+        });
+      }
+      expect(fetched).toEqual([]);
+    });
+
+    test.each([
+      ["no error", {}],
+      ["an error", { type: "freighter.eof", data: "too big" }],
+    ])(
+      "throws a RequestTooLarge with no sizes for HTTP 413 that holds %s",
+      async (_, body) => {
+        const c = answering(413, "Request Entity Too Large", body);
+        for (const send of [
+          () => c.send("/echo", {}, messageZ, messageZ),
+          () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+        ]) {
+          const err = await send().catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RequestTooLarge);
+          expect(err).toMatchObject({
+            size: undefined,
+            limit: undefined,
+            message:
+              `[freighter] ${ENDPOINT.child("/echo").toString()} refused the request ` +
+              "as too large: HTTP 413",
+          });
+        }
+      },
     );
   });
 
@@ -131,10 +296,78 @@ describe("http", () => {
       },
     );
 
+    test("throws RequiresTLS for a certificate error without TLS", async () => {
+      const cause = Object.assign(new Error("self-signed certificate"), {
+        code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+      });
+      const err = await new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          fetch: async () => {
+            throw new TypeError("fetch failed", { cause });
+          },
+          dial: async () => {
+            throw new Error("unused");
+          },
+        },
+      })
+        .send("/echo", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(RequiresTLS.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        "http://127.0.0.1:8080/unary/echo uses TLS",
+      );
+      expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
+    });
+
     test.each(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"])(
       "throws unreachable for %s",
       async (code) => {
         await expect(failWith(code)).rejects.toThrow(Unreachable);
+      },
+    );
+
+    test.each(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"])(
+      "marks %s as not delivered",
+      async (code) => {
+        await expect(failWith(code)).rejects.toHaveProperty("delivered", false);
+      },
+    );
+
+    test.each(["ECONNRESET", "ETIMEDOUT", "EPIPE", "UND_ERR_SOCKET"])(
+      "marks %s as possibly delivered",
+      async (code) => {
+        await expect(failWith(code)).rejects.toHaveProperty("delivered", true);
+      },
+    );
+  });
+
+  describe("proxy tunnel failures", () => {
+    test.each(["502", "503", "504"])(
+      "marks a proxy that answers %s as not delivered",
+      async (status) => {
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: {
+            fetch: async () => {
+              const cause = new Error(
+                `Proxy response (${status}) !== 200 when HTTP Tunneling`,
+              );
+              throw new TypeError("fetch failed", { cause });
+            },
+            dial: async () => {
+              throw new Error("unused");
+            },
+          },
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(Unreachable);
+        expect(err).toHaveProperty("delivered", false);
       },
     );
   });
@@ -144,6 +377,7 @@ describe("http", () => {
       new HTTPClient({
         endpoint: ENDPOINT,
         codec: new binary.JSONCodec(),
+        secure: cause.includes("https://"),
         connector: {
           fetch: async () => {
             throw new TypeError("fetch failed", { cause: new Error(cause) });
@@ -161,6 +395,15 @@ describe("http", () => {
             "(Connect): tcp connect error: Connection refused (os error 61)",
         ),
       ).rejects.toThrow(Unreachable);
+    });
+
+    test("marks a refused connection as not delivered", async () => {
+      await expect(
+        failWith(
+          "error sending request for url (http://127.0.0.1:9311/x): client error " +
+            "(Connect): tcp connect error: Connection refused (os error 61)",
+        ),
+      ).rejects.toHaveProperty("delivered", false);
     });
 
     test("throws an untrusted certificate for an unknown issuer", async () => {
@@ -185,12 +428,15 @@ describe("http", () => {
   describe("browser fetch failures", () => {
     const browserFailure = (): TypeError => new TypeError("Failed to fetch");
 
+    const PLAIN = "Unreachable. The server may be down, or it may use TLS";
+
     const sendWith = (
-      fetch: () => Promise<FetchResponse>,
+      fetch: Connector["fetch"],
       secure: boolean,
+      host: string = ENDPOINT.host,
     ): Promise<unknown> =>
       new HTTPClient({
-        endpoint: ENDPOINT,
+        endpoint: ENDPOINT.replace({ host }),
         codec: new binary.JSONCodec(),
         secure,
         connector: {
@@ -203,23 +449,242 @@ describe("http", () => {
         .send("/echo", {}, messageZ, messageZ)
         .catch((e: unknown) => e);
 
-    test("name a possible certificate problem with TLS", async () => {
+    test("name a certificate and a target without TLS as causes with TLS", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
       }, true);
       expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
+      expect(err).toHaveProperty(
+        "message",
+        "Unreachable. The server may be down, may not use TLS, or the browser may not " +
+          "trust its certificate",
+      );
     });
 
-    test("do not name a certificate without TLS", async () => {
+    test("mark the request as possibly delivered", async () => {
+      const err = await sendWith(async () => {
+        throw browserFailure();
+      }, false);
+      expect(err).toHaveProperty("delivered", true);
+    });
+
+    test("name a target with TLS as a cause without TLS", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
       }, false);
       expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("message", "Unreachable");
+      expect(err).toHaveProperty("message", PLAIN);
+    });
+
+    describe("when probes find the TLS setting of the target", () => {
+      const CERTIFICATE =
+        "Unreachable. The server may be down, may not use TLS, or the browser may " +
+        "not trust its certificate";
+
+      const respond = (type: string, status: number): FetchResponse => ({
+        ok: status === 200,
+        status,
+        statusText: "",
+        type,
+        body: null,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      });
+
+      interface Core {
+        // The Core uses TLS, so it redirects a request without TLS.
+        tls: boolean;
+        // The browser trusts the certificate of the Core.
+        trusted?: boolean;
+        // The redirect has a CORS header, as from a Core with this change.
+        corsRedirect?: boolean;
+        // The status that a Core without TLS, or a TLS front end, gives plain HTTP.
+        plainStatus?: number;
+        // The probe with TLS times out instead of failing at once.
+        slow?: boolean;
+      }
+
+      let probes: string[] = [];
+      beforeEach(() => {
+        probes = [];
+      });
+
+      // Fails the request, as a browser does, and answers each probe as a browser that
+      // talks to the Core would.
+      const browserTo =
+        ({
+          tls,
+          trusted = false,
+          corsRedirect = true,
+          plainStatus = 200,
+          slow = false,
+        }: Core): Connector["fetch"] =>
+        async (target, init) => {
+          if (init.method !== "GET") throw browserFailure();
+          probes.push(`${target} ${init.mode ?? "cors"} ${init.redirect ?? "follow"}`);
+          const secure = target.startsWith("https");
+          if (secure && slow)
+            throw new DOMException("signal timed out", "TimeoutError");
+          if (secure && tls && trusted) return respond("opaque", 0);
+          if (secure) throw browserFailure();
+          if (!tls) return respond("cors", plainStatus);
+          if (corsRedirect) return respond("opaqueredirect", 0);
+          throw browserFailure();
+        };
+
+      test("throw RequiresTLS without TLS for a Core with a trusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "http://127.0.0.1:8080/unary/echo uses TLS",
+        );
+        expect(err).toHaveProperty("cause", browserFailure());
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
+      });
+
+      test("throw RequiresTLS caused by an untrusted certificate without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "http://127.0.0.1:8080/unary/echo uses TLS",
+        );
+        expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
+        expect(err).toHaveProperty(
+          "cause.message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name TLS as a cause when a redirect has no CORS header", async () => {
+        const err = await sendWith(
+          browserTo({ tls: true, corsRedirect: false }),
+          false,
+        );
+        expect(err).toHaveProperty("message", PLAIN);
+      });
+
+      test("throw NoTLS with TLS for a Core without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: false }), true);
+        expect(NoTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "https://127.0.0.1:8080/unary/echo does not use TLS",
+        );
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
+      });
+
+      test("throw UntrustedCertificate with TLS for an untrusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true }), true);
+        expect(UntrustedCertificate.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name all causes with TLS for a trusted Core that failed once", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS for a plain HTTP error", async () => {
+        const err = await sendWith(browserTo({ tls: false, plainStatus: 400 }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("not name the certificate without TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty("cause", browserFailure());
+      });
+
+      test("name all causes with TLS when a redirect has no CORS header", async () => {
+        const err = await sendWith(browserTo({ tls: true, corsRedirect: false }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("send no probe through a TLS proxy", async () => {
+        const fetch = browserTo({ tls: false });
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: viaTLSProxy("http://127.0.0.1:5000/secret", {
+            fetch,
+            dial: async () => {
+              throw new Error("unused");
+            },
+          }),
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(probes).toEqual([]);
+      });
+    });
+
+    describe("from a page over HTTPS", () => {
+      beforeEach(() => vi.stubGlobal("location", { protocol: "https:" }));
+      afterEach(() => vi.unstubAllGlobals());
+
+      const reject = async () => {
+        throw browserFailure();
+      };
+
+      test("name mixed content for a remote host without TLS", async () => {
+        const err = await sendWith(reject, false, "core.example.com");
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "Unreachable. The page uses HTTPS, so the browser may block a connection " +
+            "without TLS. Connect with TLS, or load the page over HTTP",
+        );
+      });
+
+      test.each(["localhost", "127.0.0.1", "::1", "[::1]", "core.localhost"])(
+        "do not name mixed content for the loopback host %s",
+        async (host) => {
+          const err = await sendWith(reject, false, host);
+          expect(err).toHaveProperty("message", PLAIN);
+        },
+      );
+
+      test("name a certificate, not mixed content, with TLS", async () => {
+        const err = await sendWith(reject, true, "core.example.com");
+        expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
+      });
+    });
+
+    test("do not name mixed content from a page over HTTP", async () => {
+      vi.stubGlobal("location", { protocol: "http:" });
+      try {
+        const err = await sendWith(
+          async () => {
+            throw browserFailure();
+          },
+          false,
+          "core.example.com",
+        );
+        expect(err).toHaveProperty("message", PLAIN);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     test("do not name a certificate while the body is read", async () => {
+      let sends = 0;
       const err = await sendWith(
         async () => ({
           ok: true,
@@ -227,6 +692,7 @@ describe("http", () => {
           statusText: "OK",
           body: null,
           arrayBuffer: async () => {
+            sends++;
             throw browserFailure();
           },
         }),
@@ -234,6 +700,7 @@ describe("http", () => {
       );
       expect(Unreachable.matches(err)).toBe(true);
       expect(err).toHaveProperty("message", "Unreachable");
+      expect(sends).toBe(1);
     });
   });
 
@@ -333,7 +800,9 @@ describe("http", () => {
           dial: async () => await Promise.reject(new Error("not used")),
         },
       });
-      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow();
+      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow(
+        Unreachable,
+      );
       expect(calls).toBe(1);
     });
   });
@@ -383,6 +852,66 @@ describe("http", () => {
       expect(send).toHaveBeenCalledTimes(1);
     });
 
+    test("fetches in the same tick when the connector has no setup", async () => {
+      const order: string[] = [];
+      const connector: Connector = {
+        fetch: async () => {
+          order.push("fetch");
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            body: null,
+            arrayBuffer: async () => new TextEncoder().encode("{}").buffer,
+          };
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      c.use(async (ctx, next) => {
+        queueMicrotask(() => order.push("tick"));
+        return await next(ctx);
+      });
+      await c.send("/", {}, messageZ, messageZ);
+      expect(order).toEqual(["fetch", "tick"]);
+    });
+
+    test("starts the timeout after the connector is set up", async () => {
+      const base = defaultConnector();
+      // A setup that takes longer than the timeout, as a cold Node connector can.
+      const setup = sleep.sleep(TimeSpan.milliseconds(100));
+      const connector: Connector = {
+        ...base,
+        ready: async () => {
+          await setup;
+          await base.ready?.();
+        },
+        fetch: async (target, init) => {
+          await setup;
+          return await base.fetch(target, init);
+        },
+      };
+      server = createServer((_, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: 1 }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port }),
+        codec: new binary.JSONCodec(),
+        timeout: TimeSpan.milliseconds(50),
+        connector,
+      });
+      expect(await c.send("/", {}, messageZ, messageZ)).toEqual({ id: 1 });
+    });
+
     test("rejects a send whose response body never ends", async () => {
       const c = await serve((_, res) => {
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -406,6 +935,42 @@ describe("http", () => {
         }, 20);
       }, timeout);
       expect(await c.send("/slow", {}, messageZ, messageZ)).toEqual({ id: 1 });
+    });
+  });
+
+  describe("close before the response", () => {
+    let server: Server;
+    let requests: number;
+
+    beforeEach(async () => {
+      requests = 0;
+      server = createServer((req) => {
+        requests++;
+        req.socket.destroy();
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    test("the breaker does not resend a request the server received", async () => {
+      const { port } = server.address() as AddressInfo;
+      const c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port }),
+        codec: new binary.JSONCodec(),
+      });
+      const unary = unaryWithBreaker(c, {
+        maxRetries: 2,
+        baseInterval: TimeSpan.milliseconds(1),
+      });
+      const err = await unary
+        .send("/close", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(Unreachable.matches(err)).toBe(true);
+      expect(requests).toBe(1);
     });
   });
 

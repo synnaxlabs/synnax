@@ -44,7 +44,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ranger.kv")
+	v := validate.New()
 	v.NotNil("kv", c.KV)
 	return v.Error()
 }
@@ -137,8 +137,8 @@ func (s *Service) Create(
 // Key.
 type DispatchRequest = actions.DispatchRequest[string, kv.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
 type DispatchResponse = actions.DispatchResponse[kv.Action]
 
 // Dispatch applies the action sequence to the pair in tx.

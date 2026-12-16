@@ -480,7 +480,7 @@ var _ = Describe("Writer", func() {
 						Path:  []string{"title", "visible"},
 						Value: true,
 					}),
-					`unknown object member name "title"`,
+					`[title]: the path names no editable field`,
 				),
 				Entry(
 					"a remove of the name",
@@ -1706,7 +1706,7 @@ var _ = Describe("Range compare", func() {
 			TimeRange: telem.TimeRange{Start: 1, End: 2},
 			Color:     c,
 		}
-		Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+		Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 			Entry(&r).Exec(ctx, db)).To(Succeed())
 		return ranger.Ref{Variant: ranger.KeyRef{Key: r.Key}}
 	}

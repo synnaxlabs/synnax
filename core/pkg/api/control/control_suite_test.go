@@ -24,12 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -78,29 +78,25 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:   userSvc,
 		Status: statusSvc,
 	})).RBAC
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        dist.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: dist.Channel,
-		TS:      dist.Storage.TS,
-		Framer:  dist.Framer,
-		DB:      dist.DB,
-		HostKey: dist.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	groups := channeltestutil.OpenGroups(ctx, dist.DB)
+	channelSvc = channeltestutil.OpenService(ctx, dist, statusSvc, groups)
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,
 		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groups,
+		Framer:  dist.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          dist.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           dist.DB,
 		Framer:       dist.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	sigs := MustSucceed(signals.New(signals.Config{
@@ -112,15 +108,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Control: dist.Control,
 		Signals: sigs,
 	}))
+	StartRun(sigs.Run)
 	apiSvc = MustSucceed(apicontrol.NewService(apicontrol.ServiceConfig{
 		Control: controlSvc,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			Holders: taskconfig.NewHolders(),
-			DB:      dist.DB,
-			RBAC:    rbacSvc,
-			Held:    apiauth.HeldTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			DB:                dist.DB,
+			RBAC:              rbacSvc,
+			Held:              apiauth.HeldTables(),
 		}),
 	)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

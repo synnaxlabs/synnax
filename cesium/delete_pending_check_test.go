@@ -35,6 +35,8 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			idx, data, str cesium.ChannelKey
 			keys           []cesium.ChannelKey
 		)
+		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 		open := func(ctx context.Context) {
 			GinkgoHelper()
 			db = MustOpen(cesium.Open(
@@ -121,7 +123,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				}))
 				MustSucceed2(w.Write(ctx, frame(5, 6), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
@@ -130,7 +132,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				if synced {
 					MustSucceed2(w.Write(ctx, frame(10), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Sync()).To(Succeed())
+					Expect(w.Sync(ctx)).To(Succeed())
 					MustSucceed2(w.Write(ctx, frame(11), nil))
 				} else {
 					MustSucceed2(w.Write(ctx, frame(10, 11), nil))
@@ -162,13 +164,13 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 						))
 					Expect(values(ctx)).To(Equal([]int64{5, 6, 10, 11, 20, 21}))
 				}
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				if !held.IsZero() {
 					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
 						To(Succeed())
 				}
 				Expect(values(ctx)).To(Equal(want))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(values(ctx)).To(Equal(want))
 				stop()
 				Expect(db.Close()).To(Succeed())

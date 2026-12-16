@@ -20,6 +20,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -75,7 +76,7 @@ func (t *TLSTransport) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLSTransport) Validate() error {
-	v := validate.New("TLSTransport")
+	v := validate.New()
 	v.Exec(t.TLS.Validate)
 	return v.Error()
 }
@@ -168,7 +169,7 @@ func (u Transport) Type() TransportType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Transport) Validate() error {
-	v := validate.New("Transport")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TLSTransport:
@@ -188,7 +189,7 @@ type Credentials struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Credentials) Validate() error {
-	v := validate.New("Credentials")
+	v := validate.New()
 	v.NotEmptyString("username", c.Username)
 	v.NonZero("password", c.Password)
 	return v.Error()
@@ -229,7 +230,7 @@ func (PlainAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainAuth) Validate() error {
-	v := validate.New("PlainAuth")
+	v := validate.New()
 	v.Exec(p.Credentials.Validate)
 	return v.Error()
 }
@@ -244,7 +245,7 @@ func (ScramSha256Auth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScramSha256Auth) Validate() error {
-	v := validate.New("ScramSha256Auth")
+	v := validate.New()
 	v.Exec(s.Credentials.Validate)
 	return v.Error()
 }
@@ -259,7 +260,7 @@ func (ScramSha512Auth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScramSha512Auth) Validate() error {
-	v := validate.New("ScramSha512Auth")
+	v := validate.New()
 	v.Exec(s.Credentials.Validate)
 	return v.Error()
 }
@@ -384,7 +385,7 @@ func (u Auth) Mechanism() AuthType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Auth) Validate() error {
-	v := validate.New("Auth")
+	v := validate.New()
 	v.Ternary("mechanism", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainAuth:
@@ -418,7 +419,7 @@ type Read struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Read) Validate() error {
-	v := validate.New("Read")
+	v := validate.New()
 	v.NotEmptyString("topic", r.Topic)
 	if r.Topic != "" {
 		v.Ternary("topic", !validatePattern0.MatchString(string(r.Topic)), "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'")
@@ -465,6 +466,8 @@ type Cluster struct {
 	Reads []Read `json:"reads" msgpack:"reads"`
 	// Status is the current connection status of the cluster.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the cluster sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -495,7 +498,7 @@ func (c *Cluster) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Cluster) Validate() error {
-	v := validate.New("Cluster")
+	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {

@@ -18,6 +18,7 @@ import { Core } from "@/platform/core";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
+import { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -72,6 +73,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
+    icon,
     useUpdate: useDelete,
     convertKey: String,
   });
@@ -116,6 +118,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
             Edit connection
           </Menu.Item>
         )}
+        {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
         {taskItems.length > 0 && ids.length === 1 && hasCreateTaskPermission && (
           <>
             <Menu.Divider />

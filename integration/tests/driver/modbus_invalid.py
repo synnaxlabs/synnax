@@ -21,8 +21,9 @@ from examples.modbus.server import STRING_START
 import synnax as sy
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    DriverTask,
+    assert_configure_not_found,
     assert_create_refused,
+    assert_deploy_fails,
     assert_start_rejected,
     cleanup_task,
     create_channel,
@@ -67,13 +68,7 @@ class ModbusInvalidConfig(SimulatorCase):
             self._uint8_channel("modbus_inv_dev_idx", "modbus_inv_dev_ch"),
             device=uuid4(),
         )
-        try:
-            self.client.tasks.configure(task)
-        except sy.NotFoundError as e:
-            self.log(f"  Correctly rejected (nonexistent server): {e}")
-            return
-        cleanup_task(self.client, task)
-        self.fail("Configure did not refuse a nonexistent server")
+        assert_configure_not_found(self, task, "a nonexistent server")
 
     def test_zero_stream_rate(self) -> None:
         """Save a read task with a stream rate of zero. The Core refuses it."""
@@ -101,21 +96,15 @@ class ModbusInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        self._assert_deploy_fails(task, "invalid rates")
+        assert_deploy_fails(self, task, "invalid rates")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. Configure
         refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("Modbus Invalid Channel Key Test", 999999999)
-        try:
-            self.client.tasks.configure(task)
-        except sy.NotFoundError as e:
-            assert "999999999" in str(e), f"Refusal should name the channel, got {e}"
-            self.log(f"  Correctly refused (nonexistent channel key): {e}")
-            return
-        cleanup_task(self.client, task)
-        self.fail("Configure did not refuse a nonexistent channel key")
+        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        assert "999999999" in message, f"Refusal should name the channel, got {message}"
 
     def test_invalid_address(self) -> None:
         """Start a read task with a register address the simulator doesn't serve."""
@@ -196,13 +185,6 @@ class ModbusInvalidConfig(SimulatorCase):
         if message is None or held not in message:
             self.fail(f"Task B should fail as the channel is {held}, got {message!r}")
         self.log(f"  Correctly rejected on run: {message}")
-
-    def _assert_deploy_fails(
-        self, task: DriverTask[sy.task.StartConfig], label: str
-    ) -> None:
-        """Save a task and assert the driver rejects it on start."""
-        message = assert_start_rejected(self.client, task, label)
-        self.log(f"  Correctly rejected ({label}): {message}")
 
     def _uint8_channel(self, index_name: str, name: str) -> int:
         """Create a uint8 channel on a new index and return its key."""

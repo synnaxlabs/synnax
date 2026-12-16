@@ -93,7 +93,6 @@ func (o ObjectZ) initializeFields() ObjectZ {
 	return o
 }
 
-// validateDestination validates that the destination is compatible with object data.
 func (o ObjectZ) validateDestination(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError(string(ObjectT), dest)
@@ -200,20 +199,23 @@ func (o ObjectZ) Parse(data, dest any) error {
 	if err := o.validateDestination(destVal); err != nil {
 		return err
 	}
-	if data == nil {
-		if o.optional {
-			return nil
-		}
-		return errors.WithStack(validate.ErrRequired)
+	if ok, err := validateNilData(destVal, data, o.baseZ); !ok || err != nil {
+		return err
 	}
-	destVal = destVal.Elem()
 	dataVal := reflect.ValueOf(data)
 	if dataVal.Kind() != reflect.Map {
 		return NewInvalidDestinationTypeError("map[string]any", dataVal)
 	}
 	dataMap, ok := data.(map[string]any)
 	if !ok {
-		return NewInvalidDestinationTypeError("map[string]any", destVal)
+		return NewInvalidDestinationTypeError("map[string]any", dataVal)
+	}
+	destVal = destVal.Elem()
+	if destVal.Kind() == reflect.Pointer {
+		if destVal.IsNil() {
+			destVal.Set(reflect.New(destVal.Type().Elem()))
+		}
+		destVal = destVal.Elem()
 	}
 	for fieldName, fieldSchema := range o.fields {
 		field := o.fieldByName(destVal, fieldName)
@@ -234,8 +236,8 @@ func (o ObjectZ) Parse(data, dest any) error {
 	return nil
 }
 
-// Validate checks data against the object schema without converting it. It
-// accepts the same inputs as Dump.
+// Validate checks data against the object schema without converting it. It accepts the
+// same inputs as Dump.
 func (o ObjectZ) Validate(data any) error {
 	_, err := o.Dump(data)
 	return err
@@ -249,7 +251,6 @@ func Object(fields map[string]Schema) ObjectZ {
 		expectedType: reflect.TypeFor[struct{}](),
 		fields:       fields,
 	}
-	o.wrapper = o
 	return o.initializeFields()
 }
 

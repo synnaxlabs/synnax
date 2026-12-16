@@ -74,7 +74,7 @@ struct Config {
     /// handle's allocated core instead of auto-selecting one.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
     /// @brief the wall clock the runtime stamps its cycles from. Defaults to
-    /// TimeStamp::now when null.
+    /// Timestamp::now when null.
     x::telem::NowFunc now;
     /// @brief receives the warnings the time module's `format` raises. Required.
     stl::time::Reporter report;

@@ -15,8 +15,8 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/proto.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
@@ -81,8 +81,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         // The first task write is the started status, and the second is a re-send.
         if (owns(this->rack, req.statuses(0))) {
             if (this->beats++ == 0) return {{}, freighter::UNREACHABLE};
@@ -109,8 +112,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0)))
             this->beats++;
         else if (this->task_writes++ < this->lost)
@@ -134,8 +140,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 1)
@@ -160,8 +169,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0))) {
             auto [stat, err] = synnax::rack::Status::from_proto(req.statuses(0));
             if (err) return {{}, err};
@@ -192,8 +204,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->owner, req.statuses(0))) this->writes++;
         grpc::status::SetResponse res;
         *res.mutable_statuses() = req.statuses();
@@ -209,11 +224,14 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::connectivity::CheckRequest &,
+        const freighter::SendOptions &
+    ) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
-        res.set_node_time((x::telem::TimeStamp::now() -
+        res.set_node_time((x::telem::Timestamp::now() -
                            x::telem::TimeSpan(this->skew.load()))
                               .nanoseconds());
         return {res, x::errors::NIL};
@@ -488,24 +506,21 @@ TEST(stateTests, RetriesAFailedResend) {
 TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("device_status_rack"));
-    synnax::device::Device dev{
-        .key = x::uuid::create().to_string(),
+    synnax::tcp::server::Server server{
         .rack = rack.key,
-        .location = "heartbeat",
-        .make = "test_make",
-        .model = "test_model",
         .name = "heartbeat",
+        .address = {.host = "127.0.0.1", .port = 9},
     };
-    ASSERT_NIL(client->devices.create(dev));
-    const auto device = synnax::device::resource_id(dev.key);
+    ASSERT_NIL(client->tcp.servers.create(server));
+    const auto device = synnax::tcp::server::resource_id(server.key);
     const auto transport = std::make_shared<OwnerWriteCounter>(device);
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
     const auto ctx = create_context(client, rack.key);
     ctx->set_device_status(
-        synnax::device::Status{
+        synnax::status::Status<x::json::json>{
             .variant = ::synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .details = {.rack = rack.key, .connected = true},
+            .details = {{"connected", true}},
             .owner = device,
         }
     );
@@ -607,6 +622,32 @@ TEST(stateTests, HealthOverridesAlerts) {
     EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "Driver is running");
 }
 
+/// @brief it should report a raised notice over a success, add its description to an
+/// error, and keep a warning.
+TEST(stateTests, ReportsNoticesByHealth) {
+    const auto notice = std::make_shared<Alert>();
+    const Health error{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "e",
+        .description = "Why.",
+    };
+    const Health warning{.variant = synnax::status::VARIANT_WARNING, .message = "w"};
+    EXPECT_EQ(with_notices(error, {notice}).description, "Why.");
+    notice->raise(
+        Health{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "n",
+            .description = "Notice.",
+        }
+    );
+    EXPECT_EQ(with_notices(Health{}, {notice}).message, "n");
+    const auto added = with_notices(error, {notice});
+    EXPECT_EQ(added.message, "e");
+    EXPECT_EQ(added.description, "Why. Notice.");
+    EXPECT_EQ(with_notices(warning, {notice}).message, "w");
+    EXPECT_EQ(with_notices(warning, {notice}).description, "");
+}
+
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
 /// return to its health once the skew is back under it.
 TEST(stateTests, WarnsOnClockSkew) {
@@ -617,7 +658,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );
@@ -714,9 +755,74 @@ TEST(RackStatusHealth, KeepsErrorOverRackWarning) {
 TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
     const task::RackWarning w{
         .message = "Failed to reach the Core",
-        .clears_at = x::telem::TimeStamp(x::telem::SECOND),
+        .clears_at = x::telem::Timestamp(x::telem::SECOND),
     };
-    ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
-    ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
+    ASSERT_FALSE(w.at(x::telem::Timestamp(x::telem::MILLISECOND)).empty());
+    ASSERT_TRUE(w.at(x::telem::Timestamp(x::telem::SECOND)).empty());
+}
+
+/// @brief it should write only the rack status, through the client of its hold, while
+/// the gate of its hold is closed, report the raised update health over its own, and
+/// send task statuses again once the gate opens.
+TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto owner = synnax::rack::resource_id(rack.key);
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto task_transport = std::make_shared<LostTaskWriteSetClient>(owner, 0);
+    client
+        ->statuses = synnax::status::Client(nullptr, task_transport, nullptr, nullptr);
+    auto hold_client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto beats = std::make_shared<BeatRecorder>(owner);
+    hold_client->statuses = synnax::status::Client(nullptr, beats, nullptr, nullptr);
+    const Hold hold{.client = hold_client};
+    hold.gate->close();
+    hold.update->raise(
+        Health{
+            .variant = ::synnax::status::VARIANT_ERROR,
+            .message = "Driver needs an update",
+            .description = "Update the Driver.",
+        }
+    );
+    const auto notice = std::make_shared<Alert>();
+    notice->raise(Health{.description = "Tasks drop frames."});
+    Task hb(
+        rack,
+        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        create_context(client, rack.key),
+        {},
+        {},
+        {notice},
+        hold
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    // Beat 3 starts once beat 2 is done.
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        beats->beats.load(),
+        3,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    const auto held = beats->last_beat();
+    EXPECT_EQ(held.variant, ::synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(held.message, "Driver needs an update");
+    EXPECT_EQ(held.description, "Update the Driver. Tasks drop frames.");
+    EXPECT_EQ(task_transport->beats.load(), 0);
+    // The only task status write is the started status.
+    EXPECT_EQ(task_transport->task_writes.load(), 1);
+    hold.update->clear();
+    hold.gate->open();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        task_transport->task_writes.load(),
+        2,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    notice->clear();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        beats->last_beat().message,
+        "Driver is running",
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
 }
 }

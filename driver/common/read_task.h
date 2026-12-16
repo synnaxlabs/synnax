@@ -161,18 +161,18 @@ class ReadTask final : public driver::task::Task {
             this->writer_open = false;
             this->wait.reset();
             this->waiting_warned = false;
-            this->p.state.set_background_warning({});
+            this->p.state.set_background_warning(common::Background::CoreWait, {});
         }
 
         void writer_opened() override {
             this->writer_open = true;
-            this->wait.opened(x::telem::TimeStamp::now());
+            this->wait.opened(x::telem::Timestamp::now());
         }
 
         void waiting_for_core(const x::errors::Error &err) override {
-            const auto warning = this->wait.failed(err, x::telem::TimeStamp::now());
+            const auto warning = this->wait.failed(err, x::telem::Timestamp::now());
             this->waiting_warned = !warning.empty();
-            this->p.state.set_background_warning(warning);
+            this->p.state.set_background_warning(common::Background::CoreWait, warning);
         }
 
         void interrupt() override { this->internal->interrupt(); }
@@ -194,9 +194,9 @@ class ReadTask final : public driver::task::Task {
             pipeline::Authorities &authorities
         ) override {
             if (this->waiting_warned &&
-                this->wait.recovered(x::telem::TimeStamp::now())) {
+                this->wait.recovered(x::telem::Timestamp::now())) {
                 this->waiting_warned = false;
-                this->p.state.set_background_warning({});
+                this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
             auto [err, warning] = this->internal->read(breaker, fr);
             // Three cases.
@@ -296,7 +296,16 @@ public:
             ctx,
             breaker_cfg,
             std::move(source),
-            bypass::pipeline::create_writer_factory(ctx)
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                task.key,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            )
         ) {}
 
     /// @brief executes the given command on the task.

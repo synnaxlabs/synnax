@@ -42,12 +42,15 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each server.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Secret holds the password of each server.
+	//
 	// [REQUIRED]
 	Secret *secret.Service
 	// Certificate holds the certificates of each server.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Signals publishes server changes.
@@ -83,7 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("opcua.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -100,21 +103,21 @@ type Service struct {
 	// Servers stores OPC UA servers.
 	Servers *server.Service
 	// Read stores opc_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores opc_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores opc_scan task configuration records.
-	Scan   *config.Service[ScanConfig]
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
 // danglingServers clears each config reference to a server that did not move into the
-// typed server table, such as a quarantined device.
+// typed server table, such as a dropped device.
 const danglingServers = "v63_opcua_config_dangling_servers"
 
-// OpenService opens the OPC UA service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the OPC UA service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -139,7 +142,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
@@ -160,7 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
@@ -179,7 +182,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_scan",
@@ -209,7 +212,7 @@ func (s *Service) Stores() []config.Store {
 // validateReadConfig skips the stream rate rule under array sampling, which reads at
 // the sample rate alone.
 func validateReadConfig(c *ReadConfig) error {
-	v := validate.New("opcua.ReadConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.GreaterThan("stream_rate", c.StreamRate, 0)

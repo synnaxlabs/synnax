@@ -234,7 +234,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
@@ -269,7 +269,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
 TEST(TestCommonReadTask, testExecGivesTheSourceTheStartCommand) {
     x::breaker::Breaker cancel;
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     auto source = std::make_unique<MockSource>(reads);
     const auto *raw_source = source.get();
     ReadTask read_task(
@@ -386,7 +386,7 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
@@ -423,7 +423,7 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(
         reads,
@@ -457,8 +457,8 @@ std::unique_ptr<ReadTask> create_read_task(
     const std::shared_ptr<pipeline::testutil::WriterFactory> &writer_factory
 ) {
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     return std::make_unique<ReadTask>(
         synnax::task::Task{.key = x::uuid::create()},
         ctx,
@@ -543,7 +543,7 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(
         reads,
@@ -587,7 +587,7 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
 
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
 
@@ -654,7 +654,7 @@ TEST(TestCommonReadTask, testReadError) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, s.deep_copy());
     reads->emplace_back(1, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -711,7 +711,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
 
     // Create a source that fails on first start but succeeds on second start
@@ -773,7 +773,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     // Give the pipeline essentially infinite reads.
     for (int i = 0; i < 30; i++)
         reads->emplace_back(0, s.deep_copy());
@@ -854,7 +854,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -920,7 +920,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -962,7 +962,7 @@ TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
     t.key = x::uuid::create();
     const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     std::promise<void> release;
@@ -1241,7 +1241,7 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     ctx->warning_delay = x::telem::MILLISECOND * 50;
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     ReadTask read_task(
         t,
         ctx,

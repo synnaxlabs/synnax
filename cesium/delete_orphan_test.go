@@ -57,20 +57,12 @@ var _ = Describe("Orphan pass before a delete", func() {
 				telem.NewSeries(values),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		disk := xfs.NewMem()
 		db := open(disk)
 		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, 1, 2, telem.Int64T)
 		write(ctx, db, 1)
 		write(ctx, db, 10)
 		Expect(stop()).To(Succeed())

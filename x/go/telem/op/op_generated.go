@@ -35,9 +35,6 @@ func GreaterThanF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -89,9 +86,6 @@ func GreaterThanOrEqualF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -143,9 +137,6 @@ func LessThanF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -197,9 +188,6 @@ func LessThanOrEqualF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -251,9 +239,6 @@ func EqualF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -305,9 +290,6 @@ func NotEqualF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -359,8 +341,6 @@ func AddF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -404,8 +384,6 @@ func SubtractF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -449,8 +427,6 @@ func MultiplyF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -494,8 +470,6 @@ func DivideF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -539,9 +513,6 @@ func GreaterThanF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -593,9 +564,6 @@ func GreaterThanOrEqualF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -647,9 +615,6 @@ func LessThanF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -701,9 +666,6 @@ func LessThanOrEqualF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -755,9 +717,6 @@ func EqualF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -809,9 +768,6 @@ func NotEqualF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -863,8 +819,6 @@ func AddF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -908,8 +862,6 @@ func SubtractF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -953,8 +905,6 @@ func MultiplyF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -998,8 +948,6 @@ func DivideF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -1043,9 +991,6 @@ func GreaterThanI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1097,9 +1042,6 @@ func GreaterThanOrEqualI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1151,9 +1093,6 @@ func LessThanI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1205,9 +1144,6 @@ func LessThanOrEqualI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1259,9 +1195,6 @@ func EqualI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1313,9 +1246,6 @@ func NotEqualI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1367,8 +1297,6 @@ func AddI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -1412,8 +1340,6 @@ func SubtractI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -1457,8 +1383,6 @@ func MultiplyI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -1502,8 +1426,6 @@ func DivideI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -1547,9 +1469,6 @@ func GreaterThanI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1601,9 +1520,6 @@ func GreaterThanOrEqualI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1655,9 +1571,6 @@ func LessThanI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1709,9 +1622,6 @@ func LessThanOrEqualI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1763,9 +1673,6 @@ func EqualI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1817,9 +1724,6 @@ func NotEqualI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -1871,8 +1775,6 @@ func AddI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -1916,8 +1818,6 @@ func SubtractI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -1961,8 +1861,6 @@ func MultiplyI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -2006,8 +1904,6 @@ func DivideI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -2051,9 +1947,6 @@ func GreaterThanI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2105,9 +1998,6 @@ func GreaterThanOrEqualI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2159,9 +2049,6 @@ func LessThanI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2213,9 +2100,6 @@ func LessThanOrEqualI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2267,9 +2151,6 @@ func EqualI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2321,9 +2202,6 @@ func NotEqualI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2375,8 +2253,6 @@ func AddI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -2420,8 +2296,6 @@ func SubtractI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -2465,8 +2339,6 @@ func MultiplyI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -2510,8 +2382,6 @@ func DivideI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -2555,9 +2425,6 @@ func GreaterThanI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2609,9 +2476,6 @@ func GreaterThanOrEqualI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2663,9 +2527,6 @@ func LessThanI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2717,9 +2578,6 @@ func LessThanOrEqualI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2771,9 +2629,6 @@ func EqualI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2825,9 +2680,6 @@ func NotEqualI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -2879,8 +2731,6 @@ func AddI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -2924,8 +2774,6 @@ func SubtractI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -2969,8 +2817,6 @@ func MultiplyI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -3014,8 +2860,6 @@ func DivideI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -3059,9 +2903,6 @@ func GreaterThanU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3113,9 +2954,6 @@ func GreaterThanOrEqualU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3167,9 +3005,6 @@ func LessThanU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3221,9 +3056,6 @@ func LessThanOrEqualU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3275,9 +3107,6 @@ func EqualU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3329,9 +3158,6 @@ func NotEqualU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3383,8 +3209,6 @@ func AddU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -3428,8 +3252,6 @@ func SubtractU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -3473,8 +3295,6 @@ func MultiplyU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -3518,8 +3338,6 @@ func DivideU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -3563,9 +3381,6 @@ func GreaterThanU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3617,9 +3432,6 @@ func GreaterThanOrEqualU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3671,9 +3483,6 @@ func LessThanU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3725,9 +3534,6 @@ func LessThanOrEqualU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3779,9 +3585,6 @@ func EqualU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3833,9 +3636,6 @@ func NotEqualU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -3887,8 +3687,6 @@ func AddU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -3932,8 +3730,6 @@ func SubtractU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -3977,8 +3773,6 @@ func MultiplyU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -4022,8 +3816,6 @@ func DivideU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -4067,9 +3859,6 @@ func GreaterThanU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4121,9 +3910,6 @@ func GreaterThanOrEqualU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4175,9 +3961,6 @@ func LessThanU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4229,9 +4012,6 @@ func LessThanOrEqualU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4283,9 +4063,6 @@ func EqualU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4337,9 +4114,6 @@ func NotEqualU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4391,8 +4165,6 @@ func AddU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -4436,8 +4208,6 @@ func SubtractU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -4481,8 +4251,6 @@ func MultiplyU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -4526,8 +4294,6 @@ func DivideU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -4571,9 +4337,6 @@ func GreaterThanU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4625,9 +4388,6 @@ func GreaterThanOrEqualU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4679,9 +4439,6 @@ func LessThanU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4733,9 +4490,6 @@ func LessThanOrEqualU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4787,9 +4541,6 @@ func EqualU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4841,9 +4592,6 @@ func NotEqualU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -4895,8 +4643,6 @@ func AddU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] + rhsData[i]
@@ -4940,8 +4686,6 @@ func SubtractU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] - rhsData[i]
@@ -4985,8 +4729,6 @@ func MultiplyU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] * rhsData[i]
@@ -5030,8 +4772,6 @@ func DivideU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] / rhsData[i]
@@ -5075,8 +4815,6 @@ func ModuloF64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = float64(math.Mod(float64(lhsData[i]), float64(rhsData[i])))
@@ -5120,8 +4858,6 @@ func ModuloF32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, float32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = float32(math.Mod(float64(lhsData[i]), float64(rhsData[i])))
@@ -5165,8 +4901,6 @@ func ModuloI64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5210,8 +4944,6 @@ func ModuloI32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5255,8 +4987,6 @@ func ModuloI16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5300,8 +5030,6 @@ func ModuloI8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, int8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5345,8 +5073,6 @@ func ModuloU64(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint64](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5390,8 +5116,6 @@ func ModuloU32(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint32](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5435,8 +5159,6 @@ func ModuloU16(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint16](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5480,8 +5202,6 @@ func ModuloU8(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, uint8](rhs.Data)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] % rhsData[i]
@@ -5525,8 +5245,6 @@ func And(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, bool](rhs.Data)
 	outData := unsafe.CastSlice[uint8, bool](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] && rhsData[i]
@@ -5570,8 +5288,6 @@ func Or(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, bool](rhs.Data)
 	outData := unsafe.CastSlice[uint8, bool](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] || rhsData[i]

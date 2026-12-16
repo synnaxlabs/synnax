@@ -32,14 +32,21 @@ using x::bench::run_with_alloc_tracking;
 /// @brief minimal node implementation for benchmarks. Avoids the tracking
 /// overhead of the test MockNode so measurements reflect scheduler cost.
 /// Output names live in ir::Node::outputs; this node fires mark_changed
-/// for every declared truthy ordinal each cycle.
+/// for every declared truthy ordinal each cycle, or in its first cycle only when
+/// once is set.
 class BenchNode final : public node::Node {
 public:
     std::vector<bool> truthy;
+    /// @brief makes the node fire in its first cycle only.
+    bool once;
+    bool fired = false;
 
-    explicit BenchNode(std::vector<bool> t = {}): truthy(std::move(t)) {}
+    explicit BenchNode(std::vector<bool> t = {}, const bool once = false):
+        truthy(std::move(t)), once(once) {}
 
     x::errors::Error next(node::Context &ctx) override {
+        if (this->once && this->fired) return x::errors::NIL;
+        this->fired = true;
         for (size_t i = 0; i < this->truthy.size(); ++i)
             if (this->truthy[i]) ctx.mark_changed(i);
         return x::errors::NIL;
@@ -75,6 +82,31 @@ ir::Edge continuous_edge(
 struct Program {
     ir::IR ir;
     std::unordered_map<std::string, std::unique_ptr<node::Node>> nodes;
+
+    Program() {
+        this->ir.root.mode = ir::ScopeMode::Parallel;
+        this->ir.root.liveness = ir::Liveness::Always;
+    }
+
+    /// @brief adds a node with the key and outputs, which fires each output every
+    /// cycle.
+    void add(const std::string &key, std::initializer_list<std::string> outputs = {}) {
+        this->ir.nodes.push_back(ir_node(key, outputs));
+        this->nodes[key] = std::make_unique<BenchNode>(
+            std::vector<bool>(outputs.size(), true)
+        );
+    }
+
+    /// @brief puts the "trigger" node and the scope that it activates in the root.
+    void root_with_trigger(ir::Scope scope) {
+        scope.liveness = ir::Liveness::Gated;
+        scope.activations = {
+            {.on = ir::Handle{"trigger", "go"}, .kind = ir::EdgeKind::Conditional}
+        };
+        this->ir.root.strata.push_back(
+            ir::Members{ir::node_member("trigger"), ir::scope_member(std::move(scope))}
+        );
+    }
 };
 
 Program build_flat_parallel(size_t n) {
@@ -83,12 +115,9 @@ Program build_flat_parallel(size_t n) {
     stratum.reserve(n);
     for (size_t i = 0; i < n; ++i) {
         const auto k = "n" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k));
+        p.add(k);
         stratum.push_back(ir::node_member(k));
-        p.nodes[k] = std::make_unique<BenchNode>();
     }
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
     p.ir.root.strata.push_back(std::move(stratum));
     return p;
 }
@@ -96,32 +125,28 @@ Program build_flat_parallel(size_t n) {
 Program build_fanout_chain(size_t n) {
     n = std::max<size_t>(n, 2);
     Program p;
-    p.ir.nodes.push_back(ir_node("src", {"out"}));
-    p.nodes["src"] = std::make_unique<BenchNode>(std::vector<bool>{true});
+    p.add("src", {"out"});
 
     ir::Members s0 = {ir::node_member("src")};
     ir::Members s1;
     s1.reserve(n - 1);
     for (size_t i = 1; i < n; ++i) {
         const auto k = "t" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k));
+        p.add(k);
         s1.push_back(ir::node_member(k));
         p.ir.edges.push_back(continuous_edge("src", "out", k, "in"));
-        p.nodes[k] = std::make_unique<BenchNode>();
     }
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
     p.ir.root.strata.push_back(std::move(s0));
     p.ir.root.strata.push_back(std::move(s1));
     return p;
 }
 
-Program build_deep_nested(size_t depth) {
+/// @brief builds depth nested scopes that a trigger starts, in each cycle if restart.
+Program build_deep_nested(size_t depth, const bool restart = false) {
     Program p;
-    p.ir.nodes.push_back(ir_node("leaf"));
-    p.nodes["leaf"] = std::make_unique<BenchNode>();
+    p.add("leaf");
     p.ir.nodes.push_back(ir_node("trigger", {"go"}));
-    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true});
+    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true}, !restart);
 
     ir::Scope current;
     current.key = "s0";
@@ -137,84 +162,34 @@ Program build_deep_nested(size_t depth) {
         outer.strata.push_back(ir::Members{ir::scope_member(std::move(current))});
         current = std::move(outer);
     }
-    current.liveness = ir::Liveness::Gated;
-    current.activations = {
-        {.on = ir::Handle{"trigger", "go"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
-    p.ir.root.strata.push_back(
-        ir::Members{ir::node_member("trigger"), ir::scope_member(std::move(current))}
-    );
+    p.root_with_trigger(std::move(current));
     return p;
+}
+
+/// @brief returns a sequential scope of n steps that p holds the nodes of. Each step
+/// moves to the next, and the last step exits.
+ir::Scope sequence(Program &p, size_t n) {
+    ir::Scope seq;
+    seq.key = "seq";
+    seq.mode = ir::ScopeMode::Sequential;
+    seq.steps.reserve(n);
+    seq.transitions.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto k = "m" + std::to_string(i);
+        p.add(k, {"next"});
+        seq.steps.push_back(ir::node_member(k));
+        ir::Transition t;
+        t.on = ir::Handle{k, "next"};
+        if (i + 1 < n) t.target = ir::StepTarget{.key = "m" + std::to_string(i + 1)};
+        seq.transitions.push_back(std::move(t));
+    }
+    return seq;
 }
 
 Program build_sequential_chain(size_t n) {
     Program p;
-    p.ir.nodes.push_back(ir_node("trigger", {"go"}));
-    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true});
-
-    ir::Members steps;
-    std::vector<ir::Transition> transitions;
-    steps.reserve(n);
-    transitions.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-        const auto k = "m" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k, {"next"}));
-        steps.push_back(ir::node_member(k));
-        p.nodes[k] = std::make_unique<BenchNode>(std::vector<bool>{true});
-        ir::Transition t;
-        t.on = ir::Handle{k, "next"};
-        if (i + 1 < n) t.target = ir::StepTarget{.key = "m" + std::to_string(i + 1)};
-        // the terminal step keeps the default exit target.
-        transitions.push_back(std::move(t));
-    }
-
-    ir::Scope seq;
-    seq.key = "seq";
-    seq.mode = ir::ScopeMode::Sequential;
-    seq.liveness = ir::Liveness::Gated;
-    seq.steps = std::move(steps);
-    seq.transitions = std::move(transitions);
-    ir::Handle act{"trigger", "go"};
-    seq.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
-    p.ir.root.strata.push_back(
-        ir::Members{ir::node_member("trigger"), ir::scope_member(std::move(seq))}
-    );
-    return p;
-}
-
-/// @brief builds an n-node chain, one node per stratum, wired forward and then
-/// closed with a backward edge from the last node to the first. Every node
-/// marks every cycle, so each pass lands a change on the already-visited head
-/// and the cycle runs to the settle bound of n+1 passes.
-///
-/// This is the bound, not a workload: no compiled Arc program re-fires
-/// unconditionally like BenchNode does, and measured Arc counter chains stay
-/// linear. Read the result as a guard on the bound logic, not as a cost real
-/// programs pay.
-Program build_settle_chain(size_t n) {
-    n = std::max<size_t>(n, 2);
-    Program p;
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
-    for (size_t i = 0; i < n; ++i) {
-        const auto k = "s" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k, {"out"}));
-        p.nodes[k] = std::make_unique<BenchNode>(std::vector<bool>{true});
-        p.ir.root.strata.push_back(ir::Members{ir::node_member(k)});
-        if (i > 0)
-            p.ir.edges.push_back(
-                continuous_edge("s" + std::to_string(i - 1), "out", k, "in")
-            );
-    }
-    p.ir.edges.push_back(
-        continuous_edge("s" + std::to_string(n - 1), "out", "s0", "in")
-    );
+    p.add("trigger", {"go"});
+    p.root_with_trigger(sequence(p, n));
     return p;
 }
 
@@ -225,12 +200,9 @@ Program build_settle_chain(size_t n) {
 Program build_settle_noop(size_t n) {
     n = std::max<size_t>(n, 2);
     Program p;
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
     for (size_t i = 0; i < n; ++i) {
         const auto k = "s" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k, {"out"}));
-        p.nodes[k] = std::make_unique<BenchNode>(std::vector<bool>{true});
+        p.add(k, {"out"});
         p.ir.root.strata.push_back(ir::Members{ir::node_member(k)});
         if (i > 0)
             p.ir.edges.push_back(
@@ -240,54 +212,35 @@ Program build_settle_noop(size_t n) {
     return p;
 }
 
+/// @brief builds an n-node chain, one node per stratum, closed by an edge from the last
+/// node to the first. Every node marks every cycle, so the cycle runs to the settle
+/// bound of n+1 passes. No compiled Arc program fires this way, so read the result as a
+/// guard on the bound logic, not as a cost that real programs pay.
+Program build_settle_chain(size_t n) {
+    n = std::max<size_t>(n, 2);
+    Program p = build_settle_noop(n);
+    p.ir.edges.push_back(
+        continuous_edge("s" + std::to_string(n - 1), "out", "s0", "in")
+    );
+    return p;
+}
+
 /// @brief a sequential chain of n steps carrying n variable nodes as trailing
 /// strata members. Those members run once per settle pass, so their cost
 /// multiplies with the number of passes the cascade needs.
 Program build_sequential_with_vars(size_t n) {
     Program p;
-    p.ir.nodes.push_back(ir_node("trigger", {"go"}));
-    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true});
-
-    ir::Members steps;
-    std::vector<ir::Transition> transitions;
-    steps.reserve(n);
-    transitions.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-        const auto k = "m" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k, {"next"}));
-        steps.push_back(ir::node_member(k));
-        p.nodes[k] = std::make_unique<BenchNode>(std::vector<bool>{true});
-        ir::Transition t;
-        t.on = ir::Handle{k, "next"};
-        if (i + 1 < n) t.target = ir::StepTarget{.key = "m" + std::to_string(i + 1)};
-        transitions.push_back(std::move(t));
-    }
-
+    p.add("trigger", {"go"});
+    auto seq = sequence(p, n);
     ir::Members vars;
     vars.reserve(n);
     for (size_t i = 0; i < n; ++i) {
         const auto k = "v" + std::to_string(i);
-        p.ir.nodes.push_back(ir_node(k));
+        p.add(k);
         vars.push_back(ir::node_member(k));
-        p.nodes[k] = std::make_unique<BenchNode>();
     }
-
-    ir::Scope seq;
-    seq.key = "seq";
-    seq.mode = ir::ScopeMode::Sequential;
-    seq.liveness = ir::Liveness::Gated;
-    seq.steps = std::move(steps);
-    seq.transitions = std::move(transitions);
     seq.strata.push_back(std::move(vars));
-    seq.activations = {
-        {.on = ir::Handle{"trigger", "go"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    p.ir.root.mode = ir::ScopeMode::Parallel;
-    p.ir.root.liveness = ir::Liveness::Always;
-    p.ir.root.strata.push_back(
-        ir::Members{ir::node_member("trigger"), ir::scope_member(std::move(seq))}
-    );
+    p.root_with_trigger(std::move(seq));
     return p;
 }
 
@@ -314,6 +267,11 @@ void BM_TickDeepNestedScopes(benchmark::State &state) {
     run_tick_bench(state, build_deep_nested(state.range(0)));
 }
 BENCHMARK(BM_TickDeepNestedScopes)->Arg(4)->Arg(16)->Arg(64);
+
+void BM_TickDeepNestedRestart(benchmark::State &state) {
+    run_tick_bench(state, build_deep_nested(state.range(0), true));
+}
+BENCHMARK(BM_TickDeepNestedRestart)->Arg(4)->Arg(16)->Arg(64);
 
 void BM_TickSequentialCascade(benchmark::State &state) {
     run_tick_bench(state, build_sequential_chain(state.range(0)));

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -47,7 +48,11 @@ var _ = Describe("FolderNameRuleMigration", func() {
 	// key.
 	migrate := func(ctx context.Context, groups ...groupv1.Group) map[uuid.UUID]string {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).Set(ctx, groups...)).
+		Expect(
+			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(groups)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -55,9 +60,10 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			Migrations: []gorp.Migration{v1.FolderNameRuleMigration},
 		})).To(Succeed())
 		var stored []groupv1.Group
-		Expect(gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-			Entries(&stored).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &stored).
+				Exec(ctx, db),
+		).To(Succeed())
 		names := make(map[uuid.UUID]string, len(stored))
 		for _, g := range stored {
 			names[g.Key] = g.Name

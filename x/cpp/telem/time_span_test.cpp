@@ -166,13 +166,11 @@ TEST(TimeSpanTests, testDelta) {
 TEST(TimeSpanTests, testScalarOperations) {
     const auto ts = TimeSpan(10);
 
-    // Addition with scalar
     const auto ts2 = ts + 5;
     ASSERT_EQ(ts2.nanoseconds(), 15);
     const auto ts3 = 5 + ts;
     ASSERT_EQ(ts3.nanoseconds(), 15);
 
-    // Subtraction with scalar
     const auto ts4 = ts - 5;
     ASSERT_EQ(ts4.nanoseconds(), 5);
     const auto ts5 = 15 - ts;
@@ -208,7 +206,6 @@ TEST(TimeSpanTests, testToString) {
     const auto str = ts.to_string();
     ASSERT_EQ(str, "1d 1h 1m 1s 1ms 1us 1ns");
 
-    // Test zero case
     const auto zero = TimeSpan(0);
     ASSERT_EQ(zero.to_string(), "0ns");
 }

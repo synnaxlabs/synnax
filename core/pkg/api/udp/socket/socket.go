@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.udp.socket")
+	v := validate.New()
 	v.NotNil("socket", c.Socket)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -84,6 +84,45 @@ type (
 		Sockets []socket.Socket `json:"sockets" msgpack:"sockets"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Sockets, func(e socket.Socket, _ int) resource.ID {
+		return socket.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the UDP sockets of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, socket.Key] {
+	return bind.Replay[CreateResponse, socket.Key]{
+		Index: s.cfg.Socket.Idempotency(),
+		Keys: func(res CreateResponse) []socket.Key {
+			return lo.Map(
+				res.Sockets,
+				func(e socket.Socket, _ int) socket.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[socket.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Socket.NewRetrieve().
+				Where(socket.MatchKeys(rec.Keys...)).
+				Entries(&res.Sockets).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Sockets {
+				res.Sockets[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create stores the given sockets.
 func (s *Service) Create(

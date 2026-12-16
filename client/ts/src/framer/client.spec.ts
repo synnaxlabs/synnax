@@ -9,13 +9,18 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, onTestFinished } from "vitest";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
-import { createTestClient, secondsLinspace, testCoreAddress } from "@/testutil";
+import {
+  createTestClient,
+  secondsLinspace,
+  spyOnDownload,
+  testCoreAddress,
+} from "@/testutil";
 import { Transport } from "@/transport";
 
 const client = createTestClient();
@@ -249,21 +254,18 @@ describe("Client", () => {
   });
 
   describe("untimed keys", () => {
-    const readBodyZ = z.object({ untimed_keys: z.array(z.number()).optional() });
+    const readRequestZ = z.object({ untimedKeys: z.array(z.number()).optional() });
 
     // untimedKeysOf returns the untimed keys of the read request that read sends.
     const untimedKeysOf = async (
       read: () => Promise<unknown>,
     ): Promise<number[] | undefined> => {
-      const fetchSpy = vi.spyOn(globalThis, "fetch");
-      onTestFinished(() => fetchSpy.mockRestore());
+      const download = spyOnDownload(client);
+      onTestFinished(() => download.mockRestore());
       await read();
-      const call = fetchSpy.mock.calls.find(
-        ([input]) => typeof input === "string" && input.includes("frame/read"),
-      );
-      const body = call?.[1]?.body;
-      if (!(body instanceof Uint8Array)) throw new Error("no read request");
-      return readBodyZ.parse(JSON.parse(new TextDecoder().decode(body))).untimed_keys;
+      const call = download.mock.calls.find(([target]) => target === "/frame/read");
+      if (call == null) throw new Error("no read request");
+      return readRequestZ.parse(call[1]).untimedKeys;
     };
 
     const createTimed = async (): Promise<[channel.Key, channel.Key]> => {

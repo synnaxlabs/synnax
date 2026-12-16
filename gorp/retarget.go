@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -100,19 +99,12 @@ func (t *Table[K, E]) retarget(
 	from Target,
 	moves map[Target]Target,
 ) error {
-	pk, err := key.Parse[K](k)
+	pk, e, err := t.entry(ctx, tx, k)
 	if err != nil {
 		return err
 	}
-	var e E
-	if err = t.NewRetrieve().
-		Where(MatchKeys[K, E](pk)).
-		Entry(&e).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
 	for _, ref := range refs {
-		if err = t.references[ref].retargetTargets(ctx, tx, &e, moves); err != nil {
+		if err = t.references[ref].retargetTargets(ctx, tx, e, moves); err != nil {
 			return err
 		}
 	}
@@ -142,19 +134,12 @@ func (t *Table[K, E]) checkRelations(
 	k string,
 	refs []int,
 ) error {
-	pk, err := key.Parse[K](k)
+	_, e, err := t.entry(ctx, tx, k)
 	if err != nil {
 		return err
 	}
-	var e E
-	if err = t.NewRetrieve().
-		Where(MatchKeys[K, E](pk)).
-		Entry(&e).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
 	for _, ref := range refs {
-		if err = t.references[ref].checkRelations(ctx, tx, t, &e); err != nil {
+		if err = t.references[ref].checkRelations(ctx, tx, t, e); err != nil {
 			return err
 		}
 	}

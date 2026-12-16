@@ -15,10 +15,7 @@ import { openProject } from "./desktop";
 import { CORE_RACK, type Server } from "./server";
 import { choose, fieldItem } from "./task";
 
-/** The port of the fake Sift server. */
 const SIFT_PORT = 50551;
-
-/** The host of the fake Sift server. */
 const SIFT_HOST = "localhost";
 
 /** The name of the Sift environment that `siftScript` creates. */
@@ -37,6 +34,7 @@ export const SIFT: Server = {
   command: "Connect Sift",
   title: "Sift",
   name: CONNECTION,
+  treePrefix: "sift_environment:",
   fill: async (session, modal) => {
     const { page } = session;
     await session.click(modal.getByLabel(/^Host/).first());

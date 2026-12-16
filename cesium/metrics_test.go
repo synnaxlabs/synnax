@@ -91,11 +91,7 @@ var _ = Describe("Metrics on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithPointerLog())
 		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(0)))
 		indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: indexKey, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: dataKey, Index: indexKey, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
 		Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{indexKey, dataKey},
 			[]telem.Series{

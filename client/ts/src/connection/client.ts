@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, type UnaryClient, Unreachable } from "@synnaxlabs/freighter";
+import {
+  lost,
+  type Middleware,
+  type Replayable,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   ClockSkewCalculator,
@@ -21,7 +27,7 @@ import {
   TimeStamp,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { lifecycle } from "@/connection/lifecycle";
@@ -38,12 +44,21 @@ import {
   AuthError,
   createErrorsMiddleware,
   DisconnectedError,
+  InProgressError,
   InternalError,
+  isConnectionError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
 
 const CHECK_ENDPOINT = "/connectivity/check";
+
+/** The header that carries the idempotency key of a create. */
+const IDEMPOTENCY_KEY = "idempotency-key";
+
+const routeZ = z.object({ path: z.string(), keyed: z.boolean() });
+
+const checkReqZ = z.object({ replayableHash: z.string() });
 
 const checkResZ = z.object({
   clusterKey: z.string(),
@@ -51,7 +66,34 @@ const checkResZ = z.object({
   nodeKey: z.number(),
   nodeTime: TimeStamp.z,
   license: license.stateZ.default("ok"),
+  // The Core leaves the routes out when the request held their hash. A Core before
+  // replayable routes leaves out both fields.
+  replayableRoutes: z.array(routeZ).nullish(),
+  replayableHash: z.string().nullish(),
 });
+
+/** The routes that a Core can replay, as of its last answered check. */
+interface Replay {
+  /** The hash of the routes, which the next check sends. */
+  hash: string;
+  /** Maps the path of each route to whether it is keyed. */
+  routes: Map<string, boolean>;
+}
+
+const NO_REPLAY: Replay = { hash: "", routes: new Map() };
+
+const nextReplay = (held: Replay, res: z.infer<typeof checkResZ>): Replay => {
+  const { replayableHash: hash, replayableRoutes: routes } = res;
+  if (hash == null) return NO_REPLAY;
+  if (routes != null)
+    return { hash, routes: new Map(routes.map(({ path, keyed }) => [path, keyed])) };
+  return hash === held.hash ? held : NO_REPLAY;
+};
+
+interface CheckResult {
+  info: Info;
+  replay: Replay;
+}
 
 /**
  * Runs a single connectivity check, measuring clock skew across the round trip.
@@ -60,20 +102,34 @@ const checkResZ = z.object({
  * @throws {AuthError} if the cluster rejects the client's credentials.
  * @throws {Unreachable} if the cluster cannot be reached.
  */
-const sendCheck = async (unary: UnaryClient): Promise<Info> => {
+const sendCheck = async (
+  unary: UnaryClient,
+  held: Replay = NO_REPLAY,
+): Promise<CheckResult> => {
   const skew = new ClockSkewCalculator();
   skew.start();
-  const res = await unary.send(CHECK_ENDPOINT, undefined, z.void(), checkResZ);
+  const res = await unary.send(
+    CHECK_ENDPOINT,
+    { replayableHash: held.hash },
+    checkReqZ,
+    checkResZ,
+  );
   skew.end(res.nodeTime);
   return {
-    clusterKey: res.clusterKey,
-    nodeVersion: res.nodeVersion,
-    nodeKey: res.nodeKey,
-    clockSkew: skew.skew,
-    roundTrip: skew.roundTrip,
-    license: res.license,
+    info: {
+      clusterKey: res.clusterKey,
+      nodeVersion: res.nodeVersion,
+      nodeKey: res.nodeKey,
+      clockSkew: skew.skew,
+      roundTrip: skew.roundTrip,
+      license: res.license,
+    },
+    replay: nextReplay(held, res),
   };
 };
+
+const hasIdempotencyKey = (params?: Record<string, string>): boolean =>
+  Object.keys(params ?? {}).some((k) => k.toLowerCase() === IDEMPOTENCY_KEY);
 
 /** Address parameters for a one-shot connectivity check. */
 export interface CheckParams {
@@ -85,23 +141,19 @@ export interface CheckParams {
   secure?: boolean;
   /** Human-readable cluster name for status messages. */
   name?: string;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
  * Runs a one-shot connectivity check against the given cluster address and folds the
- * result into a status. Failures of the check land in the returned status. The
- * deprecated secure logs no warning here, as callers check in a loop; the client built
- * from the same params warns once.
- * @throws {ValidationError} if insecure and the deprecated secure disagree.
+ * result into a status. Never rejects: failures of the check, and an insecure that
+ * disagrees with the deprecated secure, land in the returned status. The deprecated
+ * secure logs no warning here, as callers check in a loop; the client built from the
+ * same params warns once.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
   const { host, port, name } = params;
-  const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
-  const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport({ url: endpoint, insecure });
-  transport.use(
-    createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
-  );
   const cfg: Config = {
     clientVersion: __VERSION__,
     escalateAfter: 1,
@@ -111,7 +163,15 @@ export const check = async (params: CheckParams): Promise<Status> => {
   };
   const initial = lifecycle.createInitialStatus(cfg);
   try {
-    const info = await sendCheck(transport.unaryNoRetry);
+    const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
+    const endpoint = new url.URL({ host, port: Number(port) });
+    const connector =
+      params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy);
+    const transport = new Transport({ url: endpoint, insecure, connector });
+    transport.use(
+      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
+    );
+    const { info } = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
     const error = errors.fromUnknown(err);
@@ -248,6 +308,7 @@ export class Client implements Handle {
   private generation = 0;
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
+  private replay = NO_REPLAY;
   private versionWarned = false;
   // The Core this host last warned about clock skew with, or null when in sync.
   private skewedCluster: string | null = null;
@@ -324,6 +385,26 @@ export class Client implements Handle {
   async connect(timeout?: CrudeTimeSpan): Promise<Status> {
     return await awaitConnected(this, timeout);
   }
+
+  /**
+   * Reports whether a request to target is safe to send again after the Core may have
+   * received it, by the routes that the last answered check listed. A keyed route also
+   * needs an idempotency key in params. Before the first answer, and against a Core
+   * that lists no routes, it allows no request.
+   */
+  readonly replays = (target: string, params?: Record<string, string>): boolean => {
+    const keyed = this.replay.routes.get(target);
+    if (keyed == null) return false;
+    return !keyed || hasIdempotencyKey(params);
+  };
+
+  /**
+   * Reports whether a request to target that failed with error is safe to send again:
+   * replays allows it, and the error leaves the outcome unknown or says that an earlier
+   * create with the same key still runs.
+   */
+  readonly retries: Replayable = (target, error, params) =>
+    (lost(error) || InProgressError.matches(error)) && this.replays(target, params);
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
@@ -460,8 +541,9 @@ export class Client implements Handle {
     const prevKey = this.current.details.clusterKey;
     this.dispatch({ type: "check.started" });
     try {
-      const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return false;
+      const { info, replay } = await sendCheck(this.unary, this.replay);
+      if (generation !== this.generation || this.closed) return this.discardCheck();
+      this.replay = replay;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -483,9 +565,9 @@ export class Client implements Handle {
         });
       return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       const info = await this.checkTokenless(err);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
@@ -500,13 +582,18 @@ export class Client implements Handle {
     }
   }
 
+  private discardCheck(): false {
+    this.dispatch({ type: "check.discarded" });
+    return false;
+  }
+
   // A Core that answered with neither a network nor an auth error may be one whose
   // responses this client cannot parse.
   private async checkTokenless(err: unknown): Promise<Info | undefined> {
-    if (this.tokenless == null || Unreachable.matches(err) || AuthError.matches(err))
+    if (this.tokenless == null || isConnectionError(err) || AuthError.matches(err))
       return undefined;
     try {
-      return await sendCheck(this.tokenless);
+      return (await sendCheck(this.tokenless)).info;
     } catch {
       // the failed authenticated check already carries the error to report
       return undefined;

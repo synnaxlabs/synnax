@@ -88,7 +88,7 @@ class ConsolePage:
     page_type: PageType
     pluto_label: str
     tab_locator: Locator | None = None
-    pane_locator: Locator | None = None
+    pane_locator: Locator
     id: str | None = None
 
     @classmethod
@@ -172,7 +172,7 @@ class ConsolePage:
     @property
     def is_pane_visible(self) -> bool:
         """Check if the page pane content is visible."""
-        return self.pane_locator is not None and self.pane_locator.is_visible()
+        return self.pane_locator.is_visible()
 
     def rename(self, new_name: str) -> None:
         """Rename the page by double-clicking the tab name.
@@ -183,11 +183,11 @@ class ConsolePage:
         self.page_name = new_name
 
     def _dblclick_canvas(self) -> None:
-        if self.pane_locator and self.pane_locator.count() > 0:
+        if self.pane_locator.count() > 0:
             self.pane_locator.dblclick()
 
     def _click_canvas(self) -> None:
-        if self.pane_locator and self.pane_locator.count() > 0:
+        if self.pane_locator.count() > 0:
             self.pane_locator.click()
 
     def _initialize_from_project(self, tab_locator: Locator, page_id: str) -> None:
@@ -209,9 +209,6 @@ class ConsolePage:
             )
             os.makedirs(results_dir, exist_ok=True)
             path = os.path.join(results_dir, f"{self.id}.png")
-
-        if not self.pane_locator:
-            raise RuntimeError("No pane locator available for screenshot")
 
         box = self.pane_locator.bounding_box()
         if not box:
@@ -330,12 +327,9 @@ class ConsolePage:
             "button", name="Export layout", exact=True
         )
 
-        with self.page.expect_download(timeout=5000) as download_info:
-            click_past(export_button)
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{self.page_name}.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: click_past(export_button), f"{self.page_name}.json"
+        )
         return read_json_object(save_path)
 
     def get_value(self, channel_name: str) -> float | None:

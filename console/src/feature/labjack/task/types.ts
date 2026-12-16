@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import { labjack, rack, type task } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "labjack";
+export const PREFIX = rack.integrationZ.enum.labjack;
 
 const NO_SCALE: task.Scale = { type: "none" };
 

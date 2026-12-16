@@ -21,9 +21,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Provider provides security information and services for the node. It's important to
-// note that Provider itself does not implement any security mechanisms, but rather
-// provides configuration and information for other components to implement them.
+// Provider provides security information and services for the node. It implements no
+// security mechanism itself: other components use its configuration to implement them.
 type Provider interface {
 	// TLSConfigFor combines the node-wide TLS policy with the certificate served by
 	// src, producing the tls.Config for a single listener. It returns nil in insecure
@@ -62,7 +61,7 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 
 // Validate implements [config.Config].
 func (pc ProviderConfig) Validate() error {
-	v := validate.New("security.provider")
+	v := validate.New()
 	v.NotNil("insecure", pc.Insecure)
 	v.Ternaryf(
 		"key_exchange",

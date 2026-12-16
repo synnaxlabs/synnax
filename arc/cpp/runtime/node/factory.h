@@ -38,8 +38,8 @@ public:
     virtual ~Factory() = default;
 
     /// @brief returns the module this factory belongs to (e.g. "time"), or an empty
-    /// string for none. A MultiFactory gives a module factory only the node types
-    /// that its module qualifies, such as "time.interval", with the prefix removed.
+    /// string for none. A MultiFactory gives a module factory only the node types that
+    /// its module qualifies, such as "time.interval", with the prefix removed.
     [[nodiscard]] virtual std::string module_name() const { return ""; }
 
     [[nodiscard]] virtual bool handles(const std::string &node_type) const {
@@ -64,9 +64,9 @@ public:
 
     /// @brief creates the node with the factory that owns its type. A type with a
     /// module prefix goes to the factories of that module, with the prefix removed.
-    /// Factories without a module see the full type first, since a program function
-    /// is keyed by its qualified name. A bare type goes to the factories without a
-    /// module, then to the module factories that handle it as a bare type.
+    /// Factories without a module see the full type first, since a program function is
+    /// keyed by its qualified name. A bare type goes to the factories without a module,
+    /// then to the module factories that handle it as a bare type.
     std::pair<std::unique_ptr<Node>, x::errors::Error> create(Config &&cfg) override {
         const auto &type = cfg.node.type;
         if (auto *f = this->find([&](const Factory &factory) {

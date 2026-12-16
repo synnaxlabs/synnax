@@ -26,6 +26,13 @@ TEST(ErrorTest, ParseErrorGoodWithInformation) {
     ASSERT_NIL(parse(UA_STATUSCODE_GOODRESULTSMAYBEINCOMPLETE));
 }
 
+/// @brief it should return nil error for an uncertain status, such as the one a Browse
+/// returns with the references it could list.
+TEST(ErrorTest, ParseErrorUncertain) {
+    ASSERT_NIL(parse(UA_STATUSCODE_UNCERTAINNOTALLNODESAVAILABLE));
+    ASSERT_NIL(parse_connect(UA_STATUSCODE_UNCERTAIN));
+}
+
 /// @brief it should map timeout status to unreachable error.
 TEST(ErrorTest, testParseErrorConnectionTimeout) {
     ASSERT_OCCURRED_AS(parse(UA_STATUSCODE_BADTIMEOUT), UNREACHABLE);

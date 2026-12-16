@@ -39,6 +39,29 @@ const isResourceOf =
   (tab: panel.Tab): boolean =>
     tab.variant === "resource" && tab.resource.type === type;
 
+describe("Open.opensInLog", () => {
+  it("should open a calculated channel in a plot when its expression is hidden", () => {
+    const hidden = {
+      virtual: true,
+      calculated: true,
+      expression: "",
+      isIndex: false,
+      dataType: DataType.FLOAT32,
+    };
+    expect(Open.opensInLog(hidden)).toBe(false);
+  });
+
+  it("should open a virtual channel that no calculation writes in a log", () => {
+    const unwritten = {
+      virtual: true,
+      calculated: false,
+      isIndex: false,
+      dataType: DataType.FLOAT32,
+    };
+    expect(Open.opensInLog(unwritten)).toBe(true);
+  });
+});
+
 describe("Open.use", () => {
   it("should report the line plot it created for a channel", async () => {
     const { data } = await createIndexed();

@@ -59,14 +59,19 @@ in a color picker has no "+".
 - Lyra's rem is 6 px. Write sizes in rem with the existing tokens. Round a fractional
   rem to a whole pixel with `round(..., 1px)`.
 - Radius has five steps: tiny 4, small 6, medium 9, large 12, and huge 18 px. Outlined
-  and text buttons, inputs, and keycaps use tiny. Filled buttons, tags, tooltips, and
-  tabs use small. View tabs, filter chips, and cards use medium. Modals, menus, explorer
-  bars, and page sections use large. The Settings section list uses huge, and medium
-  when it shows only icons. Do not add a step.
+  and text buttons, inputs, and keycaps use tiny. Filled buttons, tags, tooltips, tabs,
+  and the boxes that overlays draw on a canvas use small. View tabs, filter chips, and
+  cards use medium. Modals, menus, explorer bars, and page sections use large. The
+  Settings section list uses huge, and medium when it shows only icons. Do not add a
+  step.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
   up with the text and the icons next to it.
+- In the Console and the docs site, a third-party logo takes the text color. Only an
+  identity provider logo, on the Console login screen and in the linked accounts, takes
+  its brand colors (`Icon.Colored`). The website's integrations grid tints a logo in its
+  brand color on hover.
 
 ## Compound icons
 
@@ -106,11 +111,16 @@ in a color picker has no "+".
 | ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `prose` (default) | All other text, including static numbers            | Labels, names, IDs and UUIDs, URLs and topics, OPC UA node IDs, hex codes, "Tank 1", static counts |
 | `numeric`         | Numbers that change in place or line up in a column | Live values, relative times, timestamps, table value columns                                       |
-| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON, code inside a sentence                                     |
+| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON (code inside a sentence is `Text.Code`)                     |
 | `keyboard`        | Key caps                                            | Shortcut hints                                                                                     |
 | `link`            | Links                                               | Docs links                                                                                         |
 
 When unsure, use `prose`.
+
+- Code inside a sentence, such as a flag, a command, a path, or a variable, is a
+  `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
+  takes its size and moves to the next line whole. Only a token longer than the line
+  breaks.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.

@@ -488,9 +488,10 @@ func leafModeOf(f resolution.Field, isSlice bool) leafMode {
 // Detach, and Retarget functions.
 type nestedRef struct {
 	refInfo
-	// KeyType and EntryType are the Go types of the key and of the holding entry.
-	KeyType   string
-	EntryType string
+	// KeyType is the Go type of the key of the holding entry.
+	KeyType string
+	// entryForm is the form of the holding entry.
+	entryForm
 	// TargetsBody is the body of the reference's Targets function.
 	TargetsBody string
 	// DetachBody is the body of the reference's Detach function, empty when the
@@ -906,7 +907,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 				fmt.Fprintf(
 					b,
 					"if %s == t {\n%s = %s\n}\n",
-					rd.target(expr),
+					rd.operand(expr),
 					expr,
 					rd.info.Zero,
 				)
@@ -915,7 +916,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 					b,
 					"if %s != nil && %s == t {\n%s = nil\n}\n",
 					expr,
-					rd.target("*"+expr),
+					rd.operand("*"+expr),
 					expr,
 				)
 			case leafSlice:
@@ -1229,9 +1230,10 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
-		"var target %s\nif err := gorp.NewRetrieve[%s, %s]().\n"+
-			"Where(gorp.MatchKeys[%s, %s](t)).\nEntry(&target).\n"+
-			"Exec(ctx, tx); err != nil {\nreturn err\n}\n",
+		"var target %s\nif err := gorp.BindValue(\n"+
+			"gorp.NewRetrieve[%s, *%s]().\n"+
+			"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
+			"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
 		rd.info.TargetGoType,
 		rd.info.ElemGoType,
 		rd.info.TargetGoType,
@@ -1312,11 +1314,12 @@ func sameReference(a, b refInfo) bool {
 }
 
 // renderNestedRefs renders the references that walked found on typ, whose entries have
-// the Go type entryType and keys of the Go type keyType.
+// the form entry and keys of the Go type keyType.
 func renderNestedRefs(
 	typ resolution.Type,
 	walked []*walkedRef,
-	ownTable, keyType, entryType string,
+	ownTable, keyType string,
+	entry entryForm,
 	rt resourceTypes,
 	table *resolution.Table,
 	r *resolver.Resolver,
@@ -1331,7 +1334,7 @@ func renderNestedRefs(
 		}
 		if split {
 			parts, err := renderNestedRefs(
-				typ, ref.byVariant(), ownTable, keyType, entryType, rt, table, r, ctx,
+				typ, ref.byVariant(), ownTable, keyType, entry, rt, table, r, ctx,
 			)
 			if err != nil {
 				return nil, err
@@ -1348,7 +1351,7 @@ func renderNestedRefs(
 		nr := nestedRef{
 			refInfo:     info,
 			KeyType:     keyType,
-			EntryType:   entryType,
+			entryForm:   entry,
 			TargetsBody: rd.targetsBody(ref),
 		}
 		switch info.OnDelete {
@@ -1439,6 +1442,7 @@ type referencesInfo struct {
 	GoName  string
 	KeyType string
 	Refs    []nestedRef
+	entryForm
 }
 
 // FuncName returns the name of the unexported function that returns the references.
@@ -1506,13 +1510,19 @@ func extractReferencesInfo(
 		)
 	}
 	goName := naming.GetGoName(typ)
+	entry := entryForm{name: goName}
 	keyType := r.ResolveTypeRef(keyField.Type, ctx)
 	ownTable := plugindomain.GetStringFromType(typ, resourceDomain, "type")
 	refs, err := renderNestedRefs(
-		typ, walked, ownTable, keyType, goName, rt, table, r, ctx,
+		typ, walked, ownTable, keyType, entry, rt, table, r, ctx,
 	)
 	if err != nil {
 		return referencesInfo{}, err
 	}
-	return referencesInfo{GoName: goName, KeyType: keyType, Refs: refs}, nil
+	return referencesInfo{
+		GoName:    goName,
+		KeyType:   keyType,
+		Refs:      refs,
+		entryForm: entry,
+	}, nil
 }

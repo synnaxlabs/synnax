@@ -25,7 +25,6 @@ import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
-import { status } from "@/status";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
 const FAILED: channel.Payload = {
@@ -40,6 +39,7 @@ const FAILED: channel.Payload = {
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
+  calculated: false,
   description: "",
 };
 const LATER: channel.Payload = { ...FAILED, key: 2, name: "later" };
@@ -96,7 +96,6 @@ const createFake = async () => {
     }),
     unary,
     writer: new channel.Writer(unary),
-    statuses: new status.Client({ unary, cache }),
     cache,
     batch: batches,
     groups: new group.Client({

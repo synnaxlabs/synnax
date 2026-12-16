@@ -69,7 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ni.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -83,22 +83,22 @@ type Service struct {
 	// Devices stores NI devices.
 	Devices *device.Service
 	// AnalogRead stores ni_analog_read task configuration records.
-	AnalogRead *config.Service[AnalogReadConfig]
+	AnalogRead *config.Service[AnalogReadConfig, *AnalogReadConfig]
 	// AnalogWrite stores ni_analog_write task configuration records.
-	AnalogWrite *config.Service[AnalogWriteConfig]
+	AnalogWrite *config.Service[AnalogWriteConfig, *AnalogWriteConfig]
 	// CounterRead stores ni_counter_read task configuration records.
-	CounterRead *config.Service[CounterReadConfig]
+	CounterRead *config.Service[CounterReadConfig, *CounterReadConfig]
 	// DigitalRead stores ni_digital_read task configuration records.
-	DigitalRead *config.Service[DigitalReadConfig]
+	DigitalRead *config.Service[DigitalReadConfig, *DigitalReadConfig]
 	// DigitalWrite stores ni_digital_write task configuration records.
-	DigitalWrite *config.Service[DigitalWriteConfig]
+	DigitalWrite *config.Service[DigitalWriteConfig, *DigitalWriteConfig]
 	// Scanner stores ni_scanner task configuration records.
-	Scanner *config.Service[ScanConfig]
+	Scanner *config.Service[ScanConfig, *ScanConfig]
 	closer  xio.MultiCloser
 }
 
 // danglingDevices clears each config reference to a device that did not move into the
-// typed device table, such as a quarantined device.
+// typed device table, such as a dropped device.
 const danglingDevices = "v63_ni_config_dangling_devices"
 
 // OpenService opens the NI service with the provided configuration. If error is nil,
@@ -141,7 +141,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.AnalogRead, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogReadConfig]{
+		ctx, config.ServiceConfig[AnalogReadConfig, *AnalogReadConfig]{
 			DB:         cfg.DB,
 			References: analogReadConfigReferences(),
 			Migrations: []gorp.Migration{
@@ -158,7 +158,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
 			ValidateEntry: func(c *AnalogReadConfig) error {
-				v := validate.New("ni.AnalogReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -168,7 +168,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.AnalogWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogWriteConfig]{
+		ctx, config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
 			DB:         cfg.DB,
 			References: analogWriteConfigReferences(),
 			Migrations: []gorp.Migration{
@@ -190,7 +190,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.CounterRead, err = config.OpenService(
-		ctx, config.ServiceConfig[CounterReadConfig]{
+		ctx, config.ServiceConfig[CounterReadConfig, *CounterReadConfig]{
 			DB:         cfg.DB,
 			References: counterReadConfigReferences(),
 			Migrations: []gorp.Migration{
@@ -207,7 +207,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
 			ValidateEntry: func(c *CounterReadConfig) error {
-				v := validate.New("ni.CounterReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -217,7 +217,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.DigitalRead, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalReadConfig]{
+		ctx, config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
 			DB:         cfg.DB,
 			References: digitalReadConfigReferences(),
 			Migrations: []gorp.Migration{
@@ -234,7 +234,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
 			ValidateEntry: func(c *DigitalReadConfig) error {
-				v := validate.New("ni.DigitalReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -244,7 +244,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.DigitalWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalWriteConfig]{
+		ctx, config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
 			DB:         cfg.DB,
 			References: digitalWriteConfigReferences(),
 			Migrations: []gorp.Migration{
@@ -266,7 +266,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scanner, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_scanner",

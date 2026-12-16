@@ -25,7 +25,8 @@ import {
 } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TLSSocket } from "node:tls";
+import { Duplex } from "node:stream";
+import { type SecureContextOptions, TLSSocket } from "node:tls";
 
 import { binary, sleep, TimeSpan, url } from "@synnaxlabs/x";
 import {
@@ -36,22 +37,39 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
+  type Connector,
+  defaultConnector,
   HTTPClient,
+  KeyExchangeRefused,
+  RequiresTLS,
   trustCA,
+  unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
+  viaTLSProxy,
   WebSocketClient,
 } from "@/index";
 
 const messageZ = z.object({ message: z.string() });
 
+// The Bun defaults, then MLKEM1024.
+const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
+
 const KEY_ARGS = "-newkey rsa:2048 -nodes -days 1";
+
+// Returns the options of the contexts that trust certificates. The others probe the
+// key exchange groups of the runtime.
+const trustingContexts = (
+  calls: Array<[options?: SecureContextOptions]>,
+): SecureContextOptions[] =>
+  calls.flatMap(([options]) => (options?.ca == null ? [] : [options]));
 
 const openssl = (dir: string, args: string): void => {
   execFileSync("openssl", args.split(" "), { cwd: dir, stdio: "ignore" });
@@ -66,14 +84,14 @@ const createCA = (dir: string, name: string): string => {
   return readFileSync(join(dir, `${name}.crt`), "utf8");
 };
 
-// Writes a test CA and a certificate for 127.0.0.1 that the CA signs.
+// Writes a test CA and a certificate for 127.0.0.1 and localhost that the CA signs.
 const createCertificates = (dir: string): void => {
   createCA(dir, "ca");
   openssl(
     dir,
     `req ${KEY_ARGS} -keyout server.key -out server.csr -subj /CN=127.0.0.1`,
   );
-  writeFileSync(join(dir, "ext.cnf"), "subjectAltName=IP:127.0.0.1\n");
+  writeFileSync(join(dir, "ext.cnf"), "subjectAltName=IP:127.0.0.1,DNS:localhost\n");
   openssl(
     dir,
     "x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial " +
@@ -101,8 +119,8 @@ describe("trustCA", () => {
       {
         key: readFileSync(join(dir, "server.key")),
         cert: readFileSync(join(dir, "server.crt")),
-        // The server picks HTTP/2 when the client offers it, as a proxy in front of
-        // the Core can. This server serves only HTTP/1.1.
+        // The server picks HTTP/2 when the client offers it, as a proxy in front of the
+        // Core can. This server serves only HTTP/1.1.
         ALPNProtocols: ["h2", "http/1.1"],
       },
       (req, res) => {
@@ -236,15 +254,34 @@ describe("trustCA", () => {
     expect(Unreachable.matches(err)).toBe(true);
   });
 
-  describe("in Node versions without tls.getCACertificates", () => {
+  it("should build the TLS context once, not for each connection", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext");
+    onTestFinished(() => create.mockRestore());
+    const connector = trustCA(ca);
+    const client = new WebSocketClient({
+      endpoint,
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector,
+    });
+    for (let i = 0; i < 3; i++) {
+      const stream = await client.stream("/", messageZ, messageZ);
+      expect(await stream.receive()).toEqual({ message: "hi" });
+      stream.closeSend();
+    }
+    // One context trusts the CA for the Core, and one trusts the defaults for a proxy.
+    expect(trustingContexts(create.mock.calls)).toHaveLength(2);
+  });
+
+  describe("with the CA in the system certificate store", () => {
     beforeAll(() => {
-      const tls = {
-        ...process.getBuiltinModule("node:tls"),
-        getCACertificates: undefined,
-      };
+      const tls = process.getBuiltinModule("node:tls");
+      const getCACertificates: typeof tls.getCACertificates = (type) =>
+        type === "system" ? [ca] : tls.getCACertificates(type);
       const getBuiltinModule = process.getBuiltinModule.bind(process);
       vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
-        id === "node:tls" ? tls : getBuiltinModule(id),
+        id === "node:tls" ? { ...tls, getCACertificates } : getBuiltinModule(id),
       );
     });
 
@@ -252,83 +289,276 @@ describe("trustCA", () => {
       vi.restoreAllMocks();
     });
 
-    afterEach(() => {
-      vi.unstubAllEnvs();
+    it("should send a request without the CA", async () => {
+      const client = new HTTPClient({
+        endpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+      });
+      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
+      expect(res).toEqual({ message: "hi" });
     });
 
-    it("should keep the certificates in NODE_EXTRA_CA_CERTS", async () => {
-      vi.stubEnv("NODE_EXTRA_CA_CERTS", join(dir, "ca.crt"));
+    it("should trust only the caCert, not the system store", async () => {
       const client = new HTTPClient({
         endpoint,
         codec: binary.JSON_CODEC,
         secure: true,
         connector: trustCA(createCA(dir, "other")),
       });
-      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
-      expect(res).toEqual({ message: "hi" });
+      const err = await client.send("/", { message: "" }, messageZ, messageZ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(UntrustedCertificate.matches(err)).toBe(true);
     });
 
-    it("should skip a NODE_EXTRA_CA_CERTS file that does not exist", async () => {
-      vi.stubEnv("NODE_EXTRA_CA_CERTS", join(dir, "missing.crt"));
-      const res = await httpClient().send("/", { message: "hi" }, messageZ, messageZ);
-      expect(res).toEqual({ message: "hi" });
+    it("should open a stream without the CA", async () => {
+      const client = new WebSocketClient({
+        endpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+      });
+      const stream = await client.stream("/", messageZ, messageZ);
+      expect(await stream.receive()).toEqual({ message: "hi" });
+      stream.closeSend();
     });
   });
 
-  describe("with a server that offers only X25519MLKEM768", () => {
-    let hybrid: Server;
-    let hybridWSS: WebSocketServer;
-    let hybridEndpoint: url.URL;
+  // The second list is the groups of a Core in cnsa2 mode.
+  describe.each(["X25519MLKEM768", "SecP384r1MLKEM1024:MLKEM1024"])(
+    "with a server that offers only %s",
+    (groups) => {
+      let limited: Server;
+      let limitedWSS: WebSocketServer;
+      let limitedEndpoint: url.URL;
+
+      beforeAll(async () => {
+        limited = createServer(
+          {
+            key: readFileSync(join(dir, "server.key")),
+            cert: readFileSync(join(dir, "server.crt")),
+            ecdhCurve: groups,
+          },
+          (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            req.pipe(res);
+          },
+        );
+        limitedWSS = new WebSocketServer({ server: limited });
+        limitedWSS.on("connection", (ws) => {
+          ws.send(Buffer.from(JSON.stringify({ type: "open" })));
+        });
+        await new Promise<void>((resolve) => limited.listen(0, "127.0.0.1", resolve));
+        const address = limited.address();
+        if (address == null || typeof address === "string")
+          throw new Error("the server has no TCP address");
+        limitedEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
+      });
+
+      afterAll(async () => {
+        limitedWSS.clients.forEach((ws) => ws.terminate());
+        limited.closeAllConnections();
+        await new Promise((resolve) => limited.close(resolve));
+      });
+
+      it("should negotiate a group for a request", async () => {
+        const client = new HTTPClient({
+          endpoint: limitedEndpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: trustCA(ca),
+        });
+        const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
+        expect(res).toEqual({ message: "hi" });
+      });
+
+      it("should negotiate a group for a stream", async () => {
+        const client = new WebSocketClient({
+          endpoint: limitedEndpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: trustCA(ca),
+        });
+        const stream = await client.stream("/", messageZ, messageZ);
+        stream.closeSend();
+      });
+    },
+  );
+
+  describe("key exchange groups in Node", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    // Returns the ecdhCurve that the connector gives to createSecureContext.
+    const ecdhCurveOf = async (
+      openssl: string,
+      defaultCurve = "auto",
+      configured?: string,
+      failProbe = false,
+    ): Promise<unknown> => {
+      const nodeTLS = process.getBuiltinModule("node:tls");
+      // A context without ecdhCurve gets the configured groups, as from an OpenSSL
+      // configuration.
+      const createSecureContext = vi.fn((options?: SecureContextOptions) =>
+        nodeTLS.createSecureContext(
+          options?.ecdhCurve == null && configured != null
+            ? { ...options, ecdhCurve: configured }
+            : options,
+        ),
+      );
+      const getBuiltinModule = process.getBuiltinModule.bind(process);
+      // A probe that fails before it writes, as with no usable cipher.
+      const connect = failProbe
+        ? () => {
+            const socket = new TLSSocket(new Duplex({ read: () => {} }));
+            setImmediate(() => socket.emit("error", new Error("no ciphers")));
+            return socket;
+          }
+        : nodeTLS.connect;
+      const tls = {
+        ...nodeTLS,
+        DEFAULT_ECDH_CURVE: defaultCurve,
+        createSecureContext,
+        connect,
+      };
+      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+        id === "node:tls" ? tls : getBuiltinModule(id),
+      );
+      const versions = { ...process.versions, openssl };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
+      );
+      await trustCA(ca).ready?.();
+      return trustingContexts(createSecureContext.mock.calls)[0]?.ecdhCurve;
+    };
+
+    it.each(["3.5.0", "3.5.0+quic", "4.0.0"])(
+      "should add the CNSA 2.0 groups with OpenSSL %s",
+      async (openssl) => {
+        expect(await ecdhCurveOf(openssl)).toBe(
+          "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024",
+        );
+      },
+    );
+
+    it.each(["3.0.13", "3.4.1+quic"])(
+      "should keep the defaults with OpenSSL %s",
+      async (openssl) => {
+        expect(await ecdhCurveOf(openssl)).toBeUndefined();
+      },
+    );
+
+    it("should keep the groups in tls.DEFAULT_ECDH_CURVE", async () => {
+      expect(await ecdhCurveOf("3.5.0", "X25519")).toBeUndefined();
+    });
+
+    it("should keep the groups of an OpenSSL configuration", async () => {
+      expect(await ecdhCurveOf("3.5.0", "auto", "X25519:P-256")).toBeUndefined();
+    });
+
+    it("should keep the defaults when a probe fails", async () => {
+      expect(await ecdhCurveOf("3.5.0", "auto", undefined, true)).toBeUndefined();
+    });
+  });
+
+  describe("in a Node.js whose OpenSSL has no ML-KEM", () => {
+    let cnsa2: Server;
+    let cnsa2Endpoint: url.URL;
 
     beforeAll(async () => {
-      hybrid = createServer(
+      cnsa2 = createServer(
         {
           key: readFileSync(join(dir, "server.key")),
           cert: readFileSync(join(dir, "server.crt")),
-          ecdhCurve: "X25519MLKEM768",
+          ecdhCurve: "SecP384r1MLKEM1024:MLKEM1024",
         },
-        (req, res) => {
-          res.setHeader("Content-Type", "application/json");
-          req.pipe(res);
-        },
+        (_, res) => res.end(),
       );
-      hybridWSS = new WebSocketServer({ server: hybrid });
-      hybridWSS.on("connection", (ws) => {
-        ws.send(Buffer.from(JSON.stringify({ type: "open" })));
-      });
-      await new Promise<void>((resolve) => hybrid.listen(0, "127.0.0.1", resolve));
-      const address = hybrid.address();
-      if (address == null || typeof address === "string")
-        throw new Error("the server has no TCP address");
-      hybridEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
+      await new Promise<void>((resolve) => cnsa2.listen(0, "127.0.0.1", resolve));
+      const { port } = cnsa2.address() as AddressInfo;
+      cnsa2Endpoint = new url.URL({ host: "127.0.0.1", port });
     });
 
     afterAll(async () => {
-      hybridWSS.clients.forEach((ws) => ws.terminate());
-      hybrid.closeAllConnections();
-      await new Promise((resolve) => hybrid.close(resolve));
+      cnsa2.closeAllConnections();
+      await new Promise((resolve) => cnsa2.close(resolve));
     });
 
-    it("should negotiate the hybrid group for a request", async () => {
-      const client = new HTTPClient({
-        endpoint: hybridEndpoint,
-        codec: binary.JSON_CODEC,
-        secure: true,
-        connector: trustCA(ca),
-      });
-      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
-      expect(res).toEqual({ message: "hi" });
+    afterEach(() => {
+      vi.unstubAllGlobals();
     });
 
-    it("should negotiate the hybrid group for a stream", async () => {
-      const client = new WebSocketClient({
-        endpoint: hybridEndpoint,
+    // Returns a connector that offers only the groups of OpenSSL 3.0.
+    const oldOpenSSL = async (connect: () => Connector): Promise<Connector> => {
+      const versions = { ...process.versions, openssl: "3.0.13" };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
+      );
+      const connector = connect();
+      await connector.ready?.();
+      vi.unstubAllGlobals();
+      return connector;
+    };
+
+    const sendTo = async (target: url.URL, connector: Connector): Promise<unknown> =>
+      await new HTTPClient({
+        endpoint: target,
         codec: binary.JSON_CODEC,
         secure: true,
-        connector: trustCA(ca),
-      });
-      const stream = await client.stream("/", messageZ, messageZ);
-      stream.closeSend();
+        connector,
+      })
+        .send("/", { message: "" }, messageZ, messageZ)
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+
+    it("should name the missing groups when a cnsa2 Core refuses the handshake", async () => {
+      const err = await sendTo(cnsa2Endpoint, await oldOpenSSL(() => trustCA(ca)));
+      expect(KeyExchangeRefused.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        `https://${cnsa2Endpoint.host}:${cnsa2Endpoint.port} refused the TLS key ` +
+          "exchange. The Core may accept only the CNSA 2.0 groups " +
+          "SecP384r1MLKEM1024 and MLKEM1024. This Node.js links OpenSSL 3.0.13, " +
+          "which has no ML-KEM groups. Use a Node.js that links OpenSSL 3.5 or " +
+          "later, such as Node.js 22.20.0 or 24.5.0",
+      );
+    });
+
+    it("should not retry a refused handshake", async () => {
+      const client = unaryWithBreaker(
+        new HTTPClient({
+          endpoint: cnsa2Endpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: await oldOpenSSL(() => defaultConnector()),
+        }),
+        { maxRetries: 3, baseInterval: TimeSpan.milliseconds(1) },
+        () => expect.unreachable("the breaker retried the request"),
+      );
+      await expect(
+        client.send("/", { message: "" }, messageZ, messageZ),
+      ).rejects.toSatisfy(KeyExchangeRefused.matches);
+    });
+
+    it("should keep the error of another TLS failure", async () => {
+      const err = await sendTo(endpoint, await oldOpenSSL(() => defaultConnector()));
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+    });
+
+    it("should not name the groups with OpenSSL 3.5 or later", () => {
+      const versions = { ...process.versions, openssl: "3.5.0" };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
+      );
+      expect(trustCA(ca).missingGroups).toBeUndefined();
     });
   });
 
@@ -345,6 +575,74 @@ describe("trustCA", () => {
     it("should throw in a browser", () => {
       vi.stubGlobal("process", undefined);
       expect(() => trustCA(ca)).toThrow("browser");
+    });
+  });
+
+  describe("in Bun", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("should keep the defaults when the runtime lacks a group", async () => {
+      vi.stubGlobal("Bun", {});
+      const nodeTLS = process.getBuiltinModule("node:tls");
+      const createSecureContext = () => {
+        throw new Error("Failed to set ECDH curve");
+      };
+      const getBuiltinModule = process.getBuiltinModule.bind(process);
+      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+        id === "node:tls" ? { ...nodeTLS, createSecureContext } : getBuiltinModule(id),
+      );
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await trustCA(ca).fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ca: [ca] },
+      });
+    });
+
+    it("should give the CA and the key exchange groups to fetch", async () => {
+      vi.stubGlobal("Bun", {});
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await trustCA(ca).fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ecdhCurve: BUN_GROUPS, ca: [ca] },
+      });
+    });
+
+    it("should give the key exchange groups to fetch without a CA", async () => {
+      vi.stubGlobal("Bun", {});
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await defaultConnector().fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ecdhCurve: BUN_GROUPS },
+      });
+    });
+
+    it("should give the CA and the key exchange groups to a WebSocket", async () => {
+      vi.stubGlobal("Bun", {});
+      const args: unknown[] = [];
+      class FakeWebSocket {
+        constructor(...a: unknown[]) {
+          args.push(...a);
+        }
+      }
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      const headers = { Authorization: "Bearer token" };
+      await trustCA(ca).dial("wss://127.0.0.1", headers);
+      expect(args).toEqual([
+        "wss://127.0.0.1",
+        { headers, tls: { ecdhCurve: BUN_GROUPS, ca: [ca] } },
+      ]);
     });
   });
 });
@@ -399,6 +697,45 @@ describe("default connector", () => {
   }, 10_000);
 });
 
+describe("connector setup", () => {
+  it("should set up before the first connection", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext");
+    onTestFinished(() => create.mockRestore());
+    const connector = defaultConnector();
+    await connector.ready?.();
+    expect(trustingContexts(create.mock.calls)).toHaveLength(1);
+  });
+
+  it("should report a failed setup from ready", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext").mockImplementation(() => {
+      throw new Error("no context");
+    });
+    onTestFinished(() => create.mockRestore());
+    const connector = defaultConnector();
+    await expect(connector.ready?.()).rejects.toThrow("no context");
+  });
+
+  describe("in a page with Node.js APIs", () => {
+    beforeEach(() => vi.stubGlobal("document", {}));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("should not set up a Node.js connection", async () => {
+      const tls = process.getBuiltinModule("node:tls");
+      const create = vi.spyOn(tls, "createSecureContext");
+      onTestFinished(() => create.mockRestore());
+      const connector = defaultConnector();
+      expect(connector.ready).toBeUndefined();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("should not trust a CA certificate", () => {
+      expect(() => trustCA("ca")).toThrow("A browser cannot trust a CA certificate");
+    });
+  });
+});
+
 const echo: RequestListener = (req, res) => {
   res.setHeader("Content-Type", "application/json");
   req.pipe(res);
@@ -427,12 +764,14 @@ describe("proxies", () => {
   let plain: HTTPServer;
   let tls: Server;
   let proxy: HTTPServer;
+  let tlsProxy: Server;
   let plainEndpoint: url.URL;
   let tlsEndpoint: url.URL;
   let tunnels: string[];
   // Servers do not close upgraded or tunneled sockets.
   const sockets: Socket[] = [];
   let proxyURL: string;
+  let tlsProxyURL: string;
   let refusal: string | null;
 
   beforeAll(async () => {
@@ -449,8 +788,7 @@ describe("proxies", () => {
       echo,
     );
     serveStreams(tls);
-    proxy = createHTTPServer((_, res) => res.writeHead(502).end());
-    proxy.on("connect", (req: IncomingMessage, socket, head) => {
+    const tunnel = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
       const target = new URL(`http://${req.url}`);
       tunnels.push(target.port);
       if (refusal != null) {
@@ -466,12 +804,24 @@ describe("proxies", () => {
       sockets.push(upstream);
       upstream.on("error", () => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
       socket.on("error", () => upstream.destroy());
-    });
-    for (const server of [plain, tls, proxy])
+    };
+    proxy = createHTTPServer((_, res) => res.writeHead(502).end());
+    proxy.on("connect", tunnel);
+    tlsProxy = createServer(
+      {
+        key: readFileSync(join(dir, "server.key")),
+        cert: readFileSync(join(dir, "server.crt")),
+      },
+      (_, res) => res.writeHead(502).end(),
+    );
+    tlsProxy.on("connect", tunnel);
+    for (const server of [plain, tls, proxy, tlsProxy])
       server.on("connection", (socket: Socket) => sockets.push(socket));
     plainEndpoint = new url.URL({ host: "127.0.0.1", port: await listen(plain) });
     tlsEndpoint = new url.URL({ host: "127.0.0.1", port: await listen(tls) });
     proxyURL = `http://127.0.0.1:${await listen(proxy)}`;
+    // Node rejects an IP address as the TLS server name of the proxy.
+    tlsProxyURL = `https://localhost:${await listen(tlsProxy)}`;
     vi.stubEnv("HTTP_PROXY", proxyURL);
     vi.stubEnv("HTTPS_PROXY", proxyURL);
     // Undici reads the lowercase variables first.
@@ -483,7 +833,7 @@ describe("proxies", () => {
     vi.unstubAllEnvs();
     sockets.forEach((socket) => socket.destroy());
     await Promise.all(
-      [plain, tls, proxy].map(
+      [plain, tls, proxy, tlsProxy].map(
         async (server) => await new Promise((resolve) => server.close(resolve)),
       ),
     );
@@ -614,5 +964,183 @@ describe("proxies", () => {
     vi.stubEnv("NO_PROXY", "127.0.0.1");
     await sendAndStream(true, ca);
     expect(tunnels).toEqual([]);
+  });
+
+  it("should not read an untrusted proxy certificate as a target with TLS", async () => {
+    vi.stubEnv("HTTP_PROXY", tlsProxyURL);
+    const err = await new HTTPClient({
+      endpoint: plainEndpoint,
+      codec: binary.JSON_CODEC,
+    })
+      .send("/", { message: "hi" }, messageZ, messageZ)
+      .catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(RequiresTLS.matches(err)).toBe(false);
+  });
+
+  describe("with the CA of an HTTPS proxy in the system certificate store", () => {
+    beforeAll(() => {
+      const nodeTLS = process.getBuiltinModule("node:tls");
+      const getCACertificates: typeof nodeTLS.getCACertificates = (type) =>
+        type === "system" ? [ca] : nodeTLS.getCACertificates(type);
+      const getBuiltinModule = process.getBuiltinModule.bind(process);
+      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+        id === "node:tls" ? { ...nodeTLS, getCACertificates } : getBuiltinModule(id),
+      );
+    });
+
+    afterAll(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("should send requests and streams through the proxy", async () => {
+      vi.stubEnv("HTTP_PROXY", tlsProxyURL);
+      await sendAndStream(false);
+      const port = plainEndpoint.port.toString();
+      expect(tunnels).toEqual([port, port]);
+    });
+
+    it("should trust the system store for the proxy with a caCert", async () => {
+      vi.stubEnv("HTTP_PROXY", tlsProxyURL);
+      await sendAndStream(false, createCA(dir, "other"));
+      const port = plainEndpoint.port.toString();
+      expect(tunnels).toEqual([port, port]);
+    });
+  });
+});
+
+describe("viaTLSProxy", () => {
+  const recorder = (): { connector: Connector; targets: string[] } => {
+    const targets: string[] = [];
+    const connector: Connector = {
+      fetch: async (target) => {
+        targets.push(target);
+        return await Promise.reject(new TypeError("Failed to fetch"));
+      },
+      dial: async (target) => {
+        targets.push(target);
+        return await Promise.reject(new Error("closed"));
+      },
+    };
+    return { connector, targets };
+  };
+  const PROXY = "http://127.0.0.1:5000/secret";
+
+  it("should send a request to the target's host and port under the proxy", async () => {
+    const { connector, targets } = recorder();
+    const proxied = viaTLSProxy(PROXY, connector);
+    const init = { method: "POST", body: new Uint8Array(), headers: {} };
+    await expect(
+      proxied.fetch("https://core.lan:9090/api/v1/x?a=1", init),
+    ).rejects.toThrow("Failed to fetch");
+    expect(targets).toEqual([
+      "http://127.0.0.1:5000/secret/core.lan/9090/api/v1/x?a=1",
+    ]);
+  });
+
+  it("should dial a stream through the WebSocket form of the proxy", async () => {
+    const { connector, targets } = recorder();
+    await expect(
+      viaTLSProxy(`${PROXY}/`, connector).dial("wss://[::1]/api/v1/stream", {}),
+    ).rejects.toThrow("closed");
+    expect(targets).toEqual([
+      "ws://127.0.0.1:5000/secret/%5B%3A%3A1%5D/443/api/v1/stream",
+    ]);
+  });
+
+  it("should send through an https proxy as wss", async () => {
+    const { connector, targets } = recorder();
+    const proxied = viaTLSProxy("https://proxy.lan/p", connector);
+    await expect(proxied.dial("wss://core:9090/s", {})).rejects.toThrow("closed");
+    expect(targets).toEqual(["wss://proxy.lan/p/core/9090/s"]);
+  });
+
+  it("should reject a proxy that is not an http or https URL", () => {
+    expect(() => viaTLSProxy("127.0.0.1:5000")).toThrow("not a valid TLS proxy URL");
+    expect(() => viaTLSProxy("ftp://127.0.0.1")).toThrow("not a valid TLS proxy URL");
+  });
+
+  it("should give the same Unreachable as a direct request when the proxy closes", async () => {
+    const server = createHTTPServer((req) => req.socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => {
+      server.close();
+    });
+    const { port } = server.address() as AddressInfo;
+    const client = new HTTPClient({
+      endpoint: new url.URL({ host: "core.lan", port: 9090 }),
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector: viaTLSProxy(`http://127.0.0.1:${port}/secret`),
+    });
+    const err = await client
+      .send("/x", { message: "a" }, messageZ, messageZ)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Unreachable);
+    expect((err as Unreachable).url?.host).toEqual("core.lan");
+  });
+});
+
+describe("proxied", () => {
+  const PROXY = "http://proxy.lan:3128";
+
+  beforeEach(() => {
+    for (const name of ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"])
+      vi.stubEnv(name, undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const deno = (env: Record<string, string>) => ({
+    createHttpClient: () => ({}),
+    env: { get: (name: string) => env[name] },
+  });
+
+  it.each(["HTTP_PROXY", "https_proxy"])(
+    "should be true in Bun when %s names a proxy",
+    (name) => {
+      vi.stubGlobal("Bun", {});
+      vi.stubEnv(name, PROXY);
+      expect(defaultConnector().proxied).toBe(true);
+      expect(trustCA("ca").proxied).toBe(true);
+    },
+  );
+
+  it("should be false in Bun without a proxy", () => {
+    vi.stubGlobal("Bun", {});
+    expect(defaultConnector().proxied).toBe(false);
+    expect(trustCA("ca").proxied).toBe(false);
+  });
+
+  it("should be true in Deno when a proxy variable names a proxy", () => {
+    vi.stubGlobal("Deno", deno({ HTTPS_PROXY: PROXY }));
+    expect(defaultConnector().proxied).toBe(true);
+    expect(trustCA("ca").proxied).toBe(true);
+  });
+
+  it("should be false in Deno without a proxy", () => {
+    vi.stubGlobal("Deno", deno({}));
+    expect(defaultConnector().proxied).toBe(false);
+    expect(trustCA("ca").proxied).toBe(false);
+  });
+
+  it("should be true in Deno without the env permission", () => {
+    vi.stubGlobal("Deno", {
+      env: {
+        get: () => {
+          throw new Error("NotCapable");
+        },
+      },
+    });
+    expect(defaultConnector().proxied).toBe(true);
+  });
+
+  it("should be false in a browser, which does not read proxy variables", () => {
+    vi.stubGlobal("document", {});
+    vi.stubEnv("HTTP_PROXY", PROXY);
+    expect(defaultConnector().proxied).toBe(false);
   });
 });

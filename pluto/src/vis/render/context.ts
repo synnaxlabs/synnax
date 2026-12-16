@@ -13,7 +13,6 @@ import {
   color,
   type destructor,
   dimensions,
-  type GLBufferController,
   id,
   type runtime,
   scale,
@@ -26,10 +25,11 @@ import { status } from "@/status/aether";
 import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
+import { Buffers, GLData } from "@/vis/render/buffers";
 import { clear } from "@/vis/render/clear";
 import { GPUTimer } from "@/vis/render/gpu";
 import { Loop } from "@/vis/render/loop";
-import { createBufferController, Stats } from "@/vis/render/stats";
+import { createCountedGL, Stats } from "@/vis/render/stats";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -107,8 +107,10 @@ export class Context {
   readonly loop: Loop;
   /** Records what each frame draws while on. See {@link enableStats}. */
   readonly stats = new Stats();
+  /** The GL data of each series, shared by its buffer and the reduction of lines. */
+  readonly glData = new GLData();
   /** Buffers series data on the GL context, and counts each buffer in the stats. */
-  readonly buffers: GLBufferController;
+  readonly buffers: Buffers;
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
   private readonly os: runtime.OS;
@@ -181,7 +183,11 @@ export class Context {
     this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
 
     this.gl = gl;
-    this.buffers = createBufferController(this.stats, gl, () => this._generation);
+    this.buffers = new Buffers(
+      createCountedGL(this.stats, gl),
+      () => this._generation,
+      this.glData,
+    );
     this.configureGL();
     if (framePort != null) {
       const copy = new OffscreenCanvas(0, 0).getContext("2d");
@@ -211,6 +217,8 @@ export class Context {
       present: framePort == null ? undefined : (drawn) => this.present(drawn),
       stats: this.stats,
       handleError,
+      clear: (region, canvases) => this.clearRegion(region, canvases),
+      clip: (boxes, canvases) => this.clip(boxes, canvases),
     });
 
     this.region = box.ZERO;
@@ -492,6 +500,18 @@ export class Context {
     return () => destructor.forEach((d) => d());
   }
 
+  /**
+   * Draws on each of canvases only inside boxes until the returned destructor runs.
+   * WebGL draws inside the box that bounds them.
+   */
+  clip(boxes: readonly box.Box[], canvases: CanvasVariant[]): destructor.Destructor {
+    const destructor: destructor.Destructor[] = [];
+    if (canvases.includes("upper2d")) destructor.push(this.upper2d.clip(boxes));
+    if (canvases.includes("lower2d")) destructor.push(this.lower2d.clip(boxes));
+    if (canvases.includes("gl")) destructor.push(this.scissorGL(box.bound(boxes)));
+    return () => destructor.forEach((d) => d());
+  }
+
   // A GL scissor inside another draws only where both boxes overlap. Its cleanup puts
   // back the box before it.
   private scissorGL(region: box.Box, overscan: xy.XY = xy.ZERO): destructor.Destructor {
@@ -524,22 +544,16 @@ export class Context {
     );
   }
 
-  erase(
-    region: box.Box,
-    overscan: xy.Crude = xy.ZERO,
-    ...canvases: CanvasVariant[]
-  ): void {
-    overscan = xy.construct(overscan);
-    if (canvases.length === 0) canvases = ["upper2d", "lower2d", "gl"];
-    if (canvases.includes("upper2d")) this.eraseCanvas(this.upper2d, region, overscan);
-    if (canvases.includes("lower2d")) this.eraseCanvas(this.lower2d, region, overscan);
-    if (canvases.includes("gl")) this.eraseGL(region, overscan);
+  private clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
+    if (canvases.includes("upper2d")) this.clearCanvas(this.upper2d, region);
+    if (canvases.includes("lower2d")) this.clearCanvas(this.lower2d, region);
+    if (canvases.includes("gl")) this.clearGL(region);
     this.markDirty(canvases);
   }
 
-  private eraseGL(box: box.Box, overscan: xy.XY = xy.ZERO): void {
+  private clearGL(region: box.Box): void {
     const { gl } = this;
-    const removeScissor = this.scissorGL(draw2d.applyOverScan(box, overscan));
+    const removeScissor = this.scissorGL(region);
     gl.clearColor(...color.rgba1(color.TRANSPARENT));
     gl.clear(gl.COLOR_BUFFER_BIT);
     // See the documentation for the clear program for why this is necessary.
@@ -547,8 +561,10 @@ export class Context {
     removeScissor();
   }
 
-  private eraseCanvas(c: draw2d.Canvas, b: box.Box, overscan: xy.XY = xy.ZERO): void {
-    const os = draw2d.applyOverScan(b, overscan);
-    c.clearRect(...xy.couple(box.topLeft(os)), ...dimensions.couple(box.dims(os)));
+  private clearCanvas(c: draw2d.Canvas, region: box.Box): void {
+    c.clearRect(
+      ...xy.couple(box.topLeft(region)),
+      ...dimensions.couple(box.dims(region)),
+    );
   }
 }

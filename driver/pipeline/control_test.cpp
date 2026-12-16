@@ -31,15 +31,29 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::pipeline {
-/// @brief it should read frames from streamer and write to sink.
-TEST(ControlPipeline, testHappyPath) {
+namespace {
+/// @brief a breaker that waits 10 microseconds before its one retry.
+const x::breaker::Config ONE_FAST_RETRY{
+    .base_interval = x::telem::MICROSECOND * 10,
+    .max_retries = 1,
+};
+
+/// @returns two one-channel frames, of 1.0 and then 2.0, for a mock streamer to read.
+std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     auto fr_1 = x::telem::Frame(1);
     fr_1.emplace(1, x::telem::Series(1.0));
     auto fr_2 = x::telem::Frame(1);
     fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(std::move(fr_1));
     reads->push_back(std::move(fr_2));
+    return reads;
+}
+}
+
+/// @brief it should read frames from streamer and write to sink.
+TEST(ControlPipeline, testHappyPath) {
+    const auto reads = two_frames();
     const auto read_errors = std::make_shared<std::vector<x::errors::Error>>(
         std::vector{
             x::errors::NIL,
@@ -257,13 +271,7 @@ namespace {
 /// @brief asserts that the pipeline retries a streamer open failing twice with
 /// open_err, then succeeds.
 void assert_open_retries(const x::errors::Error &open_err) {
-    auto fr_1 = x::telem::Frame(1);
-    fr_1.emplace(1, x::telem::Series(1.0));
-    auto fr_2 = x::telem::Frame(1);
-    fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->push_back(std::move(fr_1));
-    reads->push_back(std::move(fr_2));
+    const auto reads = two_frames();
     const auto read_errors = std::make_shared<std::vector<x::errors::Error>>(
         std::vector{
             x::errors::NIL,
@@ -401,10 +409,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
@@ -416,13 +421,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
 /// @brief it should retry a hardware error right after the Core comes back from an
 /// outage longer than the retry limit of the breaker.
 TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
-    auto fr_1 = x::telem::Frame(1);
-    fr_1.emplace(1, x::telem::Series(1.0));
-    auto fr_2 = x::telem::Frame(1);
-    fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->push_back(std::move(fr_1));
-    reads->push_back(std::move(fr_2));
+    const auto reads = two_frames();
     const auto factory = std::make_shared<testutil::StreamerFactory>(
         std::vector{testutil::StreamerConfig{reads, nullptr, x::errors::NIL}},
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
@@ -437,14 +436,76 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         factory,
         synnax::framer::StreamerConfig{.channels = {1}},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should stop with a critical sink error when the close of the streamer
+/// fails with a transient error.
+TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
+        testutil::StreamerConfig{two_frames(), nullptr, freighter::UNREACHABLE},
+        testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
+    });
+    const auto sink = std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{x::errors::Error(errors::CRITICAL_HARDWARE_ERROR)}
+        )
+    );
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        ONE_FAST_RETRY
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_FALSE(control.running());
+    control.stop();
+    ASSERT_MATCHES(sink->stop_err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(factory->streamer_opens.load(), 1);
+}
+
+/// @brief it should open the streamer again when its close fails with a transient
+/// error after a temporary sink error that the breaker retried.
+TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
+    const auto reads = two_frames();
+    auto fr_3 = x::telem::Frame(1);
+    fr_3.emplace(1, x::telem::Series(3.0));
+    reads->push_back(std::move(fr_3));
+    const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
+        testutil::StreamerConfig{
+            reads,
+            std::make_shared<std::vector<x::errors::Error>>(std::vector{
+                x::errors::NIL,
+                x::errors::NIL,
+                freighter::UNREACHABLE,
+            }),
+            freighter::UNREACHABLE
+        },
+        testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
+    });
+    const auto sink = std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)}
+        )
+    );
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        ONE_FAST_RETRY
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 2);
     control.stop();
     ASSERT_NIL(sink->stop_err);
 }
@@ -462,10 +523,7 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
@@ -606,10 +664,7 @@ TEST(ControlPipeline, ReportsEachWaitToTheSink) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_FALSE(control.running());

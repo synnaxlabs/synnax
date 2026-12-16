@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -40,19 +39,8 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: core.DB,
 		}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        core.DB,
-			NameRules: NameRules(),
-		}))
-		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: core.Channel,
-			TS:      core.Storage.TS,
-			Framer:  core.Framer,
-			DB:      core.DB,
-			HostKey: core.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		groupSvc := OpenGroups(ctx, core.DB)
+		channelSvc := OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
 			Name:        UniqueChannelName(),

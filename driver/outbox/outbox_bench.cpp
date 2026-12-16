@@ -36,7 +36,8 @@ class Core final : public freighter::UnaryClient<RQ, RS> {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<RS, x::errors::Error> send(const std::string &, RQ &req) override {
+    std::pair<RS, x::errors::Error>
+    send_with(const std::string &, RQ &req, const freighter::SendOptions &) override {
         RS res;
         if constexpr (std::is_same_v<RS, ::grpc::ranger::CreateResponse>)
             *res.mutable_ranges() = req.ranges();
@@ -118,7 +119,7 @@ BENCHMARK(BM_SetStatus)->Iterations(20000);
 /// time a ranges.create node runs.
 void BM_CreateRange(benchmark::State &state) {
     Bench b;
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     x::bench::Latency latency;
     for (auto _: state) {
         const synnax::ranger::Range range{
@@ -144,7 +145,7 @@ BENCHMARK(BM_CreateRange)->Iterations(20000);
 /// count only the end.
 void BM_EndRange(benchmark::State &state) {
     Bench b;
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     x::bench::Latency latency;
     for (auto _: state) {
         const synnax::ranger::Range range{

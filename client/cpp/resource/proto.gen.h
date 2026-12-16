@@ -70,6 +70,8 @@ type_to_pb(const std::string &cpp) {
         {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
         {TYPE_SERIAL_PORT, ::service::resource::pb::TYPE_SERIAL_PORT},
         {TYPE_CAN_BUS, ::service::resource::pb::TYPE_CAN_BUS},
+        {TYPE_CALCULATION, ::service::resource::pb::TYPE_CALCULATION},
+        {TYPE_WEBSOCKET_SERVER, ::service::resource::pb::TYPE_WEBSOCKET_SERVER},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -168,8 +170,15 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_SERIAL_PORT, x::errors::NIL};
         case ::service::resource::pb::TYPE_CAN_BUS:
             return {TYPE_CAN_BUS, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CALCULATION:
+            return {TYPE_CALCULATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_WEBSOCKET_SERVER:
+            return {TYPE_WEBSOCKET_SERVER, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 

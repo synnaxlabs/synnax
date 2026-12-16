@@ -11,7 +11,7 @@ import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { semver } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { isDev } from "@/platform/version/build";
 import type { Target } from "@/platform/version/check";
@@ -63,7 +63,7 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         variant: "info",
         name: "Core",
         message: `Version ${format(latest)} available`,
-        description: `Run synnax update ${latest} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
+        description: `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
       });
     },
     [target?.endpoint, target?.version, target?.latestGranted],

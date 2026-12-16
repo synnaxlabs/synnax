@@ -120,7 +120,7 @@ union_of(const std::vector<channel::Key> &a, const std::vector<channel::Key> &b)
     return out;
 }
 
-/// @brief a decode failure, which decode returns as a validation error.
+/// @brief a decode failure, which decode returns as a DECODE error.
 class Invalid final : public std::exception {
 public:
     std::string message;
@@ -189,23 +189,29 @@ public:
 };
 }
 
-Codec::State::State(
-    const std::vector<channel::Key> &keys,
-    const std::vector<x::telem::DataType> &data_types
-):
-    keys(keys) {
+Codec::State::State(const std::vector<channel::Key> &keys):
+    keys(keys), decode_only(true) {
     std::ranges::sort(this->keys);
     const auto [first, last] = std::ranges::unique(this->keys);
     this->keys.erase(first, last);
     for (std::size_t i = 0; i < this->keys.size(); i++)
         this->index[this->keys[i]] = i;
     const auto n = this->keys.size();
-    this->enc.data_types.assign(n, x::telem::DataType());
     this->dec.data_types.assign(n, x::telem::DataType());
-    this->enc.clocks.assign(n, 0);
     this->dec.clocks.assign(n, 0);
-    this->enc.all = this->keys;
     this->dec.all = this->keys;
+}
+
+Codec::State::State(
+    const std::vector<channel::Key> &keys,
+    const std::vector<x::telem::DataType> &data_types
+):
+    State(keys) {
+    this->decode_only = false;
+    const auto n = this->keys.size();
+    this->enc.data_types.assign(n, x::telem::DataType());
+    this->enc.clocks.assign(n, 0);
+    this->enc.all = this->keys;
     for (std::size_t i = 0; i < keys.size(); i++)
         this->enc.data_types[this->index.at(keys[i])] = data_types[i];
 }
@@ -228,6 +234,12 @@ x::errors::Error Codec::update(
     std::lock_guard lock(*this->mu);
     this->states[++this->seq_num] = State(state_keys, data_types);
     return x::errors::NIL;
+}
+
+void Codec::update_decode_only(const std::vector<channel::Key> &keys) {
+    if (keys.empty()) return;
+    std::lock_guard lock(*this->mu);
+    this->states[++this->seq_num] = State(keys);
 }
 
 void Codec::throw_if_uninitialized() const {
@@ -283,6 +295,8 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
     std::lock_guard lock(*this->mu);
     this->throw_if_uninitialized();
     auto &state = this->states.at(this->seq_num);
+    if (state.decode_only)
+        throw std::runtime_error("codec cannot encode a frame of a decode-only state");
     auto &ag = state.enc;
 
     this->entries.clear();
@@ -503,7 +517,7 @@ Codec::decode(const std::vector<uint8_t> &data) {
 
 namespace {
 x::errors::Error invalid(const std::string &message) {
-    return x::errors::Error(x::errors::VALIDATION, message);
+    return x::errors::Error(x::errors::DECODE, message);
 }
 }
 
@@ -588,10 +602,10 @@ Codec::decode(const uint8_t *data, const size_t size) {
             ag.declared = std::move(declared);
         }
         const std::uint32_t shared_len = flags.equal_lens ? r.u32() : 0;
-        x::telem::TimeRange ref_tr{x::telem::TimeStamp(0), x::telem::TimeStamp(0)};
+        x::telem::TimeRange ref_tr{x::telem::Timestamp(0), x::telem::Timestamp(0)};
         if (flags.equal_time_ranges && !flags.time_ranges_zero) {
-            ref_tr.start = x::telem::TimeStamp(static_cast<std::int64_t>(r.u64()));
-            ref_tr.end = x::telem::TimeStamp(static_cast<std::int64_t>(r.u64()));
+            ref_tr.start = x::telem::Timestamp(static_cast<std::int64_t>(r.u64()));
+            ref_tr.end = x::telem::Timestamp(static_cast<std::int64_t>(r.u64()));
         }
         x::telem::Alignment ref_alignment;
         if (flags.equal_alignments && !flags.zero_alignments)
@@ -656,10 +670,10 @@ Codec::decode(const uint8_t *data, const size_t size) {
             s.alignment = ref_alignment;
             s.clock = clock;
             if (!flags.equal_time_ranges) {
-                s.time_range.start = x::telem::TimeStamp(
+                s.time_range.start = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())
                 );
-                s.time_range.end = x::telem::TimeStamp(
+                s.time_range.end = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())
                 );
             }

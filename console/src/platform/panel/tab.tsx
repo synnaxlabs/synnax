@@ -90,8 +90,8 @@ export interface Tab {
    */
   Guard?: Guard;
   /**
-   * Lists the mouse gestures of the tab in its current mode, such as the drag that
-   * pans a plot. Absent for types that take none.
+   * Lists the mouse gestures of the tab in its current mode, such as the drag that pans
+   * a plot. Absent for types that take none.
    */
   gestures?: (params: GesturesParams) => GestureEntry[];
 }

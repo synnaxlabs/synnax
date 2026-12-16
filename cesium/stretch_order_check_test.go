@@ -34,6 +34,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(
+		func() { DeferCleanup(func() { fs, opts, db, stop = nil, nil, nil, nil }) },
+	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		d := MustSucceed(
@@ -61,11 +65,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.StringT)
 	}
 	ms := func(v int64) telem.TimeStamp {
 		return telem.TimeStamp(v) * telem.MillisecondTS
@@ -137,7 +137,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			w0 := writer(ctx, 13_500)
 			MustSucceed2(w0.Write(ctx, frame(13_500), nil))
 			MustSucceed2(w0.Commit(ctx, nil))
-			Expect(w0.Close()).To(Succeed())
+			Expect(w0.Close(ctx)).To(Succeed())
 			w := writer(ctx, 10_000)
 			MustSucceed2(w.Write(ctx, frame(10_000, 11_000, 12_000, 13_000), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -163,7 +163,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(iter.Close()).To(Succeed())
 			Expect(got).To(Equal(first))
 			Expect(full).To(Equal(first))
-			Expect(w.Close()).To(refused)
+			Expect(w.Close(ctx)).To(refused)
 			stop()
 			Expect(db.Close()).To(Succeed())
 			open(ctx)
@@ -182,8 +182,8 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				w := writer(ctx, start)
 				MustSucceed2(w.Write(ctx, frame(start, start+1), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				want = append(want, start, start+1)
 			}
 			w := writer(ctx, 50)
@@ -193,12 +193,12 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 			Expect(chunk(iter)).To(Equal([]int64{50, 51}))
 			failing.Store(true)
-			Expect(w.Sync()).To(MatchError(errTakeBackSync))
+			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 			Expect(rest(iter)).To(Equal(want))
 			Expect(iter.Close()).To(Succeed())
 			Expect(read(ctx)).To(Equal(want))
 			failing.Store(false)
-			Expect(w.Close()).To(MatchError(errTakeBackSync))
+			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 		},
 		Entry("with two durable stretches after it", int64(100), int64(300)),
 		Entry("with three durable stretches after it",

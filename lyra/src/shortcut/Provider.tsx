@@ -253,9 +253,9 @@ const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
   /**
-   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the
-   * default bindings of the same command, such as Escape for {@link CANCEL_COMMAND}.
-   * Defaults to none.
+   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the default
+   * bindings of the same command, such as Escape for {@link CANCEL_COMMAND}. Defaults
+   * to none.
    */
   bindings?: Record<string, string[]>;
   /**
@@ -272,11 +272,11 @@ const NO_CHORDS: string[] = [];
 
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
- * that runs a command or starts a sequence goes no further, so a listener on the
- * window does not see it. In a text field, only Escape, Mod chords, and Alt with a key
- * that types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod
- * chords: select all, copy, cut, paste, undo, redo, and the caret and delete keys.
- * Mount one near the root.
+ * that runs a command or starts a sequence goes no further, so a listener on the window
+ * does not see it. In a text field, only Escape, Mod chords, and Alt with a key that
+ * types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod chords:
+ * select all, copy, cut, paste, undo, redo, and the caret and delete keys. Mount one
+ * near the root.
  */
 export const Provider = ({
   bindings = NO_BINDINGS,

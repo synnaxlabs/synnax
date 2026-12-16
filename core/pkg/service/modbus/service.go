@@ -80,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("modbus.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	if c.Legacy != nil {
@@ -95,11 +95,11 @@ type Service struct {
 	// Servers stores Modbus servers.
 	Servers *server.Service
 	// Read stores modbus_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores modbus_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores modbus_scan task configuration records.
-	Scan   *config.Service[ScanConfig]
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
@@ -117,7 +117,7 @@ var (
 )
 
 // danglingServers clears each config reference to a server that did not move into the
-// server table, such as a quarantined device.
+// server table, such as a dropped device.
 const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored
@@ -150,9 +150,9 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	})
 }
 
-// OpenService opens the Modbus service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the Modbus service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -175,7 +175,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
@@ -196,7 +196,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
@@ -217,7 +217,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "modbus_scan",

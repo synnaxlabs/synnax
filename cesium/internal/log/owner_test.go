@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// reserve is the delete reserve of each log under test, smaller than the default
-	// so that a log fills in fewer and smaller entries.
+	// reserve is the delete reserve of each log under test, smaller than the default so
+	// that a log fills in fewer and smaller entries.
 	reserve = 64 << 10
 	logSize = 8 * reserve
 	full    = "does not fit in log 3: log file is full"
@@ -49,6 +49,7 @@ type durables struct {
 	seqs    []uint64
 	records [][]log.Record
 	refused []error
+	failed  []error
 	covered []uint64
 }
 
@@ -74,6 +75,18 @@ func (d *durables) refusals() []error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]error(nil), d.refused...)
+}
+
+func (d *durables) onFailed(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failed = append(d.failed, err)
+}
+
+func (d *durables) failures() []error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]error(nil), d.failed...)
 }
 
 func (d *durables) on(seq uint64, records []log.Record) {
@@ -315,6 +328,7 @@ var _ = Describe("Log", func() {
 					OnDurable:     hook.on,
 					OnRefused:     hook.onRefused,
 					OnCovered:     hook.onCovered,
+					OnFailed:      hook.onFailed,
 					Prepare:       func(next uint64) { prepare(next) },
 					OnSwitched:    func(uint64) {},
 					DB:            db,
@@ -520,6 +534,32 @@ var _ = Describe("Log", func() {
 					Eventually(ran).Should(Receive(BeNil()))
 				},
 			)
+
+			It("Should hand a failed sync of an idle mark to OnFailed once, with no "+
+				"entry to refuse", func() {
+				start(logSize, 5)
+				ctx, cancel := context.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				ran = make(chan error, 1)
+				go func() { ran <- l.Run(ctx) }()
+				fault := errors.New("disk fault")
+				release := fs.Hold()
+				acked := l.Append(of(&log.Drop{Key: 1}))
+				Eventually(fs.Held()).Should(Receive())
+				// The held sync of the frame already passed its fault check, so only
+				// the mark after it fails.
+				fs.FailSync(logName, fault)
+				fs.Unhold()
+				release <- struct{}{}
+				Expect(acked.Wait()).To(Equal(uint64(5)))
+				failed := SatisfyAll(MatchError(fault), MatchError(log.ErrSyncFailed))
+				Eventually(hook.failures).Should(ConsistOf(failed))
+				Expect(hook.refusals()).To(BeEmpty())
+				cancel()
+				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+				Expect(hook.failures()).To(ConsistOf(failed))
+				Expect(l.Close()).To(MatchError(fault))
+			})
 
 			It("Should run each step of the owner on its executor", func() {
 				open(logSize)
@@ -728,9 +768,9 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				closeLog()
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 				Expect(hook.refusals()).
-					To(HaveExactElements(MatchError("log is closed")))
+					To(HaveExactElements(MatchError(log.ErrClosed)))
 			})
 
 			It("Should refuse the first Commit that does not fit and each later one, "+
@@ -822,6 +862,62 @@ var _ = Describe("Log", func() {
 				},
 			)
 
+			DescribeTable(
+				"Should refuse each entry of a step after the failed write of a "+
+					"frame ahead of it",
+				func(size, first, second int64) {
+					Expect(log.Prepare(fs, generation, size)).To(Succeed())
+					Expect(log.Prepare(fs, generation+1, size)).To(Succeed())
+					fault := errors.New("disk full")
+					var (
+						l       *log.Log
+						durable []uint64
+					)
+					l = MustSucceed(log.Start(log.Config{
+						FS:       fs,
+						Executor: goExec,
+						OnDurable: func(seq uint64, _ []log.Record) {
+							durable = append(durable, seq)
+						},
+						// The disk frees space once the log refuses the first
+						// frame.
+						OnRefused: func([]log.Record, error) { fs.FailWrite(nil) },
+						Prepare: func(next uint64) {
+							if next == generation+1 {
+								l.Prepared(next, nil)
+							}
+						},
+						OnSwitched:    func(uint64) {},
+						DB:            db,
+						Generation:    generation,
+						Sequence:      5,
+						DeleteReserve: reserve,
+					}))
+					a := l.Append(bigEntry(int(first)))
+					b := l.Append(commitEntry(int(second)))
+					fs.FailWrite(fault)
+					ran := make(chan error, 1)
+					go func() { ran <- l.Run(context.Background()) }()
+					Expect(a.Wait()).Error().To(MatchError(fault))
+					Expect(b.Wait()).Error().To(MatchError(fault))
+					Expect(l.Close()).To(Succeed())
+					Eventually(ran).Should(Receive(BeNil()))
+					Expect(durable).To(BeEmpty())
+				},
+				Entry(
+					"a frame past MaxFrame",
+					int64(64<<20),
+					int64(9<<20),
+					int64(9<<20),
+				),
+				Entry(
+					"a switch to the next log",
+					int64(logSize),
+					int64(100<<10),
+					int64(300<<10),
+				),
+			)
+
 			It("Should write queued entries and a clean mark at Close, then refuse "+
 				"entries", func() {
 				open(logSize)
@@ -832,7 +928,7 @@ var _ = Describe("Log", func() {
 				Expect(last.Clean).To(BeTrue())
 				Expect(last.Sequence).To(Equal(uint64(6)))
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 			})
 
 			DescribeTable(
@@ -866,6 +962,7 @@ var _ = Describe("Log", func() {
 				go func() { ran <- l.Run(ctx) }()
 				cancel()
 				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+				Expect(hook.failures()).To(BeEmpty())
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
 					To(MatchError(context.Canceled))
 				Expect(l.Close()).To(MatchError(context.Canceled))

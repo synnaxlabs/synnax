@@ -7,14 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import channel, label, ranger, task
+from synnax import channel, label, rack, ranger, task
 from synnax.sift import environment
 from synnax.sift.types_gen import StreamConfig
 from synnax.status import VARIANT_ERROR
 from synnax.telem import CrudeTimeSpan, TimeRange
 
 MAKE = "sift"
-INTEGRATION = "sift"
+INTEGRATION: rack.Integration = "sift"
 SCAN_TYPE = "sift_scan"
 UPLOAD_COMMAND_TYPE = "upload"
 
@@ -48,11 +48,8 @@ class StreamTask(
         labels: list[label.Key] | None = None,
         auto_start: bool = False,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = StreamConfig.model_validate(internal.config)
+        if self._wrap(internal, name, StreamConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = StreamConfig(
             device=device,
             asset=asset,

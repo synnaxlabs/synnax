@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
+import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { AccessDeniedError } from "@/errors";
@@ -132,6 +132,10 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
+
 /**
  * @returns the request bodies that send carried to target. The client sends requests
  * of its own in the background, so specs check one target, not every call.
@@ -140,6 +144,21 @@ export const requestsTo = (
   send: ReturnType<typeof spyOnSend>,
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
+
+/**
+ * @returns the request bodies that send carried to target for the document with the
+ * key. The client sends a document's dispatch after the Core answers the one before
+ * it, so a dispatch that an earlier spec made can go out while a later spec runs. A
+ * spec reads only the dispatches to its own documents.
+ */
+export const dispatchesTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+  key: string | number,
+): unknown[] =>
+  requestsTo(send, target).filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
 
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (
@@ -266,6 +285,8 @@ export const trackRequests = (client: Synnax, field: "transport" = "transport") 
   return { idle: () => waiting === 0 };
 };
 
+const CURRENT_POLL_INTERVAL = TimeSpan.milliseconds(20);
+
 /**
  * Waits until the client's cache is current: its change stream is live and a reconcile
  * succeeded after the stream last went live or missed changes, so a lookup that the
@@ -275,7 +296,15 @@ export const waitForCacheCurrent = async (
   client: Synnax,
   field: "cache" = "cache",
 ): Promise<void> => {
-  await expect.poll(() => client[field].current).toBe(true);
+  // The test timeout is the only limit, since a browser can stall for several seconds.
+  // The signal aborts on it, so a timed-out test never resumes on a shared client.
+  const signal = TestRunner.getCurrentTest()?.context.signal;
+  while (!client[field].current) {
+    if (client.connection.status.variant === "disabled")
+      throw new Error("the client closed before its cache was current");
+    await sleep.sleep(CURRENT_POLL_INTERVAL);
+    signal?.throwIfAborted();
+  }
 };
 
 const RECONCILED =

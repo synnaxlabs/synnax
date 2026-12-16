@@ -33,8 +33,8 @@ const storedKeyOf = ({
 /**
  * @returns the channels that the cluster binds to the messages of records, in the form
  * of the read properties of a device: by the key of a record and a message, then by
- * pointer. A message gets the reads on the index of its first read. The first read of
- * a pointer wins.
+ * pointer. A message gets the reads on the index of its first read. The first read of a
+ * pointer wins.
  */
 export const storedOf = ({
   reads,

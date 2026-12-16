@@ -17,10 +17,12 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import {
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   requestsTo,
   spyOnSend,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -151,6 +153,27 @@ describe("color.Client", () => {
           return query.isLive(cached) ? cached.name : undefined;
         })
         .toBe(named.name);
+    });
+
+    it("should set and clear the position in both sessions", async () => {
+      const named = await createNamed();
+      await remote.colors.retrieve(named.key);
+      await waitForStreamLive(remote.connection);
+      const local = client.colors.watch(named.key);
+      const other = remote.colors.watch(named.key);
+      const setPosition = async (value: string | null | undefined): Promise<void> => {
+        await client.colors.dispatch(
+          named.key,
+          color.set({ path: ["position"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).position).toBe(expected);
+        await expect.poll(() => expectLive(other.getCached()).position).toBe(expected);
+      };
+      await setPosition("a0");
+      await setPosition(undefined);
+      await setPosition("a1");
+      await setPosition(null);
     });
   });
 
@@ -355,9 +378,7 @@ describe("color.Client", () => {
       tx.add(rename("Anomaly"));
       tx.add(color.set({ path: ["light"], value: "#ff0000" }));
       expect(await tx.commit()).toBe(true);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/color/dispatch"),
-      ).toHaveLength(1);
+      expect(dispatchesTo(send, "/color/dispatch", named.key)).toHaveLength(1);
       const stored = await createTestClient().colors.retrieve(named.key);
       expect(stored.name).toBe("Anomaly");
       expect(stored.light).toEqual(xcolor.construct("#ff0000"));

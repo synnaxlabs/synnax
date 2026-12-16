@@ -131,7 +131,7 @@ var _ = Describe("Group commit", func() {
 								{Segment: id, Length: length, TailCRC: tail},
 							},
 						}
-						Expect(w.Commit(c)).To(Succeed())
+						Expect(w.Commit(nil, c)).Error().To(Succeed())
 						var e log.Entry
 						if i == 0 {
 							e.Add(&log.Create{

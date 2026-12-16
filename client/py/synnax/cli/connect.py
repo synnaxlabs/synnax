@@ -49,10 +49,11 @@ def _prompt_client_options(prompt: Prompt) -> Options:
 def _save_api_key(
     client: Synnax, *, opts: Options, clusters: Clusters, prompt: Prompt
 ) -> None:
-    """Creates an API key for the logged-in user and saves it with opts in place of
-    the username and password. Deletes the key when it is not saved, and, once the new
-    one is saved, deletes the key it replaces when the same account on the same Core
-    owns it. Warns when that last deletion fails, because the login has succeeded.
+    """Creates an API key for the logged-in user, as long-lived as the Core allows,
+    and saves it with opts in place of the username and password. Deletes the key
+    when it is not saved, and, once the new one is saved, deletes the key it replaces
+    when the same account on the same Core owns it. Warns when that last deletion
+    fails, because the login has succeeded.
     """
     previous = clusters.get()
     token, key = client.auth.api_keys.create(
@@ -123,6 +124,15 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     return client
 
 
+def _close(prompt: Prompt, client: Synnax) -> None:
+    try:
+        client.close()
+    except Error as e:
+        prompt.error(
+            f"Cannot end the login session, so it stays until it idles out: {e}"
+        )
+
+
 def log_in(prompt: Prompt, clusters: Clusters) -> bool:
     """Prompts for connection parameters, connects, and saves an API key for the
     logged-in user to clusters. Prints why a login fails.
@@ -142,6 +152,8 @@ def log_in(prompt: Prompt, clusters: Clusters) -> bool:
         notes = getattr(e, "__notes__", [])
         prompt.error(" ".join([f"Cannot save the API key: {e}", *notes]))
         return False
+    finally:
+        _close(prompt, synnax)
     prompt.info(_SUCCESSFUL_LOGIN)
     return True
 

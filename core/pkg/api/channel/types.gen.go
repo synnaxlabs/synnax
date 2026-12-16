@@ -13,6 +13,7 @@ package channel
 
 import (
 	"strconv"
+	"uuid"
 
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -76,12 +77,18 @@ type Channel struct {
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Description is free text that says what the channel holds.
 	Description string `json:"description" msgpack:"description"`
+	// Calculated is true if a calculation writes the channel, whether or not the caller
+	// can retrieve the calculation.
+	Calculated bool `json:"calculated" msgpack:"calculated"`
+	// Calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.MaxLength("description", c.Description, 1024)
@@ -105,7 +112,7 @@ type Use struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u Use) Validate() error {
-	v := validate.New("Use")
+	v := validate.New()
 	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
 	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
 	return v.Error()
@@ -155,7 +162,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -189,7 +196,7 @@ type RetrieveRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -208,7 +215,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

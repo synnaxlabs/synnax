@@ -9,7 +9,7 @@
 
 import { type ranger, sift, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Flux, Status } from "@synnaxlabs/pluto";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Environment } from "@/feature/sift/environment";
 import { KEY_PREFIX } from "@/feature/sift/range/types";

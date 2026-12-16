@@ -800,7 +800,7 @@ TEST(ProcessorTest, PollTimeoutDoesNotDelayFasterServer) {
     };
 
     Processor proc(1 * x::telem::SECOND);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto results = proc.execute(reqs);
     ASSERT_EQ(results.size(), 2);
     for (const auto &result: results)

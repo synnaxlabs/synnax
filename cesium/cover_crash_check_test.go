@@ -142,8 +142,8 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			)).To(Succeed())
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
-			// Run logs the Drop of a deleted key before it removes the directory, so
-			// no frame or mark is left to write when the hold arms.
+			// Run logs the Drop of a deleted key before it removes the directory, so no
+			// frame or mark is left to write when the hold arms.
 			deleteKeys(db, coverSpare)
 			h.armed.Store(true)
 		})
@@ -216,7 +216,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			// gone, and keeps the files of each key, so a second Delete removes them.
 			cutImages(ctx, func(g Gomega, image xfs.FS, re *cesium.DB) {
 				g.Expect(re.RetrieveChannel(ctx, breakData)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+					To(MatchError(cesium.ErrMetaInvalid))
 				g.Expect(breakSegments(image)).To(Equal(segments))
 				for _, k := range keys {
 					g.Expect(re.Keys()).To(ContainElement(SatisfyAll(

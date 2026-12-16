@@ -11,16 +11,16 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
 
 // Chassis is an NI chassis that holds device modules.
-type Chassis = v0.Chassis
+type Chassis = v1.Chassis
 
 // Key uniquely identifies an NI chassis.
-type Key = v0.Key
+type Key = v1.Key
 
 // StatusDetails identifies the chassis and rack that a status pertains to.
-type StatusDetails = v0.StatusDetails
+type StatusDetails = v1.StatusDetails
 
 // Status is the operational status of a chassis.
-type Status = v0.Status
+type Status = v1.Status

@@ -13,7 +13,7 @@ import { type AddressInfo, createServer, type Socket as NetSocket } from "node:n
 import { binary, errors, sleep, TimeSpan, url } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type Connector,
@@ -426,9 +426,9 @@ describe("local server", () => {
     expect((await stream.receive()).id).toEqual(1);
   });
 
-  test("should wait to send while the socket buffer is full", async () => {
-    const stream = await dial({ sendHighWaterMark: 1024 });
-    const { ws, req } = await connected;
+  // receivePaused stops the server reading the socket, and returns the IDs of the
+  // requests that the server receives once it reads again.
+  const receivePaused = (ws: WebSocket, req: IncomingMessage): number[] => {
     req.socket.pause();
     const received: number[] = [];
     const codec = new binary.JSONCodec();
@@ -436,6 +436,13 @@ describe("local server", () => {
     ws.on("message", (data: Buffer) => {
       received.push(codec.decode(data, msgZ).payload.id ?? -1);
     });
+    return received;
+  };
+
+  test("should wait to send while the socket buffer is full", async () => {
+    const stream = await dial({ sendHighWaterMark: 1024 });
+    const { ws, req } = await connected;
+    const received = receivePaused(ws, req);
     await stream.send({ id: 0, message: "x".repeat(32 * 1024 * 1024) });
     let sent = false;
     const second = stream.send({ id: 1 }).then(() => (sent = true));
@@ -449,13 +456,7 @@ describe("local server", () => {
   test("should send waiting requests in call order", async () => {
     const stream = await dial({ sendHighWaterMark: 1024 });
     const { ws, req } = await connected;
-    req.socket.pause();
-    const received: number[] = [];
-    const codec = new binary.JSONCodec();
-    const msgZ = z.object({ payload: messageSchema });
-    ws.on("message", (data: Buffer) => {
-      received.push(codec.decode(data, msgZ).payload.id ?? -1);
-    });
+    const received = receivePaused(ws, req);
     const first = new Promise((resolve) => ws.once("message", resolve));
     await stream.send({ id: 0, message: "x".repeat(32 * 1024 * 1024) });
     // Holds the drain poll of the waiting send, so the buffer drains before it wakes.

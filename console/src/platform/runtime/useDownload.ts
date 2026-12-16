@@ -73,15 +73,14 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
           window as WindowWithShowSaveFilePicker
         ).showSaveFilePicker({ suggestedName: nameWithExtension });
         const writable = await fileHandle.createWritable();
-        addStartStatus(fileHandle.name);
+        addStartStatus(Status.inlineCode(fileHandle.name));
         await stream.pipeTo(writable);
-        addFinishStatus(fileHandle.name);
+        addFinishStatus(Status.inlineCode(fileHandle.name));
         return;
       } catch (error) {
         // A rejection before pipeTo starts leaves the response stream open, so cancel
-        // unconditionally. After a pipeTo failure the stream is locked and this
-        // cancel rejects; ignoring it is correct because pipeTo has already cancelled
-        // the source.
+        // it. After a pipeTo failure, pipeTo has canceled the source and this cancel
+        // rejects.
         await stream.cancel().catch(console.error);
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
@@ -97,9 +96,9 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         await stream.cancel();
         return;
       }
-      addStartStatus(savePath);
+      addStartStatus(Status.inlineCode(savePath));
       await writeFile(savePath, stream);
-      addFinishStatus(savePath);
+      addFinishStatus(Status.inlineCode(savePath));
       return;
     }
     // The fallback loads the file into memory.

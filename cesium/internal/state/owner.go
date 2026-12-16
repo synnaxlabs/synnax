@@ -62,8 +62,9 @@ type Config struct {
 	// [OPTIONAL]
 	Bounds Bounds
 	// OpenPointers is the number of durable pointers of the open segments that no
-	// writer holds past which a switch seals the ones with the most pointers. Zero
-	// takes 16 MiB of the 36-byte pointer records of a head.
+	// writer holds, of keys with no live delete intent, past which a switch seals the
+	// ones with the most pointers. Zero takes 16 MiB of the 36-byte pointer records of
+	// a head.
 	//
 	// [OPTIONAL]
 	OpenPointers int
@@ -114,7 +115,7 @@ func (b Bounds) orDefault() Bounds {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set.
 func (c Config) validate() error {
-	v := validate.New("state.Config")
+	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
 	v.NotNil("executor", c.Executor)
@@ -167,6 +168,8 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// stampWaits holds the waits for durable stamps of a clock.
+	stampWaits []*stampWaitRequest
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
@@ -214,6 +217,10 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.core.count.end()
 	return s.core.apply(sequence, records)
 }
+
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
 
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
 // each, in rising order of segment ID. Each segment has its durable length and tail
@@ -445,6 +452,9 @@ func (r *durableRequest) run(s *State) {
 	}
 	if len(s.parked) > 0 {
 		s.unpark()
+	}
+	if len(s.stampWaits) > 0 {
+		s.checkStampWaits()
 	}
 	s.storeKeysIfChanged()
 }

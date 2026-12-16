@@ -19,7 +19,7 @@ import {
   TimeStamp,
   unique,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
@@ -557,7 +557,6 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     data,
     dataType,
     timeRange,
-    glBufferUsage: "static",
     alignment,
     alignmentMultiple,
     clock,

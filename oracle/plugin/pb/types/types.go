@@ -302,7 +302,8 @@ func (p *Plugin) addTypes(
 	unions []resolution.Type,
 ) error {
 	for _, e := range enums {
-		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
 		ed, err := processEnum(e)
@@ -653,12 +654,15 @@ func (p *Plugin) processField(
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
 
+	// Protobuf allows no label on a map field.
+	kind, _ := resolution.CollectionKind(field.Type, data.table)
+	isMap := kind == "Map" && !field.Type.IsTypeParam()
 	return fieldData{
 		Name:       casing.FieldSnake(field.Name),
 		Doc:        doc.Get(field.Domains),
 		Type:       protoType,
 		Number:     number,
-		IsOptional: field.Optional,
+		IsOptional: field.Optional && !isMap,
 		IsRepeated: isArray,
 	}, nil
 }
@@ -774,6 +778,10 @@ func (p *Plugin) typeToProto(
 		return p.resolveStructType(resolved, data)
 
 	case resolution.EnumForm:
+		// A reader drops an unknown value, so protobuf holds the raw string.
+		if resolution.DropsUnknown(resolved) {
+			return "string", nil
+		}
 		return p.resolveEnumType(resolved, data), nil
 
 	case resolution.AliasForm:

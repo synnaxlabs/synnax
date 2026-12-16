@@ -77,14 +77,12 @@ func openCounted(
 		"",
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
+		cesium.WithLogFileSize(minLogFileSize),
 	))
 	StartRun(db.Run)
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-	)).To(Succeed())
+	createWithIndex(ctx, db, idx, data, telem.Int64T)
 	return db
 }
 
@@ -117,7 +115,7 @@ func writeDomains(
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	return stamps
 }
 
@@ -163,7 +161,7 @@ var _ = Describe("Block cache", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		tr := telem.TimeRange{Start: stamps[40_000], End: stamps[60_000]}
 		read := func() {
 			GinkgoHelper()
@@ -269,6 +267,7 @@ var _ = Describe("Block cache", func() {
 			stamps []telem.TimeStamp
 			it     *cesium.Iterator
 		)
+		BeforeEach(func() { DeferCleanup(func() { db, it = nil, nil }) })
 		// open writes domains of per samples, and opens an iterator over them.
 		open := func(ctx SpecContext, domains, per int) {
 			GinkgoHelper()

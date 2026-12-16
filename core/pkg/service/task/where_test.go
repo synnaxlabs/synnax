@@ -35,12 +35,6 @@ var _ = Describe("Where", Ordered, func() {
 		svc *task.Service
 	)
 	v = MustSucceed(vectors.Read[task.Task, task.Where]("tasks"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		t task.Task,
-	) (task.Key, string) {
-		return t.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -78,23 +72,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[task.Where]) {
-			f := MustSucceed(task.MatchWhere(c.Where))
-			var res []task.Task
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, db)).To(Succeed())
-			Expect(lo.Map(res, func(t task.Task, _ int) string {
-				return aliases[t.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[task.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		task.MatchWhere,
+		func() task.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return db },
 	)
 
 	It("Should return a path error for an invalid regex", func() {

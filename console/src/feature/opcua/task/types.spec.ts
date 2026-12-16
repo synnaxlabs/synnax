@@ -9,7 +9,7 @@
 
 import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { OPCUA } from "@/feature/opcua";
 

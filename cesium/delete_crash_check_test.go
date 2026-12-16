@@ -202,7 +202,7 @@ var _ = Describe("Delete crashes", func() {
 			telem.NewSeriesV[int64](1, 2, 3),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		disk.Writeback()
 		m.armed.Store(true)
 		return index, data

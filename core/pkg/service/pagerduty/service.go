@@ -61,7 +61,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("pagerduty.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("secret", c.Secret)
 	v.NonZero("rack", c.Rack)
@@ -71,14 +71,14 @@ func (c ServiceConfig) Validate() error {
 // Service owns the stored configuration records of the PagerDuty alert task type.
 type Service struct {
 	// Alert stores pagerduty_alert task configuration records.
-	Alert  *config.Service[TaskConfig]
+	Alert  *config.Service[TaskConfig, *TaskConfig]
 	create v2.CreateSecret
 	closer xio.MultiCloser
 }
 
-// OpenService opens the PagerDuty task config service with the provided
-// configuration. If error is nil, the service is ready for use and must be closed by
-// calling Close to prevent resource leaks.
+// OpenService opens the PagerDuty task config service with the provided configuration.
+// If error is nil, the service is ready for use and must be closed by calling Close to
+// prevent resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -89,7 +89,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Alert, err = config.OpenService(
-		ctx, config.ServiceConfig[TaskConfig]{
+		ctx, config.ServiceConfig[TaskConfig, *TaskConfig]{
 			DB: cfg.DB,
 			References: append(
 				taskConfigReferences(),
@@ -122,8 +122,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close closes the service and releases the resources it holds. Close is not safe
-// to call concurrently with any other service methods.
+// Close closes the service and releases the resources it holds. Close is not safe to
+// call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Stores returns the config stores the service owns, for registry assembly.
@@ -136,8 +136,8 @@ func (s *Service) Stores() []config.Store {
 func routingKeyReference(
 	secrets *secret.Service,
 	coreRack rack.Key,
-) gorp.Reference[uuid.UUID, TaskConfig] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[uuid.UUID, TaskConfig]{
+) gorp.Reference[uuid.UUID, *TaskConfig] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[uuid.UUID, *TaskConfig]{
 		Name: "routing_key",
 		Targets: func(c *TaskConfig) []secret.Key {
 			if c.RoutingKey == nil {

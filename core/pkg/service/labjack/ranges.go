@@ -63,7 +63,7 @@ func validateRanges(
 	if err != nil || !ok {
 		return err
 	}
-	v := validate.New("labjack.ReadConfig")
+	v := validate.New()
 	for i, ch := range c.Channels {
 		a, ok := ch.Variant.(AnalogReadChannel)
 		if !ok || a.Range <= limit {
@@ -115,8 +115,7 @@ func readModelRangeMigration(devices *device.Service) gorp.Migration {
 		"v63_labjack_read_model_ranges",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var configs []ReadConfig
-			if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-				Entries(&configs).
+			if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &configs).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -135,7 +134,7 @@ func readModelRangeMigration(devices *device.Service) gorp.Migration {
 						zap.String("channel", c.Channels[i].Base().Key),
 					)
 				}
-				if err = gorp.NewCreate[uuid.UUID, ReadConfig]().
+				if err = gorp.NewCreate[uuid.UUID, *ReadConfig]().
 					Entry(&c).
 					Exec(ctx, tx); err != nil {
 					return err

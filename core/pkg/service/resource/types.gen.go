@@ -99,6 +99,10 @@ const (
 	TypeSerialPort Type = versions.TypeSerialPort
 	// TypeCANBus identifies a CAN bus.
 	TypeCANBus Type = versions.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = versions.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = versions.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:
@@ -122,7 +126,7 @@ type Resource struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Resource) Validate() error {
-	v := validate.New("Resource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.ID.Validate(), "id") })
 	return v.Error()
 }

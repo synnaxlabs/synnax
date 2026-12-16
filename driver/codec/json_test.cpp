@@ -33,10 +33,12 @@
 
 #include "driver/codec/errors.h"
 #include "driver/codec/json.h"
+#include "driver/codec/testutil/series.h"
 
 namespace driver::codec {
 namespace {
 namespace icd = synnax::icd;
+using testutil::series_of;
 
 /// @brief returns a field of type F named name at /name.
 template<typename F>
@@ -157,14 +159,6 @@ JSONMessage command(
             .data_type = data_types[i],
         });
     return m;
-}
-
-/// @brief returns a vector that holds each series of s, in order.
-template<typename... S>
-std::vector<x::telem::Series> series_of(S &&...s) {
-    std::vector<x::telem::Series> out;
-    (out.push_back(std::forward<S>(s)), ...);
-    return out;
 }
 
 /// @brief returns the document that enc encodes from samples, parsed.
@@ -294,12 +288,12 @@ TEST(JSONEncoder, WritesNowDefault) {
     v.time_format = "unix_ns";
     v.default_ = icd::NowTimestampDefault{};
     auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v})));
-    const auto before = x::telem::TimeStamp::now().nanoseconds();
+    const auto before = x::telem::Timestamp::now().nanoseconds();
     const auto first = encoded(enc, {})["v"].get<std::int64_t>();
     const auto second = encoded(enc, {})["v"].get<std::int64_t>();
     ASSERT_GE(first, before);
     ASSERT_GE(second, first);
-    ASSERT_LE(second, x::telem::TimeStamp::now().nanoseconds());
+    ASSERT_LE(second, x::telem::Timestamp::now().nanoseconds());
 }
 
 /// @brief it should write a constant timestamp default in the time format of its field.
@@ -307,7 +301,7 @@ TEST(JSONEncoder, WritesConstantTimestampDefaultInTimeFormat) {
     auto v = field<icd::TimestampJSONField>("v");
     v.time_format = "unix_ms";
     v.default_ = icd::ConstantTimestampDefault{
-        .value = x::telem::TimeStamp(1500000000)
+        .value = x::telem::Timestamp(1500000000)
     };
     auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v})));
     ASSERT_EQ(encoded(enc, {})["v"], 1500);

@@ -18,7 +18,8 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
-             --pr, behave as comment.
+             --pr, behave as comment. When the agent names an open PR with the same
+             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
     report   Write the report to stdout, the step summary, and the `report` step
@@ -290,7 +291,11 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 
 def instructions(opts: Options, *, out: Path) -> str:
-    lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    lines = [
+        "You run headless in CI. Nobody answers questions: decide and proceed.",
+        "Other jobs run on this host as your user. Stop only the processes you"
+        " started, by PID, never by name or pattern (`pkill`, `killall`).",
+    ]
     if opts.sandbox:
         dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
         lines += [
@@ -315,17 +320,26 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.output == "pr":
         lines += [
+            "Before you start, and again before you commit, look for an open PR that"
+            " changes the same files: `gh pr list --limit 200 --json number,files --jq"
+            """ '.[] | select(any(.files[]; .path == "<file>")) | .number'`."""
+            " When one makes the same change, write its number to"
+            f" `{out}/duplicate.txt` and stop: the wrapper then opens no PR.",
             "Commit your work on the current branch with short messages.",
             f"Write a PR title to `{out}/title.txt` (`SY-####: Sentence case`).",
             f"Write the PR description to `{out}/description.md`: what changed and"
             " why, short.",
+            f"Write the text of its Performance section to `{out}/performance.md`: the"
+            " measured cost on the changed paths, or why no runtime code path changes."
+            " Leave it out of the description.",
             f"Write the Linear issue key (SY-####), if any, to `{out}/issue.txt`.",
             f"Write one review tier label (see CONTRIBUTING.md) to `{out}/labels.txt`.",
         ]
     elif opts.recipient is not None:
         lines.append(
-            "Your final message is a private report. Never commit, push, or write to"
-            " GitHub or any other service."
+            "Your final message is a private report. If your instructions ask for"
+            f" `{out}/report.md`, that file replaces it. Never commit, push, or write"
+            " to GitHub or any other service."
         )
     else:
         lines.append(
@@ -360,13 +374,12 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
 def agent_command(
     opts: Options,
     *,
-    prompt: str,
     out: Path,
     session: str | None = None,
     resume: bool = False,
 ) -> list[str]:
-    """Returns the CLI command that runs prompt. For Claude Code, session names the
-    session to start, or with resume, the session to go on with."""
+    """Returns the CLI command that reads its prompt on stdin. For Claude Code, session
+    names the session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
         cmd += ["--verbose", "--dangerously-skip-permissions"]
@@ -386,18 +399,29 @@ def agent_command(
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]
-    return [*cmd, prompt]
+    # Codex reads stdin only with no prompt or `-`. Claude Code reads it with no prompt.
+    return cmd if opts.agent == "claude" else [*cmd, "-"]
 
 
 def render_body(
-    template: str, *, issue: str, description: str, labels: list[str]
+    template: str, *, issue: str, description: str, performance: str, labels: list[str]
 ) -> str:
     body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
-    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
+    # A level 1 or 2 heading in the text would end the section.
+    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
+    performance = re.sub(r"^#{1,2}(?=\s)", "###", performance, flags=re.MULTILINE)
+    # The rules check reads the first section with this name.
+    description = re.sub(
+        r"^## Performance\s*$", "### Performance\n", description, flags=re.MULTILINE
+    )
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
+    # From the last section to the first, so each heading found is the template's, not
+    # one in the agent's text.
     body = body.replace("## Review tier\n", f"## Review tier\n\n{tiers}\n", 1)
+    body = body.replace("## Performance\n", f"## Performance\n\n{performance}\n", 1)
+    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
@@ -428,10 +452,17 @@ class Runner:
 
 
 def run_agent(
-    cmd: list[str], *, env: dict[str, str], seconds: float, quiet: bool = False
+    cmd: list[str],
+    *,
+    prompt: str,
+    env: dict[str, str],
+    seconds: float,
+    quiet: bool = False,
 ) -> tuple[int, str]:
-    """Runs the agent in its own process group and returns its exit code and stdout.
-    quiet discards its stderr.
+    """Runs the agent on prompt in its own process group and returns its exit code and
+    stdout. quiet discards its stderr. The prompt goes on stdin, not the command line:
+    the jobs of a host share one user, so a `pkill -f` in one job matches the command
+    lines of the others.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
     started outlives it. A TimeoutExpired holds the stdout up to the kill as its
@@ -441,12 +472,13 @@ def run_agent(
         cmd,
         env=env,
         text=True,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if quiet else None,
         start_new_session=True,
     )
     try:
-        stdout, _ = proc.communicate(timeout=seconds)
+        stdout, _ = proc.communicate(input=prompt, timeout=seconds)
     except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
@@ -539,6 +571,28 @@ DENIALS = frozenset(
 )
 
 
+# The token counts of the usage of a Claude Code result event.
+TOKENS = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+)
+
+
+def token_use(tokens: Counter[str]) -> str:
+    if not tokens:
+        return ""
+    read = tokens["cache_read_input_tokens"]
+    total = tokens["input_tokens"] + read + tokens["cache_creation_input_tokens"]
+    share = f", cache read {round(100 * read / total)}% of input" if total else ""
+    return (
+        f" Tokens: {tokens['input_tokens']:,} input, {read:,} cache read,"
+        f" {tokens['cache_creation_input_tokens']:,} cache write,"
+        f" {tokens['output_tokens']:,} output{share}."
+    )
+
+
 def run_summary(
     events: list[dict[str, Any]], *, minutes_left: int | None = None
 ) -> str:
@@ -546,7 +600,11 @@ def run_summary(
     none of its text, so a private run can print it to a public log. A tool that
     Claude Code did not offer, an unknown API error, or a denial with no fixed code
     shows as "other", because the model writes the tool name. minutes_left is what the
-    run left of its budget."""
+    run left of its budget.
+
+    A run that waits for a background task gives a result event each time it ends its
+    turn. The turns, seconds, and tokens are the sums of all of them, and the rest comes
+    from the last. A token count that is not an integer is left out."""
     model = ""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
@@ -555,6 +613,8 @@ def run_summary(
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
+    turns, ms = 0, 0
+    tokens: Counter[str] = Counter()
     for event in events:
         kind, subtype = event["type"], event.get("subtype")
         if kind == "system" and subtype == "init":
@@ -566,6 +626,13 @@ def run_summary(
             denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
         elif kind == "result":
             end = event
+            turns += event.get("num_turns", 0)
+            ms += event.get("duration_ms", 0)
+            usage = event.get("usage")
+            for key in TOKENS:
+                n = usage.get(key) if isinstance(usage, dict) else None
+                if type(n) is int:
+                    tokens[key] += n
         elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         if kind not in ("assistant", "user"):
@@ -585,7 +652,7 @@ def run_summary(
     stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
     ended = (
         f"ended with {end.get('subtype', 'no subtype')}{stop} after"
-        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        f" {turns} turns and {ms // 1000} s"
         if end
         else "ended with no result"
     )
@@ -594,6 +661,7 @@ def run_summary(
     final = "".join(
         (
             f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            token_use(tokens),
             f" Final message: {len(end.get('result') or '')} characters."
             if end
             else "",
@@ -627,14 +695,16 @@ def run_cli(
     opts: Options,
     cmd: list[str],
     *,
+    prompt: str,
     env: dict[str, str],
     quiet: bool = False,
     seconds: float | None = None,
     streams: list[str] | None = None,
 ) -> str:
-    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
-    final message on stdout. Prints how a Claude Code run ended to stderr and the step
-    summary. Appends the CLI output to streams, even when the run times out.
+    """Runs the agent CLI on prompt for seconds, or --timeout-minutes when None, and
+    returns its final message on stdout. Prints how a Claude Code run ended to stderr
+    and the step summary. Appends the CLI output to streams, even when the run times
+    out.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
@@ -643,7 +713,9 @@ def run_cli(
     try:
         if seconds is None:
             seconds = opts.timeout_minutes * 60
-        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
+        code, stdout = run_agent(
+            cmd, prompt=prompt, env=env, seconds=seconds, quiet=quiet
+        )
     except subprocess.TimeoutExpired as e:
         if streams is not None and isinstance(e.output, str):
             streams.append(e.output)
@@ -696,8 +768,8 @@ def run_session(
     the output of each run to streams."""
     deadline = time.monotonic() + opts.timeout_minutes * 60
     session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
-    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
-    message = run_cli(opts, cmd, env=env, quiet=quiet, streams=streams)
+    cmd = agent_command(opts, out=out, session=session)
+    message = run_cli(opts, cmd, prompt=prompt, env=env, quiet=quiet, streams=streams)
     if opts.resume_minutes is None:
         return message
     for _ in range(MAX_RESUMES):
@@ -705,16 +777,16 @@ def run_session(
         if left <= opts.resume_minutes * 60:
             break
         print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
-        cmd = agent_command(
-            opts,
-            prompt=resume_prompt(int(left // 60)),
-            out=out,
-            session=session,
-            resume=True,
-        )
+        cmd = agent_command(opts, out=out, session=session, resume=True)
         try:
             message = run_cli(
-                opts, cmd, env=env, quiet=quiet, seconds=left, streams=streams
+                opts,
+                cmd,
+                prompt=resume_prompt(int(left // 60)),
+                env=env,
+                quiet=quiet,
+                seconds=left,
+                streams=streams,
             )
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
             print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
@@ -1091,10 +1163,24 @@ def deliver(argv: Sequence[str]) -> int:
     if opts.recipient is not None:
         try:
             agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_session(
-                opts, prompt=prompt, out=out, env=agent_env, quiet=True
+            try:
+                stdout = run_session(
+                    opts, prompt=prompt, out=out, env=agent_env, quiet=True
+                )
+            except BaseException:
+                # A run cut short still delivers the findings written so far.
+                if partial := read(out / "report.md"):
+                    write_output(
+                        env,
+                        name="report",
+                        value=encrypt(partial, recipient=opts.recipient),
+                    )
+                raise
+            message = (
+                read(out / "report.md")
+                or read(out / "last-message.md")
+                or stdout.strip()
             )
-            message = read(out / "last-message.md") or stdout.strip()
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
             )
@@ -1111,8 +1197,8 @@ def deliver(argv: Sequence[str]) -> int:
             opts, prompt=prompt, out=out, env=agent_env, streams=streams
         )
     except BaseException:
-        # A run cut short by its time limit or an error still delivers the report
-        # file, which names the PRs the agent opened.
+        # A run cut short by its time limit or an error still delivers the report file,
+        # which names the PRs the agent opened.
         if opts.output == "report" and (partial := read(out / "report.md")):
             write_report(env, partial)
         raise
@@ -1121,8 +1207,8 @@ def deliver(argv: Sequence[str]) -> int:
         if stop_refresh is not None:
             stop_refresh()
         if opts.transcript is not None and opts.transcript_key is not None:
-            # The key worked at start, and a lost transcript must not change how the
-            # run ends.
+            # The key worked at start, and a lost transcript must not change how the run
+            # ends.
             try:
                 opts.transcript.write_text(
                     encrypt("".join(streams), recipient=opts.transcript_key)
@@ -1138,6 +1224,11 @@ def deliver(argv: Sequence[str]) -> int:
         return 0
 
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
+
+    duplicate = read(out / "duplicate.txt")
+    if opts.output == "pr" and opts.pr is None and duplicate:
+        print(f"An open PR already makes this change: {duplicate}\n\n{message}")
+        return 0
 
     if opts.output != "report":
         if r.run(["git", "status", "--porcelain"]):
@@ -1175,7 +1266,11 @@ def deliver(argv: Sequence[str]) -> int:
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
         issue = read(out / "issue.txt")
         body = render_body(
-            TEMPLATE.read_text(), issue=issue, description=description, labels=labels
+            TEMPLATE.read_text(),
+            issue=issue,
+            description=description,
+            performance=read(out / "performance.md"),
+            labels=labels,
         )
         body_file = out / "body.md"
         body_file.write_text(body)

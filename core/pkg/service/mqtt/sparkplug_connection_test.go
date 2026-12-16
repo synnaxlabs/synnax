@@ -68,7 +68,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		factory = newTimedFactory(testRebirthInterval, testBirthGrace)
 	})
@@ -117,7 +117,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					BeNumerically(">=", before),
 					BeNumerically("<=", int64(telem.Now()/telem.MillisecondTS)),
 				))
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				offline := retainedState()
 				Expect(offline.Online).To(BeFalse())
 				Expect(offline.Timestamp).To(BeNumerically(">=", online.Timestamp))
@@ -135,7 +135,7 @@ var _ = Describe("Sparkplug B host session", func() {
 			))
 			Eventually(broker.subscriptions).Should(Equal(1))
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
-			Expect(configured.Stop()).To(Succeed())
+			Expect(configured.Stop(ctx)).To(Succeed())
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
@@ -238,8 +238,8 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should hold a rebirth request until the rebirth interval has passed",
 			func(ctx SpecContext) {
-				// The second task must start inside the interval that follows the
-				// first request, after a start and a write, which take hundreds of
+				// The second task must start inside the interval that follows the first
+				// request, after a start and a write, which take hundreds of
 				// milliseconds on a loaded runner.
 				factory = newTimedFactory(time.Second, 2*time.Second)
 				_, a := createIndexed(ctx, telem.Float64T)
@@ -321,22 +321,21 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				port := broker.port
-				broker.stop()
+				births, requests := node.births(), len(node.rebirthRequests())
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 				}, 5*time.Second).Should(Succeed())
-				broker = startBroker(port)
-				// An edge node belongs to one broker, so a new one takes its place.
-				restarted := startEdgeNode(broker, "plant", "line1")
-				restarted.setTags("", tagValue{
+				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,
 				})
-				Eventually(restarted.births, 10*time.Second).Should(Equal(1))
-				Expect(restarted.rebirthRequests()).To(HaveLen(1))
+				broker.refusing.Store(false)
+				Eventually(node.births, 10*time.Second).Should(Equal(births + 1))
+				Expect(node.rebirthRequests()).To(HaveLen(requests + 1))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, data[0])).
@@ -383,7 +382,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(first.Stop()).To(Succeed())
+				Expect(first.Stop(ctx)).To(Succeed())
 				Expect(broker.clientCount()).To(Equal(1))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,

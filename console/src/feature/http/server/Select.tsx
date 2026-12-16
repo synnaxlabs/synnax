@@ -14,8 +14,8 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
-import type { FC, ReactElement } from "react";
+import { Status } from "@synnaxlabs/pluto";
+import type { FC } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
 import { use, useMultiple } from "@/feature/http/server/queries";
@@ -36,7 +36,7 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
           {name}
         </Text.Text>
         <Text.Text el="span" level="small" color={9} overflow="fade">
-          {address.port == null ? address.host : `${address.host}:${address.port}`}
+          {Device.formatAddress(address.host, address.port)}
         </Text.Text>
       </Flex.Box>
       <Status.Indicator status={status} tooltipLocation="left" />
@@ -44,55 +44,18 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
   );
 };
 
-// Matches the height of an item in Select.css.
-const ITEM_HEIGHT = 48;
-
-const DIALOG_PROPS = { className: CSS.BE("http-server-select", "dialog") };
-
-const renderStatus = (entry: unknown): ReactElement | undefined => {
-  const parsed = http.server.serverZ.safeParse(entry);
-  return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
-  ) : undefined;
-};
-
-const BASE_QUERY = { includeStatus: true } as const;
-
-const SelectList = ({
-  value,
-  onChange,
-  resourceName = "HTTP server",
-  ...rest
-}: Device.SelectListProps): ReactElement => {
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    http.server.RetrieveRequest,
-    http.server.Server,
-    http.server.RetrieveSingleParams
-  >((client) => client.http.servers, {
-    name: "HTTP servers",
-    query: BASE_QUERY,
-    itemQuery: (key: http.server.Key) => ({ ...BASE_QUERY, key }),
-  });
-  return (
-    <LSelect.Single<http.server.Key, http.server.Server | undefined>
-      {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </LSelect.Single>
-  );
-};
+const SelectList = Device.createTypedList<
+  http.server.RetrieveRequest,
+  http.server.Server,
+  http.server.RetrieveSingleParams
+>({
+  source: (client) => client.http.servers,
+  name: "HTTP servers",
+  resourceName: "HTTP server",
+  schema: http.server.serverZ,
+  block: "http-server-select",
+  Item: ListItem,
+});
 
 // A server holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
@@ -103,46 +66,17 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-const useConnect = (): Device.SelectConnect => {
-  const openConnect = useConnectModal();
-  return {
-    title: NETWORK.title,
-    open: () => openConnect(),
-    resource: http.server.TYPE_RESOURCE_ID,
-  };
-};
-
-const Any = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
-
-const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
-  retrieve: SOURCE.retrieve,
-  Any,
-};
-
-const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
+const select = Device.createSelect({
+  source: SOURCE,
+  integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  resource: http.server.TYPE_RESOURCE_ID,
+  useConnectModal,
+  useMultiple,
 });
 
 /** Selects the HTTP server of a task form. */
-export const Select = () => {
-  const openConnect = useConnectModal();
-  const connect = useConnect();
-  return (
-    <Device.Select
-      source={SOURCE}
-      onConfigure={(key) => void openConnect({ deviceKey: key })}
-      emptyContent={EMPTY_CONTENT}
-      label="HTTP server"
-      make={NETWORK.make}
-      icon={NETWORK.icon}
-      connect={connect}
-    />
-  );
-};
+export const { Select } = select;
 
 const useServer = (query: { key: http.server.Key }) => ({
   ...use(query),
@@ -158,7 +92,8 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useServer,
+    resourceID: http.server.resourceID,
     useConfigure: useConnectModal,
-    useNoneSelected,
+    useNoneSelected: select.useNoneSelected,
     Content,
   });

@@ -26,7 +26,6 @@ class DocsClient(ResourceClient):
     """
 
     def open_via_command_palette(self) -> Page:
-        """Open the documentation via the command palette."""
         with self.page.context.expect_page() as info:
             self.layout.command_palette("Read documentation")
         return self._settle(info.value)

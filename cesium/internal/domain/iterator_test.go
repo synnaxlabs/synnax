@@ -48,12 +48,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					early  = (10 * telem.SecondTS).SpanRange(5 * telem.Second)
 				)
 				BeforeEach(func(ctx SpecContext) {
-					Expect(
-						testutil.WriteDomain(ctx, db, first, []byte{1, 2}),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(ctx, db, second, []byte{2}),
-					).To(Succeed())
+					writeDomain(ctx, db, first, []byte{1, 2})
+					writeDomain(ctx, db, second, []byte{2})
 				})
 
 				It("Should move to the next domain after an earlier insert", func(
@@ -61,9 +57,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				) {
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
-					Expect(
-						testutil.WriteDomain(ctx, db, early, []byte{3}),
-					).To(Succeed())
+					writeDomain(ctx, db, early, []byte{3})
 					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(second))
 					Expect(i.Close()).To(Succeed())
@@ -74,13 +68,41 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				) {
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, second.Start)).To(BeTrue())
-					Expect(
-						testutil.WriteDomain(ctx, db, early, []byte{3}),
-					).To(Succeed())
+					writeDomain(ctx, db, early, []byte{3})
 					Expect(i.Prev()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(first))
 					Expect(i.Close()).To(Succeed())
 				})
+
+				DescribeTable(
+					"Should not step until a seek",
+					func(ctx SpecContext, unplace func(SpecContext, *domain.Iterator)) {
+						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+						unplace(ctx, i)
+						Expect(i.Next()).To(BeFalse())
+						Expect(i.Prev()).To(BeFalse())
+						Expect(i.Close()).To(Succeed())
+					},
+					Entry(
+						"after a seek that found no domain",
+						func(ctx SpecContext, i *domain.Iterator) {
+							Expect(i.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
+						},
+					),
+					Entry(
+						"after a step that found no domain",
+						func(_ SpecContext, i *domain.Iterator) {
+							Expect(i.Prev()).To(BeFalse())
+						},
+					),
+					Entry("after SetBounds", func(_ SpecContext, i *domain.Iterator) {
+						i.SetBounds(telem.TimeRangeMax)
+					}),
+					Entry("after Close", func(_ SpecContext, i *domain.Iterator) {
+						Expect(i.Close()).To(Succeed())
+					}),
+				)
 
 				It("Should skip the rest of a domain after its head is deleted", func(
 					ctx SpecContext,
@@ -98,32 +120,32 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should visit a domain that crosses the end of its domain", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Next only the part after its end of a write that "+
+					"crosses its end", func(ctx SpecContext) {
 					var (
 						tail     = (25 * telem.SecondTS).Range(30 * telem.SecondTS)
 						crossing = (25 * telem.SecondTS).Range(35 * telem.SecondTS)
 					)
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+					Expect(i.ReadRange()).To(Equal(first))
 					MustSucceed(db.Delete(
 						ctx,
 						tail,
 						fixedOffsetAndTimeStamp(1, tail.Start),
 						fixedOffsetAndTimeStamp(2, tail.End),
 					))
-					Expect(
-						testutil.WriteDomain(ctx, db, crossing, []byte{4}),
-					).To(Succeed())
+					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(crossing))
+					Expect(i.ReadRange()).To(Equal(first.End.Range(crossing.End)))
 					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(second))
+					Expect(i.ReadRange()).To(Equal(second))
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should not visit its domain again after the domain grows", func(
+				It("Should visit on Next only the growth of its domain", func(
 					ctx SpecContext,
 				) {
 					var (
@@ -132,26 +154,34 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Start:            start,
 							EnableAutoCommit: new(false),
 						}))
-						i = db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						i = db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					)
 					MustSucceed(w.Write([]byte{5}))
-					Expect(w.Commit(ctx, start+telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, start+telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					Expect(i.SeekGE(ctx, start)).To(BeTrue())
 					MustSucceed(w.Write([]byte{6}))
-					Expect(w.Commit(ctx, start+2*telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, start+2*telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
+					Expect(i.Next()).To(BeTrue())
+					Expect(
+						i.TimeRange(),
+					).To(Equal(start.Range(start + 2*telem.SecondTS)))
+					Expect(i.ReadRange()).To(Equal(
+						(start + telem.SecondTS).Range(start + 2*telem.SecondTS),
+					))
 					Expect(i.Next()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 					Expect(w.Close()).To(Succeed())
 				})
 
-				It("Should visit on Prev a domain that holds all of its domain", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Prev only the part before its start of a write "+
+					"that holds its domain", func(ctx SpecContext) {
 					wider := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
-					Expect(
-						testutil.WriteDomain(ctx, db, early, []byte{3}),
-					).To(Succeed())
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					writeDomain(ctx, db, early, []byte{3})
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					MustSucceed(db.Delete(
 						ctx,
@@ -159,22 +189,23 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(0, early.Start),
 						fixedOffsetAndTimeStamp(2, first.End),
 					))
-					Expect(
-						testutil.WriteDomain(ctx, db, wider, []byte{4}),
-					).To(Succeed())
+					writeDomain(ctx, db, wider, []byte{4})
 					Expect(i.Prev()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(wider))
+					Expect(i.ReadRange()).To(Equal(wider.Start.Range(first.Start)))
+					Expect(i.Prev()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should visit a domain that crosses the start of its domain", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Prev only the part before its start of a write "+
+					"that crosses its start", func(ctx SpecContext) {
 					var (
 						head     = (20 * telem.SecondTS).Range(25 * telem.SecondTS)
 						crossing = (15 * telem.SecondTS).Range(25 * telem.SecondTS)
+						before   = (5 * telem.SecondTS).Range(10 * telem.SecondTS)
 					)
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					writeDomain(ctx, db, before, []byte{3})
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					MustSucceed(db.Delete(
 						ctx,
@@ -182,11 +213,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(0, head.Start),
 						fixedOffsetAndTimeStamp(1, head.End),
 					))
-					Expect(
-						testutil.WriteDomain(ctx, db, crossing, []byte{4}),
-					).To(Succeed())
+					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Prev()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(crossing))
+					Expect(i.ReadRange()).To(Equal(crossing.Start.Range(first.Start)))
+					Expect(i.Prev()).To(BeTrue())
+					Expect(i.TimeRange()).To(Equal(before))
 					Expect(i.Close()).To(Succeed())
 				})
 
@@ -207,9 +239,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(0, head.Start),
 						fixedOffsetAndTimeStamp(1, head.End),
 					))
-					Expect(
-						testutil.WriteDomain(ctx, db, crossing, []byte{4}),
-					).To(Succeed())
+					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(second))
 				})
@@ -231,22 +261,20 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(1, tail.Start),
 						fixedOffsetAndTimeStamp(2, tail.End),
 					))
-					Expect(
-						testutil.WriteDomain(ctx, db, crossing, []byte{4}),
-					).To(Succeed())
+					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Prev()).To(BeFalse())
 				})
 
 				Describe("A write in its domain after a delete of all of it", func() {
-					var forward, backward *domain.Iterator
+					var forward, backward *domain.Cursor
 					BeforeEach(func(ctx SpecContext) {
-						open := func() *domain.Iterator {
-							i := DeferClose(
-								db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
-							)
+						open := func() *domain.Cursor {
+							c := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+							i := DeferClose(&c)
 							Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 							return i
 						}
+						writeDomain(ctx, db, early, []byte{3})
 						forward, backward = open(), open()
 						MustSucceed(db.Delete(
 							ctx,
@@ -256,46 +284,107 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						))
 					})
 
+					// after and before are the parts of the write that a step visits.
 					DescribeTable(
-						"Should visit the write on Next and Prev",
+						"Should move on Next and Prev to the part of the write past "+
+							"its domain, else to the domains around its domain",
 						func(
 							ctx SpecContext,
-							tr telem.TimeRange,
+							tr, after, before telem.TimeRange,
 						) {
-							Expect(
-								testutil.WriteDomain(ctx, db, tr, []byte{4}),
-							).To(Succeed())
+							writeDomain(ctx, db, tr, []byte{4})
 							Expect(forward.Next()).To(BeTrue())
-							Expect(forward.TimeRange()).To(Equal(tr))
 							Expect(backward.Prev()).To(BeTrue())
-							Expect(backward.TimeRange()).To(Equal(tr))
+							if after.IsZero() {
+								Expect(forward.TimeRange()).To(Equal(second))
+							} else {
+								Expect(forward.TimeRange()).To(Equal(tr))
+								Expect(forward.ReadRange()).To(Equal(after))
+							}
+							if before.IsZero() {
+								Expect(backward.TimeRange()).To(Equal(early))
+							} else {
+								Expect(backward.TimeRange()).To(Equal(tr))
+								Expect(backward.ReadRange()).To(Equal(before))
+							}
 						},
 						Entry(
 							"inside it",
 							(22*telem.SecondTS).Range(28*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"at its start",
 							(20*telem.SecondTS).Range(28*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"at its end",
 							(22*telem.SecondTS).Range(30*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
-						Entry("over all of it", first),
+						Entry(
+							"over all of it",
+							first,
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
+						),
 						Entry(
 							"holding it and ending with it",
 							(15*telem.SecondTS).Range(30*telem.SecondTS),
+							telem.TimeRangeZero,
+							(15*telem.SecondTS).Range(20*telem.SecondTS),
 						),
 						Entry(
 							"holding it and starting with it",
 							(20*telem.SecondTS).Range(35*telem.SecondTS),
+							(30*telem.SecondTS).Range(35*telem.SecondTS),
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"holding all of it",
 							(15*telem.SecondTS).Range(35*telem.SecondTS),
+							(30*telem.SecondTS).Range(35*telem.SecondTS),
+							(15*telem.SecondTS).Range(20*telem.SecondTS),
 						),
 					)
+
+					It("Should move on Prev from a part that Next visited to the "+
+						"part before it, once", func(ctx SpecContext) {
+						wider := (15 * telem.SecondTS).Range(35 * telem.SecondTS)
+						writeDomain(ctx, db, wider, []byte{4})
+						Expect(forward.Next()).To(BeTrue())
+						Expect(
+							forward.ReadRange(),
+						).To(Equal(first.End.Range(wider.End)))
+						Expect(forward.Prev()).To(BeTrue())
+						Expect(forward.TimeRange()).To(Equal(wider))
+						Expect(
+							forward.ReadRange(),
+						).To(Equal(wider.Start.Range(first.End)))
+						Expect(forward.Prev()).To(BeTrue())
+						Expect(forward.TimeRange()).To(Equal(early))
+					})
+
+					It("Should move on Next from a part that Prev visited to the "+
+						"part after it, once", func(ctx SpecContext) {
+						wider := (15 * telem.SecondTS).Range(35 * telem.SecondTS)
+						writeDomain(ctx, db, wider, []byte{4})
+						Expect(backward.Prev()).To(BeTrue())
+						Expect(
+							backward.ReadRange(),
+						).To(Equal(wider.Start.Range(first.Start)))
+						Expect(backward.Next()).To(BeTrue())
+						Expect(backward.TimeRange()).To(Equal(wider))
+						Expect(
+							backward.ReadRange(),
+						).To(Equal(first.Start.Range(wider.End)))
+						Expect(backward.Next()).To(BeTrue())
+						Expect(backward.TimeRange()).To(Equal(second))
+					})
 				})
 
 				Describe("A write inside its domain after a delete", func() {
@@ -306,12 +395,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						i    *domain.Iterator
 					)
 					BeforeEach(func(ctx SpecContext) {
-						Expect(testutil.WriteDomain(
-							ctx,
-							db,
-							wide,
-							[]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
-						)).To(Succeed())
+						writeDomain(ctx, db, wide, []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
 						i = DeferClose(
 							db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
 						)
@@ -322,19 +406,16 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							fixedOffsetAndTimeStamp(2, cut.Start),
 							fixedOffsetAndTimeStamp(5, cut.End),
 						))
-						Expect(
-							testutil.WriteDomain(ctx, db, mid, []byte{10}),
-						).To(Succeed())
+						writeDomain(ctx, db, mid, []byte{10})
 					})
 
-					It("Should visit the write on Next", func() {
-						Expect(i.Next()).To(BeTrue())
-						Expect(i.TimeRange()).To(Equal(mid))
+					It("Should not visit the write on Next", func() {
+						Expect(i.Next()).To(BeFalse())
 					})
 
-					It("Should visit the write on Prev", func() {
+					It("Should move on Prev to the domain before its domain", func() {
 						Expect(i.Prev()).To(BeTrue())
-						Expect(i.TimeRange()).To(Equal(mid))
+						Expect(i.TimeRange()).To(Equal(second))
 					})
 				})
 
@@ -355,12 +436,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								start := telem.TimeStamp(
 									inserts-n,
 								) * telem.MillisecondTS
-								Expect(testutil.WriteDomain(
+								writeDomain(
 									ctx,
 									db,
 									start.SpanRange(telem.Microsecond),
 									[]byte{1},
-								)).To(Succeed())
+								)
 							}
 						})
 						wg.Go(func() {
@@ -388,22 +469,18 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 			})
 			Describe("SeekFirst + SeekLast", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
 				})
 				DescribeTable(
 					"SeekFirst",
@@ -487,30 +564,24 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 			Describe("SeekGE + SeekLE", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(50 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{7, 8, 9},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(50 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{7, 8, 9},
+					)
 				})
 
 				DescribeTable("SeekGE",
@@ -619,8 +690,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							first := (1000 * telem.SecondTS).SpanRange(telem.Second)
 							second := (2000 * telem.SecondTS).SpanRange(telem.Second)
 							for _, tr := range []telem.TimeRange{first, second} {
-								Expect(testutil.WriteDomain(ctx, db, tr, []byte{1})).
-									To(Succeed())
+								writeDomain(ctx, db, tr, []byte{1})
 							}
 							var finished atomic.Bool
 							written := make(chan error, 1)
@@ -660,38 +730,30 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 			Describe("Exhaustion", func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(50 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(60 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(50 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(60 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
 				})
 				Context("Requests", func() {
 					It(
@@ -759,22 +821,18 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 			Describe("Reader", func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(50 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{1, 2, 3, 4, 5, 6},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(60 * telem.SecondTS).SpanRange(10*telem.Second),
-							[]byte{6, 7, 8, 9, 10, 11},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(50 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{1, 2, 3, 4, 5, 6},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(60 * telem.SecondTS).SpanRange(10*telem.Second),
+						[]byte{6, 7, 8, 9, 10, 11},
+					)
 				})
 				It(
 					"Should return a reader that can be used to read telemetry from the current domain",
@@ -855,14 +913,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				It(
 					"Should give an iterator that cannot be used when the db is closed",
 					func(ctx SpecContext) {
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(0 * telem.SecondTS).Range(10*telem.SecondTS),
-								[]byte{1, 2, 3, 4},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(0 * telem.SecondTS).Range(10*telem.SecondTS),
+							[]byte{1, 2, 3, 4},
+						)
 						Expect(db.Close()).To(Succeed())
 						r := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 						Expect(r.SeekFirst(ctx)).To(BeFalse())

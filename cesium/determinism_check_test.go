@@ -106,15 +106,7 @@ var _ = Describe("Pointer log determinism check", func() {
 		db, closeDB := open()
 		for c := range cesium.ChannelKey(8) {
 			idx, data := 10+2*c, 11+2*c
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{idx, data},
 				Clock:    idx,
@@ -129,9 +121,9 @@ var _ = Describe("Pointer log determinism check", func() {
 					},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{11, 13})).To(Succeed())
 		Expect(closeDB()).To(Succeed())

@@ -23,13 +23,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// Open opens a service layer on node with an insecure security provider and a
-// license that covers it. Fields set on cfgs take precedence.
+// Open opens a service layer on node with an insecure security provider and a license
+// that covers it. Fields set on cfgs take precedence.
 func Open(
 	ctx context.Context,
 	node disttestutil.Node,
@@ -57,9 +58,9 @@ func Open(
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
 
-// Start opens a layer as Open does, runs it with StartRun, and returns once
-// its Driver has configured the stored tasks of its rack. The goroutines of those tasks
-// are then in the baseline of a later leak check. The layer logs to an observer, so an
+// Start opens a layer as Open does, runs it and its Driver, and returns once the Driver
+// has configured the stored tasks of its rack. The goroutines of those tasks are then
+// in the baseline of a later leak check. The layer logs to an observer, so an
 // Instrumentation set on cfgs has no effect.
 func Start(
 	ctx context.Context,
@@ -71,10 +72,25 @@ func Start(
 	logger := testutil.MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
 	}))
-	l := testutil.MustOpenContext(Open(ctx, node, append(cfgs, service.LayerConfig{
+	l := testutil.MustSucceed(Open(ctx, node, append(cfgs, service.LayerConfig{
 		Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
 	})...))
-	testutil.StartRun(l.Run)
+	var (
+		lifetimes = lifetime.NewStack()
+		started   = make(chan struct{})
+	)
+	testutil.StartRun(func(ctx context.Context) error {
+		l.Start(ctx, lifetimes)
+		close(started)
+		<-ctx.Done()
+		return nil
+	})
+	gomega.Eventually(started).Should(gomega.BeClosed())
+	// This cleanup runs before the one of StartRun, so the lifetimes stop in order
+	// while their ctx is live.
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(lifetimes.Stop(ctx)).To(gomega.Succeed())
+	})
 	gomega.Eventually(l.Signals.Ready()).Should(gomega.BeClosed())
 	gomega.Eventually(func() int {
 		return logs.FilterMessage("configured existing tasks").Len()

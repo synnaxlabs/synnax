@@ -21,6 +21,12 @@ const linesKey = (group: string): string => `${LINES}:${group}`;
 
 const LINES_NAME = "Lines";
 const GROUP_NAME = Node.GroupBox.spec.name;
+// The name of a container that has no name of its own.
+const CONTAINER_NAME = "Container";
+
+// The name that a group box with no name of its own shows: Container for a container.
+const defaultNameOf = (config: Node.GroupBox.Config): string =>
+  config.wall == null ? GROUP_NAME : CONTAINER_NAME;
 const CUSTOM_NAME = "Custom symbol";
 
 /** Kind is what an item of the layers stands for. */
@@ -61,8 +67,8 @@ const isBox = (config: schematic.NodeConfig | undefined): boolean =>
 
 /**
  * renameOf returns a function that gives the item a name, as the actions that set the
- * name of a group or the label of a symbol. A group given its default name keeps no
- * name of its own.
+ * name of a group or the label of a symbol. A group or a container given its default
+ * name keeps no name of its own.
  * @returns undefined when the item takes no name.
  */
 export const renameOf = (
@@ -74,7 +80,7 @@ export const renameOf = (
       schematic.setChanged({
         key,
         base: config,
-        next: { ...config, name: name === GROUP_NAME ? "" : name },
+        next: { ...config, name: name === defaultNameOf(config) ? "" : name },
       });
   if (!Node.isConfig(config) || !("label" in config)) return undefined;
   return (name) =>
@@ -87,7 +93,7 @@ export const renameOf = (
 
 const nameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === Node.GroupBox.VARIANT)
-    return config.name === "" ? GROUP_NAME : config.name;
+    return config.name === "" ? defaultNameOf(config) : config.name;
   if ("label" in config && config.label.label !== "") return config.label.label;
   if (config.variant === "symbol")
     return config.spec.type === "builtin"
@@ -206,12 +212,12 @@ export interface MoveParams {
 /**
  * Drops the moving symbols and groups at the zone of the target: over it, under it, or
  * inside it on top when it is a group. Each moved item joins the group that the drop
- * lands in, or leaves its group for the top level. A group left empty goes away. A
- * lock holds its items in place: a locked item, or one in a locked group, does not
- * move, and nothing drops into a locked group.
+ * lands in, or leaves its group for the top level. A group left empty goes away. A lock
+ * holds its items in place: a locked item, or one in a locked group, does not move, and
+ * nothing drops into a locked group.
  * @returns the actions that write the parent and z_index of the items that move, and
- * remove the groups left empty. No actions when the drop changes nothing, would put
- * a group inside itself, or lands in a locked group.
+ * remove the groups left empty. No actions when the drop changes nothing, would put a
+ * group inside itself, or lands in a locked group.
  */
 export const move = ({
   nodes,
@@ -234,7 +240,17 @@ export const move = ({
   if (zone === "inside" && !isBox(byKey.get(target)?.config)) return [];
   const dest =
     zone === "inside" ? target : target === LINES ? undefined : parentOf.get(target);
-  if (dest != null && pinned.has(dest)) return [];
+  if (dest != null) {
+    if (pinned.has(dest)) return [];
+    // Only Add accessory can attach a new part. Members can still change order.
+    const config = byKey.get(dest)?.config;
+    if (
+      config?.variant === "group_box" &&
+      config.assembly &&
+      units.some((k) => parentOf.get(k) !== dest)
+    )
+      return [];
+  }
   for (let p = dest; p != null; p = parentOf.get(p)) if (movingSet.has(p)) return [];
 
   const children = Group.childrenOf(parentOf);

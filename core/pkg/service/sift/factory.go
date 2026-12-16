@@ -140,7 +140,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("sift.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -210,7 +210,7 @@ func (f *Factory) Close() error {
 // waits.
 func (f *Factory) onTaskChange(
 	_ context.Context,
-	r gorp.TxReader[task.Key, task.Task],
+	r gorp.TxReader[task.Key, *task.Task],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Value.Type == StreamTaskType {
@@ -366,10 +366,11 @@ func (f *Factory) configureScanTask(
 			return nil, errors.Combine(err, f.release(t))
 		}
 	}
-	return scanTask{
+	return &scanTask{
 		ScanTask:  st,
 		releasing: func() { f.releasing(t) },
 		release:   func() error { return f.release(t) },
+		scanned:   make(chan struct{}),
 	}, nil
 }
 
@@ -471,19 +472,38 @@ type scanTask struct {
 	*driver.ScanTask
 	releasing func()
 	release   func() error
+	// stops tracks the work of Stop. Run waits for it.
+	stops sync.WaitGroup
+	// scanned closes when the Run of ScanTask returns.
+	scanned chan struct{}
+}
+
+// Run implements driver.Task.
+func (t *scanTask) Run(ctx context.Context) error {
+	err := t.ScanTask.Run(ctx)
+	close(t.scanned)
+	t.stops.Wait()
+	return err
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop() error {
+func (t *scanTask) Stop(ctx context.Context) error {
 	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(), t.release())
+	return driver.StopIn(ctx, &t.stops, func() error {
+		err := t.ScanTask.Stop(ctx)
+		// The scan can still run when ctx ended first, and it then ends with its Run.
+		if ctx.Err() != nil {
+			<-t.scanned
+		}
+		return errors.Combine(err, t.release())
+	})
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("sift.scan")
+	v := validate.New()
 	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }
@@ -500,6 +520,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		environment.Key,
 		environment.Environment,
+		*environment.Environment,
 		environment.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),

@@ -216,7 +216,7 @@ var _ = Describe("Create interleavings", func() {
 				Clock:    index,
 				Start:    3 * telem.SecondTS,
 			}))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 	)
 })

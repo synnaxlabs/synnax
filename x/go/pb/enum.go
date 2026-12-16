@@ -25,3 +25,22 @@ func Enum[E interface {
 	}
 	return "", errors.Wrapf(validate.ErrValidation, "%q is not a valid key", s)
 }
+
+// KnownEnums converts protobuf strings to the string enum E, and drops each value that
+// no member of E has. It returns nil for no values, as protobuf does not tell an empty
+// list from an absent one.
+func KnownEnums[E interface {
+	~string
+	IsValid() bool
+}](values []string) []E {
+	if len(values) == 0 {
+		return nil
+	}
+	known := make([]E, 0, len(values))
+	for _, s := range values {
+		if e := E(s); e.IsValid() {
+			known = append(known, e)
+		}
+	}
+	return known
+}

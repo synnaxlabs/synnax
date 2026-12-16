@@ -24,8 +24,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// segReadFS counts the reads of the segment files in the directory counted, a path
-// from the root. dir is the path of the FS from the root.
+// segReadFS counts the reads of the segment files in the directory counted, a path from
+// the root. dir is the path of the FS from the root.
 type segReadFS struct {
 	xfs.FS
 	dir, counted string
@@ -118,7 +118,7 @@ func (c *scanCase) session(ctx context.Context, from, to int) {
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // pointReads reads sample i and returns the reads of the data segments that it made.

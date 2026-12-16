@@ -222,6 +222,18 @@ var _ = Describe("Compiler", func() {
 		Expect(r.Close(ctx)).To(Succeed())
 	})
 
+	// expectBody compiles body as the body of a function test and expects test to
+	// return expected.
+	expectBody := func(ctx SpecContext, body string, expected any) {
+		source := fmt.Sprintf(`func test() %s %s`, inferReturnType(expected), body)
+		mod := MustSucceed(r.Instantiate(ctx, MustSucceed(compile(ctx, source)).WASM))
+		test := mod.ExportedFunction("test")
+		Expect(test).ToNot(BeNil())
+		results := MustSucceed(test.Call(ctx))
+		Expect(results).To(HaveLen(1))
+		assertResult(results[0], expected)
+	}
+
 	It("Should reject a function that carries no symbol", func(ctx SpecContext) {
 		prog := MustSucceed(text.Parse(text.Text{Raw: "func f() i64 { return 1 }"}))
 		inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
@@ -531,6 +543,9 @@ var _ = Describe("Compiler", func() {
 			sequence main {
 				r := count_ch + 1
 				r = count_ch + 2
+			}
+			inline stage {
+			    inline main
 			}`}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -1020,7 +1035,7 @@ var _ = Describe("Compiler", func() {
 			debug := mod.ExportedFunction("debug")
 			Expect(debug).ToNot(BeNil())
 
-			Expect(debug.Call(ctx, 10, 3)).ToNot(BeNil())
+			Expect(debug.Call(ctx, 10, 3)).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1064,6 +1079,29 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13)))
 		})
 
+		It("Should read a named output that the function assigned", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func sum() {x i64, y i64} (out i64, twice i64) {
+				out = x + y
+				twice = out * 2
+			}
+			`))
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			MustSucceed(mod.ExportedFunction("sum").Call(ctx, 10, 3))
+			mem := mod.Memory()
+			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
+			Expect(ok).To(BeTrue())
+			Expect(dirtyFlags).To(Equal(uint64(3)))
+			outValue, ok := mem.ReadUint64Le(0x1008)
+			Expect(ok).To(BeTrue())
+			Expect(outValue).To(Equal(uint64(13)))
+			twiceValue, ok := mem.ReadUint64Le(0x1010)
+			Expect(ok).To(BeTrue())
+			Expect(twiceValue).To(Equal(uint64(26)))
+		})
+
 		It("Should compile a basic multi-output function", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func classifier() {value i64} (high i64, low i64) {
@@ -1081,7 +1119,7 @@ var _ = Describe("Compiler", func() {
 
 			// Call with value > 50 - should set high output
 			results := MustSucceed(classifier.Call(ctx, 75))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			// Read memory to check outputs
 			// Memory layout: [dirty_flags:i64][high:i64][low:i64]
@@ -1096,7 +1134,7 @@ var _ = Describe("Compiler", func() {
 
 			// Call with value <= 50 - should set low output
 			results = MustSucceed(classifier.Call(ctx, 25))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
 			Expect(ok).To(BeTrue())
@@ -1127,7 +1165,7 @@ var _ = Describe("Compiler", func() {
 
 			// Test x > y case
 			results := MustSucceed(router.Call(ctx, 10, 3))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1146,7 +1184,7 @@ var _ = Describe("Compiler", func() {
 
 			// Test x == y case
 			results = MustSucceed(router.Call(ctx, 5, 5))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
 			Expect(ok).To(BeTrue())
@@ -1173,7 +1211,7 @@ var _ = Describe("Compiler", func() {
 			Expect(converter).ToNot(BeNil())
 
 			results := MustSucceed(converter.Call(ctx, 100))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1206,7 +1244,7 @@ var _ = Describe("Compiler", func() {
 			divMod := mod.ExportedFunction("divMod")
 			Expect(divMod).ToNot(BeNil())
 			results := MustSucceed(divMod.Call(ctx, 17, 5))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags := MustBeOk(mem.ReadUint64Le(0x1000))
@@ -3196,20 +3234,7 @@ var _ = Describe("Compiler", func() {
 		})
 
 		DescribeTable("basic series operations",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compileWithHostImports(ctx, source, nil))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// Series creation and indexing
 			Entry("create and index series literal", `{
 				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
@@ -3311,6 +3336,11 @@ var _ = Describe("Compiler", func() {
 				t := s[:2]
 				return f64(len(t)) + t[1]
 			}`, 4.0),
+			Entry("series slice with no bounds", `{
+				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
+				t := s[:]
+				return f64(len(t)) + t[4]
+			}`, 10.0),
 			Entry("series slice with a negative end", `{
 				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
 				t := s[0:-1]
@@ -3608,6 +3638,30 @@ var _ = Describe("Compiler", func() {
 				r := (a > b) or false
 				return r[1]
 			}`, false),
+			Entry("scalar true and series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and a > b
+				return r[0]
+			}`, true),
+			Entry("scalar false or series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b
+				return r[0]
+			}`, true),
+			Entry("scalar or series between scalars", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b or false
+				return f64(len(r)) + f64(r[1])
+			}`, 2.0),
+			Entry("scalars and series", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and true and a > b
+				return f64(len(r)) + f64(r[0])
+			}`, 3.0),
 			Entry("negate series", `{
 				x series f64 := [1.0, 2.0, 3.0]
 				r := -x
@@ -3616,20 +3670,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("index wider than an i32",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compileWithHostImports(ctx, source, nil))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("len index", `{
 				s series f64 := [1.0, 2.0, 3.0]
 				return s[len(s) - 1]
@@ -4020,20 +4061,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("indexed compound assignments",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compileWithHostImports(ctx, source, nil))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("i32 indexed +=", `{
 				arr series i32 := [1, 2, 3]
 				arr[0] += 10
@@ -4092,20 +4120,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("whole-series compound assignments",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compileWithHostImports(ctx, source, nil))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// series += scalar (broadcast)
 			Entry("series += scalar f64", `{
 				s series f64 := [1.0, 2.0, 3.0]
@@ -4180,20 +4195,7 @@ var _ = Describe("Compiler", func() {
 
 	Describe("Compound Assignment Operators", func() {
 		DescribeTable("numeric compound assignments",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("i64 plus equals", `{
 				x i64 := 10
 				x += 5
@@ -4552,6 +4554,25 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should use the default of a parameter in a unit of time",
+			func(ctx SpecContext, param string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+			func wait() {%s} i64 ms {
+				return d
+			}
+
+			func main() i64 {
+				return i64(wait())
+			}
+			`, param)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a duration in its own unit", "d i64 ms = 250ms", int64(250)),
+			Entry("a duration in another unit", "d i64 ms = 2s", int64(2000)),
+			Entry("a rate", "d i64 ms = 100Hz", int64(10)),
+		)
+
 		It(
 			"Should override default when optional argument provided",
 			func(ctx SpecContext) {
@@ -4737,6 +4758,29 @@ var _ = Describe("Compiler", func() {
 				Expect(results[0]).To(Equal(uint64(0))) // false
 			},
 		)
+
+		It(
+			"Should keep long string literals intact after a named output write",
+			func(ctx SpecContext) {
+				long := strings.Repeat("a", 5000)
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func split() {x i64} (lo i64, hi i64) {
+				lo = x
+				hi = x
+			}
+
+			func main() bool {
+				s := "%s"
+				return s == "%s"
+			}
+			`, long, long), nil))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				strMod.SetMemory(mod.Memory())
+				MustSucceed(mod.ExportedFunction("split").Call(ctx, 7))
+				results := MustSucceed(mod.ExportedFunction("main").Call(ctx))
+				Expect(results).To(Equal([]uint64{1}))
+			},
+		)
 	})
 
 	Describe("Unit Conversion Synthetic Functions", func() {
@@ -4756,7 +4800,8 @@ var _ = Describe("Compiler", func() {
 				writes.WriteString("d -> " + sink.Name + "\n")
 			}
 			prog := MustSucceed(text.Parse(text.Text{Raw: "sequence main {\n" +
-				declarations + "\nstage s1 {\n" + writes.String() + "}\n}"}))
+				declarations + "\nstage s1 {\n" + writes.String() +
+				"}\n}\ninline stage {\ninline main\n}"}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, sinks...))
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			for i, f := range inter.Functions {
@@ -4881,9 +4926,8 @@ var _ = Describe("Compiler", func() {
 			strMod, strState, chanState = bindDefaultModules(ctx, r)
 		})
 
-		It(
-			"Compiles a flow-form raw string with a single literal placeholder",
-			func(ctx SpecContext) {
+		DescribeTable("Should compile a flow-form format string",
+			func(ctx SpecContext, format, expected string) {
 				resolver := []symbol.Symbol{
 					{
 						Name: "trig",
@@ -4900,7 +4944,7 @@ var _ = Describe("Compiler", func() {
 				}
 				output := MustSucceed(compileWithHostImports(
 					ctx,
-					`trig -> f"v={42}" -> log`,
+					"trig -> "+format+" -> log",
 					resolver,
 				))
 				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
@@ -4913,107 +4957,16 @@ var _ = Describe("Compiler", func() {
 				Expect(handle).To(BeNumerically(">", 0))
 				str, ok := strState.Get(handle)
 				Expect(ok).To(BeTrue())
-				Expect(str).To(Equal("v=42"))
+				Expect(str).To(Equal(expected))
 			},
-		)
-
-		It("Compiles a placeholder with a numeric format spec", func(ctx SpecContext) {
-			resolver := []symbol.Symbol{
-				{
-					Name: "trig",
-					Kind: symbol.KindChannel,
-					Type: types.Chan(types.U8()),
-					ID:   100,
-				},
-				{
-					Name: "log",
-					Kind: symbol.KindChannel,
-					Type: types.Chan(types.String()),
-					ID:   101,
-				},
-			}
-			output := MustSucceed(compileWithHostImports(
-				ctx,
-				`trig -> f"v={f64(3.14159):.2f}" -> log`,
-				resolver,
-			))
-			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-			strMod.SetMemory(mod.Memory())
-			synth := mod.ExportedFunction("expression_0")
-			Expect(synth).ToNot(BeNil())
-			results := MustSucceed(synth.Call(ctx))
-			handle := uint32(results[0])
-			str, ok := strState.Get(handle)
-			Expect(ok).To(BeTrue())
-			Expect(str).To(Equal("v=3.14"))
-		})
-
-		It(
-			"Compiles multiple placeholders separated by literals",
-			func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "trig",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   100,
-					},
-					{
-						Name: "log",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-						ID:   101,
-					},
-				}
-				output := MustSucceed(compileWithHostImports(
-					ctx,
-					`trig -> f"a={1} b={i32(2):05d} c={f64(3.14):.2f}" -> log`,
-					resolver,
-				))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				strMod.SetMemory(mod.Memory())
-				synth := mod.ExportedFunction("expression_0")
-				Expect(synth).ToNot(BeNil())
-				results := MustSucceed(synth.Call(ctx))
-				handle := uint32(results[0])
-				str, ok := strState.Get(handle)
-				Expect(ok).To(BeTrue())
-				Expect(str).To(Equal("a=1 b=00002 c=3.14"))
-			},
-		)
-
-		It(
-			"Compiles a placeholder-only body with no surrounding literals",
-			func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "trig",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   100,
-					},
-					{
-						Name: "log",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-						ID:   101,
-					},
-				}
-				output := MustSucceed(compileWithHostImports(
-					ctx,
-					`trig -> f"{42}" -> log`,
-					resolver,
-				))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				strMod.SetMemory(mod.Memory())
-				synth := mod.ExportedFunction("expression_0")
-				Expect(synth).ToNot(BeNil())
-				results := MustSucceed(synth.Call(ctx))
-				handle := uint32(results[0])
-				str, ok := strState.Get(handle)
-				Expect(ok).To(BeTrue())
-				Expect(str).To(Equal("42"))
-			},
+			Entry("with a single literal placeholder", `f"v={42}"`, "v=42"),
+			Entry("with a numeric format spec", `f"v={f64(3.14159):.2f}"`, "v=3.14"),
+			Entry(
+				"with multiple placeholders separated by literals",
+				`f"a={1} b={i32(2):05d} c={f64(3.14):.2f}"`,
+				"a=1 b=00002 c=3.14",
+			),
+			Entry("with only a placeholder", `f"{42}"`, "42"),
 		)
 
 		It("Numbers multiple synthetic functions independently", func(ctx SpecContext) {
@@ -5092,20 +5045,7 @@ var _ = Describe("Compiler", func() {
 
 	Describe("Numeric Type Execution", func() {
 		DescribeTable("numeric type literals",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// i8 literals
 			Entry("i8 literal", `{
 				x i8 := 127
@@ -5220,20 +5160,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("typed arithmetic operations",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// i32 arithmetic
 			Entry("i32 add", `{
 				a i32 := 10
@@ -5334,20 +5261,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("comparison operators",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// Less than
 			Entry("i32 lt true", `{ return i32(5) < i32(10) }`, true),
 			Entry("i32 lt false", `{ return i32(10) < i32(5) }`, false),
@@ -5394,20 +5308,7 @@ var _ = Describe("Compiler", func() {
 
 		DescribeTable(
 			"logical operators",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// AND operations
 			Entry(
 				"and true true",
@@ -5486,20 +5387,7 @@ var _ = Describe("Compiler", func() {
 
 		DescribeTable(
 			"unary operators",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			// Numeric negation
 			Entry("negate i32", `{
 				x i32 := 42
@@ -5542,20 +5430,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("control flow",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("if true branch", `{
 				if i32(1) == i32(1) { return i32(1) }
 				return i32(0)
@@ -5603,20 +5478,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("type casting",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("i32 to f64", `{
 				x i32 := 42
 				return f64(x)
@@ -5660,20 +5522,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		DescribeTable("variable scoping",
-			func(ctx SpecContext, body string, expected any) {
-				source := fmt.Sprintf(
-					`func test() %s %s`,
-					inferReturnType(expected),
-					body,
-				)
-				output := MustSucceed(compile(ctx, source))
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				test := mod.ExportedFunction("test")
-				Expect(test).ToNot(BeNil())
-				results := MustSucceed(test.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				assertResult(results[0], expected)
-			},
+			expectBody,
 			Entry("outer scope access", `{
 				x i32 := 10
 				if i32(1) == i32(1) { return x }

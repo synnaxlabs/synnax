@@ -158,7 +158,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("mqtt.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("brokers", c.Brokers)
 	v.NotNil("secret", c.Secret)
@@ -266,7 +266,7 @@ func (f *Factory) Close() error {
 // to reconfigureEdited and never waits.
 func (f *Factory) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {
@@ -812,7 +812,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, broker.StatusDetails]{
+	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:              f.cfg.Instrumentation,

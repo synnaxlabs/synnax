@@ -17,14 +17,16 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 
-	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -38,13 +40,26 @@ type Listener struct {
 	Address address.Address
 	// TLS is the TLS configuration served on this Listener. It is nil in insecure mode.
 	TLS *tls.Config
-	// Loopback binds the Listener to the IPv4 loopback interface only. When false, the
-	// Listener binds the port on every interface.
+	// Loopback binds the Listener to the loopback interface only. A Listener with the
+	// host localhost also binds the IPv6 loopback interface when the machine has one,
+	// because clients can resolve localhost to ::1 first. When false, the Listener
+	// binds the port on every interface.
 	Loopback bool
 }
 
-// loopbackHost is the interface a Loopback Listener binds.
-const loopbackHost = "127.0.0.1"
+const (
+	// loopbackHost is the interface a Loopback Listener binds.
+	loopbackHost = "127.0.0.1"
+	// ipv6LoopbackHost is the second interface a Loopback Listener with the host
+	// localhost binds.
+	ipv6LoopbackHost = "::1"
+)
+
+// bindsIPv6Loopback reports whether the Listener also binds the IPv6 loopback
+// interface.
+func (l Listener) bindsIPv6Loopback() bool {
+	return l.Loopback && l.Address.Host() == "localhost"
+}
 
 // bindAddress returns the address the Listener passes to net.Listen.
 func (l Listener) bindAddress() string {
@@ -64,8 +79,13 @@ type Config struct {
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
 	Listeners []Listener
-	// Branches is a list of branches to serve.
+	// Branches is a list of branches to serve. Each multiplexer tries the matchers of
+	// the Branches in this order.
 	Branches []Branch
+	// FaultGuard checks each panic that a branch recovers from a request handler.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -118,12 +138,14 @@ func (c Config) Override(other Config) Config {
 	c.Branches = override.Slice(c.Branches, other.Branches)
 	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("server")
+	v := validate.New()
 	v.NotEmptySlice("listeners", c.Listeners)
 	for i, l := range c.Listeners {
 		v.NotEmptyString(fmt.Sprintf("listeners[%d].address", i), l.Address)
@@ -136,7 +158,7 @@ func (c Config) Validate() error {
 // It can also serve secure branches behind a TLS listener.
 type Server struct {
 	shutdown io.Closer
-	// listeners holds the bound listener of each Listener, in configuration order.
+	// listeners holds every bound socket. A Listener can bind more than one.
 	listeners []net.Listener
 	// addresses holds the resolved address of each Listener, in configuration order.
 	addresses []address.Address
@@ -182,17 +204,45 @@ func (s *Server) start() (err error) {
 		}
 		s.addresses = append(
 			s.addresses,
-			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
+			address.Address(
+				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
+			),
 		)
-		sCtx.Go(func(ctx context.Context) error {
-			mux := cmux.New(lis)
-			if *s.Security.Insecure {
-				return s.serveInsecure(sCtx, l, mux)
-			}
-			return s.serveSecure(sCtx, l, mux)
-		}, signal.WithKey("server_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+		s.serve(sCtx, l, lis)
+		if l.bindsIPv6Loopback() {
+			s.bindIPv6Loopback(sCtx, l, tcpAddr.Port)
+		}
 	}
 	return nil
+}
+
+// bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
+// over IPv4. A machine without IPv6 cannot bind it, and the Listener still serves
+// IPv4, so a failed bind is only logged.
+func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
+	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
+	bound, err := net.Listen("tcp", addr)
+	if err != nil {
+		s.L.Warn(
+			"failed to bind the IPv6 loopback interface, serving IPv4 only",
+			zap.String("listener", l.Address.String()),
+			zap.Error(err),
+		)
+		return
+	}
+	lis := &sharedListener{Listener: bound}
+	s.listeners = append(s.listeners, lis)
+	s.serve(sCtx, l, lis)
+}
+
+func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
+	sCtx.Go(func(ctx context.Context) error {
+		mux := newMux(lis)
+		if *s.Security.Insecure {
+			return s.serveInsecure(sCtx, l, mux)
+		}
+		return s.serveSecure(sCtx, l, mux)
+	}, signal.WithKey("server_"+lis.Addr().String()), signal.RecoverWithErrOnPanic())
 }
 
 // Addresses returns the address each Listener bound to, in configuration order. A
@@ -220,6 +270,18 @@ func (s *Server) closeListeners() (err error) {
 	return err
 }
 
+// matchTimeout bounds how long a multiplexer waits for a connection to show which
+// Branch it belongs to. A connection that sends no request in this time closes. It is
+// as long as gRPC waits before it closes a silent connection: the keepalive time and
+// then the keepalive timeout.
+const matchTimeout = defaultKeepaliveTime + defaultKeepaliveTimeout
+
+func newMux(l net.Listener) cmux.CMux {
+	mux := cmux.New(l)
+	mux.SetReadTimeout(matchTimeout)
+	return mux
+}
+
 // sharedListener is a bound listener that the Server and each of its Branches close,
 // because closing a cmux listener closes the listener at its root. Only the first Close
 // closes it, and every Close returns the result of that first one.
@@ -237,8 +299,8 @@ func (l *sharedListener) Close() error {
 
 func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
 	var (
-		insecure = cmux.New(root.Match(cmux.HTTP1Fast()))
-		secure   = cmux.New(tls.NewListener(root.Match(cmux.Any()), l.TLS))
+		insecure = newMux(root.Match(cmux.HTTP1Fast()))
+		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
 	s.startBranches(sCtx, l, secure /*insecureMux*/, false)
@@ -288,8 +350,23 @@ func (s *Server) startBranches(
 	)
 
 	listeners := make([]net.Listener, len(branches))
+	matchedSettings := false
 	for i, b := range branches {
-		listeners[i] = mux.Match(b.Routing().Matchers...)
+		r := b.Routing()
+		if len(r.SettingsMatchers) > 0 {
+			listeners[i] = mux.MatchWithWriters(lo.Map(
+				r.SettingsMatchers,
+				func(m SettingsMatcher, _ int) cmux.MatchWriter {
+					return s.closeOnError(m)
+				},
+			)...)
+		} else {
+			listeners[i] = mux.Match(r.Matchers...)
+		}
+		if matchedSettings {
+			listeners[i] = settingsAckListener{Listener: listeners[i]}
+		}
+		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
 	for i, b := range branches {
@@ -301,6 +378,22 @@ func (s *Server) startBranches(
 	}
 }
 
+// closeOnError closes a connection for which m returns an error. The Branches after m
+// would otherwise get a connection that m had already read from or written to.
+func (s *Server) closeOnError(m SettingsMatcher) cmux.MatchWriter {
+	return func(w io.Writer, r io.Reader) bool {
+		matched, err := m(w, r)
+		if err == nil {
+			return matched
+		}
+		if c, ok := w.(io.Closer); ok {
+			err = errors.Combine(err, c.Close())
+		}
+		s.L.Debug("closed a connection that failed its match", zap.Error(err))
+		return false
+	}
+}
+
 func (s *Server) baseBranchContext(l Listener) BranchContext {
 	return BranchContext{
 		Instrumentation: s.Instrumentation,
@@ -308,14 +401,12 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 		Security:        s.Security,
 		ServerName:      l.Address.Host(),
 		TLS:             l.TLS,
+		FaultGuard:      s.FaultGuard,
 	}
 }
 
 func filterCloserError(err error) error {
-	if errors.Is(err, cmux.ErrListenerClosed) || errors.Is(err, net.ErrClosed) {
-		return nil
-	}
-	return err
+	return errors.Skip(err, cmux.ErrListenerClosed, cmux.ErrServerClosed, net.ErrClosed)
 }
 
 func branchKeys(branches []Branch) []string {

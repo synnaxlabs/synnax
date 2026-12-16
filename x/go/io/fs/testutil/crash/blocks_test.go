@@ -124,7 +124,7 @@ func (l *blockLog) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *blockLog) Close() error { return l.f.Close() }
+func (l *blockLog) Close(context.Context) error { return l.f.Close() }
 
 // loose writes one block for each commit and syncs none. An engine on a crash image
 // notes how much of the block of the first commit the image holds.
@@ -179,7 +179,7 @@ func (l *loose) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *loose) Close() error { return l.f.Close() }
+func (l *loose) Close(context.Context) error { return l.f.Close() }
 
 var _ = Describe("Faults of a profile", func() {
 	// broken returns the rules that the engine of open breaks over 32 run keys.

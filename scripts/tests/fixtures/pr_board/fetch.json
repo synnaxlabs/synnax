@@ -1,0 +1,1200 @@
+[
+  {
+    "repository": {
+      "p10746": {
+        "number": 10746,
+        "url": "https://github.com/synnaxlabs/synnax/pull/10746",
+        "title": "Fixture PR 10746",
+        "state": "MERGED",
+        "isDraft": false,
+        "mergeable": "UNKNOWN",
+        "mergeStateStatus": "UNKNOWN",
+        "headRefName": "branch-10746",
+        "headRefOid": "b6c2dfdf512e74518629ce2f65af8e8c6c442e86",
+        "baseRefName": "main",
+        "body": "Fixes a bug.\n\n<!-- sedosaur_comment -->\n<img alt=\"5 of 5\" src=\"https://raw.githubusercontent.com/synnaxlabs/synnax/main/.sedosaur/badges/score-5.svg\" align=\"top\">\n<!-- /sedosaur_comment -->\n",
+        "mergedAt": "2026-12-09T16:49:51Z",
+        "author": {
+          "login": "author"
+        },
+        "mergeQueueEntry": null,
+        "autoMergeRequest": null,
+        "stack": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "b6c2dfdf512e74518629ce2f65af8e8c6c442e86",
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": true,
+                      "endCursor": "MTAw"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL gate",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T15:03:33Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CodeQL"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "docs / deploy",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T14:54:28Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview - Sites"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "build",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T14:54:22Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "files": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "path": "core/pkg/service/can/versions/v0/v0_suite_test.go"
+            }
+          ]
+        },
+        "labels": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Mg"
+          },
+          "nodes": [
+            {
+              "name": "core"
+            },
+            {
+              "name": "review/bot"
+            }
+          ]
+        },
+        "latestOpinionatedReviews": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "reviewed": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "b6c2dfdf512e74518629ce2f65af8e8c6c442e86",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T14:56:47Z",
+                            "externalId": "10746:main"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p10731": {
+        "number": 10731,
+        "url": "https://github.com/synnaxlabs/synnax/pull/10731",
+        "title": "Fixture PR 10731",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "BLOCKED",
+        "headRefName": "branch-10731",
+        "headRefOid": "62e1cd7a89f3113cbdb91efa37b66971ee0ece87",
+        "baseRefName": "main",
+        "body": "Fixes a bug.\n\n<!-- sedosaur_comment -->\n<img alt=\"4 of 5\" src=\"https://raw.githubusercontent.com/synnaxlabs/synnax/main/.sedosaur/badges/score-4.svg\" align=\"top\">\n<!-- /sedosaur_comment -->\n",
+        "mergedAt": null,
+        "author": {
+          "login": "author"
+        },
+        "mergeQueueEntry": null,
+        "autoMergeRequest": {
+          "enabledAt": "2026-12-09T11:16:59Z"
+        },
+        "stack": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "62e1cd7a89f3113cbdb91efa37b66971ee0ece87",
+                "statusCheckRollup": {
+                  "state": "FAILURE",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": true,
+                      "endCursor": "MTAw"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL gate",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T11:23:05Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CodeQL"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "docs / deploy",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T11:12:43Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview - Sites"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "build",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T11:12:42Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0wOVQxMToxODoyM1rOwbbrBg=="
+          },
+          "nodes": [
+            {
+              "isResolved": false
+            },
+            {
+              "isResolved": false
+            },
+            {
+              "isResolved": false
+            },
+            {
+              "isResolved": false
+            },
+            {
+              "isResolved": false
+            }
+          ]
+        },
+        "files": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "path": "client/cpp/connection/checker.cpp"
+            },
+            {
+              "path": "client/cpp/connection/checker_test.cpp"
+            }
+          ]
+        },
+        "labels": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Mg"
+          },
+          "nodes": [
+            {
+              "name": "cpp-client"
+            },
+            {
+              "name": "review/bot"
+            }
+          ]
+        },
+        "latestOpinionatedReviews": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "reviewed": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "62e1cd7a89f3113cbdb91efa37b66971ee0ece87",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 4/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T11:16:53Z",
+                            "externalId": "10731:main"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p4335": {
+        "number": 4335,
+        "url": "https://github.com/synnaxlabs/synnax/pull/4335",
+        "title": "Fixture PR 4335",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "CONFLICTING",
+        "mergeStateStatus": "DIRTY",
+        "headRefName": "branch-4335",
+        "headRefOid": "e39e1997517eae1a92001446a002994d37f4c8da",
+        "baseRefName": "main",
+        "body": "Adds an invite code field.\n\n![The new field](https://example.com/agent/field.png)\n\n<!-- sedosaur_comment -->\n<img alt=\"5 of 5\" src=\"https://raw.githubusercontent.com/synnaxlabs/synnax/main/.sedosaur/badges/score-5.svg\" align=\"top\">\n<!-- /sedosaur_comment -->\n",
+        "mergedAt": null,
+        "author": {
+          "login": "author"
+        },
+        "mergeQueueEntry": null,
+        "autoMergeRequest": null,
+        "stack": {
+          "number": 7705,
+          "entries": {
+            "nodes": [
+              {
+                "position": 1,
+                "pullRequest": {
+                  "number": 3968,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 2,
+                "pullRequest": {
+                  "number": 4056,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 3,
+                "pullRequest": {
+                  "number": 4058,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 4,
+                "pullRequest": {
+                  "number": 4060,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 5,
+                "pullRequest": {
+                  "number": 4079,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 6,
+                "pullRequest": {
+                  "number": 4099,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 7,
+                "pullRequest": {
+                  "number": 4208,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 8,
+                "pullRequest": {
+                  "number": 4303,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 9,
+                "pullRequest": {
+                  "number": 4333,
+                  "state": "MERGED"
+                }
+              },
+              {
+                "position": 10,
+                "pullRequest": {
+                  "number": 4335,
+                  "state": "OPEN"
+                }
+              },
+              {
+                "position": 11,
+                "pullRequest": {
+                  "number": 7887,
+                  "state": "OPEN"
+                }
+              },
+              {
+                "position": 12,
+                "pullRequest": {
+                  "number": 7888,
+                  "state": "OPEN"
+                }
+              },
+              {
+                "position": 13,
+                "pullRequest": {
+                  "number": 7889,
+                  "state": "OPEN"
+                }
+              },
+              {
+                "position": 14,
+                "pullRequest": {
+                  "number": 8143,
+                  "state": "MERGED"
+                }
+              }
+            ]
+          }
+        },
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "e39e1997517eae1a92001446a002994d37f4c8da",
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": true,
+                      "endCursor": "MTAw"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL gate",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T05:52:40Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CodeQL"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "docs / deploy",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T05:27:31Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview - Sites"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Relay pull request",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T06:03:50Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Relay - Pull request"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0wOFQwMzo1MjoyMFrOwP8l9A=="
+          },
+          "nodes": [
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            }
+          ]
+        },
+        "files": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "path": "client/ts/src/auth/auth.spec.ts"
+            },
+            {
+              "path": "client/ts/src/auth/auth.ts"
+            },
+            {
+              "path": "console/src/feature/auth/Login.css"
+            }
+          ]
+        },
+        "labels": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "NQ"
+          },
+          "nodes": [
+            {
+              "name": "core"
+            },
+            {
+              "name": "ts-client"
+            },
+            {
+              "name": "console"
+            },
+            {
+              "name": "review/human"
+            },
+            {
+              "name": "preview"
+            }
+          ]
+        },
+        "latestOpinionatedReviews": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "reviewed": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "103d09000b19393357fc08d28314f7f330423d97",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 4/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-08T03:48:58Z",
+                            "externalId": "4335:sy-5019-oidc-invites"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "commit": {
+                "oid": "7df81a724a65a845b8f36c5a0e40d72e758399cf",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T01:01:57Z",
+                            "externalId": "4335:main"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T01:01:57Z",
+                            "externalId": "4335:main"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T01:01:57Z",
+                            "externalId": "4335:main"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "commit": {
+                "oid": "e39e1997517eae1a92001446a002994d37f4c8da",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T05:38:04Z",
+                            "externalId": "4335:main"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p10758": {
+        "number": 10758,
+        "url": "https://github.com/synnaxlabs/synnax/pull/10758",
+        "title": "Fixture PR 10758",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "UNKNOWN",
+        "mergeStateStatus": "UNKNOWN",
+        "headRefName": "branch-10758",
+        "headRefOid": "6623a964a6539179d45844af4c3464b8a202fa95",
+        "baseRefName": "main",
+        "body": "Fixes a bug.\n\n<!-- sedosaur_comment -->\n<img alt=\"5 of 5\" src=\"https://raw.githubusercontent.com/synnaxlabs/synnax/main/.sedosaur/badges/score-5.svg\" align=\"top\">\n<!-- /sedosaur_comment -->\n",
+        "mergedAt": null,
+        "author": {
+          "login": "author"
+        },
+        "mergeQueueEntry": {
+          "position": 15,
+          "state": "AWAITING_CHECKS"
+        },
+        "autoMergeRequest": null,
+        "stack": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "6623a964a6539179d45844af4c3464b8a202fa95",
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": true,
+                      "endCursor": "MTAw"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL gate",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T16:37:46Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CodeQL"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "docs / deploy",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T16:25:23Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview - Sites"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "docs / deploy",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T16:49:22Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "Preview - Sites"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "files": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "path": ".github/actions/setup-uv/download.sh"
+            }
+          ]
+        },
+        "labels": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "MQ"
+          },
+          "nodes": [
+            {
+              "name": "review/human"
+            }
+          ]
+        },
+        "latestOpinionatedReviews": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "reviewed": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "6623a964a6539179d45844af4c3464b8a202fa95",
+                "checkSuites": {
+                  "nodes": [
+                    {
+                      "app": {
+                        "slug": "sedosaur"
+                      },
+                      "checkRuns": {
+                        "nodes": [
+                          {
+                            "title": "Confidence Score: 5/5",
+                            "conclusion": "SUCCESS",
+                            "status": "COMPLETED",
+                            "startedAt": "2026-12-09T16:43:34Z",
+                            "externalId": "10758:main"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rateLimit": {
+      "cost": 1,
+      "remaining": 4000,
+      "resetAt": "2026-12-09T17:00:00Z"
+    }
+  },
+  {
+    "repository": {
+      "p10746_contexts": {
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "MTQ5"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "OK",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T15:45:49Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "Review gate",
+                        "state": "SUCCESS",
+                        "description": "Sedosaur scored the head 5/5",
+                        "isRequired": true
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Portal build",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T14:56:13Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Protobuf",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T14:56:13Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p10731_contexts": {
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "MTQ4"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "OK",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T12:53:08Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "Review gate",
+                        "state": "FAILURE",
+                        "description": "Sedosaur scored the head 4/5, not 5/5",
+                        "isRequired": true
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "SOEM",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T11:14:24Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Studio",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T11:14:23Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p4335_contexts": {
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "MTUz"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "OK",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T06:33:33Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "Review gate",
+                        "state": "SUCCESS",
+                        "description": "Sedosaur scored the head 5/5",
+                        "isRequired": true
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Scripts",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T05:38:18Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Runners",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T05:38:18Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "p10758_contexts": {
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "MTgz"
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "OK",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T16:49:01Z",
+                        "isRequired": true,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "Review gate",
+                        "state": "SUCCESS",
+                        "description": "Sedosaur scored the head 5/5",
+                        "isRequired": true
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Freighter (Go)",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "startedAt": "2026-12-09T16:26:00Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Freighter image / Build - Docker",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "startedAt": "2026-12-09T16:30:17Z",
+                        "isRequired": false,
+                        "checkSuite": {
+                          "workflowRun": {
+                            "workflow": {
+                              "name": "CI"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rateLimit": {
+      "cost": 1,
+      "remaining": 4000,
+      "resetAt": "2026-12-09T17:00:00Z"
+    }
+  },
+  {
+    "repository": {
+      "m10758": {
+        "mergeable": "UNKNOWN"
+      }
+    },
+    "rateLimit": {
+      "cost": 1,
+      "remaining": 4000,
+      "resetAt": "2026-12-09T17:00:00Z"
+    }
+  }
+]

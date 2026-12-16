@@ -9,7 +9,12 @@
 
 import { capture } from "@/index";
 
-import { kindButton, selectItem, switchFor } from "./common/channel-dialog";
+import {
+  kindButton,
+  openCreateDialog,
+  selectItem,
+  switchFor,
+} from "./common/channel-dialog";
 
 /**
  * Docs `client/channels/create`: click the "+" action in the Channels toolbar, create
@@ -18,22 +23,7 @@ import { kindButton, selectItem, switchFor } from "./common/channel-dialog";
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.logIn(session);
-
-  await capture.clearPanel(session);
-  await capture.openToolbar(session, "channel");
-  await capture.resizeToolbar(session, 400);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
-
-  await capture.clickToolbarCreate(session);
-  const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByPlaceholder("Name").first();
-  await session.waitFor(name);
-  await session.hold(600);
-  await session.zoom(modal);
+  const { modal, name } = await openCreateDialog(session);
 
   await session.click(name);
   await session.type("tank_time");

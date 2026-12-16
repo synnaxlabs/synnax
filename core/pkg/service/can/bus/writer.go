@@ -26,12 +26,12 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Bus]
+	table      *gorp.Table[Key, *Bus]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// actions it broadcasts, so the client that sent them recognizes its own echo.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the actions
+// it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w
@@ -86,19 +86,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	}
 	var prev, next Bus
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Bus](key)).
-		ChangeErr(func(_ gorp.Context, s Bus) (Bus, error) {
-			prev = s
-			updated, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Bus](key)).
+		ChangeErr(func(_ gorp.Context, s *Bus) (*Bus, error) {
+			prev = *s
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return Bus{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return Bus{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -112,10 +112,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	return nil
 }
 
-// Delete removes the buses stored under keys with their statuses. Delete is
-// idempotent.
+// Delete removes the buses stored under keys with their statuses. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Bus](keys...)).
+		Where(gorp.MatchKeys[Key, *Bus](keys...)).
 		Exec(ctx, w.tx)
 }

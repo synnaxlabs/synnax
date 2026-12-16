@@ -11,6 +11,7 @@ package index_test
 
 import (
 	"cmp"
+	"math"
 	"runtime"
 	"strconv"
 
@@ -30,21 +31,32 @@ func heapAlloc() int64 {
 }
 
 // bytesPerScope returns the heap bytes that one run of stage in txn and the abort of
-// txn allocate, over many runs after a first one.
+// txn allocate, after a first run. MemStats counts the allocations of every goroutine,
+// and in a parallel run Ginkgo polls its server over HTTP every 500 ms. Those
+// allocations only add bytes, so the least of several short windows is the cost of
+// stage alone. Storage that grows across runs passes retained within a few runs, and
+// reset then drops it, so each window holds a new allocation.
 func bytesPerScope(txn *scope, stage func()) uint64 {
-	const runs = 100
+	const (
+		windows = 10
+		runs    = 10
+	)
 	run := func() {
 		stage()
 		txn.end(false)
 	}
 	run()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range runs {
-		run()
+	least := uint64(math.MaxUint64)
+	for range windows {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range runs {
+			run()
+		}
+		runtime.ReadMemStats(&after)
+		least = min(least, (after.TotalAlloc-before.TotalAlloc)/runs)
 	}
-	runtime.ReadMemStats(&after)
-	return (after.TotalAlloc - before.TotalAlloc) / runs
+	return least
 }
 
 const (

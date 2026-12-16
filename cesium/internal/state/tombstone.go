@@ -188,7 +188,7 @@ func removed(ch *keyEntry, t *log.Tombstone) []alignSpan {
 			if !left && !right && (p.Last < start || p.First >= end) {
 				continue
 			}
-			sp := alignSpan{lo: p.Alignment, hi: p.Alignment.AddSamples(p.Samples)}
+			sp := alignSpan{lo: p.Alignment, hi: p.next()}
 			if left {
 				sp.lo = telem.Alignment(t.Left.Alignment)
 			}
@@ -203,7 +203,7 @@ func removed(ch *keyEntry, t *log.Tombstone) []alignSpan {
 
 // hits reports whether p holds a sample in one of spans.
 func hits(p Pointer, spans []alignSpan) bool {
-	lo, hi := p.Alignment, p.Alignment.AddSamples(p.Samples)
+	lo, hi := p.Alignment, p.next()
 	return slices.ContainsFunc(spans, func(sp alignSpan) bool {
 		return lo < sp.hi && hi > sp.lo
 	})
@@ -256,7 +256,7 @@ func (s *segEntry) growPending(dur Pointers) (Pointers, error) {
 	n := s.dur.pointers.Len()
 	if n > 0 && s.vis.Pointers.At(n-1).Samples > s.dur.pointers.At(n-1).Samples {
 		d, v := s.dur.pointers.At(n-1), s.vis.Pointers.At(n-1)
-		a := d.Alignment.AddSamples(d.Samples)
+		a := d.next()
 		i := slices.IndexFunc(s.commits, func(c commitStart) bool {
 			return c.alignment == a
 		})
@@ -337,7 +337,7 @@ type Edge struct {
 
 // Ends holds the durable pointers at the ends of the deleted range of one key.
 type Ends struct {
-	// Key is the key.
+	// Key is the channel key whose deleted range the ends bound.
 	Key uint32
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
@@ -580,8 +580,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	before := make(map[uint32]*log.Tombstone, len(ts))
 	for _, t := range ts {
 		ch := s.core.channels[t.Key]
-		if ch == nil || !slices.Contains(d.claimed, ch) ||
-			s.core.intents.Contains(t.Key) {
+		if !slices.Contains(d.claimed, ch) || s.core.intents.Contains(t.Key) {
 			return channel.Wrap(t.Key, channel.ErrNotFound)
 		}
 		if err := s.core.checkTombstone(t, before); err != nil {

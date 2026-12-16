@@ -565,8 +565,28 @@ export const create = ({
       onNodeMouseLeave?.(e, node);
     };
 
+    const resizePositions = useRef(new Map<string, xy.XY>());
+    const setResizePosition = (key: string, position: xy.XY | null): void => {
+      if (position == null) resizePositions.current.delete(key);
+      else resizePositions.current.set(key, position);
+    };
+
     const handleNodesChange = (changeset: NodeChangeset) => {
-      const changes = snapping.apply(changeset);
+      let changes = snapping.apply(changeset);
+      // React Flow emits no position from the bottom right. A drawing inside a frame
+      // can move it from any corner. Keep its position and let the observer measure
+      // the final size, since React Flow gives the size of a different box.
+      for (const [id, position] of resizePositions.current) {
+        const size = changes.find(
+          (c) => c.type === "dimensions" && c.id === id && c.resizing != null,
+        );
+        if (size?.type !== "dimensions") continue;
+        changes = changes.filter(
+          (c) => c !== size && !(c.type === "position" && c.id === id),
+        );
+        if (size.resizing) changes.push({ type: "position", id, position });
+        else resizePositions.current.delete(id);
+      }
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -673,6 +693,7 @@ export const create = ({
       zoom: applyZoom,
       snap: snapState,
       onSnapChange,
+      setResizePosition,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);

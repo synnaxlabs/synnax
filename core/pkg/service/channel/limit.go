@@ -28,8 +28,8 @@ const limitStatusKey = "channel_limit"
 // limit also deletes the status.
 func (s *Service) ReportLimit(ctx context.Context) error {
 	var limitErr error
-	// The count is read in the transaction, which runs after each earlier write
-	// commits and updates the count.
+	// The count is read in the transaction, which runs after each earlier write commits
+	// and updates the count.
 	err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		limitErr = s.cfg.Limit(types.Uint20(s.CountLimited()))
 		w := s.cfg.Status.NewWriter(tx)

@@ -45,7 +45,7 @@ func (h bindingHolder) GorpKey() string { return h.Key }
 // holderRef returns the weak, retargetable link of an E to the channel that ch points
 // at.
 func holderRef[E gorp.Entry[string]](
-	ch func(*E) *channel.Key,
+	ch func(E) *channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	type config = gorp.KeyReferenceConfig[string, E, channel.Key]
 	return gorp.NewKeyReference(config{
@@ -53,11 +53,11 @@ func holderRef[E gorp.Entry[string]](
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets:  func(h *E) []channel.Key { return []channel.Key{*ch(h)} },
+		Targets:  func(h E) []channel.Key { return []channel.Key{*ch(h)} },
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			h *E,
+			h E,
 			to map[channel.Key]channel.Key,
 		) error {
 			if t, ok := to[*ch(h)]; ok {
@@ -74,8 +74,8 @@ var _ = Describe("Heal", func() {
 		svc      *channel.Service
 		groupSvc *group.Service
 		// displays retarget in a heal, and bindings keep the deleted key.
-		displays *gorp.Table[string, healHolder]
-		bindings *gorp.Table[string, bindingHolder]
+		displays *gorp.Table[string, *healHolder]
+		bindings *gorp.Table[string, *bindingHolder]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -86,20 +86,24 @@ var _ = Describe("Heal", func() {
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
-		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bindingHolder]{
-			DB:   db,
-			Name: "binding",
-			References: []gorp.Reference[string, bindingHolder]{
-				holderRef(func(h *bindingHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
+		bindings = MustOpen(
+			gorp.OpenTable(ctx, gorp.TableConfig[string, *bindingHolder]{
+				DB:   db,
+				Name: "binding",
+				References: []gorp.Reference[string, *bindingHolder]{
+					holderRef(
+						func(h *bindingHolder) *channel.Key { return &h.Channel },
+					),
+				},
+			}),
+		)
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -134,9 +138,8 @@ var _ = Describe("Heal", func() {
 	held := func(ctx SpecContext, key string) channel.Key {
 		GinkgoHelper()
 		var h healHolder
-		Expect(displays.NewRetrieve().
-			Where(gorp.MatchKeys[string, healHolder](key)).
-			Entry(&h).
+		Expect(gorp.BindValue(displays.NewRetrieve().
+			Where(gorp.MatchKeys[string, *healHolder](key)), &h).
 			Exec(ctx, db)).To(Succeed())
 		return h.Channel
 	}
@@ -149,9 +152,10 @@ var _ = Describe("Heal", func() {
 	tombstoneKeys := func(ctx SpecContext) []channel.Key {
 		GinkgoHelper()
 		var ts []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&ts).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &ts).
+				Exec(ctx, db),
+		).To(Succeed())
 		keys := make([]channel.Key, len(ts))
 		for i, t := range ts {
 			keys[i] = t.Key
@@ -173,24 +177,14 @@ var _ = Describe("Heal", func() {
 	}
 	createCalculated := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		idx := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+		calc := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 		}
-		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		calc := channel.Channel{Name: name}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := svc.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			data.LocalIndex = idx.LocalKey
-			if err := w.Create(ctx, &data); err != nil {
-				return err
-			}
-			calc.Expression = "return " + data.Name
-			return w.Create(ctx, &calc)
+			return svc.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
 		})).To(Succeed())
 		return calc
 	}
@@ -257,6 +251,134 @@ var _ = Describe("Heal", func() {
 		Entry("free, as the signal channels are", node.KeyFree),
 	)
 
+	createFree := func(ctx SpecContext, name string, g group.Group) channel.Channel {
+		GinkgoHelper()
+		free := channel.Channel{
+			Name:        name,
+			Group:       &g.Key,
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &free)
+		})).To(Succeed())
+		return free
+	}
+	exists := func(ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(
+			svc.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, db),
+		)
+	}
+	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch.Group
+	}
+	setGroup := func(ctx SpecContext, g group.Group, keys ...channel.Key) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, keys...)
+		})
+	}
+
+	Describe("Displaced", func() {
+		It("Should return the free index at the new path of a moved calculated "+
+			"channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(Equal(channel.Keys{free.Key()}))
+		})
+
+		It("Should return no free index that a record holds", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return no free index that is a key of the moves", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+				free.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return none for a calculated channel that keeps its folder", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): nil,
+			})).To(BeEmpty())
+		})
+
+		It("Should let Writer.SetGroup delete the free index when the index moves "+
+			"before its calculated channel", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, calc.Index(), calc.Key())).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+		})
+
+		It("Should let Writer.SetGroup keep a free index that the same move takes to "+
+			"the path", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", createFolder(ctx))
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, free.Key(), calc.Key())).
+				To(MatchError(ContainSubstring(free.Name)))
+			Expect(exists(ctx, free.Key())).To(BeTrue())
+		})
+
+		It("Should let Writer.Apply delete the free index at the new path of a moved "+
+			"calculated channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					calc.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"group"},
+						Value: &g.Key,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+		})
+	})
+
 	Describe("Once Heal runs", func() {
 		BeforeEach(func(ctx SpecContext) { Expect(svc.Heal(ctx)).To(Succeed()) })
 
@@ -271,9 +393,8 @@ var _ = Describe("Heal", func() {
 			del(ctx, dead.Key())
 			live := create(ctx, dead.Name, g)
 			Expect(held(ctx, display)).To(Equal(live.Key()))
-			Expect(bindings.NewRetrieve().
-				Where(gorp.MatchKeys[string, bindingHolder](binding.Key)).
-				Entry(&binding).
+			Expect(gorp.BindValue(bindings.NewRetrieve().
+				Where(gorp.MatchKeys[string, *bindingHolder](binding.Key)), &binding).
 				Exec(ctx, db)).To(Succeed())
 			Expect(binding.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
@@ -475,6 +596,21 @@ var _ = Describe("Heal", func() {
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		})
 
+		It("Should refuse a move of a calculated channel's index onto a held free "+
+			"index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			display := hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+			})).To(MatchError(ContainSubstring(free.Name)))
+			Expect(held(ctx, display)).To(Equal(free.Key()))
+			Expect(nameOf(ctx, free.Key())).To(Equal(free.Name))
+		})
+
 		It(
 			"Should not heal a create that retrieves a channel at a tombstone path",
 			func(ctx SpecContext) {
@@ -512,10 +648,10 @@ var _ = Describe("Heals with name validation off", func() {
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		cfg.ValidateNames = new(false)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
@@ -559,10 +695,10 @@ var _ = Describe("Heal across starts", func() {
 				Expect(first.Close()).To(Succeed())
 			}
 		})
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
@@ -598,9 +734,8 @@ var _ = Describe("Heal across starts", func() {
 		second := MustOpen(channel.OpenService(ctx, cfg))
 		Expect(declare(second).Key()).To(Equal(builtin.Key()))
 		Expect(second.Heal(ctx)).To(Succeed())
-		Expect(displays.NewRetrieve().
-			Where(gorp.MatchKeys[string, healHolder](display.Key)).
-			Entry(&display).
+		Expect(gorp.BindValue(displays.NewRetrieve().
+			Where(gorp.MatchKeys[string, *healHolder](display.Key)), &display).
 			Exec(ctx, db)).To(Succeed())
 		Expect(display.Channel).To(Equal(builtin.Key()))
 	})

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -61,7 +62,6 @@ func openDeps(
 	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
-		Rack:   rackSvc,
 	}))
 	return devices, tasktestutil.TasksConfig{
 		DB:     db,
@@ -96,11 +96,7 @@ func output(name string, index int) map[string]any {
 // createLegacySlaves creates, on the embedded rack of cfg, two legacy slave devices
 // for the device cutover to move: "slave" with a unique input and output name, and
 // "el1008" with eight inputs named "Input".
-func createLegacySlaves(
-	ctx SpecContext,
-	devices *device.Service,
-	cfg tasktestutil.TasksConfig,
-) {
+func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 	GinkgoHelper()
 	inputs := make([]any, 8)
 	for i := range inputs {
@@ -130,7 +126,8 @@ func createLegacySlaves(
 		legacySlave("el1008", 1, map[string]any{"inputs": inputs, "outputs": []any{}}),
 	}
 	Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return devices.NewWriter(tx).CreateMany(ctx, &slaves)
+		return gorp.WrapWriter[device.Key, *device.Device](tx).
+			Set(ctx, lo.ToSlicePtr(slaves)...)
 	})).To(Succeed())
 }
 
@@ -152,7 +149,7 @@ var _ = Describe("Service", func() {
 		db = node.DB
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
-		createLegacySlaves(ctx, devices, tasksCfg)
+		createLegacySlaves(ctx, tasksCfg)
 		statuses = tasksCfg.Status
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
@@ -197,7 +194,7 @@ var _ = Describe("Service", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			devices, cfg := openDeps(ctx, db)
-			createLegacySlaves(ctx, devices, cfg)
+			createLegacySlaves(ctx, cfg)
 			var read v1.ReadConfig
 			read.Key = uuid.New()
 			read.Channels = []v1.ReadChannel{
@@ -210,7 +207,7 @@ var _ = Describe("Service", func() {
 					PDO:             "Input",
 				}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			var write v1.WriteConfig
 			write.Key = uuid.New()
@@ -218,7 +215,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "slave"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -270,7 +267,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "missing"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -316,7 +313,7 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}
-			Expect(gorp.NewCreate[device.Key, device.Device]().
+			Expect(gorp.NewCreate[device.Key, *device.Device]().
 				Entry(&slave).Exec(ctx, db)).To(Succeed())
 			var read v1.ReadConfig
 			read.Key = uuid.New()
@@ -324,7 +321,7 @@ var _ = Describe("Service", func() {
 				BaseReadChannel: v1.BaseReadChannel{Key: "a", Device: "python"},
 				PDO:             "Value",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,

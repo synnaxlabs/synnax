@@ -56,6 +56,18 @@ describe("TCP.Server.CHANNELS", async () => {
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });
 
+  it("should keep the channels of two deploys saved together", async () => {
+    const server = await createServer(client, rack.key);
+    const holder = await TCP.Server.CHANNELS.retrieve(client, server.key);
+    const before = { read: holder.read, write: holder.write };
+    await Promise.all([
+      TCP.Server.CHANNELS.store(client, { ...holder, write: { a: a.key } }, before),
+      TCP.Server.CHANNELS.store(client, { ...holder, write: { b: b.key } }, before),
+    ]);
+    const stored = await client.tcp.servers.retrieve({ key: server.key });
+    expect(stored.writes).toEqual({ a: { channel: a.key }, b: { channel: b.key } });
+  });
+
   it("should keep the channels that a concurrent deploy stored", async () => {
     const server = await createServer(client, rack.key);
     const holder = await TCP.Server.CHANNELS.retrieve(client, server.key);

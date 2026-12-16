@@ -45,15 +45,12 @@ export const INTEGRATIONS = ["opc", "modbus", "http"];
 export const nameInput = (modal: Locator): Locator =>
   modal.getByRole("textbox", { name: "Name", exact: true }).first();
 
-/** checkboxField returns the checkbox with the given label. */
-const checkboxField = (modal: Locator, label: string): Locator =>
-  fieldItem(modal, label).getByRole("checkbox").first();
-
 export const MODBUS: Server = {
   server: { protocol: "modbus", port: 5020 },
   command: "Connect Modbus server",
   title: "Modbus server",
   name: "Pump skid PLC",
+  treePrefix: "modbus_server:",
   fill: async (session, modal) => {
     await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
@@ -69,6 +66,7 @@ export const OPCUA: Server = {
   command: "Connect OPC UA server",
   title: "OPC UA server",
   name: "Furnace controller",
+  treePrefix: "opcua_server:",
   fill: async (session, modal) => {
     await session.click(fieldItem(modal, "Endpoint").locator("input").first());
     await session.press("ControlOrMeta+a");
@@ -77,21 +75,26 @@ export const OPCUA: Server = {
 };
 
 export const HTTP: Server = {
-  server: { protocol: "http", port: 8080 },
+  server: { protocol: "http", port: 8081 },
   command: "Connect HTTP server",
   title: "HTTP server",
   name: "Weather station",
+  treePrefix: "http_server:",
   fill: async (session, modal) => {
     await session.click(fieldItem(modal, "Host").locator("input").first());
-    await session.type("127.0.0.1:8080");
+    await session.type("127.0.0.1");
     await session.hold(300);
-    await session.click(checkboxField(modal, "HTTPS"));
+    await session.click(fieldItem(modal, "Port").locator("input").first());
+    await session.press("ControlOrMeta+a");
+    await session.type("8081");
+    await session.hold(300);
+    await session.click(
+      fieldItem(modal, "Transport").getByText("Plain text", { exact: true }),
+      { text: true },
+    );
     await session.hold(400);
-    await session.click(modal.getByRole("tab", { name: "Health check" }), {
-      text: true,
-    });
     const path = fieldItem(modal, "Path").locator("input").first();
-    await session.waitFor(path);
+    await path.scrollIntoViewIfNeeded();
     await session.click(path);
     await session.type("/health");
   },
@@ -106,6 +109,7 @@ export const MQTT: Server = {
   command: "Connect an MQTT broker",
   title: "MQTT broker",
   name: "Plant broker",
+  treePrefix: "mqtt_broker:",
   fill: async (session, modal) => {
     await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
@@ -118,9 +122,10 @@ export const KAFKA: Server = {
   command: "Connect Kafka cluster",
   title: "Kafka cluster",
   name: "Plant cluster",
+  treePrefix: "kafka_cluster:",
   fill: async (session, modal) => {
-    await session.click(modal.getByLabel("Broker").first());
-    await session.type("localhost:9092");
+    await session.click(fieldItem(modal, "Host").locator("input").first());
+    await session.type("localhost");
   },
 };
 
@@ -199,7 +204,12 @@ export const serverTaskScript =
       await capture.logIn(session);
       await capture.clearPanel(session);
       await connect(session, server);
-      await recordTask(session, { device: server.name, rack: server.rack, ...shot });
+      await recordTask(session, {
+        device: server.name,
+        rack: server.rack,
+        treePrefix: server.treePrefix,
+        ...shot,
+      });
     } finally {
       await sim.stop();
     }
@@ -209,13 +219,15 @@ export const serverTaskScript =
  * connectServerScript returns a script that connects a server on camera from the
  * devices toolbar, with its simulator running when it has one. The server then shows
  * under its rack. `open` reaches the Console before recording, and defaults to the
- * login form. The script module must export `driver = true` when the server connects
- * from the Driver.
+ * login form. With `palette`, the shot opens the form through the server's command,
+ * for a server whose entry in the connect dialog lies below the frame. The script
+ * module must export `driver = true` when the server connects from the Driver.
  */
 export const connectServerScript =
   (
     server: Connection | Server,
     open: (session: capture.CaptureSession) => Promise<void> = capture.logIn,
+    { palette = false }: { palette?: boolean } = {},
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
     // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
@@ -231,13 +243,19 @@ export const connectServerScript =
 
       await capture.openToolbar(session, "device");
       await session.hold(600);
-      await capture.clickToolbarCreate(session);
       const modal = page.locator(capture.MODAL).first();
-      const entry = modal.getByRole("button").filter({ hasText: server.title }).first();
-      await session.waitFor(entry);
-      await session.zoom(modal);
-      await session.hold(1200);
-      await session.click(entry, { text: true, zoom: false });
+      if (palette) await capture.commandPalette(session, server.command);
+      else {
+        await capture.clickToolbarCreate(session);
+        const entry = modal
+          .getByRole("button")
+          .filter({ hasText: server.title })
+          .first();
+        await session.waitFor(entry);
+        await session.zoom(modal);
+        await session.hold(1200);
+        await session.click(entry, { text: true, zoom: false });
+      }
       await fillForm(session, modal, server);
       await session.hold(600);
 

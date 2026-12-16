@@ -80,7 +80,9 @@ var _ = Describe("Dispatch", func() {
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {
 		err := apply(ctx, set("key", uuid.New()))
 		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(`unknown object member name "key"`)))
+		Expect(
+			err,
+		).To(MatchError(ContainSubstring(`[key]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(p))
 	})
 
@@ -109,6 +111,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []project.Action{
 					project.NewCreateAction(project.CreatePayload{Project: created}),
 				},
@@ -117,6 +120,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         p.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []project.Action{set("name", "After")},
 			},
 		}))
@@ -157,8 +161,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames).To(HaveLen(2))
 		want := []project.Action{set("group", &g.Key)}
 		Expect(frames).To(Equal([]frame{
-			{Key: p.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         p.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 })

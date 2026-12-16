@@ -79,7 +79,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		b.Reads, b.Writes = nil, nil
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 		Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 	}
@@ -93,7 +93,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		}
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 	}
 	// startCore opens a second Arc service over the stored Arcs and fills their lists,
@@ -109,8 +109,10 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
 			ImEx:             imex.NewService(),
+			Calculation:      calculationSvc,
 			TaskSyncDebounce: debounce,
 		}))
+		StartRun(started.Run)
 		Expect(started.FillLists(ctx)).To(Succeed())
 	}
 	graphBase := func(name string, source, sink channel.Key) arc.Base {

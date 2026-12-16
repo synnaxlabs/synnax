@@ -16,7 +16,7 @@ import ssl
 import threading
 import weakref
 from collections.abc import Callable
-from typing import Self, overload
+from typing import Any, Self, overload, override
 
 from urllib3.exceptions import MaxRetryError, SSLError
 
@@ -27,12 +27,13 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    calculation,
+    can as can_,
     certificate,
     channel,
     color,
     connection,
     control as control_,
-    device,
     enumeration,
     ethercat as ethercat_,
     exceptions,
@@ -69,6 +70,7 @@ from synnax import (
     udp as udp_,
     user,
     view,
+    websocket as websocket_,
 )
 from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_options
 from synnax.exceptions import ValidationError
@@ -202,6 +204,10 @@ class Synnax(framer.Client):
 
     With an API key::
         client = sy.Synnax(host="synnax.example.com", port=9090, api_key="syk_...")
+
+    A client can go to a worker process. The worker gets a new client with the same
+    options, which logs in on its first use. The pickled client holds the password or
+    API key, so do not save it or send it to another computer.
     """
 
     connectivity: connection.Checker
@@ -293,8 +299,8 @@ class Synnax(framer.Client):
             api_key=api_key,
         )
         registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
-        self._registry = registry
-        self._transport = _configure_transport(
+        replayable = connection.Replayable()
+        transport = _configure_transport(
             opts=opts,
             open_timeout=open_timeout,
             read_timeout=read_timeout,
@@ -303,9 +309,10 @@ class Synnax(framer.Client):
             max_retries=max_retries,
             instrumentation=instrumentation,
             registry=registry,
+            replayable=replayable.allows,
         )
-        self.auth = auth.Client(
-            transport=self._transport.unary,
+        auth_client = auth.Client(
+            transport=transport.unary,
             proof=(
                 auth.APIKeyProof(key=opts.api_key)
                 if opts.api_key
@@ -313,7 +320,7 @@ class Synnax(framer.Client):
             ),
         )
         try:
-            self.auth.authenticate()
+            auth_client.authenticate()
         except Unreachable as e:
             if _plaintext_reply(e):
                 raise NoTLS(
@@ -327,42 +334,76 @@ class Synnax(framer.Client):
                     target=e.target, message=DESKTOP_NOT_RUNNING_MSG
                 ) from e
             raise
-        self._transport.use(self.auth.middleware())
-        self._transport.use_async(self.auth.async_middleware())
-        self.connectivity = connection.Checker(
-            client=self._transport.unary,
+        transport.use(auth_client.middleware())
+        transport.use_async(auth_client.async_middleware())
+        connectivity = connection.Checker(
+            client=transport.unary,
             client_version=VERSION,
             clock_skew_threshold=clock_skew_threshold,
             embedded=embedded,
+            replayable=replayable,
         )
+        # Set attributes only from here on. Other threads can read each one at once when
+        # an _Unconnected client connects, so each must be ready for use.
+
         # Not __del__: interpreter finalization would run it after daemon threads
         # are frozen, deadlocking stop()'s join. finalize runs at atexit, before
         # that, and when an unclosed client is garbage collected.
-        self._finalizer = weakref.finalize(self, self.connectivity.stop)
-
+        self._finalizer = weakref.finalize(self, connectivity.stop)
+        self._arguments: dict[str, Any] = {
+            **opts.model_dump(),
+            # A worker process can have another working directory.
+            "ca_cert": os.path.abspath(opts.ca_cert) if opts.ca_cert else None,
+            "open_timeout": open_timeout,
+            "read_timeout": read_timeout,
+            "keep_alive": keep_alive,
+            "keep_alive_timeout": keep_alive_timeout,
+            "max_retries": max_retries,
+            "clock_skew_threshold": clock_skew_threshold,
+        }
+        self._registry = registry
+        self._transport = transport
+        self.auth = auth_client
+        self.connectivity = connectivity
         self._build_lock = threading.RLock()
         self._instrumentation = instrumentation
         self._channel_retriever = channel.Retriever(
-            client=self._transport.unary, instrumentation=instrumentation
+            client=transport.unary, instrumentation=instrumentation
         )
         super().__init__(
-            stream_client=self._transport.stream,
-            async_client=self._transport.stream_async,
-            unary_client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            stream_client=transport.stream,
+            async_client=transport.stream_async,
+            unary_client=transport.unary,
+            file_transport=transport.file_transport,
             retriever=self._channel_retriever,
             deleter=framer.Deleter(
-                client=self._transport.unary, instrumentation=instrumentation
+                client=transport.unary, instrumentation=instrumentation
             ),
             registry=registry,
             instrumentation=instrumentation,
         )
 
     @_Lazy
+    def _frames(self) -> framer.Client:
+        """The client that sub-clients and records hold in place of this one, so that
+        pickling one of them never carries the credentials.
+        """
+        return framer.Client(
+            stream_client=self._stream_client,
+            async_client=self._async_client,
+            unary_client=self._unary_client,
+            file_transport=self._transport.file_transport,
+            retriever=self._channels,
+            deleter=self._deleter,
+            registry=self._registry,
+            instrumentation=self.instrumentation,
+        )
+
+    @_Lazy
     def channels(self) -> channel.Client:
         return channel.Client(
             client=self._transport.unary,
-            frame_client=self,
+            frame_client=self._frames,
             retriever=self._channel_retriever,
             creator=channel.Writer(
                 client=self._transport.unary, instrumentation=self._instrumentation
@@ -381,7 +422,7 @@ class Synnax(framer.Client):
     def ranges(self) -> ranger.Client:
         return ranger.Client(
             unary_client=self._transport.unary,
-            frame_client=self,
+            frame_client=self._frames,
             channel_retriever=self._channel_retriever,
             writer=ranger.Writer(
                 client=self._transport.unary, instrumentation=self._instrumentation
@@ -396,22 +437,20 @@ class Synnax(framer.Client):
     @_Lazy
     def control(self) -> control_.Client:
         return control_.Client(
-            framer=self,
+            framer=self._frames,
             channels=self._channel_retriever,
             client=self._transport.unary,
         )
 
     @_Lazy
     def signals(self) -> signals_.Registry:
-        return signals_.Registry(frame_client=self, channels=self._channel_retriever)
+        return signals_.Registry(
+            frame_client=self._frames, channels=self._channel_retriever
+        )
 
     @_Lazy
     def racks(self) -> rack.Client:
         return rack.Client(client=self._transport.unary)
-
-    @_Lazy
-    def devices(self) -> device.Client:
-        return device.Client(client=self._transport.unary)
 
     @_Lazy
     def ethercat(self) -> ethercat_.Client:
@@ -442,9 +481,8 @@ class Synnax(framer.Client):
     def tasks(self) -> task.Client:
         return task.Client(
             client=self._transport.unary,
-            frame_client=self,
+            frame_client=self._frames,
             rack_client=self.racks,
-            device_client=self.devices,
         )
 
     @_Lazy
@@ -453,7 +491,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def impact(self) -> impact_.Client:
-        return impact_.Client(self._transport.unary)
+        return impact_.Client(self._transport.unary, self._transport.file_transport)
 
     @_Lazy
     def license(self) -> license_.Client:
@@ -484,6 +522,10 @@ class Synnax(framer.Client):
         return enumeration.Client(self._transport.unary)
 
     @_Lazy
+    def calculations(self) -> calculation.Client:
+        return calculation.Client(self._transport.unary)
+
+    @_Lazy
     def views(self) -> view.Client:
         return view.Client(client=self._transport.unary)
 
@@ -510,6 +552,11 @@ class Synnax(framer.Client):
         return opcua_.Client(client=self._transport.unary)
 
     @_Lazy
+    def can(self) -> can_.Client:
+        """The clients of the CAN resources in the Core."""
+        return can_.Client(client=self._transport.unary)
+
+    @_Lazy
     def serial(self) -> serial_.Client:
         """The clients of the serial resources in the Core."""
         return serial_.Client(client=self._transport.unary)
@@ -528,6 +575,11 @@ class Synnax(framer.Client):
     def udp(self) -> udp_.Client:
         """The clients of the UDP resources in the Core."""
         return udp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def websocket(self) -> websocket_.Client:
+        """The clients of the WebSocket resources in the Core."""
+        return websocket_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:
@@ -564,6 +616,24 @@ class Synnax(framer.Client):
     def schematics(self) -> schematic.Client:
         return schematic.Client(client=self._transport.unary)
 
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        if type(self) is not Synnax:
+            raise TypeError(
+                f"cannot pickle {type(self).__name__}: only sy.Synnax itself can go to "
+                "another process. Create the client in that process."
+            )
+        if self._instrumentation is not NOOP:
+            raise TypeError(
+                "cannot pickle a Synnax client that has an instrumentation argument. "
+                "Create the client in the other process."
+            )
+        arguments = self._arguments
+        # The proof follows a change of the client's own username.
+        if isinstance(self.auth.proof, auth.PasswordProof):
+            arguments = {**arguments, "username": self.auth.proof.username}
+        return _Unconnected, (arguments,)
+
     def close(self) -> None:
         """Logs out, shuts down the client, and closes all connections. All open
         iterators or writers must be closed before calling this method. When the Core
@@ -579,6 +649,40 @@ class Synnax(framer.Client):
             pass
 
 
+class _Unconnected(Synnax):
+    """A client that came from a pickle. It becomes a Synnax on its first use. It does
+    not connect while it unpickles, because a multiprocessing.Pool hangs when an
+    argument raises there.
+    """
+
+    def __init__(self, arguments: dict[str, Any]) -> None:
+        self._arguments = arguments
+        self._connect_lock = threading.RLock()
+
+    def __getattr__(self, name: str) -> Any:
+        # Python looks up special names on its own, such as in copy.
+        if name.startswith("__"):
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {name!r}"
+            )
+        with self._connect_lock:
+            if type(self) is _Unconnected:
+                Synnax.__init__(self, **self._arguments)
+                object.__setattr__(self, "__class__", Synnax)
+        return getattr(self, name)
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _Unconnected, (self._arguments,)
+
+    @override
+    def close(self) -> None:
+        with self._connect_lock:
+            if type(self) is _Unconnected:
+                return
+        Synnax.close(self)
+
+
 def _configure_transport(
     *,
     opts: Options,
@@ -589,6 +693,9 @@ def _configure_transport(
     max_retries: int,
     registry: Registry,
     instrumentation: Instrumentation = NOOP,
+    replayable: Callable[[str, dict[str, str] | None], bool] = (
+        lambda _target, _params: False
+    ),
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,
@@ -601,4 +708,5 @@ def _configure_transport(
         keep_alive=keep_alive,
         keep_alive_timeout=keep_alive_timeout,
         max_retries=max_retries,
+        replayable=replayable,
     )

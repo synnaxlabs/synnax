@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -33,13 +34,13 @@ grpc::connectivity::CheckResponse make_response(
     res.set_cluster_key(cluster_key);
     res.set_node_version(node_version);
     res.set_node_time(
-        node_time != 0 ? node_time : x::telem::TimeStamp::now().nanoseconds()
+        node_time != 0 ? node_time : x::telem::Timestamp::now().nanoseconds()
     );
     return res;
 }
 
 using MockClient = freighter::testutil::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 /// @brief returns a client that answers each check with res and the matching error in
 /// errs.
@@ -69,7 +70,11 @@ TEST(TestVersionsCompatible, DevBuild) {
 TEST(TestChecker, ConnectedOnValidResponse) {
     auto res = make_response();
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_EQ(s.cluster_key, "test-cluster");
@@ -79,20 +84,24 @@ TEST(TestChecker, ConnectedOnValidResponse) {
 TEST(TestChecker, FailedOnError) {
     auto res = make_response();
     auto mock = mock_client(res, {freighter::UNREACHABLE});
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::FAILED);
     checker.stop();
 }
 
 TEST(TestChecker, ClockSkewExceeded) {
-    auto far_future = x::telem::TimeStamp::now() + x::telem::HOUR;
+    auto far_future = x::telem::Timestamp::now() + x::telem::HOUR;
     auto res = make_response("test-cluster", "0.54.0", far_future.nanoseconds());
     auto mock = mock_client(res);
     auto checker = Checker(
         std::move(mock),
         30 * x::telem::SECOND,
-        "0.54.0",
+        std::make_shared<Versions>("0.54.0"),
         "",
         x::telem::SECOND
     );
@@ -107,14 +116,22 @@ TEST(TestChecker, StopHaltsThread) {
         res,
         {x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL}
     );
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     checker.stop();
 }
 
 TEST(TestChecker, VersionIncompatible) {
     auto res = make_response("test-cluster", "99.0.0");
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_FALSE(s.client_server_compatible);
     checker.stop();
@@ -123,7 +140,11 @@ TEST(TestChecker, VersionIncompatible) {
 TEST(TestChecker, VersionCompatible) {
     auto res = make_response("test-cluster", "0.54.1");
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_TRUE(s.client_server_compatible);
     checker.stop();
@@ -133,7 +154,11 @@ TEST(TestChecker, VersionCompatible) {
 TEST(TestChecker, ClearsErrorOnReconnect) {
     auto res = make_response();
     auto mock = mock_client(res, {freighter::UNREACHABLE, x::errors::NIL});
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     ASSERT_EQ(checker.state().status, Status::FAILED);
     const auto s = checker.check();
     EXPECT_EQ(s.status, Status::CONNECTED);
@@ -149,9 +174,12 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
-        const auto start = x::telem::TimeStamp::now();
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::connectivity::CheckRequest &,
+        const freighter::SendOptions &
+    ) override {
+        const auto start = x::telem::Timestamp::now();
         std::this_thread::sleep_for(this->delay);
         return {
             make_response("test-cluster", "0.54.0", start.nanoseconds()),
@@ -168,7 +196,7 @@ TEST(TestChecker, IgnoresTheSkewOfAStalledCheck) {
     auto checker = Checker(
         std::move(client),
         30 * x::telem::SECOND,
-        "0.54.0",
+        std::make_shared<Versions>("0.54.0"),
         "",
         100 * x::telem::MILLISECOND
     );
@@ -193,9 +221,12 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
-        const auto start = x::telem::TimeStamp::now();
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::connectivity::CheckRequest &,
+        const freighter::SendOptions &
+    ) override {
+        const auto start = x::telem::Timestamp::now();
         std::unique_lock lock(this->mu);
         const auto call = ++this->calls;
         if (call == 2) {
@@ -204,7 +235,7 @@ public:
             this->cv.wait(lock, [this] { return this->third_done; });
         }
         lock.unlock();
-        const auto end = x::telem::TimeStamp::now();
+        const auto end = x::telem::Timestamp::now();
         auto res = make_response("test-cluster", "0.54.0", 0);
         res.set_node_time((start + (end - start) / 2).nanoseconds());
         if (call == 3) {
@@ -229,7 +260,7 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     auto checker = Checker(
         std::move(client),
         30 * x::telem::SECOND,
-        "0.54.0",
+        std::make_shared<Versions>("0.54.0"),
         "",
         100 * x::telem::MILLISECOND
     );
@@ -243,5 +274,91 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_FALSE(slow.clock_skew_exceeded);
     checker.stop();
+}
+
+/// @brief it should set the version of the Core in its versions on each check.
+TEST(TestChecker, SetsTheCoreVersion) {
+    auto res = make_response("test-cluster", "0.61.2");
+    auto mock = mock_client(res);
+    const auto versions = std::make_shared<Versions>("0.63.0");
+    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, versions);
+    const auto err = versions->decode_error(x::errors::DECODE);
+    EXPECT_EQ(err.data(), "the Core is at 0.61.2 and this client is at 0.63.0");
+    checker.stop();
+}
+
+/// @brief it should forget the version of the Core when a check fails, since the Core
+/// can come back at another version.
+TEST(TestChecker, ForgetsTheCoreVersionOnAFailedCheck) {
+    auto res = make_response("test-cluster", "0.63.0");
+    auto mock = mock_client(res, {x::errors::NIL, freighter::UNREACHABLE});
+    const auto versions = std::make_shared<Versions>("0.63.0");
+    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, versions);
+    ASSERT_FALSE(versions->skewed());
+    checker.check();
+    EXPECT_TRUE(versions->skewed());
+    checker.stop();
+}
+
+/// @brief returns a check response with hash that lists a keyed create and a read
+/// when listed is true.
+grpc::connectivity::CheckResponse
+replay_response(const std::string &hash, const bool listed = true) {
+    auto res = make_response();
+    res.set_replayable_hash(hash);
+    if (!listed) return res;
+    auto *create = res.add_replayable_routes();
+    create->set_path("/label/create");
+    create->set_keyed(true);
+    res.add_replayable_routes()->set_path("/label/retrieve");
+    return res;
+}
+
+const std::unordered_map<std::string, std::string> NO_REPLAY_PARAMS;
+const std::string REPLAY_HASH = "aaaaaaaaaaaaaaaa";
+
+/// @brief it should allow no request when the Core leaves out the routes.
+TEST(TestChecker, OldCoreAllowsNoReplay) {
+    Checker checker(
+        mock_client(make_response()),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    EXPECT_FALSE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+}
+
+/// @brief it should take the routes of the check response.
+TEST(TestChecker, TakesTheReplayRoutes) {
+    Checker checker(
+        mock_client(replay_response(REPLAY_HASH)),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+    EXPECT_TRUE(checker.routes()->allows(
+        "/label/create",
+        {{"idempotency-key", "\"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b\""}}
+    ));
+}
+
+/// @brief it should send the hash it holds and keep its routes when the Core leaves
+/// them out.
+TEST(TestChecker, KeepsTheReplayRoutesOnAHit) {
+    auto client = std::make_unique<MockClient>(
+        std::vector{replay_response(REPLAY_HASH), replay_response(REPLAY_HASH, false)},
+        std::vector(2, x::errors::NIL)
+    );
+    const auto *sent = client.get();
+    Checker checker(
+        std::move(client),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    checker.check();
+    const auto requests = sent->sent();
+    ASSERT_EQ(requests.size(), 2);
+    EXPECT_EQ(requests[0].replayable_hash(), "");
+    EXPECT_EQ(requests[1].replayable_hash(), REPLAY_HASH);
+    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
 }
 }

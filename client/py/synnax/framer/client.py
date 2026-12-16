@@ -10,7 +10,7 @@
 import asyncio
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from typing import TypeAlias, overload
+from typing import Any, TypeAlias, overload, override
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
@@ -93,6 +93,14 @@ class Client:
         )
         self.instrumentation = instrumentation
 
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        raise TypeError(
+            "cannot pickle an object that came from a Synnax client, because it holds "
+            "open connections. Pass its key or name, and retrieve it in the other "
+            "process."
+        )
+
     @deprecate_positional("authorities")
     def open_writer(
         self,
@@ -133,8 +141,9 @@ class Client:
         the writer.
         :param mode: sets the persistence and streaming mode of the writer. The default
         mode is WriterMode.PERSIST_STREAM. See the WriterMode documentation for more.
-        :param err_on_unauthorized: sets whether the writer should return an error if it
-        attempts to write to a channel it does not have control over.
+        :param err_on_unauthorized: sets whether the writer fails to open when another
+        writer controls one of its channels. If False, the writer opens, and the Core
+        drops its writes to the channels that it does not control.
         :param enable_auto_commit: determines whether the writer will automatically
         commit. If enable_auto_commit is true, then the writer will commit after each
         write, and will flush that commit to index after the specified

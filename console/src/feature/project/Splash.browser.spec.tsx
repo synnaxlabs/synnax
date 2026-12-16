@@ -23,6 +23,7 @@ import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
+  awaitOptionCount,
   createConsoleWrapper,
   fakePickedFile,
   interceptFilePicker,
@@ -137,9 +138,11 @@ describe("project/Splash", () => {
     const openMenu = async (name: string) => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Tree.Provider items={{}}>
-          <Project.Splash />
-        </Tree.Provider>,
+        <Modals.Stack>
+          <Tree.Provider items={{}}>
+            <Project.Splash />
+          </Tree.Provider>
+        </Modals.Stack>,
         { wrapper },
       );
       const search = await screen.findByPlaceholderText("Search projects...");
@@ -230,7 +233,7 @@ describe("project/Splash", () => {
       const search = await screen.findByPlaceholderText("Search projects...");
       fireEvent.change(search, { target: { value: name } });
       // The unfiltered list can show the project before the search answers.
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      await awaitOptionCount(1);
       screen.getByText(name);
 
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
@@ -251,7 +254,7 @@ describe("project/Splash", () => {
 
       const search = await screen.findByPlaceholderText("Search projects...");
       fireEvent.change(search, { target: { value: prefix } });
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+      await awaitOptionCount(2);
       const elA = screen.getByText(a.name);
       const elB = screen.getByText(b.name);
       const aIsFirst =

@@ -111,7 +111,7 @@ sample_to_raw(const x::telem::SampleValue &val) {
             ) {
                 raw.i64 = static_cast<int64_t>(arg);
                 return std::pair{raw, wasmtime::ValKind::I64};
-            } else if constexpr (std::is_same_v<T, x::telem::TimeStamp>) {
+            } else if constexpr (std::is_same_v<T, x::telem::Timestamp>) {
                 raw.i64 = arg.nanoseconds();
                 return std::pair{raw, wasmtime::ValKind::I64};
             } else if constexpr (std::is_same_v<T, std::string>) {
@@ -193,7 +193,7 @@ inline wasmtime::Val sample_to_wasm(const x::telem::SampleValue &val) {
                 return wasmtime::Val(arg);
             } else if constexpr (std::is_same_v<T, uint64_t>) {
                 return wasmtime::Val(static_cast<int64_t>(arg));
-            } else if constexpr (std::is_same_v<T, x::telem::TimeStamp>) {
+            } else if constexpr (std::is_same_v<T, x::telem::Timestamp>) {
                 return wasmtime::Val(static_cast<int64_t>(arg.nanoseconds()));
             } else if constexpr (std::is_same_v<T, std::string>) {
                 return wasmtime::Val(0);
@@ -250,7 +250,7 @@ inline x::telem::SampleValue
 sample_from_wasm(const wasmtime::Val &val, const types::Type &type) {
     // Check for timestamp (i64 with nanosecond time units)
     if (type.is_timestamp())
-        return x::telem::SampleValue(x::telem::TimeStamp(val.i64()));
+        return x::telem::SampleValue(x::telem::Timestamp(val.i64()));
 
     switch (type.kind) {
         case types::Kind::U8:
@@ -288,7 +288,7 @@ inline x::telem::SampleValue
 sample_from_bits(const uint64_t bits, const types::Type &type) {
     // Check for timestamp (i64 with nanosecond time units)
     if (type.is_timestamp())
-        return x::telem::SampleValue(x::telem::TimeStamp(static_cast<int64_t>(bits)));
+        return x::telem::SampleValue(x::telem::Timestamp(static_cast<int64_t>(bits)));
 
     switch (type.kind) {
         case types::Kind::U8:

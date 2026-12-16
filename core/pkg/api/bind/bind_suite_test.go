@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -46,13 +47,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders:     svc.TaskHolders,
-		DB:          db,
-		RBAC:        svc.RBAC,
-		Held:        apiauth.HeldTables(),
-		Owned:       append(apipanel.OwnedTables(), apicertificate.OwnedTables()...),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
+		Owned: append(
+			apipanel.OwnedTables(),
+			apicertificate.OwnedTables()...,
+		),
 		OwnedPlaces: apipanel.OwnedPlaces(),
 		Mirrors:     channel.MirrorTables(),
+		Compound:    apicalculation.CompoundTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
 	}))
 })

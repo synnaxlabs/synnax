@@ -83,7 +83,7 @@ export type LabeledConfig = schematic.LabeledConfig;
 
 interface LabeledOverrides<C extends LabeledConfig> {
   grid?: Pick<Grid.GridProps, "allowRotate" | "keepAspectRatio">;
-  onResize?: (dimensions: dimensions.Dimensions) => Partial<C>;
+  onResize?: (dimensions: dimensions.Dimensions, config: C) => Partial<C>;
 }
 
 export const createLabeled = <C extends LabeledConfig>(
@@ -108,7 +108,10 @@ export const createLabeled = <C extends LabeledConfig>(
     const resize =
       onResize == null
         ? scaleResize
-        : { onResize: (d: dimensions.Dimensions) => onConfigChange(onResize(d)) };
+        : {
+            onResize: (d: dimensions.Dimensions) =>
+              onConfigChange(onResize(d, config as C)),
+          };
     return (
       <Grid.Grid
         {...grid}

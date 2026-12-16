@@ -36,6 +36,7 @@ package parser
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -61,18 +62,21 @@ func ConfigOf(cfgs ...Config) Config {
 	return cfgs[len(cfgs)-1]
 }
 
-// dashAwareStream carries per-parse dashed-name configuration to the lexer predicate
-// without a package-level global.
-type dashAwareStream struct {
+// configuredStream carries the configuration of one parse to the lexer predicate and to
+// Name.Before without a package-level global.
+type configuredStream struct {
 	antlr.CharStream
 	allowDashedNames bool
+	// bodyStart is the index where the source of the caller starts, after the wrapper
+	// of WrapBlock.
+	bodyStart int
 }
 
 // dashJoinsIdentifier reports whether the lexer should absorb the '-' it just matched
 // into the current IDENTIFIER token. Invoked from the generated IDENTIFIER predicate.
 func (l *ArcLexer) dashJoinsIdentifier() bool {
 	in := l.GetInputStream()
-	s, ok := in.(*dashAwareStream)
+	s, ok := in.(*configuredStream)
 	if !ok || !s.allowDashedNames {
 		return false
 	}
@@ -80,10 +84,16 @@ func (l *ArcLexer) dashJoinsIdentifier() bool {
 }
 
 // NewLexer constructs an ArcLexer over source configured with cfg.
-func NewLexer(source string, cfg Config) *ArcLexer {
+func NewLexer(source string, cfg Config) *ArcLexer { return newLexer(source, cfg, 0) }
+
+func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 	var input antlr.CharStream = antlr.NewInputStream(source)
-	if cfg.AllowDashedNames {
-		input = &dashAwareStream{CharStream: input, allowDashedNames: true}
+	if cfg.AllowDashedNames || bodyStart > 0 {
+		input = &configuredStream{
+			CharStream:       input,
+			allowDashedNames: cfg.AllowDashedNames,
+			bodyStart:        bodyStart,
+		}
 	}
 	return NewArcLexer(input)
 }
@@ -102,7 +112,7 @@ func NewLexer(source string, cfg Config) *ArcLexer {
 //	    }
 //	`)
 func Parse(source string, cfgs ...Config) (IProgramContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Program)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Program)
 }
 
 // ParseExpression parses a single Arc expression.
@@ -118,7 +128,7 @@ func ParseExpression(
 	source string,
 	cfgs ...Config,
 ) (IExpressionContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Expression)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Expression)
 }
 
 // Position maps the index of a rune in a source to its 1-based line and its column in
@@ -136,6 +146,7 @@ func ParseExpressionAt(
 		source,
 		ConfigOf(cfgs...),
 		position,
+		0,
 		(*ArcParser).Expression,
 	)
 }
@@ -153,7 +164,7 @@ func ParseStatement(
 	source string,
 	cfgs ...Config,
 ) (IStatementContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Statement)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Statement)
 }
 
 // ParseBlock parses an Arc block (sequence of statements enclosed in braces).
@@ -168,7 +179,85 @@ func ParseBlock(
 	source string,
 	cfgs ...Config,
 ) (IBlockContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Block)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Block)
+}
+
+// ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
+// WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
+// result reads only body.
+func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
+	return parseWithContext(
+		WrapBlock(body),
+		ConfigOf(cfgs...),
+		nil,
+		len(blockOpen),
+		(*ArcParser).Block,
+	)
+}
+
+// blockOpen is the text that WrapBlock puts before a body.
+const blockOpen = "{"
+
+// WrapBlock returns body, the statements of a block with no braces, as a block that
+// ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
+// last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
+// positions in the result back to body.
+func WrapBlock(body string) string { return blockOpen + body + "\n}" }
+
+// UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
+// position on the line of the closing brace, which is past the end of body, moves to
+// the end of body.
+func UnwrapPosition(pos protocol.Position, body string) protocol.Position {
+	return unwrapPosition(pos, endOf(body))
+}
+
+// UnwrapDiagnostics moves each position in diags, from a parse or an analysis of
+// WrapBlock(body), to its place in body as UnwrapPosition does. It changes diags in
+// place and returns it.
+func UnwrapDiagnostics(
+	diags *diagnostics.Diagnostics,
+	body string,
+) *diagnostics.Diagnostics {
+	end := endOf(body)
+	for i := range *diags {
+		d := &(*diags)[i]
+		d.Range = unwrapRange(d.Range, end)
+		for j := range d.Notes {
+			d.Notes[j].Location.Range = unwrapRange(d.Notes[j].Location.Range, end)
+		}
+		for _, fix := range d.Fixes {
+			for k := range fix.Edits {
+				fix.Edits[k].Range = unwrapRange(fix.Edits[k].Range, end)
+			}
+		}
+	}
+	return diags
+}
+
+func endOf(body string) protocol.Position {
+	return protocol.Position{
+		Line: uint32(strings.Count(body, "\n")),
+		Character: uint32(
+			utf8.RuneCountInString(body[strings.LastIndexByte(body, '\n')+1:]),
+		),
+	}
+}
+
+func unwrapPosition(pos, end protocol.Position) protocol.Position {
+	if pos.Line > end.Line {
+		return end
+	}
+	if pos.Line == 0 && pos.Character > 0 {
+		pos.Character--
+	}
+	return pos
+}
+
+func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
+	return protocol.Range{
+		Start: unwrapPosition(r.Start, end),
+		End:   unwrapPosition(r.End, end),
+	}
 }
 
 // parseWithContext executes the parsing with proper error handling.
@@ -178,6 +267,7 @@ func parseWithContext[T any](
 	source string,
 	cfg Config,
 	position Position,
+	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
 	var zeroT T
@@ -187,7 +277,7 @@ func parseWithContext[T any](
 		return zeroT, diag
 	}
 	var (
-		lexer              = NewLexer(source, cfg)
+		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
 		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
 		lexLis             = errLis
@@ -206,6 +296,10 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
+		return zeroT, &gaps
+	}
+	markCallParens(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -433,8 +527,110 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 		nameIndex = 3
 	}
 	paren := stream.LT(nameIndex + 1)
-	return paren != nil && paren.GetTokenType() == ArcLexerLPAREN &&
-		p.TokensAdjacent(stream.LT(nameIndex), paren)
+	if paren == nil || !p.TokensAdjacent(stream.LT(nameIndex), paren) {
+		return false
+	}
+	return paren.GetTokenType() == ArcLexerLPAREN ||
+		paren.GetTokenType() == ArcParserCALL_LPAREN
+}
+
+// parenGaps returns an error for each '(' that has a gap after the name before it.
+func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var (
+		gaps    diagnostics.Diagnostics
+		visible []antlr.Token
+	)
+	for _, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, t)
+		}
+	}
+	for i := 1; i+1 < len(visible); i++ {
+		name, paren := visible[i-1], visible[i]
+		before := antlr.TokenInvalidType
+		if i >= 2 {
+			before = visible[i-2].GetTokenType()
+		}
+		isName := name.GetTokenType() == ArcLexerIDENTIFIER ||
+			(name.GetTokenType() == ArcLexerFOR && before == ArcLexerDOT)
+		if paren.GetTokenType() != ArcLexerLPAREN || !isName ||
+			name.GetStop()+1 == paren.GetStart() {
+			continue
+		}
+		body := before == ArcLexerSTAGE || before == ArcLexerSEQUENCE
+		// The analyzer reports an empty list of a stage or sequence with its own fix.
+		if body && visible[i+1].GetTokenType() == ArcLexerRPAREN {
+			continue
+		}
+		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
+			continue
+		}
+		gap := protocol.Range{
+			Start: protocol.Position{
+				Line: uint32(name.GetLine() - 1),
+				Character: uint32(
+					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+				),
+			},
+			End: protocol.Position{
+				Line:      uint32(paren.GetLine() - 1),
+				Character: uint32(paren.GetColumn()),
+			},
+		}
+		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
+		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
+		if strings.TrimSpace(text) == "" {
+			d = d.WithEdits(
+				"Remove the space before `(`",
+				protocol.TextEdit{Range: gap},
+			)
+		}
+		gaps = append(gaps, d)
+	}
+	return gaps
+}
+
+// markCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
+func markCallParens(tokens []antlr.Token) {
+	var back [2]int
+	var prev antlr.Token
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		if t.GetTokenType() == ArcLexerLPAREN && prev != nil &&
+			prev.GetStop()+1 == t.GetStart() && endsOperand(back) {
+			marked := antlr.CommonTokenFactoryDEFAULT.Create(
+				t.GetSource(),
+				ArcParserCALL_LPAREN,
+				"",
+				t.GetChannel(),
+				t.GetStart(),
+				t.GetStop(),
+				t.GetLine(),
+				t.GetColumn(),
+			)
+			marked.SetTokenIndex(t.GetTokenIndex())
+			tokens[i] = marked
+		}
+		back, prev = [2]int{back[1], t.GetTokenType()}, t
+	}
+}
+
+// endsOperand reports whether a call can follow the last of the two types in back.
+func endsOperand(back [2]int) bool {
+	switch back[1] {
+	case ArcLexerIDENTIFIER:
+		return back[0] != ArcLexerFUNC && back[0] != ArcLexerSTAGE &&
+			back[0] != ArcLexerSEQUENCE
+	case ArcLexerFOR:
+		return back[0] == ArcLexerDOT
+	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerINTEGER_LITERAL,
+		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
+		ArcLexerTRUE, ArcLexerFALSE:
+		return true
+	}
+	return false
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

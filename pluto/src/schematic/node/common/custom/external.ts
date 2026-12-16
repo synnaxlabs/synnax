@@ -13,8 +13,13 @@ export type { Reading } from "@/schematic/node/common/custom/motion";
 export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
 export {
   applies,
+  drawn,
+  GRAY_ROLE_NAMES,
+  grayOf,
+  isStateless,
   matched,
   type Paint,
+  type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
   usePaints,

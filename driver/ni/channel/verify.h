@@ -38,10 +38,18 @@ inline const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
     {"DAQmx_AI_Thrmcpl_CJCSrc", "cjc.source"},
 };
 
-/// @brief the task config field that each DAQmx timing property sets.
-inline const std::unordered_map<std::string, std::string> TASK_FIELDS = {
+/// @brief the config fields that DAQmx timing properties set in a task, by property.
+using TaskFields = std::unordered_map<std::string, std::string>;
+
+/// @brief the read task config field that each DAQmx timing property sets.
+inline const TaskFields READ_TASK_FIELDS = {
     {"DAQmx_SampClk_Rate", "sample_rate"},
     {"DAQmx_SampClk_Src", "timing_source"},
+};
+
+/// @brief the write task config field that each DAQmx timing property sets.
+inline const TaskFields WRITE_TASK_FIELDS = {
+    {"DAQmx_SampClk_Rate", "execution_rate"},
 };
 
 /// @brief returns the value of the "label: value" line in DAQmx error text, or an
@@ -159,11 +167,12 @@ x::errors::Error at_channel(const x::errors::Error &err, const Channel &ch) {
     return field_err(ch.path + "." + field, err);
 }
 
-/// @brief returns err as a field error when its DAQmx property is a task field.
-inline x::errors::Error at_task(const x::errors::Error &err) {
+/// @brief returns err as a field error when its DAQmx property is one of the task
+/// fields.
+inline x::errors::Error at_task(const x::errors::Error &err, const TaskFields &fields) {
     if (!err) return err;
-    const auto it = TASK_FIELDS.find(line_value(err.data(), "Property"));
-    if (it == TASK_FIELDS.end()) return err;
+    const auto it = fields.find(line_value(err.data(), "Property"));
+    if (it == fields.end()) return err;
     return field_err(it->second, err);
 }
 
@@ -181,20 +190,22 @@ verify_alone(const std::shared_ptr<daqmx::SugaredAPI> &dmx, const Channel &ch) {
 }
 
 /// @brief runs DAQmx Verify on the task, which holds the given channels. A failure on a
-/// field that the config sets comes back as a field error. When DAQmx does not name
-/// the channel, each channel is verified alone in a scratch task to find it. When no
-/// channel fails alone, the error comes back as DAQmx gave it. When a scratch task
-/// fails, the error comes back with the scratch task error added.
+/// field that the config sets comes back as a field error, with timing properties on
+/// the task fields. When DAQmx does not name the channel, each channel is verified
+/// alone in a scratch task to find it. When no channel fails alone, the error comes
+/// back as DAQmx gave it. When a scratch task fails, the error comes back with the
+/// scratch task error added.
 template<typename Channels>
 x::errors::Error verify(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task,
-    const Channels &channels
+    const Channels &channels,
+    const TaskFields &fields
 ) {
     const auto err = dmx->TaskControl(task, DAQmx_Val_Task_Verify);
     if (!err) return err;
     const auto property = line_value(err.data(), "Property");
-    if (TASK_FIELDS.contains(property)) return at_task(err);
+    if (fields.contains(property)) return at_task(err, fields);
     if (!CHANNEL_FIELDS.contains(property)) return err;
     const auto name = line_value(err.data(), "Channel Name");
     for (const auto &ch: channels)

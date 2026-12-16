@@ -77,6 +77,55 @@
     transform: scaleX(-1);
 }
 
+/* A drawing larger or smaller than its frame sits at its anchor and spills over the
+   frame's edges. Only the drawing takes the pointer, so a press beside it reaches the
+   pipe under the frame and sends no command. */
+.pluto-custom-drawing__frame {
+    position: relative;
+    width: var(--pluto-custom-drawing-frame-width);
+    height: var(--pluto-custom-drawing-frame-height);
+    overflow: visible;
+    pointer-events: none;
+
+    & > svg {
+        position: absolute;
+        left: var(--pluto-custom-drawing-frame-x);
+        top: var(--pluto-custom-drawing-frame-y);
+        pointer-events: auto;
+    }
+}
+
+.pluto-symbol-primitive-toggle:has(> .pluto-custom-drawing__frame) {
+    pointer-events: none;
+}
+
+/* A drawing can include empty space to center its ports. In view mode give the
+   primitive the same hit area as the selection without clipping the drawing. */
+.pluto-schematic:not(.lyra--editable) .react-flow__node:has(.pluto-grid__bounds) {
+    /* stylelint-disable-next-line declaration-no-important -- outranks the
+       pointer-events React Flow sets inline on nodes */
+    pointer-events: none !important;
+
+    .pluto-symbol-primitive,
+    .pluto-custom-drawing__frame > svg {
+        pointer-events: none;
+    }
+
+    .pluto-symbol-primitive::before {
+        content: "";
+        position: absolute;
+        inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
+            var(--pluto-grid-inset-bottom) var(--pluto-grid-inset-left);
+        pointer-events: auto;
+    }
+
+    .pluto-grid__item,
+    .pluto-grid__rotate,
+    .react-flow__resize-control {
+        pointer-events: auto;
+    }
+}
+
 /* The band class on the root of a custom drawing only derives the display color. Each
    shape keeps its own stroke, so a shape without one stays without one. */
 .pluto-custom-drawing {
@@ -238,7 +287,8 @@
     }
 
     .lyra-btn.lyra-btn--filled {
-        border-width: 1px;
+        margin-left: 0;
+        border-width: 1px 1px 1px 0;
 
         &:not(.lyra--disabled) {
             --pluto-bg: var(--pluto-gray-l3);

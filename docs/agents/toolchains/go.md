@@ -8,7 +8,9 @@
 `/x/go/` (shared utilities).
 
 Modules reference siblings via relative-path `replace` directives in each `go.mod`.
-`go.work` is gitignored but fine for local convenience.
+`go.work` is gitignored but fine for local convenience. It needs the `replace` line for
+`google.golang.org/genproto` that `writeWorkspace` in `x/go/exports/exports.go` writes:
+without it, an import of `googleapis/rpc/status` is ambiguous.
 
 ## Commands
 
@@ -19,9 +21,15 @@ Modules reference siblings via relative-path `replace` directives in each `go.mo
   module that can import the package. CI passes `-base` with a checkout of the target
   branch, so it fails on the findings that a change adds. It also fails on every finding
   of a module and usage (`unused` or `tests-only`) that `.github/exports-go.json` lists.
-  A PR that brings a pair to zero adds it there. The file's `pending` list names an
-  identifier and the PR that adds its first caller, so the identifier can land before
-  its caller. The check then fails on the caller's PR until that PR deletes the entry.
+  A PR that brings a pair to zero adds it there. A file in `.github/exports-go/` names
+  identifiers and the PR that adds their first caller, so an identifier can land before
+  its caller. Use one file per caller, named after the caller's branch with each `/`
+  changed to `-`, so PRs with other callers do not conflict. The check fails on a
+  subfolder or a file that is not JSON. The check then fails on the caller's PR until
+  that PR deletes the file.
+- Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
+  Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
+  runs it.
 - Modernize: `CGO_ENABLED=0 GOOS=<os> go fix ./...` applies the modernizer fixes for one
   GOOS. CI fails when `go fix -diff ./...` prints a diff for any GOOS that lint checks,
   so run it for `linux`, `windows`, and `darwin`.
@@ -98,17 +106,20 @@ Create a new sentinel only when no existing one fits and the error is part of th
 package's public contract. Never speculatively. Message starts lowercase, no trailing
 period, doc comment says when it's returned.
 
+Every package-level variable of type `error` starts with `Err`, or `err` when
+unexported. The `errvar` linter enforces it.
+
 ### Rule 4: Validation errors wrap `validate.ErrValidation`
 
 Any error for caller-provided data failing a rule, format, or completeness check wraps
 `validate.ErrValidation` (`github.com/synnaxlabs/x/validate`), never a bare
-`errors.New`. Prefer its helpers: `validate.New(scope)` returns a `*Validator` whose
-methods join multiple field failures. `Ternary`/`Ternaryf` take an arbitrary condition;
+`errors.New`. Prefer its helpers: `validate.New()` returns a `*Validator` whose methods
+join multiple field failures. `Ternary`/`Ternaryf` take an arbitrary condition;
 `NotNil`, `Positive`, `InBounds`, `NonZero`, `NotEmptySlice`, `NotEmptyString` cover
 common checks; `PathedError` prefixes a field path for nested structs.
 
 ```go
-v := validate.New("cert.SourceConfig")
+v := validate.New()
 v.NotEmptyString("address", cfg.Address)
 return v.Error()
 ```

@@ -68,7 +68,7 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
         synnax::tcp::server::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 {.server = server, .connected = reach == transport::Reach::REACHED},
             .owner = synnax::tcp::server::resource_id(server),

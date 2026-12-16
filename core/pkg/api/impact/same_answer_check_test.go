@@ -10,41 +10,28 @@
 package impact_test
 
 import (
-	"encoding/json/v2"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -66,20 +53,8 @@ var _ = Describe(
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
-			svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-				RBAC:    layer.RBAC,
-				Impact:  layer.Impact,
-				Tree:    layer.Tree,
-				Channel: layer.Channel,
-			}))
-			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-				Holders: layer.TaskHolders,
-				DB:      db,
-				RBAC:    layer.RBAC,
-				Held:    apiauth.HeldTables(),
-				Mirrors: channel.MirrorTables(),
-			}))
-			plan = bind.Read(binder, svc.Plan)
+			svc, binder := openRoutes(db, layer)
+			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "answers"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -103,43 +78,6 @@ var _ = Describe(
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
 			return ch
-		}
-		// createRunningTask creates a task that reads ch and reports running, on a new
-		// rack, because the rack monitor marks the tasks of a silent rack as not
-		// running.
-		createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
-			GinkgoHelper()
-			r := rack.Rack{Name: "Driver"}
-			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
-					return err
-				}
-				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
-			})).To(Succeed())
-			t := task.Task{
-				Name: "modbus_read",
-				Type: "modbus_read",
-				Rack: r.Key,
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": ch,
-					}},
-				},
-				Status: &task.Status{
-					Variant: status.VariantSuccess,
-					Message: "Task is running",
-					Time:    telem.Now(),
-					Details: task.StatusDetails{Running: true},
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Task.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
-			return t
 		}
 		createFolder := func(ctx SpecContext) group.Group {
 			GinkgoHelper()
@@ -210,87 +148,16 @@ var _ = Describe(
 		// createUser creates a user that may retrieve, update, and delete objects.
 		createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
 			GinkgoHelper()
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				user.User{Name: uuid.New().String()},
-			))
-			MustSucceed(rbactestutil.Grant(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				u.Key,
-				[]access.Action{
-					access.ActionRetrieve,
-					access.ActionUpdate,
-					access.ActionDelete,
-				},
-				objects...,
-			))
+			u := CreateUser(ctx, db, layer)
+			Grant(ctx, db, layer, u, []access.Action{
+				access.ActionRetrieve,
+				access.ActionUpdate,
+				access.ActionDelete,
+			}, objects...)
 			return u
-		}
-		// streamCommands sends each command written to the task command channel on
-		// the returned channel. It returns once the stream is live.
-		streamCommands := func(ctx SpecContext) <-chan task.Command {
-			GinkgoHelper()
-			streamer := MustSucceed(layer.Framer.NewStreamer(
-				ctx,
-				framer.StreamerConfig{
-					Keys:        channel.Keys{layer.Task.CommandChannelKey()},
-					SendOpenAck: true,
-				},
-			))
-			requests, responses := confluencetestutil.Attach(streamer, 2)
-			sCtx, cancel := signal.Isolated()
-			shutdown := signal.NewHardShutdown(sCtx, cancel)
-			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			Eventually(responses.Outlet()).Should(Receive())
-			commands := make(chan task.Command, 16)
-			done := make(chan struct{})
-			go func() {
-				defer GinkgoRecover()
-				defer close(done)
-				for res := range responses.Outlet() {
-					for series := range res.Frame.Series() {
-						for sample := range series.Samples() {
-							var cmd task.Command
-							Expect(json.Unmarshal(sample, &cmd)).To(Succeed())
-							commands <- cmd
-						}
-					}
-				}
-			}()
-			DeferCleanup(func() {
-				requests.Close()
-				Eventually(done).Should(BeClosed())
-				Expect(shutdown.Close()).To(Succeed())
-			})
-			return commands
-		}
-		deleteOf := func(ch channel.Channel) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.DeleteChange{
-				Records: []resource.ID{channel.ResourceID(ch.Key())},
-			}}
 		}
 		pickOf := func(id resource.ID, pick impact.Effect) map[string]impact.Effect {
 			return map[string]impact.Effect{id.String(): pick}
-		}
-		// refused matches the denial of a record that the subject cannot retrieve,
-		// which holds none of hidden.
-		refused := func(hidden ...string) types.GomegaMatcher {
-			matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
-			matchers = append(
-				matchers,
-				MatchError(access.ErrDenied),
-				MatchError(ContainSubstring("a record that it cannot retrieve")),
-			)
-			for _, h := range hidden {
-				matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
-			}
-			return SatisfyAll(matchers...)
 		}
 		// answerOf returns the error of a refused request, and expects the request to
 		// give no response with it, so a denial carries no plan.
@@ -315,7 +182,7 @@ var _ = Describe(
 					"pick of a missing record",
 				func(ctx SpecContext, pick impact.Effect) {
 					ch := createChannel(ctx, UniqueChannelName(), nil)
-					t := createRunningTask(ctx, ch.Key())
+					t := createRunningTask(ctx, db, layer, ch.Key())
 					u := createUser(ctx, channel.ResourceID(ch.Key()))
 					ofHidden := answerOf(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 						Change: deleteOf(ch),
@@ -337,15 +204,15 @@ var _ = Describe(
 					"answers the pick of a missing record, and stop and delete nothing",
 				func(ctx SpecContext, pick impact.Effect) {
 					hiddenCh := createChannel(ctx, UniqueChannelName(), nil)
-					hiddenTask := createRunningTask(ctx, hiddenCh.Key())
+					hiddenTask := createRunningTask(ctx, db, layer, hiddenCh.Key())
 					missingCh := createChannel(ctx, UniqueChannelName(), nil)
-					missingTask := createRunningTask(ctx, missingCh.Key())
+					missingTask := createRunningTask(ctx, db, layer, missingCh.Key())
 					u := createUser(
 						ctx,
 						channel.ResourceID(hiddenCh.Key()),
 						channel.ResourceID(missingCh.Key()),
 					)
-					commands := streamCommands(ctx)
+					commands := streamCommands(ctx, layer)
 					ofHidden := answerOf(
 						apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 							Change: deleteOf(hiddenCh),
@@ -398,12 +265,6 @@ var _ = Describe(
 					channel.ResourceID(dead.Key()),
 					channel.ResourceID(live.Key()),
 				}
-			}
-			moveTo := func(g group.Group, live channel.Channel) apiimpact.Change {
-				return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
-					Channels: []channel.Key{live.Key()},
-					Group:    &g.Key,
-				}}
 			}
 			// expectKept checks that live is still at the top level, that dead still
 			// has its tombstone, and that s still shows dead.
@@ -494,18 +355,22 @@ var _ = Describe(
 			It("Should answer an apply whose token guesses a hidden holder as it "+
 				"answers a wrong guess", func(ctx SpecContext) {
 				ch := createChannel(ctx, UniqueChannelName(), nil)
-				t := createRunningTask(ctx, ch.Key())
+				t := createRunningTask(ctx, db, layer, ch.Key())
 				u := createUser(ctx, channel.ResourceID(ch.Key()))
 				records := []resource.ID{channel.ResourceID(ch.Key())}
-				guess := func(holder resource.ID) string {
-					return impact.Token("delete", records, impact.Plan{
-						Entries: []impact.Entry{{
+				guess := func(holder resource.ID, holderName string) string {
+					return impact.Token(
+						"delete",
+						records,
+						impact.Plan{Entries: []impact.Entry{{
 							Record: holder,
 							Effect: impact.EffectRestrict,
-						}},
-					})
+						}}},
+						ch.Name,
+						holderName,
+					)
 				}
-				right := guess(t.ResourceID())
+				right := guess(t.ResourceID(), t.Name)
 				Expect(right).To(Equal(MustSucceed(layer.Impact.Plan(
 					ctx,
 					db,
@@ -516,11 +381,16 @@ var _ = Describe(
 					Change: deleteOf(ch),
 					Token:  right,
 				}))
-				ofWrong := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				ofWrongKey := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: deleteOf(ch),
-					Token:  guess(task.ResourceID(uuid.New())),
+					Token:  guess(task.ResourceID(uuid.New()), t.Name),
 				}))
-				expectOneAnswer(ofRight, ofWrong, t.Key.String())
+				expectOneAnswer(ofRight, ofWrongKey, t.Key.String())
+				ofWrongName := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+					Change: deleteOf(ch),
+					Token:  guess(t.ResourceID(), "not_"+t.Name),
+				}))
+				expectOneAnswer(ofRight, ofWrongName, t.Key.String())
 				expectHeld(ctx, ch, t)
 			})
 		})

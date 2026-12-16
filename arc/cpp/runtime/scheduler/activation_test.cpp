@@ -53,7 +53,7 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     auto &stage_node = mock("stage_node");
     const auto s = build(gated_stage());
 
-    const auto first = x::telem::TimeStamp(5 * x::telem::SECOND);
+    const auto first = x::telem::Timestamp(5 * x::telem::SECOND);
     s->next(
         {.now = first,
          .elapsed = x::telem::MILLISECOND,
@@ -63,9 +63,9 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     EXPECT_EQ(stage_node.reset_now[0], first);
 
     (*s).reset();
-    EXPECT_EQ(stage_node.reset_now.back(), x::telem::TimeStamp(0));
+    EXPECT_EQ(stage_node.reset_now.back(), x::telem::Timestamp(0));
 
-    const auto second = x::telem::TimeStamp(9 * x::telem::SECOND);
+    const auto second = x::telem::Timestamp(9 * x::telem::SECOND);
     s->next(
         {.now = second,
          .elapsed = x::telem::MILLISECOND,
@@ -85,7 +85,7 @@ TEST_F(SchedulerTest, BuildActivatesRootWithZeroCycle) {
     const auto reset_now = n.reset_now;
     s->~Scheduler();
     ASSERT_EQ(reset_now.size(), 1);
-    EXPECT_EQ(reset_now[0], x::telem::TimeStamp(0));
+    EXPECT_EQ(reset_now[0], x::telem::Timestamp(0));
 }
 
 // Anonymous top-level scopes cannot be referenced by `=>` from source, so the
@@ -111,7 +111,7 @@ TEST_F(SchedulerTest, AnonymousTopLevelAlwaysScopeAutoActivates) {
 // external trigger.
 TEST_F(SchedulerTest, NamedTopLevelGatedScopeWithoutHandleStaysInert) {
     auto &n = mock("n");
-    auto gated = parallel_scope("main", {stratum_of({ir::node_member("n")})});
+    auto gated = node_scope("main", "n");
     auto ir = program_of(
         {ir_node("n")},
         {},
@@ -177,11 +177,11 @@ TEST_F(SchedulerTest, IndependentTopLevelGatedScopes) {
     mock("trigger_b");
     auto &a = mock("A");
     auto &b = mock("B");
-    auto stage_a = parallel_scope("stage_a", {stratum_of({ir::node_member("A")})});
+    auto stage_a = node_scope("stage_a", "A");
     stage_a.activations = {
         {.on = ir::Handle{"trigger_a", "output"}, .kind = ir::EdgeKind::Conditional}
     };
-    auto stage_b = parallel_scope("stage_b", {stratum_of({ir::node_member("B")})});
+    auto stage_b = node_scope("stage_b", "B");
     stage_b.activations = {
         {.on = ir::Handle{"trigger_b", "output"}, .kind = ir::EdgeKind::Conditional}
     };

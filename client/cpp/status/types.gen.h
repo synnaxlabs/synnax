@@ -74,7 +74,7 @@ struct Status {
     /// enough.
     std::string description = "";
     /// @brief time is the timestamp when the status was created.
-    ::x::telem::TimeStamp time = x::telem::TimeStamp::now();
+    ::x::telem::Timestamp time = x::telem::Timestamp::now();
     /// @brief details contains optional component-specific custom details for the
     /// status.
     Details details;

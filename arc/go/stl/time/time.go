@@ -48,7 +48,7 @@ const (
 )
 
 // iso8601Layout is time.RFC3339Nano. Trailing fraction zeros are trimmed, so the
-// output matches the C++ runtime's TimeStamp::iso8601 byte for byte.
+// output matches the C++ runtime's Timestamp::iso8601 byte for byte.
 const iso8601Layout = "2006-01-02T15:04:05.999999999Z07:00"
 
 var (
@@ -226,7 +226,7 @@ func NewHost(
 	if rt == nil {
 		return h, nil
 	}
-	v := validate.New("arc.time")
+	v := validate.New()
 	v.NotNil("strings", stringState)
 	v.NotNil("report", report)
 	if err := v.Error(); err != nil {

@@ -919,6 +919,36 @@ class TestLaunch:
         assert "GH_TOKEN" not in env
         assert env["HOME"] == env["CLAUDE_CONFIG_DIR"] != os.environ["HOME"]
 
+    @pytest.mark.parametrize(("server", "calls"), [("7", "7"), (None, "0")])
+    def test_should_log_the_gh_calls_of_the_actions_server(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        server: str | None,
+        calls: str,
+    ) -> None:
+        """Should log the number of calls the server recorded, or 0 when it made
+        none."""
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        write = (
+            "mcp = json.load(open(sys.argv[2]))['mcpServers']['actions']\n"
+            f"open(mcp['env']['ACTIONS_RECORD'], 'w').write('{server}')\n"
+        )
+        executable(
+            bindir / "claude",
+            write if server is not None else "",
+        )
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("GH_TOKEN", "app-token")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
+        list(launch(["claude"], "Review it.", tmp_path))
+        assert (
+            f"The actions MCP server made {calls} gh calls." in capsys.readouterr().err
+        )
+
     def test_should_raise_the_exit_code_when_claude_exits_before_it_reads(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

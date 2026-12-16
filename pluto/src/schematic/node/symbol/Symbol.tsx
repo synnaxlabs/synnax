@@ -9,15 +9,19 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { labelInside } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
+import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Grid } from "@/schematic/node/common/grid";
+import { Handle } from "@/schematic/node/common/handle";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -25,7 +29,11 @@ import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
+import {
+  resolveBuiltin,
+  type Resolved,
+  useResolved,
+} from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Tooltip } from "@/schematic/tooltip";
 import { SymbolNode } from "@/vis/symbolNode";
@@ -43,21 +51,52 @@ const bindStates = (
   spec: spec == null ? undefined : bind.spec(spec, states),
 });
 
+const placeAt = (
+  { spec, frame }: Resolved,
+  size: number,
+  { orientation, mirrored }: Config,
+): Custom.Placement | null => {
+  if (spec == null) return null;
+  const body = Custom.bodyInFrame({
+    spec,
+    frame,
+    scale: size,
+    orientation,
+    mirrored,
+  });
+  if (body != null || frame == null) return body;
+  // A drawing can fill its frame at just one scale. Keep its controls mounted
+  // while it passes through that size.
+  const dims = frame.dimensions;
+  return {
+    frame: dimensions.scale(
+      direction.construct(orientation) === "y" ? dimensions.swap(dims) : dims,
+      size * Primitive.resolveScale(spec.scale),
+    ),
+    inset: { left: 0, top: 0, right: 0, bottom: 0 },
+  };
+};
+
 interface DrawnProps
   extends
     Resolved,
     Pick<Config, "color" | "orientation" | "mirrored" | "scale" | "motionDisabled"> {
   value: Custom.StateValues;
+  /** defaulted holds the keys of the states whose node sets their default. */
+  defaulted: ReadonlySet<string>;
   readings?: Record<string, Custom.Reading>;
   onClick?: () => void;
   partClicks?: Record<string, () => void>;
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
+  still?: boolean;
 }
 
 const Drawn = ({
   spec,
+  frame,
   builtin,
   missing,
   failed,
@@ -68,15 +107,17 @@ const Drawn = ({
   scale,
   motionDisabled,
   value,
+  defaulted,
   readings,
   onClick,
   partClicks,
   onClickDelay,
   anchorRef,
   disabled,
+  still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, value, { nodeColor, builtin });
+  const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(CSS.B("symbol"), !builtin && CSS.BM("symbol", "custom"));
@@ -90,8 +131,10 @@ const Drawn = ({
       paints={paints}
       readings={readings}
       motionDisabled={motionDisabled}
+      still={still}
       partClicks={partClicks}
       onClickDelay={onClickDelay}
+      frame={frame}
     />
   );
   if (onClick == null)
@@ -192,7 +235,20 @@ export const Node = ({
     stalenessTimeout,
     motionDisabled,
   } = config;
-  const resolved = useResolved(config.spec);
+  const tubesOf = Handle.useTubes();
+  const tubes = tubesOf(nodeKey);
+  const resolved = useResolved(config.spec, tubes, scale, config);
+  const size = Primitive.resolveScale(scale);
+  const placed = placeAt(resolved, size, config);
+  const place = (ratio: number): Custom.Placement | null => {
+    if (ratio === 1) return placed;
+    const next = size * ratio;
+    const drawing =
+      config.spec.type === "builtin"
+        ? resolveBuiltin(config.spec.name, tubes, next, config)
+        : resolved;
+    return placeAt(drawing, next, config);
+  };
   const bound = bindStates(resolved, states);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
@@ -238,12 +294,21 @@ export const Node = ({
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
+  const minimum = NodeForm.minimumScale(config);
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return (
     <Grid.Grid
       editable={selected}
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
+      place={place}
+      minHeight={
+        minimum == null || placed == null
+          ? undefined
+          : (placed.frame.height * minimum) / size
+      }
+      allowCenter={inside}
       {...scaleResize}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -266,6 +331,7 @@ export const Node = ({
         scale={scale}
         motionDisabled={motionDisabled}
         value={value}
+        defaulted={bind.defaulted(states)}
         readings={bind.stateReadings(states, readings)}
         onClick={onClick}
         partClicks={deleted ? undefined : partClicks}
@@ -295,15 +361,14 @@ export const Node = ({
 
 const NO_VALUES: Custom.StateValues = new Map();
 
-export const Preview = ({
-  color,
-  orientation,
-  mirrored,
-  scale,
-  motionDisabled,
-  ...rest
-}: PreviewProps<Config>): ReactElement => {
-  const bound = bindStates(useResolved(rest.spec), rest.states);
+export const Preview = (config: PreviewProps<Config>): ReactElement => {
+  const { color, orientation, mirrored, scale, motionDisabled, states } = config;
+  // A preview shows the drawing alone, so its host centers it. The frame keeps the box
+  // of a node on the canvas, where stored positions need it.
+  const { frame: _, ...bound } = bindStates(
+    useResolved(config.spec, undefined, scale, config),
+    states,
+  );
   return (
     <Drawn
       {...bound}
@@ -312,7 +377,9 @@ export const Preview = ({
       mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
+      still
       value={NO_VALUES}
+      defaulted={bind.defaulted(states)}
     />
   );
 };

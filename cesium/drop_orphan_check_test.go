@@ -91,7 +91,7 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 				telem.NewSeriesV[int64](3, 4),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stop()).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			gate := orphanGateFS{

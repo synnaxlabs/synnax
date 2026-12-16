@@ -17,10 +17,13 @@ import {
 import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
+import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
+import { reflow } from "@/schematic/assembly/reflow";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
+import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
@@ -91,6 +94,21 @@ export const useParentOf = Scope.bindHook(
 const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((k) => b.has(k));
 
+export const useCoilHosts = createSelector<ReadonlySet<string>>(({ nodes }) => {
+  const coils = new Set<string>();
+  for (const node of nodes)
+    if (node.parent != null && kindOf(node) === "coil") coils.add(node.parent);
+  if (coils.size === 0) return coils;
+  const owners = new Set(
+    nodes.filter((n) => coils.has(n.key) && isAssembly(n.config)).map((n) => n.key),
+  );
+  return new Set(
+    nodes
+      .filter((n) => n.parent != null && owners.has(n.parent) && isHost(n))
+      .map((n) => n.key),
+  );
+}, setsEqual);
+
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
@@ -136,30 +154,6 @@ const useField = Scope.bindHook(
   }),
 );
 
-interface FieldConfigParams extends ConfigParams {
-  field: schematic.ElementField;
-}
-
-const useDocumentConfigForm = Flux.createDocumentForm<
-  schematic.Key,
-  schematic.Schematic,
-  typeof elementConfigZ,
-  FieldConfigParams
->({
-  name: "schematic element",
-  schema: elementConfigZ,
-  domain: (client) => client.schematics,
-  useEnsure,
-  toValues: (s, { elKey }) => configOf(s, elKey),
-  pathOf: ({ field, elKey }) => [field, elKey, "config"],
-});
-
-const useConfigFormBase = (query: ConfigParams) =>
-  useDocumentConfigForm({ query: { ...query, field: useField(query) } });
-
-/** A form over one element's config in the cached schematic. */
-export const useConfigForm = Scope.bindHook(useConfigFormBase);
-
 export interface ConfigsParams extends KeyParams {
   keys: string[];
 }
@@ -192,6 +186,9 @@ export const useNodes = Scope.bindHook(
 );
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
+
+/** useEnds returns how pipes join a symbol or tank that sets no ends of its own. */
+export const useEnds = Scope.bindHook(createSelector(({ ends }) => ends));
 
 export type DeleteParams = schematic.Key | schematic.Key[];
 
@@ -305,6 +302,27 @@ const inheritEdgeColor = (
   });
 };
 
+/**
+ * preprocess rewrites a batch of actions on the schematic before it applies. Group
+ * moves and assembly resizes precede edge paths so every moved part gets an update.
+ * Heal follows them so it sees every pipe the batch removes. Still moves drop after
+ * the fan-out, so a member that the batch holds in place stays there, and box refits
+ * run after them, so a still frame refits nothing. A nozzle leaves with its pipe last,
+ * once heal has settled which pipes stay.
+ */
+const preprocess = (
+  current: schematic.Schematic,
+  actions: schematic.Action[],
+): schematic.Action[] => {
+  const stacked = Order.stackNew(current, actions);
+  const moved = Group.fanOutMoves(current, stacked);
+  const fitted = reflow(current, moved);
+  const nodes = Group.refitBoxes(current, dropStillMoves(current, fitted));
+  const paths = augmentWithEdgePaths(current, nodes);
+  const edges = tee.heal(current, inheritEdgeColor(current, paths));
+  return Node.Tank.release(current, edges);
+};
+
 export const {
   useDispatch,
   useUndo: useUndoBase,
@@ -312,32 +330,38 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs before the edge paths so member moves also get edge path
-  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
-  // drop after the fan-out, so a member that the batch holds in place stays there,
-  // and box refits run after them, so a still frame refits nothing.
-  preprocess: (current, actions) =>
-    tee.heal(
-      current,
-      inheritEdgeColor(
-        current,
-        augmentWithEdgePaths(
-          current,
-          Group.refitBoxes(
-            current,
-            dropStillMoves(
-              current,
-              Group.fanOutMoves(current, Order.stackNew(current, actions)),
-            ),
-          ),
-        ),
-      ),
-    ),
+  preprocess,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
+
+interface FieldConfigParams extends ConfigParams {
+  field: schematic.ElementField;
+}
+
+const useDocumentConfigForm = Flux.createDocumentForm<
+  schematic.Key,
+  schematic.Schematic,
+  typeof elementConfigZ,
+  FieldConfigParams,
+  schematic.Action
+>({
+  name: "schematic element",
+  schema: elementConfigZ,
+  domain: (client) => client.schematics,
+  useEnsure,
+  toValues: (s, { elKey }) => configOf(s, elKey),
+  pathOf: ({ field, elKey }) => [field, elKey, "config"],
+  preprocess,
+});
+
+const useConfigFormBase = (query: ConfigParams) =>
+  useDocumentConfigForm({ query: { ...query, field: useField(query) } });
+
+/** A form over one element's config in the cached schematic. */
+export const useConfigForm = Scope.bindHook(useConfigFormBase);
 
 export interface RenameParams extends Pick<schematic.Schematic, "key" | "name"> {}
 

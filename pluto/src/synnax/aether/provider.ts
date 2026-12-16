@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the auth schema types of the client.
 import {
+  type auth as _auth,
   InternalError,
   type status as clientStatus,
   Synnax,
   synnaxParamsZ,
 } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";

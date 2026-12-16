@@ -37,8 +37,8 @@ class AccessClient(ResourceClient):
 
     def __init__(self, layout: LayoutClient):
         super().__init__(layout)
-        # Name of the test's project, set by ConsoleCase. Logout clears the
-        # active project, so log_in() re-selects it to return to the app.
+        # Name of the test's project, set by ConsoleCase. Logout clears the active
+        # project, so log_in() re-selects it to return to the app.
         self.bootstrap_project: str | None = None
 
     def log_out(self) -> None:
@@ -300,7 +300,6 @@ class AccessClient(ResourceClient):
         return nav
 
     def _show_users_page(self) -> None:
-        """Show the Users page of Settings."""
         nav = self._open_settings()
         nav.get_by_role("menuitem", name="Users", exact=True).click()
         self.layout.page.get_by_placeholder(

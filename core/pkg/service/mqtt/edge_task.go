@@ -313,7 +313,7 @@ func (n *edgeNode) brokerConfig(
 // never waits.
 func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
@@ -409,13 +409,14 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 				err = e.publishBirth(ctx, client)
 			}
 			if err != nil {
-				e.clearClient(err)
-				if ctx.Err() == nil {
-					e.ins.L.Warn(
-						"failed to start the edge node session",
-						zap.Error(err),
-					)
+				// A restart is not a failed start: the next connection tries again and
+				// settles the start.
+				if ctx.Err() != nil {
+					e.clearClient(nil)
+					return
 				}
+				e.clearClient(err)
+				e.ins.L.Warn("failed to start the edge node session", zap.Error(err))
 				settle()
 				return
 			}

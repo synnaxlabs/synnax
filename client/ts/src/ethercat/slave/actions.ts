@@ -9,7 +9,7 @@
 
 import { type patch, TimeStamp, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { channel } from "@/channel";
@@ -32,7 +32,6 @@ import {
 } from "@/ethercat/slave/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),

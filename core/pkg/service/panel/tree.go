@@ -392,8 +392,10 @@ func directionAndSideForLocation(
 	case spatial.LocationBottom:
 		return spatial.DirectionY, spatial.OrderLast, nil
 	case spatial.LocationCenter:
+		fallthrough
+	default:
+		return "", "", errors.New("invalid split location")
 	}
-	return "", "", errors.New("invalid split location")
 }
 
 // splitLeafAt replaces the leaf at leafPath with a split node containing the

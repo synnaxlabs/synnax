@@ -84,7 +84,7 @@ func openClock(
 		if _, _, err := w.Commit(ctx, nil); err != nil {
 			return err
 		}
-		return w.Sync()
+		return w.Sync(ctx)
 	}
 }
 
@@ -111,7 +111,7 @@ func fillLog(
 			break
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // endsPast reports whether a write to log 1 ended past n.
@@ -207,5 +207,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				Expect(b).To(HaveLen(int(size)))
 				// The switch writes the header of log 2.
 				Expect(b[:log.HeaderSize]).ToNot(Equal(make([]byte, log.HeaderSize)))
+				// The head of log 2 must not hold the Restart that log 2 holds.
+				Expect(recovered(ctx, image)).To(HaveLen(int(size)))
 			})
 	})

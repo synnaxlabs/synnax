@@ -12,6 +12,7 @@ package kafka_test
 import (
 	xtls "crypto/tls"
 	"net"
+	"runtime"
 	"strconv"
 	"time"
 	"uuid"
@@ -48,7 +49,10 @@ var _ = Describe("Cluster scan", func() {
 	// createRack creates a rack that runs the Kafka integration.
 	createRack := func(ctx SpecContext) rack.Key {
 		GinkgoHelper()
-		r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+		r := rack.Rack{
+			Name:         "Kafka",
+			Integrations: []rack.Integration{kcluster.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -64,14 +68,14 @@ var _ = Describe("Cluster scan", func() {
 			Type:   kafka.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 	})
 	// start configures and starts the scan task, and stops it when the spec ends.
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 		return dt
 	}
@@ -139,16 +143,22 @@ var _ = Describe("Cluster scan", func() {
 	})
 
 	It("Should mark an unreachable cluster as disconnected", func(ctx SpecContext) {
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		host, port := MustSucceed2(net.SplitHostPort(addr))
+		host, port := MustSucceed2(net.SplitHostPort(closedAddress()))
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 		c := create(ctx, newCluster([]xnet.Address{{Host: host, Port: &p}}))
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
 		Expect(stat.Message).To(Equal("Failed to connect"))
-		Expect(stat.Description).ToNot(BeEmpty())
+		if runtime.GOOS != "windows" {
+			Expect(stat.Description).To(ContainSubstring("connection refused"))
+			return
+		}
+		// Windows says that the target machine actively refused the connection, and
+		// retries a refused dial for about as long as the ping timeout.
+		Expect(stat.Description).To(Or(
+			ContainSubstring("actively refused"),
+			ContainSubstring("context deadline exceeded"),
+		))
 	})
 
 	// createPassword stores value as a secret and returns its key.
@@ -168,7 +178,7 @@ var _ = Describe("Cluster scan", func() {
 
 	DescribeTable("Should authenticate with the password that a secret holds",
 		func(ctx SpecContext, mechanism string, auth func(secret.Key) kcluster.Auth) {
-			fake := MustSucceed(kfake.NewCluster(
+			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.Superuser(mechanism, "admin", "hunter2"),
@@ -213,7 +223,8 @@ var _ = Describe("Cluster scan", func() {
 		c = create(ctx, c)
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
-		Expect(stat.Description).ToNot(BeEmpty())
+		Expect(stat.Description).
+			To(ContainSubstring("reads it from its own secrets folder"))
 	})
 
 	Describe("TLS", func() {
@@ -237,7 +248,7 @@ var _ = Describe("Cluster scan", func() {
 		) kcluster.Cluster {
 			GinkgoHelper()
 			_, pair := createCertificate(ctx)
-			fake := MustSucceed(kfake.NewCluster(
+			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
 			))
@@ -260,7 +271,7 @@ var _ = Describe("Cluster scan", func() {
 				_, pair := createCertificate(ctx)
 				serverCfg := &xtls.Config{Certificates: []xtls.Certificate{pair}}
 				curves := RecordCurves(serverCfg)
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(serverCfg),
 				))
@@ -285,21 +296,33 @@ var _ = Describe("Cluster scan", func() {
 			ctx SpecContext,
 		) {
 			ca, _ := createCertificate(ctx)
-			c := tlsCluster(ctx, tls.CertificateAuthorityServerTrust{Certificate: ca})
+			certs := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
+			Expect(certs.CreateCAPair()).To(Succeed())
+			leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+			fake := MustSucceed(newFakeCluster(
+				kfake.NumBrokers(1),
+				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
+			))
+			DeferCleanup(fake.Close)
+			c := newCluster(brokers(fake))
+			c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+				}},
+			}}
+			c = create(ctx, c)
 			start(ctx)
 			stat := eventualStatus(ctx, c, status.VariantWarning, false)
-			Expect(stat.Description).ToNot(BeEmpty())
+			Expect(stat.Description).
+				To(ContainSubstring("x509: certificate signed by unknown authority"))
 		})
 	})
 
 	It("Should check a cluster again when it changes", func(ctx SpecContext) {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		host, port := MustSucceed2(net.SplitHostPort(addr))
+		host, port := MustSucceed2(net.SplitHostPort(closedAddress()))
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 		c := create(ctx, newCluster([]xnet.Address{{Host: host, Port: &p}}))
 		start(ctx)
@@ -366,7 +389,7 @@ var _ = Describe("Cluster scan", func() {
 	withTopic := func(ctx SpecContext, topic string) *kfake.Cluster {
 		GinkgoHelper()
 		fake := MustSucceed(
-			kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
+			newFakeCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
 		)
 		DeferCleanup(fake.Close)
 		cl := newKafkaClient(kgo.SeedBrokers(fake.ListenAddrs()...))
@@ -410,7 +433,7 @@ var _ = Describe("Cluster scan", func() {
 	// fake cluster that accepts it, and the key of the password.
 	saslCluster := func(ctx SpecContext) (kcluster.Cluster, secret.Key) {
 		GinkgoHelper()
-		fake := MustSucceed(kfake.NewCluster(
+		fake := MustSucceed(newFakeCluster(
 			kfake.NumBrokers(1),
 			kfake.EnableSASL(),
 			kfake.Superuser("PLAIN", "admin", "hunter2"),
@@ -494,7 +517,7 @@ var _ = Describe("Cluster scan", func() {
 					return certSvc.NewWriter(tx).Create(ctx, &cert, []byte(keyText))
 				})).To(Succeed())
 				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
 				))
@@ -698,7 +721,7 @@ var _ = Describe("Cluster scan", func() {
 				)
 				Expect(certs.CreateCAPair()).To(Succeed())
 				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
 				))

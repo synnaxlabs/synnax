@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -73,7 +75,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		GinkgoHelper()
 		ch := stored(ctx, k)
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 	quoted := func(s string) string { return fmt.Sprintf("%+q", s) }
@@ -121,16 +123,6 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			Expect(lastRename()).To(Equal(quoted("\u00F1_brk_apply")))
 		})
 
-	It("Should refuse a name that a stored channel holds in another normal form",
-		func(ctx SpecContext) {
-			ch := virtual(UniqueChannelName())
-			Expect(create(ctx, &ch)).To(Succeed())
-			storeName(ctx, ch.Key(), "o\u0308_brk_clash")
-			other := virtual("\u00F6_brk_clash")
-			Expect(create(ctx, &other)).
-				To(MatchError(ContainSubstring("already exists")))
-		})
-
 	It("Should find a created channel by the name the create sent",
 		func(ctx SpecContext) {
 			ch := virtual("n\u0303_brk_lookup")
@@ -168,6 +160,22 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		})
 
+	It("Should match a sibling by a name in another normal form", func(
+		ctx SpecContext,
+	) {
+		suffix := UniqueChannelName()
+		ch := virtual("caf\u00e9_" + suffix)
+		Expect(create(ctx, &ch)).To(Succeed())
+		var found []channel.Channel
+		Expect(bsvc.NewRetrieve().
+			Where(channel.MatchSiblings(
+				group.Sibling{Name: "cafe\u0301_" + suffix},
+			)).
+			Entries(&found).
+			Exec(ctx, db)).To(Succeed())
+		Expect(channel.KeysFromChannels(found)).To(ConsistOf(ch.Key()))
+	})
+
 	It("Should refuse two names in one request that are equal after NFC",
 		func(ctx SpecContext) {
 			chs := []channel.Channel{
@@ -189,7 +197,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				}
 				return w.Create(ctx, &b)
 			})).To(MatchError(ContainSubstring(
-				"channel with name 'brk_staged_tx' already exists",
+				"a channel named 'brk_staged_tx' already exists at the top level",
 			)))
 			c := virtual("brk_staged_tx")
 			Expect(create(ctx, &c)).To(Succeed())
@@ -262,16 +270,45 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			taken := virtual("brk_calc_time")
 			Expect(create(ctx, &taken)).To(Succeed())
 			calc := channel.Channel{
-				Name:       "brk_calc",
-				DataType:   telem.Float64T,
-				Expression: "return 1.0",
+				Name:        "brk_calc",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
 			}
-			Expect(create(ctx, &calc)).To(MatchError(ContainSubstring(
+			Expect(
+				create(ctx, &calc, channel.FreeIndex()),
+			).To(MatchError(ContainSubstring(
 				"cannot serve as the index for a calculated channel",
 			)))
 			Expect(bsvc.NewRetrieve().
 				Where(channel.MatchNames("brk_calc")).
 				Exists(ctx, db)).To(BeFalse())
+		})
+
+	It("Should refuse a taken index name with the text that main gives it",
+		func(ctx SpecContext) {
+			taken := virtual("brk_text_time")
+			Expect(create(ctx, &taken)).To(Succeed())
+			calc := channel.Channel{
+				Name:        "brk_text",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			Expect(create(ctx, &calc, channel.FreeIndex())).To(SatisfyAll(
+				MatchError(
+					func(err error) bool {
+						return errors.Is(err, channel.ErrIndexTaken)
+					},
+					"channel.ErrIndexTaken",
+				),
+				MatchError(fmt.Sprintf(
+					"channel %q already exists and cannot serve as the index for a "+
+						"calculated channel: %s",
+					taken.Name,
+					validate.ErrValidation,
+				)),
+			))
 		})
 
 	It("Should keep leading and trailing spaces as a distinct name",
@@ -319,7 +356,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).To(MatchError(ContainSubstring(
-			"channel with name '" + a.Name + "' already exists",
+			"a channel named '" + a.Name + "' already exists at the top level",
 		)))
 	})
 

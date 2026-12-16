@@ -85,7 +85,7 @@ const createDraft = async (
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
 
-preloadForms(HTTP.Task.FORMS);
+await preloadForms(HTTP.Task.FORMS);
 
 const client = createTestClient();
 
@@ -970,8 +970,8 @@ describe("Read", () => {
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
     const kept = await createIndexed("kept");
-    // The server stores the read of the later message on a channel that is no index,
-    // so a new channel of that message fails.
+    // The server stores the read of the later message on a channel that is no index, so
+    // a new channel of that message fails.
     const notIndex = await createIndexed("not_index");
     const u = createField("u");
     const ep = await createEndpoint({

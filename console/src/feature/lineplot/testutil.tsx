@@ -22,7 +22,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
 import { Command } from "@/platform/command";

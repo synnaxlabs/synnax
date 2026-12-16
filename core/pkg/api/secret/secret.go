@@ -86,7 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.secret")
+	v := validate.New()
 	v.NotNil("secret", c.Secret)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("holders", c.Holders)
@@ -157,7 +157,7 @@ type Input struct {
 func (in Input) secret() (Secret, error) {
 	base := secret.Base{Key: in.Key, Name: in.Name}
 	filename := cmp.Or(in.Filename, in.LegacyFilename)
-	v := validate.New("secret")
+	v := validate.New()
 	switch in.Source {
 	case secret.SourceStored:
 		v.Ternary("filename", filename != "", "must be empty for a stored secret")
@@ -172,9 +172,10 @@ func (in Input) secret() (Secret, error) {
 			Filename: filename,
 			Rack:     in.Rack,
 		}}, nil
+	default:
+		v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)
+		return Secret{}, v.Error()
 	}
-	v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)
-	return Secret{}, v.Error()
 }
 
 // CreateRequest holds the secrets to create.
@@ -185,6 +186,42 @@ type CreateRequest struct {
 // CreateResponse holds the created secrets, without their values.
 type CreateResponse struct {
 	Secrets []Secret `json:"secrets"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Secrets, func(e secret.Secret, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the secrets of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, secret.Key] {
+	return bind.Replay[CreateResponse, secret.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []secret.Key {
+			return lo.Map(
+				res.Secrets,
+				func(e secret.Secret, _ int) secret.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[secret.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(secret.MatchKeys(rec.Keys...)).
+				Entries(&res.Secrets).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the secrets. It returns a validation error when a secret with one of
@@ -347,7 +384,7 @@ func (s *Service) CreateGrant(
 		Exec(ctx, tx); err != nil {
 		return GrantCreateResponse{}, err
 	}
-	v := validate.New("grant")
+	v := validate.New()
 	if v.Ternaryf(
 		"command.task",
 		t.Rack.ResourceID() != req.Subject,
@@ -469,7 +506,7 @@ type ResolveRequest struct {
 }
 
 func (r ResolveRequest) validate() error {
-	v := validate.New("resolve")
+	v := validate.New()
 	if r.Grant != uuid.Nil() {
 		v.Ternary("task", r.Task == uuid.Nil(), "required with a grant")
 		v.Ternary("secrets", len(r.Secrets) > 0, "must be empty with a grant")

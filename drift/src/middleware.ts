@@ -101,8 +101,7 @@ const middleware =
     // window: broadcasting it would apply it remotely but not locally.
     const shouldEmit_ = shouldEmit(emitted, action.type) && res != null;
 
-    // Run everything within a mutex locked closure to ensure that we correctly sync
-    // and then propagate actions to other windows.
+    // The mutex runs the sync and emit of each action alone, in dispatch order.
     void mu.runExclusive(async (): Promise<void> => {
       try {
         if (shouldSync) await sync(prevS, nextS, store.dispatch, runtime, debug);

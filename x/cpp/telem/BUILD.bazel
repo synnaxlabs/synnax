@@ -14,6 +14,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "telem",
     srcs = [
+        "convert.cpp",
         "frame.cpp",
         "series.cpp",
         "time_span.cpp",
@@ -22,6 +23,7 @@ cc_library(
         "alignment.h",
         "clock_skew.h",
         "code.h",
+        "convert.h",
         "data_type.h",
         "frame.h",
         "mono_clock.h",
@@ -71,6 +73,8 @@ cc_test(
         "alignment_test.cpp",
         "clock_skew_test.cpp",
         "code_test.cpp",
+        "convert_check_test.cpp",
+        "convert_test.cpp",
         "data_type_test.cpp",
         "frame_test.cpp",
         "mono_clock_test.cpp",

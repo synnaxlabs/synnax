@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { type FC, lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Page } from "@/platform/page";
@@ -242,5 +243,29 @@ describe("Page.Frame", () => {
     });
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("Alpha")).toBeTruthy();
+  });
+
+  it("should show the page and its heading while the content of a section loads", async () => {
+    let resolve: (content: { default: FC }) => void = () => {};
+    const Content = lazy(
+      async () =>
+        await new Promise<{ default: FC }>((r) => {
+          resolve = r;
+        }),
+    );
+    const groups: Page.Group[] = [
+      {
+        key: "first",
+        name: "First",
+        sections: [{ ...createSection("Alpha"), Content }],
+      },
+    ];
+    await renderWithConsole(
+      <Page.Frame page="settings" name="Settings" groups={groups} />,
+    );
+    expect(screen.getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Alpha" })).toBeTruthy();
+    await act(async () => resolve({ default: () => <p>Alpha page</p> }));
+    expect(await screen.findByText("Alpha page")).toBeTruthy();
   });
 });

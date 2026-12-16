@@ -39,13 +39,7 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -78,7 +72,7 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 				telem.TimeStampMax,
 			))),
 		))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		stop()
 		Expect(db.Close()).To(Succeed())
 	})

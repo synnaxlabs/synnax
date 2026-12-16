@@ -44,8 +44,7 @@ struct ScanCommandArgs {
     device::RequestConfig requests;
 
     /// @brief Parses the arguments from their JSON object representation: the
-    /// server_connection and request_policy of a typed server, or else the connection
-    /// and requests of a legacy device.
+    /// server_connection and request_policy of a server.
     explicit ScanCommandArgs(x::json::Parser &parser);
 };
 
@@ -64,9 +63,7 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each Modbus server on the rack and sets its status.
-    /// Returns no devices.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &scan_ctx) override;
+    x::errors::Error scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief checks the health of each server, and releases the checks of the
     /// servers that are not in servers.

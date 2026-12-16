@@ -31,6 +31,8 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		data  []cesium.Channel
 		empty cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is sample n of the key at position k of data, which holds no part of the
 	// values of the other keys.
 	value := func(k, n int) string {
@@ -95,7 +97,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 	})
 	// read reads key in bounds with an iterator of steps of seven samples, and returns

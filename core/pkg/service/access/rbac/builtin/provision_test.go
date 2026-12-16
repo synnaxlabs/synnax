@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -36,7 +35,7 @@ var _ = Describe("Provision", func() {
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		store = hookkv.Wrap(memkv.New())
+		store = hookkv.New()
 		db = DeferClose(gorp.Wrap(store))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
@@ -159,6 +158,12 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Driver calculations",
+			"Driver Calculation View Access",
+			resource.TypeCalculation,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver certificates",
 			"Driver Certificate Access",
 			resource.TypeCertificate,
@@ -200,7 +205,9 @@ var _ = Describe("Provision", func() {
 			Exec(ctx, db)).To(Succeed())
 		driver := retrieveRole(ctx, result.DriverKey)
 		driver.Description = "edited"
-		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, driver)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &driver),
+		).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return policySvc.NewWriter(tx, true).Apply(
 				ctx,

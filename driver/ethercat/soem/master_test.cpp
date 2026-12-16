@@ -2718,7 +2718,7 @@ TEST_F(SOEMMasterTest, DCTimeCountsFromTheDCEpoch) {
     this->mock->context.DCtime = 1'000'000'000;
     EXPECT_EQ(
         this->master->dc_time(),
-        x::telem::TimeStamp(x::telem::SECOND * 946'684'801)
+        x::telem::Timestamp(x::telem::SECOND * 946'684'801)
     );
 }
 
@@ -2741,7 +2741,7 @@ TEST_F(SOEMMasterTest, DCTimeIsPresentWhenTheReferenceSlaveIsDisabled) {
     EXPECT_EQ(this->mock->context.grouplist[1].DCnext, 1);
     EXPECT_EQ(
         this->master->dc_time(),
-        x::telem::TimeStamp(x::telem::SECOND * 946'684'801)
+        x::telem::Timestamp(x::telem::SECOND * 946'684'801)
     );
 }
 

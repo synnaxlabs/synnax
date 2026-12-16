@@ -58,11 +58,16 @@ var (
 	// live data or an old log. The next Open tries again, and so does each later log
 	// switch for an old log.
 	ErrCleanFailed = checkpoint.ErrCleanFailed
-	// ErrHandoffRefused marks an error of Handoff that refused its writer before the
-	// open of the next writer: on the old layout, or when the writer failed, failed to
-	// close, or held uncommitted samples. Handoff closed the writer and did not try the
-	// open, so the caller can open the next writer itself.
+	// ErrHandoffRefused marks an error of Handoff that refused the move of its keys: on
+	// the old layout, when a writer failed or closed, when the first writer held
+	// uncommitted samples, or when the move cannot keep a key or a segment. Handoff
+	// moved nothing, so the caller can close both writers and open the next writer
+	// itself.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
+	// ErrPlaceFailed marks an error of the error handler: Open failed to read a domain
+	// that a delete of v0.62.0 stored with a wrong start or end, or to save the right
+	// one. The next Open tries again.
+	ErrPlaceFailed = errors.New("failed to place the domains of a channel")
 	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
 	// channel to the samples its index has stamps for, and the next Open tries again.
 	ErrTruncateFailed = errors.New(
@@ -72,21 +77,29 @@ var (
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
-	// directory whose metadata is missing or invalid, or whose index Open could not
-	// load.
+	// directory whose metadata is missing or invalid, or, on the old layout, whose
+	// index Open could not load. It also marks the error of a retrieve, read, write, or
+	// time range delete that names the key of a skipped directory, and of a create of a
+	// channel with that key as its index. On the pointer log layout, the samples of a
+	// data channel whose index Open skipped stay readable and deletable.
 	ErrMetaInvalid = meta.ErrInvalid
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
+	// ErrFileMissing marks an error of the error handler: a write of a channel went on
+	// without data files of the channel that do not exist. Reads of the time ranges in
+	// those files fail, and the error names both. It comes once for each Open, and
+	// again when the files change. Open sends it when it writes the whole index.
+	ErrFileMissing = domain.ErrFileMissing
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
 	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
 	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
-// HeldError is the refusal of a writer open, a commit, or a delete that reaches the
-// time range of another writer. It carries the time range of the writers that hold the
-// refused time range, and the WriterConfig.Holder of each.
+// HeldError is the refusal of a writer open, a write, a commit, or a delete that
+// reaches the time range of another writer. It carries the time range of the writers
+// that hold the refused time range, and the WriterConfig.Holder of each.
 type HeldError = claim.HeldError
 
 // Metrics contains statistics about the Cesium database.
@@ -249,9 +262,10 @@ func (db *DB) Run(ctx context.Context) error {
 // returns nil once all are closed. Close waits for the removals of deleted channels. It
 // starts none, except the removal of an index that a removal it waits for frees, so the
 // next Open removes the files of a deleted channel that is open when Close starts. On
-// the pointer log layout, neither Run's return nor Close waits for open writers and
-// iterators. After Run returns, make no call on them but Close: the Close of a writer
-// then returns ErrDBClosed at once, and only closes its own files.
+// the pointer log layout, Run's return waits for each writer Sync or Close and each
+// DeleteTimeRange in progress, but neither Run's return nor Close waits for open
+// writers and iterators. After Run returns, make no call on them but Close: the Close
+// of a writer then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -275,12 +289,13 @@ func (db *DB) Close() error {
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. The releases below then find no removal running, so each keeps
-	// the files of its index for the next Open.
+	// the files of its index for the next Open. The wait holds no lock, so a call that
+	// passed the closed check before Close does not wait for the removals.
 	db.removals.Wait()
+	db.mu.Lock()
+	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {

@@ -15,19 +15,30 @@ import (
 	"encoding/json/v2"
 	"uuid"
 
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
+
+// PathVersion is the first version of an Arc file whose text reads a channel in a
+// folder by its path. In an older file, a bare name reads a channel in any folder.
+const PathVersion = v5.Version
 
 // FileType returns the type header of a file that holds an Arc of type t.
 func FileType(t Type) string { return v4.FileType(t) }
 
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
-// named after the envelope. An unknown version is a path-scoped validation error.
-func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Arc, error) {
+// named after the envelope. cfg is the parser config of the Core that imports it. An
+// unknown version is a path-scoped validation error.
+func DecodeImExEnvelope(
+	ctx context.Context,
+	env imex.Envelope,
+	cfg parser.Config,
+) (Arc, error) {
 	var (
 		a   Arc
 		err error
@@ -49,6 +60,10 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Arc, error) {
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before inline was required has anonymous bodies with none.
+	a = v5.InlineArc(a, cfg)
+	// A file written before the paren rule can hold a space before a paren.
+	a = v5.TouchArc(a, cfg)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
