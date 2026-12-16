@@ -74,7 +74,8 @@ whole_ratio(const x::telem::Rate a, const x::telem::Rate b) {
     constexpr double max_whole = 9007199254740992.0;
     const double ratio = a.hz() / b.hz();
     const double whole = std::round(ratio);
-    if (!(whole >= 1 && whole <= max_whole) || std::abs(ratio - whole) > whole * 1e-6)
+    if (std::isnan(whole) || whole < 1 || whole > max_whole ||
+        std::abs(ratio - whole) > whole * 1e-6)
         return std::nullopt;
     return static_cast<size_t>(whole);
 }
