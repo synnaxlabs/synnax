@@ -89,14 +89,20 @@ class RemoteDriver(ABC):
     def prepare_binary(self) -> None:
         """Prepares the copied Driver, at `$HOME/hitl/synnax-driver`, to start."""
 
+    def core_address(self) -> tuple[str, int]:
+        """Returns the host and port that the Driver dials to reach the Core."""
+        conn = self._case.synnax_connection
+        return conn.server_address, conn.port
+
     def start(self) -> None:
         """Starts the Driver in the background with the state from the last start."""
         conn = self._case.synnax_connection
+        host, port = self.core_address()
         self.started = True
         # Only the Driver runs in the background, so the session ends and $! is its PID.
         self.ssh(
             f"cd {_DIR} && {{ nohup ./synnax-driver start {self.start_args} "
-            f"--standalone --host {conn.server_address} --port {conn.port} "
+            f"--standalone --host {host} --port {port} "
             f"--username {conn.username} --password {conn.password} "
             f"--state-file {_DIR}/state.json --disable-stdin-stop "
             f">> driver.log 2>&1 < /dev/null & echo $! > driver.pid; }}"

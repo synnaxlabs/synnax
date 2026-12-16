@@ -157,6 +157,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
                 "hitl/crio_ni",
                 "hitl/crio_arc",
                 "hitl/crio_service",
+                "hitl/crio_outage",
                 "hitl/crio_perf",
                 "hitl/fan_out",
             ),
@@ -174,7 +175,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
             cases=(
                 "hitl/server2_driver",
                 "hitl/server2_service",
-                "hitl/server2_network",
+                "hitl/server2_outage",
                 "hitl/server2_labjack",
                 "hitl/server2_arc",
                 "hitl/server2_labjack_perf",
