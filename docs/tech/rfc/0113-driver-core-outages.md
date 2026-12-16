@@ -217,9 +217,11 @@ When the spool refuses a frame of a spill, the result depends on the Core:
   Core.
 - **Unreachable Core**: The refused frames drop and count as `unspooled`, so the data
   has a hole there. One refusal loses at most the frames that wait in the memory of the
-  spill: `outage.spill_size`, or one larger frame. A failed disk can also lose the up to
-  1 MiB of frames that the segment buffers. Later writes to a full queue drop and count
-  until a Core writer opens.
+  spill: `outage.spill_size`, or one larger frame. Later writes to a full queue drop and
+  count until a Core writer opens.
+
+In both cases, a failed disk can also lose the frames that the segment buffers, up to 1
+MiB. They count as `unspooled` too.
 
 The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
 with a magic for its kind, a format version, flags, a random salt, the sync size and
