@@ -52,10 +52,6 @@ std::string authority(const std::string &host, std::optional<std::uint16_t> port
 /// url.JoinPath, except that a lone '%' becomes %25, as RFC 3986 §2.4 requires.
 std::string encode_path(std::string_view path);
 
-/// @returns the scheme, host, port, and path of url, without the user info, query, and
-/// fragment that can hold credentials, or an empty string if curl cannot parse url.
-std::string without_secrets(const std::string &url);
-
 /// @returns the request header with name and value, as CURLOPT_HTTPHEADER takes it. A
 /// header with an empty value ends in a semicolon, since curl drops a header with
 /// nothing after its colon.

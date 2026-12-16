@@ -369,7 +369,7 @@ var _ = Describe("DeviceMigration", func() {
 	})
 
 	DescribeTable("Should keep credentials out of the warning for a dropped device",
-		func(ctx SpecContext, location string) {
+		func(ctx SpecContext, location, reason string) {
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
@@ -383,14 +383,26 @@ var _ = Describe("DeviceMigration", func() {
 				"dropped a legacy device that cannot move to its typed table",
 			).All()
 			Expect(entries).To(HaveLen(1))
-			reason := entries[0].ContextMap()["reason"]
-			Expect(reason).To(ContainSubstring("10.0.0.5"))
-			Expect(reason).ToNot(ContainSubstring("hunter2"))
+			Expect(entries[0].ContextMap()).To(HaveKeyWithValue("reason", reason))
 		},
-		Entry("user info", "me:hunter2@10.0.0.5"),
-		Entry("a query", "10.0.0.5/a?token=hunter2"),
-		Entry("a fragment", "10.0.0.5/a#hunter2"),
-		Entry("user info in a URL that does not parse", "me:hunter2@10.0.0.5/%zz"),
+		Entry("user info", "me:hunter2@10.0.0.5", "location has user info"),
+		Entry("a query", "10.0.0.5/a?token=hunter2", "location has a query"),
+		Entry("a fragment", "10.0.0.5/a#hunter2", "location has a fragment"),
+		Entry(
+			"user info in a URL that does not parse",
+			"me:hunter2@10.0.0.5/%zz",
+			"location is not a valid URL",
+		),
+		Entry(
+			"a password with a '#'",
+			"me:hun#ter2@10.0.0.5",
+			"location is not a valid URL",
+		),
+		Entry(
+			"a password with a '?'",
+			"me:hun?ter2@10.0.0.5",
+			"location is not a valid URL",
+		),
 	)
 
 	DescribeTable("Should drop a device that cannot move",
