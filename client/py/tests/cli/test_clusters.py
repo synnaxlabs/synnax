@@ -428,7 +428,7 @@ class TestLogin:
         scripted = Scripted(host, port, username, password, "y")
         assert connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().startswith(
-            "Saved the API key, but cannot delete the old password: locked"
+            "Saved the API key, but cannot delete the old login: locked"
         )
         saved = clusters.get()
         assert saved is not None
