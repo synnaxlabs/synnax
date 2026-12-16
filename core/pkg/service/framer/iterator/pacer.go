@@ -211,7 +211,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, p.close())
+			err = errors.Combine(err, p.close(ctx))
 		}
 	}()
 	chunk := int64(maxClockChunk)
@@ -397,6 +397,7 @@ func resetKeys(ops []calculation.Operation) set.Set[channel.Key] {
 
 // Flow implements confluence.Segment.
 func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	opts = append(opts, confluence.DeferErr(func() error { return p.close(sCtx) }))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(p.Out)
 	if p.stored != nil {
@@ -753,7 +754,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 // windowed operation then starts at the start of the window that holds that stamp. Each
 // clock reads from the earliest from of the modules whose chains hold it.
 func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error {
-	if err := p.closeCalculators(); err != nil {
+	if err := p.closeCalculators(ctx); err != nil {
 		return err
 	}
 	p.pending = framer.Frame{}
@@ -971,18 +972,19 @@ func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	return now, later, next
 }
 
-func (p *pacer) closeCalculators() error {
+func (p *pacer) closeCalculators(ctx context.Context) error {
 	var err error
 	for _, c := range p.calcs {
-		err = errors.Join(err, c.Close())
+		err = errors.Join(err, c.Close(ctx))
 	}
 	p.calcs = p.calcs[:0]
 	return err
 }
 
-// close closes the calculators, the clocks, and the stream of the stored channels.
-func (p *pacer) close() error {
-	err := p.closeCalculators()
+// close closes the calculators on ctx, the clocks, and the stream of the stored
+// channels.
+func (p *pacer) close(ctx context.Context) error {
+	err := p.closeCalculators(ctx)
 	for _, c := range p.clocks {
 		err = errors.Join(err, c.it.Close())
 	}

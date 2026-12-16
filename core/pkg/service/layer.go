@@ -430,6 +430,17 @@ type Layer struct {
 	guard lifetime.Guard
 }
 
+// Start starts the lifetimes of the Layer on s, nested in ctx: the services, the tasks
+// of the Driver, and the Driver. The tasks outlive the Driver, so that each one can
+// finish its work when the Driver stops it. The closer of the services closes the
+// Layer. Start returns the context of the services, for a lifetime that uses them.
+func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
+	serviceLife := s.Go(ctx, "service", l.Run, l.Close)
+	tasksLife := s.Go(serviceLife, "driver tasks", l.Driver.RunTasks, nil)
+	s.Go(tasksLife, "driver", l.Driver.Run, l.Driver.StopTasks)
+	return serviceLife
+}
+
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
 // fails, then waits for all of them to stop and returns the first error. A second Run,
 // or a Run after Close, returns an error.
@@ -449,13 +460,13 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
-	g.Go(func() error { return l.Driver.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	return g.Wait()
 }
 
 // Close shuts down the service layer, returning any error encountered. Call it after
-// Run returns: while Run runs, Close returns an error and closes nothing.
+// Run and the runs of the Driver return: while one of them runs, Close returns an
+// error.
 func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err

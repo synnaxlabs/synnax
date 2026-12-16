@@ -158,7 +158,8 @@ export class Client extends query.Retriever<
     });
     const dispatcher = new actions.Controller<Key, Arc, Action>({
       store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      listed: (action) =>
+        action.type === "set_directory" || actions.changesField(action, LIST_FIELDS),
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),

@@ -11,7 +11,9 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
@@ -356,6 +358,30 @@ void Rack::reached_core() {
     );
 }
 
+namespace {
+/// @returns the rack status while the Core runs another minor, which err describes.
+status::Health needs_update(const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = NEEDS_UPDATE_MSG,
+        .description =
+            sentence(err) +
+            " The Driver keeps its running tasks and starts no new ones. The "
+            "Console cannot stop the tasks until the Driver restarts. "
+            "Install the Driver release that matches the Core, then restart "
+            "the Driver.",
+    };
+}
+}
+
+Rack::Rack(const x::breaker::Config &breaker_config):
+    Rack(breaker_config, [](const std::string &core_version) {
+        return synnax::connection::versions_compatible(
+            driver::version::get(),
+            core_version
+        );
+    }) {}
+
 Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
@@ -386,7 +412,14 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
-    const auto client = cfg.new_client();
+    const auto gate = cfg.hold.gate;
+    cfg.hold.client = cfg.new_client();
+    // One login, so a renewed API key reaches both clients.
+    const auto client = std::make_shared<synnax::Synnax>(
+        cfg.connection,
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate},
+        cfg.hold.client->auth
+    );
     auto outbox = open_outbox(cfg, client);
     // A Driver that logs in with a password has no key to renew.
     std::shared_ptr<key::Renewer> renewer;
@@ -397,9 +430,10 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 conn.api_key = token;
                 return Config::save_api_key(args, conn);
             };
+        // The gate can hold calls for days, so the renewer uses the client without it.
         renewer = std::make_shared<key::Renewer>(
             cfg.key_renewal,
-            client,
+            cfg.hold.client,
             std::move(save),
             cfg.api_key_alert
         );
@@ -458,16 +492,31 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     x::defer::defer close([this] { this->task_manager->close(); });
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
+        // Tasks reach the Core again only after a check passes, so none writes to a
+        // Core on another minor.
+        gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
-        // The factories hold the Core version and cluster from startup, so a new one
-        // needs a new Driver process. No run starts before a check passes.
-        while (const auto check_err = cfg.check_core(*client)) {
+        // The factories hold the Core version and cluster from startup, so a new
+        // cluster, or a Core that became compatible, needs a new Driver process.
+        while (
+            const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
+            if (check_err.matches(NEEDS_UPDATE)) {
+                if (cfg.hold.update->get() == std::nullopt)
+                    LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
+                cfg.hold.update->raise(needs_update(check_err));
+                // The state can last for days, so the wait logs nothing.
+                this->breaker.wait_for(this->update_check_interval);
+                if (!this->breaker.running()) return;
+                continue;
+            }
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
+        cfg.hold.update->clear();
+        gate->open();
     }
 }
 

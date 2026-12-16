@@ -11,6 +11,7 @@ import { id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
+import { project } from "@/project";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
 import {
@@ -67,6 +68,60 @@ const client = createTestClient();
 
 describe("Schematic", () => {
   describe("create", () => {
+    it("should preserve separate levels and dimensions in a tank assembly", async () => {
+      const { proj, schem } = await newProjectSchematic(client);
+      const [liquid, coolant] = await client.channels.create(
+        ["liquid", "coolant"].map((name) => ({
+          name: name + id.create(),
+          dataType: "float32" as const,
+          virtual: true,
+        })),
+      );
+      const symbol = (name: string, settings: object) =>
+        nodeCfg({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+          ...settings,
+        });
+      const parts = [
+        node("vessel", tank({ channel: liquid.key })),
+        node("jacket", tank({ channel: coolant.key, jacketCoverage: 70 })),
+        node("coil", symbol("immersion_coil", { turns: 3, tubeSize: 2 })),
+        node(
+          "drive",
+          symbol("two_impeller_agitator", {
+            shaftLength: 145,
+            impellerDiameter: 42,
+            impellerSpacing: 50,
+          }),
+        ),
+        node("sensor", symbol("temperature_transmitter", { probeDepth: 12 })),
+      ];
+      const nodes = [
+        node("unit", nodeCfg({ variant: "group_box", assembly: true })),
+        ...parts.map((part) => ({ ...part, parent: "unit" })),
+      ];
+      const mount = edge("mount", "drive", "4", "vessel", "1");
+      await client.schematics.dispatch(schem.key, [
+        ...nodes.map((n) => schematic.setNode({ node: n })),
+        schematic.addEdge({ edge: mount }),
+      ]);
+      const saved = await client.schematics.retrieve(schem.key);
+      expect(saved.nodes).toEqual(expect.arrayContaining(nodes));
+      const stream = await client.imex.export(schematic.resourceID(schem.key), {
+        encoding: "JSON",
+      });
+      const copy = await client.imex.import(await new Response(stream).blob(), {
+        encoding: "JSON",
+        filename: "assembly.json",
+        parent: project.resourceID(proj.key),
+      });
+      expect(copy.key).not.toBe(schem.key);
+      const restored = await client.schematics.retrieve(copy.key);
+      expect(restored.nodes).toEqual(expect.arrayContaining(nodes));
+      expect(restored.edges).toEqual([mount]);
+    });
+
     test("create one", async () => {
       const proj = await client.projects.create({
         name: "Schematic",
