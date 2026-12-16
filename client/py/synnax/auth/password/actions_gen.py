@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field
 
 
 class SetUsernamePayload(BaseModel):
-    """Changes the username of the password. The Core refuses a username that another
-    user holds.
+    """Changes the username of the password. The Core refuses a username that breaks the
+    username rule, or that another user holds in any letter case.
     """
 
     username: str

@@ -76,6 +76,7 @@ type Service struct {
 	cfg      ServiceConfig
 	table    *gorp.Table[Key, *Password]
 	indexes  indexes
+	folded   *gorp.LookupIndex[Key, *Password, string]
 	current  hasher
 	accepted []verifier
 }
@@ -91,11 +92,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: cfg, indexes: newIndexes()}
+	s := &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		folded: gorp.NewLookupIndex[Key, *Password, string](
+			"folded_username",
+			func(p *Password) string { return foldUsername(p.Username) },
+		),
+	}
 	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
-		Indexes:         s.indexes.all(),
+		Indexes:         append(s.indexes.all(), s.folded),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
@@ -117,11 +125,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-// Authenticate implements [auth.Authenticator]. An unknown username and a wrong
-// password both return [auth.ErrInvalidCredentials]. A hash made by an algorithm the
-// service does not accept also fails with it, and names the algorithm. A password
-// whose hash is not current, or has weaker parameters than a current hash, is stored
-// again with the current algorithm.
+// Authenticate implements [auth.Authenticator]. It checks the password whose username
+// equals the proof's, or else the one password whose username differs from it only in
+// case. An unknown username and a wrong password both return
+// [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
+// accept also fails with it, and names the algorithm. A password whose hash is not
+// current, or has weaker parameters than a current hash, is stored again with the
+// current algorithm.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -178,13 +188,29 @@ func (s *Service) find(
 		Where(MatchUsernames(creds.Username)).
 		Entry(&p).
 		Exec(ctx, snap)
-	if errors.Is(err, query.ErrNotFound) {
+	if !errors.Is(err, query.ErrNotFound) {
+		return p, err
+	}
+	key := foldUsername(creds.Username)
+	if key == "" {
 		return Password{}, auth.ErrInvalidCredentials
 	}
-	if err != nil {
+	var matches []Password
+	if err = s.NewRetrieve().
+		Where(s.matchFolded(key)).
+		Entries(&matches).
+		Exec(ctx, snap); err != nil {
 		return Password{}, err
 	}
-	return p, nil
+	if len(matches) != 1 {
+		return Password{}, auth.ErrInvalidCredentials
+	}
+	return matches[0], nil
+}
+
+// matchFolded matches the passwords whose usernames fold to key.
+func (s *Service) matchFolded(key string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Password] { return s.folded.Filter(key) }
 }
 
 func (s *Service) check(p Password, creds auth.PasswordProof) (verifier, error) {

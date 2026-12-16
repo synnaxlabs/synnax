@@ -16,7 +16,7 @@ import { keyZ, type Password } from "@/auth/password/types.gen";
 
 /**
  * SetUsername changes the username of the password. The Core refuses a username that
- * another user holds.
+ * breaks the username rule, or that another user holds in any letter case.
  */
 export const setUsernamePayloadZ = z.object({
   username: z.string(),
