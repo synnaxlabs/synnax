@@ -886,6 +886,43 @@ TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     }
 }
 
+/// @brief it should commit the live writer before the frames that wait for a commit
+/// outgrow what a write reuses, so a write gets back a frame without a new one.
+TEST(ForwarderTest, GivesBackSentFramesBeforeTheCommitInterval) {
+    struct Case {
+        std::function<x::telem::Frame(size_t)> make;
+        size_t frames;
+    };
+    const std::vector<Case> cases{
+        {[](const size_t i) { return frame(static_cast<float>(i)); }, 2048},
+        {[](const size_t) {
+             return x::telem::Frame(
+                 1,
+                 x::telem::Series(std::vector<float>(40000, 1.0f))
+             );
+         },
+         8},
+    };
+    for (const auto &[make, frames]: cases) {
+        const auto server = factory();
+        Forwarder forwarder(
+            server,
+            {.channels = {1, 2}},
+            {.commit_interval = x::telem::HOUR}
+        );
+        size_t written = 0;
+        const auto write = [&] {
+            auto fr = make(written++);
+            EXPECT_NIL(forwarder.write(fr));
+            return fr.channels != nullptr;
+        };
+        for (size_t i = 0; i < frames; i++)
+            write();
+        ASSERT_EVENTUALLY_TRUE(write());
+        ASSERT_NIL(forwarder.close());
+    }
+}
+
 /// @brief it should not wait for space that another forwarder holds through a Core
 /// outage.
 TEST(ForwarderTest, IgnoresTheBytesOfAnOutageWhenItWaits) {
