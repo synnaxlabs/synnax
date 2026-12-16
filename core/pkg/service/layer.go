@@ -430,6 +430,17 @@ type Layer struct {
 	guard lifetime.Guard
 }
 
+// Start starts the lifetimes of the Layer on s, nested in ctx: the services, the tasks
+// of the Driver, and the Driver. The tasks outlive the Driver, so that each one can
+// finish its work when the Driver stops it. The closer of the services closes the
+// Layer. Start returns the context of the services, for a lifetime that uses them.
+func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
+	serviceLife := s.Go(ctx, "service", l.Run, l.Close)
+	tasksLife := s.Go(serviceLife, "driver tasks", l.Driver.RunTasks, nil)
+	s.Go(tasksLife, "driver", l.Driver.Run, l.Driver.StopTasks)
+	return serviceLife
+}
+
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
 // fails, then waits for all of them to stop and returns the first error. A second Run,
 // or a Run after Close, returns an error.
