@@ -92,18 +92,22 @@ type Iterator struct {
 // iterators have different views, each reads the next span of time from its own view.
 // For example, if the iterator on channel 1 has view [00:01, 00:02) and the iterator on
 // channel 2 has view [00:03, 00:04), Next(5) reads [00:02, 00:07) and [00:04, 00:09).
-func (i *Iterator) Next(span telem.TimeSpan) bool { return i.move(span, false) }
+func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) bool {
+	return i.move(ctx, span, false)
+}
 
 // Prev reads all data occupying the previous span of time, as Next does forward.
-func (i *Iterator) Prev(span telem.TimeSpan) bool { return i.move(span, true) }
+func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) bool {
+	return i.move(ctx, span, true)
+}
 
 // move reads span as Next or Prev do, and keeps the error of a failed read.
-func (i *Iterator) move(span telem.TimeSpan, prev bool) bool {
+func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) bool {
 	i.guard.check()
 	if i.err != nil {
 		return false
 	}
-	ok, err := i.read(context.Background(), span, prev, i.collect)
+	ok, err := i.read(ctx, span, prev, i.collect)
 	i.err = err
 	return ok && err == nil
 }
@@ -134,31 +138,27 @@ func (i *Iterator) PrevChunks(
 
 // SeekFirst moves the iterator to the start of its bounds, returning true if any
 // channel holds data there.
-func (i *Iterator) SeekFirst() bool {
+func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekFirst(ctx) })
 }
 
 // SeekLast moves the iterator to the end of its bounds, returning true if any channel
 // holds data there.
-func (i *Iterator) SeekLast() bool {
+func (i *Iterator) SeekLast(ctx context.Context) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekLast(ctx) })
 }
 
 // SeekLE moves the iterator to the last sample at or before ts.
-func (i *Iterator) SeekLE(ts telem.TimeStamp) bool {
+func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekLE(ctx, ts) })
 }
 
 // SeekGE moves the iterator to the first sample at or after ts.
-func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
+func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 

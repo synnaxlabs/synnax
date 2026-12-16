@@ -8,18 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { location } from "@synnaxlabs/x";
+import type { dimensions, location } from "@synnaxlabs/x";
 
+import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a vessel. */
-const WALL = 1.5;
-/** PIPE is the outer width of the pipe that a port meets. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** LIQUID and GAS are how strongly a liquid and a gas tint the vessel that holds
  * them. */
 const LIQUID = 0.3;
@@ -513,7 +513,7 @@ const plates = (): Exchanger => {
         Sketch.plate(col - 5.5, floor - 3, 19, 3),
       ) +
       passage(pack(p0 + PLATE.w / 2, count, -48, 48), PLATE.w, BORE, "round") +
-      flanged(ys.map((y) => flanges(port, PIPE / 2, y))),
+      flanged(ys.map((y) => flanges(port, Tube.DEFAULT_WIDTH / 2, y))),
     x0: port - HALF,
     x1: col - 5.5 + 19 + 0.5,
     y0: top - 0.5,
@@ -581,28 +581,46 @@ const GAP = 3;
 /** TAPER is the length over which a passage widens to the width of its pipe. */
 const TAPER = 6;
 
-/**
- * tapers draws each vertical passage at x that widens from w at y0 to PIPE at y1, then
- * runs on LAP past y1 at that width: its walls as a fill in the node's color, its bore,
- * and the tint of its medium.
- */
+/** Sizing holds the widths of the pipes at a node's handles, in pixels on the canvas,
+ * and how many of those pixels a unit of the drawing takes. */
+interface Sizing {
+  widths: number[];
+  px: number;
+}
+
+// Leave a pixel of bore between the walls when a smaller node crowds the turns.
+const windingWidth = (width: number, px: number): number =>
+  Math.max(2 * WALL + 1, width * Math.min(1, px));
+
+// A filled taper scales with the node. The strokes at either end keep their widths.
 const tapers = (
-  list: Array<[x: number, y0: number, y1: number]>,
+  ports: Point[],
   w: number,
+  axis: "x" | "y",
+  { widths, px }: Sizing,
 ): string => {
   const shape = (inset: number): string =>
-    list
-      .map(([x, y0, y1]) => {
-        const s = Math.sign(y1 - y0);
-        const [a, b] = [w / 2 - inset, PIPE / 2 - inset];
-        return closed([
-          [x - a, y0],
+    ports
+      .map(([u, v], i) => {
+        const [x, y1] = axis === "x" ? [v, u] : [u, v];
+        const s = Math.sign(y1);
+        const y0 = y1 - s * TAPER;
+        const a = (w / 2 - inset) / px;
+        const b = (widths[i] / 2 - inset) / px;
+        // Overlap the passage at both edges. The bore reaches past the end of
+        // the outer fill so its antialiased edge cannot cut a seam across the tube.
+        const start = y0 - (s * LAP * (inset === 0 ? 1 : 2)) / px;
+        const pts: Point[] = [
+          [x - a, start],
+          [x + a, start],
           [x + a, y0],
           [x + b, y1],
-          [x + b, y1 + s * LAP],
-          [x - b, y1 + s * LAP],
+          [x + b, y1 + (s * LAP) / px],
+          [x - b, y1 + (s * LAP) / px],
           [x - b, y1],
-        ]);
+          [x - a, y0],
+        ];
+        return closed(axis === "x" ? pts.map(([l, r]) => [r, l]) : pts);
       })
       .join("");
   return (
@@ -618,25 +636,39 @@ const tapers = (
  * The second winds in from the rim and leaves the center the same way. The pipes to the
  * center pass over the windings, which break around them.
  */
-const spiral = (): Exchanger => {
-  const [r0, pitch, turns, size] = [9, 22, 2.5, 8];
+const spiral = (sizing: Sizing): Exchanger => {
+  const [r0, R] = [9, 64];
+  const size = windingWidth(8, sizing.px);
+  // Drop a whole turn at a time so the two passages still leave on opposite sides.
+  const fit = ((R - r0) * sizing.px) / (2 * (size + 0.5));
+  const turns = Math.min(2.5, Math.max(0.5, Math.floor(fit - 0.5) + 0.5));
+  const pitch = (R - r0) / turns;
   const end = 2 * Math.PI * turns;
   const count = Math.ceil(turns * 72);
-  const wind = (shift: number): Point[] =>
-    Array.from({ length: count + 1 }, (_, i): Point => {
-      const th = (end * i) / count;
-      const r = r0 + (pitch * th) / (2 * Math.PI);
-      return [r * Math.cos(th + shift), r * Math.sin(th + shift)];
-    });
-  const [a, b] = [wind(0), wind(Math.PI).reverse()];
-  const R = r0 + pitch * turns;
   const reach = R + 14;
   const rim = R + 7;
   const legs = reach - TAPER;
-  const windings = polyline([...a, [-R, -legs]]) + polyline([[R, legs], ...b]);
-  const center = `M${r0} ${-reach - LAP}V0M${-r0} 0V${reach + LAP}`;
+  // Ease the radius into both straight legs so the winding meets each one tangent.
+  const winding = Array.from({ length: count + 1 }, (_, i): Point => {
+    const th = (end * i) / count;
+    const r = r0 + (pitch * (th - Math.sin(2 * th) / 2)) / (2 * Math.PI);
+    return [r * Math.cos(th), r * Math.sin(th)];
+  });
+  const path: Point[] = [[r0, -legs], ...winding, [-R, -legs]];
+  const windings = polyline(path) + polyline(path.map(([x, y]) => [-x, -y]));
+  const center = `M${r0} ${-legs}V0M${-r0} 0V${legs}`;
+  const ports: Point[] = [
+    [r0, -reach],
+    [-R, -reach],
+    [R, reach],
+    [-r0, reach],
+  ];
   // The gaps under the center pipes reach past the outermost winding they cross.
   const under = R + 2;
+  // At small scales a wide pipe can reach beyond the rim on either side.
+  const edge = rim + WALL / 2;
+  const overhang = (width: number): number =>
+    Math.min(0, edge - R - width / (2 * sizing.px));
   const disc = Sketch.rounded(0, 0, 2 * rim, 2 * rim, rim);
   const paint = `fill="${Sketch.GROUND}" stroke="${LINE}" stroke-width="${WALL}"`;
   const rimmed = `<path d="${disc}" ${paint} />`;
@@ -644,68 +676,89 @@ const spiral = (): Exchanger => {
     shapes:
       rimmed +
       passage(windings, size) +
-      tapers(
-        [
-          [-R, -legs, -reach],
-          [R, legs, reach],
-        ],
-        size,
-      ) +
       Sketch.stroke(
         `M${r0} 0V${-under}M${-r0} 0V${under}`,
         Sketch.GROUND,
-        PIPE + 2 * GAP,
+        size + 2 * GAP * sizing.px,
         {
           cap: "butt",
         },
       ) +
-      passage(center, PIPE),
-    x0: -rim - WALL / 2,
-    x1: rim + WALL / 2,
+      passage(center, size) +
+      tapers(ports, size, "y", sizing),
+    x0: -edge,
+    x1: edge,
+    padding: {
+      left: overhang(sizing.widths[1]),
+      right: overhang(sizing.widths[2]),
+      top: 0,
+      bottom: 0,
+    },
     y0: -reach - LAP,
     y1: reach + LAP,
     handles: [
-      ["1", "top", [r0, -reach]],
-      ["2", "top", [-R, -reach]],
-      ["3", "bottom", [R, reach]],
-      ["4", "bottom", [-r0, reach]],
+      ["1", "top", ports[0]],
+      ["2", "top", ports[1]],
+      ["3", "bottom", ports[2]],
+      ["4", "bottom", ports[3]],
     ],
   };
 };
 
-/** Run is a stretch of a coil in front of its axis or behind it. */
-interface Run {
-  front: boolean;
-  pts: Point[];
-}
+/** COIL is the width of a coil's tube. */
+const COIL = Tube.SMALL;
 
-/**
- * helix returns the runs of a coil of radius R from a to b along y, in front of its
- * axis and behind it by turns. The coil starts and ends on its axis, in front.
- */
-const helix = (a: Point, b: Point, R: number, turns: number): Run[] => {
-  const end = 2 * Math.PI * turns;
-  const ramp = Math.PI / 2;
-  const runs: Run[] = [{ front: true, pts: [a] }];
-  const count = Math.ceil(turns * 36);
-  for (let i = 0; i <= count; i++) {
-    const th = (end * i) / count;
-    const r = R * Math.min(1, th / ramp, (end - th) / ramp);
-    const p: Point = [-r * Math.sin(th), a[1] + ((b[1] - a[1]) * i) / count];
-    const front = Math.cos(th) >= 0;
-    const last = runs[runs.length - 1];
-    if (last.front !== front)
-      runs.push({ front, pts: [last.pts[last.pts.length - 1]] });
-    runs[runs.length - 1].pts.push(p);
-  }
-  runs[runs.length - 1].pts.push(b);
-  return runs;
+// Keep each nozzle at its handle as the pipe widens on the curve of the vessel.
+const shellOf = (
+  pts: Point[],
+  nozzles: Nozzle[],
+  { widths, px }: Sizing,
+): Sketch.Opened => {
+  const base = vessel(pts, nozzles);
+  if (px === 1 && widths.every((width) => width === Tube.DEFAULT_WIDTH)) return base;
+  return Sketch.open(
+    pts,
+    nozzles.map((nozzle, i) => {
+      const horizontal = nozzle.side === "left" || nozzle.side === "right";
+      const at = base.ports[i][horizontal ? 0 : 1];
+      // The smallest shell holds a nozzle up to half its diameter between the fillets.
+      const portSize = (widths[i] - WALL) / px + WALL;
+      const size = Math.min(40 + WALL, portSize);
+      const opening = { ...nozzle, size };
+      const reach = Sketch.reachTo(pts, opening, at);
+      if (portSize > size) return { ...opening, portSize, reach, fillet: reach / 2 };
+      return { ...opening, reach, fillet: Math.min(reach, Sketch.VESSEL_FILLET) };
+    }),
+  );
 };
 
-/** COIL is the width of a coil's tube, and BEHIND the strength of its runs behind its
- * axis. */
-const COIL = 6;
-const BEHIND = 0.85;
+const winding = (
+  ports: Point[],
+  halfSpan: number,
+  size: number,
+  turns: number,
+  sizing: Sizing,
+  radius = Math.max(COIL, size / sizing.px) / 2 + 0.75,
+): string => {
+  const [[left, top], [right, bottom]] = ports;
+  const bend = Math.min((bottom - top) / (4 * turns), radius);
+  const span = halfSpan - bend;
+  const drop = (bottom - top - 4 * turns * bend) / (2 * turns - 1);
+  let path = `M${n(left + TAPER)} ${top}`;
+  let behind = "";
+  for (let i = 0; i < 2 * turns; i++) {
+    const front = i % 2 === 0;
+    const y = top + i * (2 * bend + drop);
+    path += `L${front ? span : -span} ${n(y)}a${bend} ${bend} 0 0 ${front ? 1 : 0} 0 ${2 * bend}`;
+    if (!front) behind += `M${span} ${n(y - drop)}L${-span} ${n(y)}`;
+  }
+  path += `H${n(right - TAPER)}`;
+  return (
+    passage(path, size) +
+    Sketch.stroke(behind, Sketch.GROUND, size, { extra: ' stroke-opacity="0.15"' }) +
+    tapers(ports, size, "x", sizing)
+  );
+};
 
 /**
  * bath draws a coil in a bath: a vertical vessel of the bath medium with a coil of the
@@ -713,29 +766,29 @@ const BEHIND = 0.85;
  * the wall near the top and leaves near the bottom. The bath enters below and leaves
  * high on the right.
  */
-const bath = (): Exchanger => {
+const bath = (sizing: Sizing): Exchanger => {
   const [w, h] = [100, 150];
-  const v = vessel(Sketch.capsulePoints(0, 0, w, h, w / 4), [
-    { side: "left", at: -34 },
-    { side: "right", at: 44 },
-    { side: "bottom", at: 0 },
-    { side: "right", at: -40 },
-  ]);
+  const v = shellOf(
+    Sketch.capsulePoints(0, 0, w, h, w / 4),
+    [
+      { side: "left", at: -34 },
+      { side: "right", at: 44 },
+      { side: "bottom", at: 0 },
+      { side: "right", at: -40 },
+    ],
+    sizing,
+  );
   const surface = surfaceOf(-h / 2, h / 2, 0.84);
-  const runs = helix([-w / 2 + 1, -34], [w / 2 - 1, 44], w / 2 - 18, 4);
-  const path = (front: boolean): string =>
-    runs
-      .filter((r) => r.front === front)
-      .map((r) => polyline(r.pts))
-      .join("");
+  const size = windingWidth(COIL, sizing.px);
+  const fit = ((v.ports[1][1] - v.ports[0][1]) * sizing.px) / (2 * (size + 0.5));
+  const turns = Math.min(4, Math.max(1, Math.floor(fit)));
   return {
     shapes:
       ground(v.outline) +
       tint(v.outline, GAS) +
       tint(below(v, surface), LIQUID) +
       walls(v.walls + Sketch.chord(v.points, surface)) +
-      Sketch.group(` opacity="${BEHIND}"`, passage(path(false), COIL)) +
-      passage(path(true), COIL),
+      winding(v.ports.slice(0, 2), w / 2 - 18, size, turns, sizing),
     x0: v.ports[0][0],
     x1: v.ports[1][0],
     y0: -h / 2 - WALL / 2,
@@ -813,7 +866,7 @@ const pipeInPipe = (): Exchanger => {
       ground(jacket.outline) +
       tint(jacket.outline, LIQUID) +
       walls(jacket.walls) +
-      passage(`M${-w / 2 - LAP} 0H${w / 2 + LAP}`, PIPE),
+      passage(`M${-w / 2 - LAP} 0H${w / 2 + LAP}`, Tube.DEFAULT_WIDTH),
     x0: -w / 2 - LAP,
     x1: w / 2 + LAP,
     y0: jacket.ports[1][1],
@@ -917,19 +970,19 @@ const vaporizer = (): Exchanger => {
     ],
     BEND,
   );
-  const bore = PIPE - 2 * WALL;
+  const bore = Tube.DEFAULT_WIDTH - 2 * WALL;
   return {
     shapes:
       ground(slabs) +
       Sketch.stroke(slabs + fins, LINE, 1, { cap: "butt" }) +
       Sketch.fill(frost, Sketch.KEY, undefined, ` fill-opacity="${FROST}"`) +
-      walls(liquid + gas, PIPE, "butt") +
+      walls(liquid + gas, Tube.DEFAULT_WIDTH, "butt") +
       Sketch.stroke(liquid + gas, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(liquid, bore, "butt", ` stroke-opacity="${BORE}"`) +
       walls(gas, bore, "butt", ` stroke-opacity="${GAS}"`),
     x0: xs[0] - slabW / 2 - 0.5,
     x1: xs[3] + slabW / 2 + 0.5,
-    y0: yt - PIPE / 2,
+    y0: yt - Tube.DEFAULT_WIDTH / 2,
     y1: foot + LAP,
     handles: [
       ["1", "bottom", [xs[0], foot]],
@@ -944,10 +997,11 @@ const vaporizer = (): Exchanger => {
  * tube side enters on the left and leaves on the right, and the shell side enters on
  * top and leaves below.
  */
-const general = (): Exchanger => {
+const general = (sizing: Sizing): Exchanger => {
+  const size = windingWidth(COIL, sizing.px);
   const r = 40;
   const s = r / 30;
-  const shell = vessel(
+  const shell = shellOf(
     Sketch.arcPoints([0, 0], r, r, -Math.PI, Math.PI, 97).slice(0, -1),
     [
       { side: "left", at: 0 },
@@ -955,16 +1009,16 @@ const general = (): Exchanger => {
       { side: "top", at: 0 },
       { side: "bottom", at: 0 },
     ],
+    sizing,
   );
-  // The zigzag starts a pixel inside the wall, where its pipe would end.
   const zig = Sketch.curve(
     [
-      [-r + 1, 0],
+      [shell.ports[0][0] + TAPER, 0],
       [-14.6 * s, 0],
       [0, -14.8 * s],
       [0, 14.8 * s],
       [15.2 * s, 0],
-      [r - 1, 0],
+      [shell.ports[1][0] - TAPER, 0],
     ],
     4,
   );
@@ -973,7 +1027,8 @@ const general = (): Exchanger => {
       ground(shell.outline) +
       tint(shell.outline, LIQUID) +
       walls(shell.walls) +
-      passage(zig, COIL),
+      passage(zig, size) +
+      tapers(shell.ports.slice(0, 2), size, "x", sizing),
     x0: shell.ports[0][0],
     x1: shell.ports[1][0],
     y0: shell.ports[2][1],
@@ -988,15 +1043,12 @@ const general = (): Exchanger => {
 };
 
 const KINDS = {
-  general,
   uTube,
   fixedTubeSheet,
   floatingHead,
   kettle,
   plates,
   plateFin,
-  spiral,
-  bath,
   jacketed,
   pipeInPipe,
   airCooled,
@@ -1052,17 +1104,11 @@ const BEHAVIORS: Record<
   still: {},
 };
 
-/**
- * draw returns the spec of an exchanger of kind, which keeps one size. A centered
- * exchanger lays out its box around its center, so a frame of another size holds that
- * center where the middle of the frame is.
- */
-export const draw = (
-  kind: KindName,
+const specOf = (
+  e: Exchanger,
   behavior: Behavior,
-  centered: boolean = false,
+  centered: boolean,
 ): schematic.symbol.Spec => {
-  const e = KINDS[kind]();
   const [X, Y] = [n(Math.max(-e.x0, e.x1)), n(Math.max(-e.y0, e.y1))];
   // The box and the handles round alike, so a handle on the edge stays on it.
   const handles = e.handles.map(([key, side, p]): Sketch.Handle => [
@@ -1073,6 +1119,133 @@ export const draw = (
   const box = centered
     ? { x0: -X, x1: X, y0: -Y, y1: Y }
     : { x0: n(e.x0), x1: n(e.x1), y0: n(e.y0), y1: n(e.y1) };
-  const laid = Sketch.layout({ shapes: e.shapes, handles, ...box });
+  const laid = Sketch.layout({ shapes: e.shapes, handles, padding: e.padding, ...box });
   return Sketch.createBuiltin(laid, { ...BEHAVIORS[behavior], ...looksOf(e.shapes) });
+};
+
+type CoilConfig = Partial<
+  Pick<schematic.SymbolNodeConfig, "turns" | "tubeSize" | "scale">
+>;
+
+// Reserve room for either end to take the largest pipe without moving its port.
+const coilReach = (px: number): number =>
+  (COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS)) / 2;
+
+/** The winding and limits that fit the current scale. Keep the requested size if
+ * one turn fits. Shrinking the coil leaves the saved settings intact. */
+export const coilLimits = ({ turns = 4, tubeSize = 1, scale }: CoilConfig) => {
+  const reach = coilReach(Primitive.resolveScale(scale));
+  const sizes = (count: number) =>
+    Tube.WIDTHS.findLastIndex((width) => count * (width + WALL) <= reach) + 1;
+  const fittedSize = Math.min(tubeSize, sizes(1));
+  const pitch = Tube.WIDTHS[fittedSize - 1] + WALL;
+  const maxTurns = Math.min(12, Math.floor(reach / pitch));
+  const fittedTurns = Math.min(turns, maxTurns);
+  return {
+    turns: fittedTurns,
+    tubeSize: fittedSize,
+    maxTurns,
+    maxTubeSize: sizes(fittedTurns),
+  };
+};
+
+/** Draws the coil independently of the bath. Each end takes the width of the
+ * attached pipe. The gap between neighboring passes is at least one wall. */
+export const coil = (
+  config: CoilConfig = {},
+  tubes?: Custom.Tubes,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const px = Primitive.resolveScale(scale);
+  const { turns, tubeSize } = coilLimits({
+    turns: config.turns,
+    tubeSize: config.tubeSize,
+    scale,
+  });
+  const size = Tube.WIDTHS[tubeSize - 1];
+  const widths = ["1", "2"].map((key) => tubes?.get(key) ?? size);
+  const y = coilReach(px) / px;
+  const factor = Math.max(1, COIL_MIN_SCALE / px);
+  const span = (COIL_WIDTH * factor) / 2;
+  const height = (COIL_HEIGHT * factor) / 2;
+  const ports: Point[] = [
+    [-span, -y],
+    [span, y],
+  ];
+  const radius = (size + WALL) / (2 * px);
+  const halfSpan = Math.min(46 * factor, span - TAPER - radius);
+  const inset = (width: number) => height - y - Math.max(width, size) / (2 * px);
+  return specOf(
+    {
+      shapes: winding(ports, halfSpan, size, turns, { widths, px }, radius),
+      x0: -span,
+      x1: span,
+      y0: -height,
+      y1: height,
+      padding: { top: inset(widths[0]), bottom: inset(widths[1]), left: 0, right: 0 },
+      handles: [
+        ["1", "left", ports[0]],
+        ["2", "right", ports[1]],
+      ],
+    },
+    "still",
+    false,
+  );
+};
+
+/** draw returns the spec of an exchanger that keeps one size, centered when it draws
+ * in a frame of another size. */
+export const draw = (
+  kind: KindName,
+  behavior: Behavior,
+  centered: boolean = false,
+): schematic.symbol.Spec => specOf(KINDS[kind](), behavior, centered);
+
+const PASSAGES = { general, spiral, bath };
+const KEPT = 32;
+
+/** sized draws the passages of an exchanger to meet the pipes on its handles. */
+export const sized = (
+  kind: keyof typeof PASSAGES,
+  dimensions?: dimensions.Dimensions,
+): Custom.Sized => {
+  const build = PASSAGES[kind];
+  const initial = build({
+    px: 1,
+    widths: [
+      Tube.DEFAULT_WIDTH,
+      Tube.DEFAULT_WIDTH,
+      Tube.DEFAULT_WIDTH,
+      Tube.DEFAULT_WIDTH,
+    ],
+  });
+  const base = specOf(initial, "still", dimensions != null);
+  const drawn = new Map<string, schematic.symbol.Spec>();
+  return {
+    frame: {
+      dimensions: dimensions ?? {
+        width: n(initial.x1 - initial.x0),
+        height: n(initial.y1 - initial.y0),
+      },
+    },
+    draw: (tubes, scale) => {
+      const px = Primitive.resolveScale(scale);
+      const widths = initial.handles.map(
+        ([key]) => tubes?.get(key) ?? Tube.DEFAULT_WIDTH,
+      );
+      if (px === 1 && widths.every((width) => width === Tube.DEFAULT_WIDTH))
+        return base;
+      const key = `${px} ${widths.join(" ")}`;
+      let spec = drawn.get(key);
+      if (spec == null) {
+        spec = specOf(build({ widths, px }), "still", dimensions != null);
+        for (const old of drawn.keys()) {
+          if (drawn.size < KEPT) break;
+          drawn.delete(old);
+        }
+        drawn.set(key, spec);
+      }
+      return spec;
+    },
+  };
 };

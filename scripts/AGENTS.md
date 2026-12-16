@@ -69,11 +69,11 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
-  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with the oldest
-  supported TypeScript (pinned in the script) and the repo's TypeScript. It also checks
-  a Node.js consumer with no DOM lib, with the types of the oldest Node.js line in the
-  package's `engines`. With `--window`, it only fails if the pin is out of the two-year
-  window (Nightly runs it).
+  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with each supported
+  TypeScript minor (pinned in the script). It also checks a Node.js consumer with no DOM
+  lib, with the types of the oldest Node.js line in the package's `engines`. With
+  `--window`, it only fails if the pins are not the newest patch of each minor less than
+  two years old (Nightly runs it).
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
   environment per Python. In each, it imports every module, checks that `Synnax()` with

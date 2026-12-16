@@ -9,9 +9,11 @@
 
 import {
   FreighterError,
+  HTTPStatusError,
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -67,6 +69,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 
@@ -276,6 +280,13 @@ describe("unreachable Core", () => {
   test("should name the Core in an Unreachable error", async () => {
     const err = await failWith(new Unreachable({ url: endpoint }));
     expect(err).toHaveProperty("message", "Cannot reach Core at core.example.com:9090");
+  });
+
+  test("should put an IPv6 host in brackets", async () => {
+    const err = await failWith(
+      new Unreachable({ url: endpoint.replace({ host: "::1" }) }),
+    );
+    expect(err).toHaveProperty("message", "Cannot reach Core at [::1]:9090");
   });
 
   test("should keep the hint of an Unreachable error", async () => {

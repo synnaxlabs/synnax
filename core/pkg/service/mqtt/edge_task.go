@@ -313,7 +313,7 @@ func (n *edgeNode) brokerConfig(
 // never waits.
 func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
@@ -384,7 +384,7 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 }
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
-	reconnect(ctx, e.ins, reconnectHooks{
+	_, disconnect := reconnect(ctx, e.ins, reconnectHooks{
 		newClient:         e.newClient,
 		operationTimeout:  e.operationTimeout,
 		reconnectInterval: e.reconnectInterval,
@@ -438,6 +438,9 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			settle()
 		},
 	})
+	if disconnect != nil {
+		disconnect()
+	}
 }
 
 // serve answers rebirth requests until ctx is cancelled or the connection is lost.

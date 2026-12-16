@@ -24,7 +24,7 @@ import (
 type Writer struct {
 	tx            gorp.Tx
 	allowInternal bool
-	table         *gorp.Table[Key, Policy]
+	table         *gorp.Table[Key, *Policy]
 	roles         *role.Service
 	dispatcher    actions.Dispatcher[Key, Action]
 }
@@ -70,26 +70,26 @@ func (w Writer) Create(ctx context.Context, p *Policy) error {
 // query.ErrNotFound when no policy has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Policy](key)).
-		ChangeErr(func(ctx gorp.Context, p Policy) (Policy, error) {
+		Where(gorp.MatchKeys[Key, *Policy](key)).
+		ChangeErr(func(ctx gorp.Context, p *Policy) (*Policy, error) {
 			if !w.allowInternal {
 				if err := w.checkRole(ctx, p.Role); err != nil {
-					return Policy{}, err
+					return nil, err
 				}
 			}
-			next, err := Reduce(p, acts...)
+			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return Policy{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return Policy{}, err
+				return nil, err
 			}
 			if !w.allowInternal && next.Role != p.Role {
 				if err = w.checkRole(ctx, next.Role); err != nil {
-					return Policy{}, err
+					return nil, err
 				}
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -112,9 +112,9 @@ func (w Writer) CreateMany(ctx context.Context, policies *[]Policy) error {
 // Delete removes policies with the given keys from the database. A writer that does
 // not allow internal writes returns a validation error for a policy of a built-in role.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	q := w.table.NewDelete().Where(gorp.MatchKeys[Key, Policy](keys...))
+	q := w.table.NewDelete().Where(gorp.MatchKeys[Key, *Policy](keys...))
 	if !w.allowInternal {
-		q = q.Guard(func(ctx gorp.Context, p Policy) error {
+		q = q.Guard(func(ctx gorp.Context, p *Policy) error {
 			return w.checkRole(ctx, p.Role)
 		})
 	}

@@ -11,6 +11,7 @@ import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { joints } from "@/schematic/edge/common/lines/joints";
+import { Tube } from "@/schematic/tube";
 
 const tube = (key: string, width: number, ...points: xy.XY[]): joints.Tube => ({
   key,
@@ -69,13 +70,13 @@ describe("meet", () => {
         (_, i) => i !== 1 && i !== 4,
       );
       const from = (p: xy.XY): number => Math.hypot(p.x - center.x, p.y - center.y);
-      expect(from(outerStart)).toBeCloseTo(3 + joints.WALL / 2);
-      expect(from(outerEnd)).toBeCloseTo(3 + joints.WALL / 2);
-      expect(from(innerStart)).toBeCloseTo(3 - joints.WALL / 2);
-      expect(from(innerEnd)).toBeCloseTo(3 - joints.WALL / 2);
+      expect(from(outerStart)).toBeCloseTo(3 + Tube.WALL / 2);
+      expect(from(outerEnd)).toBeCloseTo(3 + Tube.WALL / 2);
+      expect(from(innerStart)).toBeCloseTo(3 - Tube.WALL / 2);
+      expect(from(innerEnd)).toBeCloseTo(3 - Tube.WALL / 2);
       // The arc leaves the inside of the main's wall and the inside of the branch's.
-      expect(outerStart).toEqual({ x: 107.25, y: 5 - joints.WALL });
-      expect(outerEnd).toEqual({ x: 100 + 5 - joints.WALL, y: 7.25 });
+      expect(outerStart).toEqual({ x: 107.25, y: 5 - Tube.WALL });
+      expect(outerEnd).toEqual({ x: 100 + 5 - Tube.WALL, y: 7.25 });
     });
 
     it("should fill the square corner of the bore inside each fillet", () => {
@@ -86,7 +87,7 @@ describe("meet", () => {
 
     it("should start the branch's tint at the edge of the main's bore", () => {
       const met = tee(14);
-      expect(met.get("c")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("c")!.ends[0].stop).toBe(7 - Tube.WALL);
       expect(met.get("a")?.ends[1].stop ?? 0).toBe(0);
     });
 
@@ -105,7 +106,7 @@ describe("meet", () => {
       const [taper] = met.get("b")!.shapes;
       const xs = corners(taper.wall).map((p) => p.x);
       // The taper holds the main wide past the branch's half width and fillet.
-      const from = 100 + 5 - joints.WALL / 2 + FILLET;
+      const from = 100 + 5 - Tube.WALL / 2 + FILLET;
       expect(xs).toContain(from);
       expect(Math.max(...xs)).toBe(from + TAPER);
       expect(met.get("c")!.shapes).toHaveLength(2);
@@ -117,7 +118,7 @@ describe("meet", () => {
         tube("b", 10, P, RIGHT),
         tube("c", 10, P, DOWN),
       ]);
-      const from = 5 - joints.WALL / 2 + FILLET;
+      const from = 5 - Tube.WALL / 2 + FILLET;
       expect(met.get("b")!.ends[0].reach).toBe(from + TAPER);
     });
 
@@ -173,8 +174,8 @@ describe("meet", () => {
         tube("c", 14, P, DOWN),
         tube("d", 14, UP, P),
       ]);
-      expect(met.get("a")!.ends[1].stop).toBe(7 - joints.WALL);
-      expect(met.get("b")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("a")!.ends[1].stop).toBe(7 - Tube.WALL);
+      expect(met.get("b")!.ends[0].stop).toBe(7 - Tube.WALL);
       expect(met.get("c")?.ends[0].stop ?? 0).toBe(0);
     });
 
@@ -185,8 +186,8 @@ describe("meet", () => {
         tube("c", 10, P, DOWN),
         tube("d", 10, UP, P),
       ]);
-      expect(met.get("c")!.ends[0].stop).toBe(5 - joints.WALL);
-      expect(met.get("d")!.ends[1].stop).toBe(5 - joints.WALL);
+      expect(met.get("c")!.ends[0].stop).toBe(5 - Tube.WALL);
+      expect(met.get("d")!.ends[1].stop).toBe(5 - Tube.WALL);
       expect(met.get("c")!.shapes).toHaveLength(2);
       expect(met.get("d")!.shapes).toHaveLength(2);
     });

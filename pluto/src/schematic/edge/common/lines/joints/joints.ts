@@ -11,9 +11,9 @@ import { xy } from "@synnaxlabs/x";
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Path } from "@/schematic/edge/common/path";
+import { Tube } from "@/schematic/tube";
 
-/** WALL is the stroke of a tube wall or a jacket, in diagram units. */
-export const WALL = 1.5;
+const { WALL } = Tube;
 
 /** FILLET is the radius of the inside corners where a branch meets its main. */
 const FILLET = 3;

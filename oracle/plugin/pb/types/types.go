@@ -720,7 +720,7 @@ func (p *Plugin) generateNestedArrayWrapper(
 		return "", errors.Wrap(err, "could not convert inner element type to proto")
 	}
 
-	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
+	wrapperName := arrays.NestedWrapperName(typeRef, data.Namespace, data.table)
 
 	if data.wrapperMessages == nil {
 		data.wrapperMessages = make(set.Set[string])

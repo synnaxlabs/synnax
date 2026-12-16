@@ -30,7 +30,7 @@ import (
 // in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
 	// Create creates e and sets its key.
-	Create(ctx context.Context, e *E) error
+	Create(ctx context.Context, e E) error
 	// Delete deletes the entries with the given keys.
 	Delete(ctx context.Context, keys ...K) error
 	// Apply applies acts to the entry with the given key and returns the actions that
@@ -230,7 +230,7 @@ func (m Moves[K, E, A, W]) createTemp(ctx context.Context, name string) E {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.NewWriter(tx).Create(ctx, &e)
+		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
 	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

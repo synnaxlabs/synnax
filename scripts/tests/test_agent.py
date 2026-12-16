@@ -60,6 +60,10 @@ TEMPLATE = """## Linear issue
 
 <!-- What changed and why. -->
 
+## Performance
+
+<!-- The measured cost. -->
+
 ## Review tier
 
 <!-- Add one label. -->
@@ -329,6 +333,7 @@ class TestInstructions:
         )
         assert "title.txt" in text
         assert "description.md" in text
+        assert "performance.md" in text
 
     def test_should_ask_a_new_pr_for_a_search_by_file(self, tmp_path: Path) -> None:
         opts = Options(prompt="p", agent="claude", output="pr")
@@ -346,17 +351,52 @@ class TestRenderBody:
             TEMPLATE,
             issue="SY-12",
             description="Fixed it.",
+            performance="No runtime code path changes.",
             labels=["bug", "review/bot"],
         )
         assert "<!--" not in body
         assert "[SY-12](https://linear.app/synnax/issue/SY-12)" in body
         assert "## Description\n\nFixed it.\n" in body
+        assert "## Performance\n\nNo runtime code path changes.\n" in body
         assert body.endswith("## Review tier\n\n`review/bot`\n")
 
     def test_should_write_none_without_an_issue(self) -> None:
         assert "## Linear issue\n\nNone\n" in render_body(
-            TEMPLATE, issue="", description="d", labels=[]
+            TEMPLATE, issue="", description="d", performance="p", labels=[]
         )
+
+    def test_should_keep_the_performance_text_out_of_the_description(self) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description="d\n\n## Performance\n\nSee below.",
+            performance="Costs nothing.",
+            labels=["review/bot"],
+        )
+        assert "\n### Performance\n\nSee below.\n" in body
+        assert body.endswith(
+            "\n## Performance\n\nCosts nothing.\n\n## Review tier\n\n`review/bot`\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("performance", "section"),
+        [
+            ("## Performance\n\nCosts nothing.", "Costs nothing."),
+            (
+                "# Cost\n\nNone.\n\n## Memory\n\nNone.",
+                "### Cost\n\nNone.\n\n### Memory",
+            ),
+            ("### Cost\n\nNone.", "### Cost\n\nNone."),
+            ("## Performance impact\n\nNone.", "### Performance impact\n\nNone."),
+        ],
+    )
+    def test_should_keep_a_heading_from_ending_the_performance_section(
+        self, performance: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE, issue="", description="d", performance=performance, labels=[]
+        )
+        assert f"\n## Performance\n\n{section}\n" in body
 
 
 @pytest.fixture(autouse=True)
@@ -379,6 +419,7 @@ import json, os, pathlib
 out = pathlib.Path(os.environ["AGENT_OUT_DIR"])
 pathlib.Path("fixed.txt").write_text("fixed")
 (out / "title.txt").write_text("SY-1: Fix the thing")
+(out / "performance.md").write_text("Costs nothing.")
 (out / "issue.txt").write_text("SY-1")
 (out / "labels.txt").write_text("review/bot")
 (out / "images" / "shot.png").write_bytes(b"png")
@@ -761,6 +802,7 @@ class TestMain:
         assert "dry run: gh pr create" in err
         assert "[SY-1](https://linear.app/synnax/issue/SY-1)" in err
         assert "![shot.png](file://" in err
+        assert "## Performance\n\nCosts nothing.\n" in err
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_write_the_report_as_a_step_output(

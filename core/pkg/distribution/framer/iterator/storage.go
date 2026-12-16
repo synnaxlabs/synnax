@@ -121,16 +121,16 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		return read(s.iter.PrevChunks(ctx, req.Span, emit))
 	case CommandSeekFirst:
 		s.err = nil
-		return s.iter.SeekFirst(), nil
+		return s.iter.SeekFirst(ctx), nil
 	case CommandSeekLast:
 		s.err = nil
-		return s.iter.SeekLast(), nil
+		return s.iter.SeekLast(ctx), nil
 	case CommandSeekLE:
 		s.err = nil
-		return s.iter.SeekLE(req.Stamp), nil
+		return s.iter.SeekLE(ctx, req.Stamp), nil
 	case CommandSeekGE:
 		s.err = nil
-		return s.iter.SeekGE(req.Stamp), nil
+		return s.iter.SeekGE(ctx, req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:

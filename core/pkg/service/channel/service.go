@@ -159,11 +159,11 @@ type Service struct {
 	drops  *drops
 	// guard orders Run against Close.
 	guard lifetime.Guard
-	table *gorp.Table[Key, Channel]
+	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
-	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
 	indexes      indexes
-	index        *gorp.KeyReference[Key, Channel, Key]
+	index        *gorp.KeyReference[Key, *Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
@@ -218,7 +218,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[uuid.UUID, PendingDrop]{
+		gorp.TableConfig[uuid.UUID, *PendingDrop]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 		},
@@ -229,7 +229,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	// key counters above each key. Declare takes the built-ins out after the scan. This
 	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
-	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
+	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
+		Exec(ctx, cfg.DB); !ok(
+		err,
+		nil,
+	) {
 		return nil, err
 	}
 	keys := KeysFromChannels(channels)
@@ -257,8 +261,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
-func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
-	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, *Channel]{
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
@@ -291,12 +295,12 @@ func (s *Service) NewRetrieve() Retrieve {
 }
 
 // Observe returns an observable that notifies callers of changes to channels.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Channel]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Channel]] {
 	return s.table.Observe()
 }
 
 // Changes returns the changes that c made to channels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Channel] {
 	return s.table.Changes(c)
 }
 

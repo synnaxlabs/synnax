@@ -258,6 +258,9 @@ const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
 });
 
+// Oracle cannot infer which fields a typed filter reads.
+const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
+
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
 
@@ -376,7 +379,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_FIELDS),
+        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {

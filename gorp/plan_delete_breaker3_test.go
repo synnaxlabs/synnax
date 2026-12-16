@@ -57,11 +57,11 @@ func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *b3Guard] {
 				Table:    "channel",
 				OnDelete: gorp.Restrict,
 				Kind:     gorp.Use,
-				Targets: func(g **b3Guard) []uint32 {
-					if (*g).Channel == 0 {
+				Targets: func(g *b3Guard) []uint32 {
+					if g.Channel == 0 {
 						return nil
 					}
-					return []uint32{(*g).Channel}
+					return []uint32{g.Channel}
 				},
 			}),
 			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *b3Guard, string]{
@@ -69,11 +69,11 @@ func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *b3Guard] {
 				Table:    "status",
 				OnDelete: gorp.Cascade,
 				Kind:     gorp.Place,
-				Targets: func(g **b3Guard) []string {
-					if (*g).Status == "" {
+				Targets: func(g *b3Guard) []string {
+					if g.Status == "" {
 						return nil
 					}
-					return []string{(*g).Status}
+					return []string{g.Status}
 				},
 			}),
 		},
@@ -123,7 +123,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		statuses = openB2Statuses(ctx, db)
 		guards = openB3Guards(ctx, db)
 		for k := uint32(1); k <= 3; k++ {
-			Expect(channels.NewCreate().Entry(new(&b2Channel{Key: k})).Exec(ctx, db)).
+			Expect(channels.NewCreate().Entry(&b2Channel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
 		}
 	})
@@ -225,7 +225,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 	}
 	createTask := func(ctx SpecContext, t *b2Task) func(tx gorp.Tx) error {
 		return func(tx gorp.Tx) error {
-			return tasks.NewCreate().Entry(&t).Exec(ctx, tx)
+			return tasks.NewCreate().Entry(t).Exec(ctx, tx)
 		}
 	}
 
@@ -233,7 +233,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse the delete of a channel with a plan made for another "+
 			"channel", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "t", Reads: []uint32{1}})).
+				Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return plan(ctx, tx, []uint32{2}, []uint32{1}, nil)
@@ -244,10 +244,10 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should keep the holders of a planned channel that the delete keeps",
 			func(ctx SpecContext) {
 				Expect(statuses.NewCreate().
-					Entry(new(&b2Status{Key: "s2", Channel: 2})).
+					Entry(&b2Status{Key: "s2", Channel: 2}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(plots.NewCreate().
-					Entry(new(&b2Plot{Key: "p", Plotted: []uint32{2}})).
+					Entry(&b2Plot{Key: "p", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return plan(ctx, tx, []uint32{1, 2}, []uint32{1}, nil)
@@ -260,10 +260,10 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse like a fresh walk once a delete with no table drops a "+
 			"cascade path after the plan", func(ctx SpecContext) {
 			Expect(statuses.NewCreate().
-				Entry(new(&b2Status{Key: "s", Channel: 1})).
+				Entry(&b2Status{Key: "s", Channel: 1}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(guards.NewCreate().
-				Entry(new(&b3Guard{Key: "g", Channel: 1, Status: "s"})).
+				Entry(&b3Guard{Key: "g", Channel: 1, Status: "s"}).
 				Exec(ctx, db)).To(Succeed())
 			dropStatus := func(tx gorp.Tx) error {
 				return gorp.NewDelete[string, *b2Status]().
@@ -291,13 +291,13 @@ var _ = Describe("Planned delete breaker 3", func() {
 							Table:    "channel",
 							OnDelete: gorp.Inline,
 							Kind:     gorp.Use,
-							Targets: func(l **b3Label) []uint32 {
-								if (*l).Channel == 0 {
+							Targets: func(l *b3Label) []uint32 {
+								if l.Channel == 0 {
 									return nil
 								}
-								return []uint32{(*l).Channel}
+								return []uint32{l.Channel}
 							},
-							Inline: func(context.Context, gorp.Tx, **b3Label, uint32) error {
+							Inline: func(context.Context, gorp.Tx, *b3Label, uint32) error {
 								return query.ErrNotFound
 							},
 						},
@@ -305,7 +305,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				},
 			}))
 			Expect(labels.NewCreate().
-				Entry(new(&b3Label{Key: "l", Channel: 1})).
+				Entry(&b3Label{Key: "l", Channel: 1}).
 				Exec(ctx, db)).To(Succeed())
 			none := func(gorp.Tx) error { return nil }
 			Expect(freshDelete(ctx, none)).To(MatchError(query.ErrNotFound))
@@ -318,7 +318,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should fail like a fresh walk when the OnRewrite of a planned holder "+
 			"finds nothing", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "p", Plotted: []uint32{1}})).
+				Entry(&b2Task{Key: "p", Plotted: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			onDetach = func(context.Context, gorp.Tx, *b2Task) error {
 				return query.ErrNotFound
@@ -342,7 +342,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			"after the plan", func(ctx SpecContext) {
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				return gorp.NewCreate[string, *b2Task]().
-					Entry(new(&b2Task{Key: "late", Reads: []uint32{1}})).
+					Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 					Exec(ctx, tx)
 			})).To(MatchError(readsRestrict("late")))
 		})
@@ -361,7 +361,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a Restrict link that an update adds after the plan",
 			func(ctx SpecContext) {
 				Expect(tasks.NewCreate().
-					Entry(new(&b2Task{Key: "free"})).
+					Entry(&b2Task{Key: "free"}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return tasks.NewUpdate().
@@ -377,7 +377,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should keep a Cascade holder that an update repoints after the plan",
 			func(ctx SpecContext) {
 				Expect(statuses.NewCreate().
-					Entry(new(&b2Status{Key: "s", Channel: 1})).
+					Entry(&b2Status{Key: "s", Channel: 1}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return statuses.NewUpdate().
@@ -394,7 +394,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should detach a holder that another delete detaches after the plan",
 			func(ctx SpecContext) {
 				Expect(plots.NewCreate().
-					Entry(new(&b2Plot{Key: "p", Plotted: []uint32{1, 2}})).
+					Entry(&b2Plot{Key: "p", Plotted: []uint32{1, 2}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return channels.NewDelete().
@@ -407,11 +407,11 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a holder that an OnRewrite hook of another delete "+
 			"writes after the plan", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "p2", Plotted: []uint32{2}})).
+				Entry(&b2Task{Key: "p2", Plotted: []uint32{2}}).
 				Exec(ctx, db)).To(Succeed())
 			onDetach = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 				return tasks.NewCreate().
-					Entry(new(&b2Task{Key: "late", Reads: []uint32{1}})).
+					Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 					Exec(ctx, tx)
 			}
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
@@ -424,16 +424,16 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a holder that an OnTargetSet hook writes after the plan",
 			func(ctx SpecContext) {
 				Expect(tasks.NewCreate().
-					Entry(new(&b2Task{Key: "w", Plotted: []uint32{2}})).
+					Entry(&b2Task{Key: "w", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
 				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 					return guards.NewCreate().
-						Entry(new(&b3Guard{Key: "late", Channel: 1})).
+						Entry(&b3Guard{Key: "late", Channel: 1}).
 						Exec(ctx, tx)
 				}
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return channels.NewCreate().
-						Entry(new(&b2Channel{Key: 2})).
+						Entry(&b2Channel{Key: 2}).
 						Exec(ctx, tx)
 				})).To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", uint32(1)),
@@ -445,12 +445,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a holder that a failed hook wrote after the plan",
 			func(ctx SpecContext) {
 				Expect(tasks.NewCreate().
-					Entry(new(&b2Task{Key: "w", Plotted: []uint32{2}})).
+					Entry(&b2Task{Key: "w", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
 				hookErr := errors.New("hook failed")
 				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 					if err := tasks.NewCreate().
-						Entry(new(&b2Task{Key: "late", Reads: []uint32{1}})).
+						Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 						Exec(ctx, tx); err != nil {
 						return err
 					}
@@ -458,7 +458,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				}
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					Expect(channels.NewCreate().
-						Entry(new(&b2Channel{Key: 2})).
+						Entry(&b2Channel{Key: 2}).
 						Exec(ctx, tx)).To(MatchError(hookErr))
 					return nil
 				})).To(MatchError(readsRestrict("late")))
@@ -468,11 +468,11 @@ var _ = Describe("Planned delete breaker 3", func() {
 			ctx SpecContext,
 		) {
 			Expect(statuses.NewCreate().
-				Entry(new(&b2Status{Key: "s", Channel: 1})).
+				Entry(&b2Status{Key: "s", Channel: 1}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				Expect(tasks.NewCreate().
-					Entry(new(&b2Task{Key: "late", Reads: []uint32{1, 9}})).
+					Entry(&b2Task{Key: "late", Reads: []uint32{1, 9}}).
 					Exec(ctx, tx),
 				).To(MatchError(ContainSubstring("channel 9 does not exist")))
 				return nil
@@ -486,11 +486,11 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should detach a holder in a second table that the transaction writes "+
 			"after the plan", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "t", Plotted: []uint32{1}})).
+				Entry(&b2Task{Key: "t", Plotted: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				return plots.NewCreate().
-					Entry(new(&b2Plot{Key: "late", Plotted: []uint32{1, 2}})).
+					Entry(&b2Plot{Key: "late", Plotted: []uint32{1, 2}}).
 					Exec(ctx, tx)
 			})).To(Succeed())
 			Expect(retrievePlot(ctx, "late").Plotted).To(Equal([]uint32{2}))
@@ -521,7 +521,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Planned(effects)
 				Expect(del.Exec(ctx, tx)).To(Succeed())
 				Expect(channels.NewCreate().
-					Entry(new(&b2Channel{Key: 1})).
+					Entry(&b2Channel{Key: 1}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(createTask(ctx, &b2Task{Key: "late", Reads: []uint32{1}})(tx)).
 					To(Succeed())
@@ -532,7 +532,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should allow a Restrict holder that WrapWriter deletes after the plan",
 			func(ctx SpecContext) {
 				Expect(tasks.NewCreate().
-					Entry(new(&b2Task{Key: "t", Reads: []uint32{1}})).
+					Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return gorp.WrapWriter[string, *b2Task](tx).Delete(ctx, "t")
@@ -543,7 +543,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a Restrict holder deleted and written again after "+
 			"the plan", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "t", Reads: []uint32{1}})).
+				Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				if err := tasks.NewDelete().
@@ -560,7 +560,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					for _, k := range []string{"a", "b", "c", "d", "e", "f"} {
 						if err := statuses.NewCreate().
-							Entry(new(&b2Status{Key: k, Channel: 1})).
+							Entry(&b2Status{Key: k, Channel: 1}).
 							Exec(ctx, tx); err != nil {
 							return err
 						}
@@ -580,12 +580,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 						[]uint32{1, 4},
 						func(tx gorp.Tx) error {
 							if err := channels.NewCreate().
-								Entry(new(&b2Channel{Key: 4})).
+								Entry(&b2Channel{Key: 4}).
 								Exec(ctx, tx); err != nil {
 								return err
 							}
 							return statuses.NewCreate().
-								Entry(new(&b2Status{Key: "s4", Channel: 4})).
+								Entry(&b2Status{Key: "s4", Channel: 4}).
 								Exec(ctx, tx)
 						},
 					)
@@ -612,7 +612,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should match a fresh delete for a Restrict holder that a raw set writes "+
 			"again after a typed delete", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "t", Reads: []uint32{1}})).
+				Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			again := func(tx gorp.Tx) error {
 				if err := tasks.NewDelete().
@@ -634,11 +634,11 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should match a fresh delete when the detach of the delete itself writes "+
 			"a holder", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
-				Entry(new(&b2Task{Key: "p", Plotted: []uint32{1}})).
+				Entry(&b2Task{Key: "p", Plotted: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			onDetach = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 				return guards.NewCreate().
-					Entry(new(&b3Guard{Key: "late", Channel: 1})).
+					Entry(&b3Guard{Key: "late", Channel: 1}).
 					Exec(ctx, tx)
 			}
 			none := func(gorp.Tx) error { return nil }

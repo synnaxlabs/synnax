@@ -833,12 +833,12 @@ var _ = Describe("Writer", func() {
 		// upgrade.
 		clearPrimary := func(ctx SpecContext, key calculation.Key) {
 			GinkgoHelper()
-			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
-				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](key)).
+			Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](key)).
 				Change(func(
 					_ gorp.Context,
-					c calculation.Calculation,
-				) calculation.Calculation {
+					c *calculation.Calculation,
+				) *calculation.Calculation {
 					c.Primary = nil
 					return c
 				}).
@@ -1641,7 +1641,7 @@ var _ = Describe("Writer", func() {
 				LocalKey:    9001,
 				Virtual:     true,
 			}
-			Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+			Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 				Entry(&untyped).
 				Exec(ctx, node.DB)).To(Succeed())
 			// A shipped Core could store an expression that returns no value.
@@ -1650,7 +1650,7 @@ var _ = Describe("Writer", func() {
 				Output:     untyped.Key(),
 				Expression: "x := 1",
 			}
-			Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+			Expect(gorp.NewCreate[calculation.Key, *calculation.Calculation]().
 				Entry(&c).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(setExpression(ctx, c.Key, "return 1")).To(Succeed())
@@ -1701,7 +1701,7 @@ var _ = Describe("Writer", func() {
 				Output:     createVirtual(ctx, "stale").Key(),
 				Expression: "x := first * 2",
 			}
-			Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+			Expect(gorp.NewCreate[calculation.Key, *calculation.Calculation]().
 				Entry(&stale).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(

@@ -13,6 +13,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -32,8 +33,7 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 		"v63_rename_calculation_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var channels []Channel
-			if err := gorp.NewRetrieve[Key, Channel]().
-				Entries(&channels).
+			if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -62,7 +62,9 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 					changed = append(changed, c)
 				}
 			}
-			return gorp.WrapWriter[Key, Channel](tx).Set(ctx, changed...)
+			return gorp.WrapWriter[Key, *Channel](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(changed)...)
 		},
 	)
 }

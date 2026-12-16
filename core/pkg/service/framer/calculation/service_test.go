@@ -2256,7 +2256,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				owner := statusOwner(ctx, calc)
 				DeferCleanup(statusSvc.Observe().OnChange(func(
 					_ context.Context,
-					r gorp.TxReader[status.Key, status.Status[any]],
+					r gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					mu.Lock()
 					defer mu.Unlock()

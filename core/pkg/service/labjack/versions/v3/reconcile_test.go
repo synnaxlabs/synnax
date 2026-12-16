@@ -43,7 +43,9 @@ var _ = Describe("ReadReconcileMigration", func() {
 			v3Analog("AIN3", 10, new(uint16(4))),
 			v3Analog("AIN4", -1, nil),
 		}}
-		Expect(gorp.NewCreate[uuid.UUID, v3.ReadConfig]().Entry(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().Entry(&stored).Exec(ctx, db),
+		).
 			To(Succeed())
 		ins, logs := observe()
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -53,9 +55,9 @@ var _ = Describe("ReadReconcileMigration", func() {
 			Migrations:      []gorp.Migration{v3.ReadReconcileMigration},
 		})).To(Succeed())
 		var got v3.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.ReadConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.ReadConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal([]v3.ReadChannel{
 			v3Analog("AIN0", 10, new(uint16(1))),
 			v3Analog("AIN2", 10, new(uint16(3))),

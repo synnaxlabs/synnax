@@ -80,7 +80,7 @@ var _ = Describe("OPC UA cut", func() {
 		Expect(ok).To(BeTrue())
 		Expect(stored.Pem).To(Equal(certPEM))
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

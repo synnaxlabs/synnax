@@ -39,7 +39,7 @@ type Writer struct {
 	tx  gorp.Tx
 	// dispatchKey is stamped onto the broadcasts of the channel edits the writer makes.
 	dispatchKey string
-	table       *gorp.Table[Key, Calculation]
+	table       *gorp.Table[Key, *Calculation]
 	indexes     indexes
 	channels    *channel.Service
 	dispatcher  actions.Dispatcher[Key, Action]
@@ -245,9 +245,8 @@ func outputError(format string, ch channel.Channel) error {
 // a read with one, and it attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](key)).
-		Entry(&c).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](key)), &c).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -273,8 +272,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	if err = w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(gorp.Context, Calculation) Calculation { return next }).
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(gorp.Context, *Calculation) *Calculation { return &next }).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -614,10 +613,10 @@ func (w Writer) SetReads(
 	reads = slices.Sorted(slices.Values(lo.Uniq(reads)))
 	var next Calculation
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(_ gorp.Context, stored Calculation) Calculation {
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(_ gorp.Context, stored *Calculation) *Calculation {
 			stored.Reads = reads
-			next = stored
+			next = *stored
 			return stored
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -632,15 +631,14 @@ func (w Writer) SetReads(
 // broadcasts to every reader of the output a set of its calculated flag to false.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var deleted []Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
-		SkipMissingKeys().
-		Entries(&deleted).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
+		SkipMissingKeys(), &deleted).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

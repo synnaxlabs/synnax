@@ -28,7 +28,7 @@ const tableName = "enumeration"
 // Retrieve is used to retrieve Enumeration records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Enumeration]
+	gorp    gorp.Retrieve[Key, *Enumeration]
 	indexes indexes
 }
 
@@ -37,9 +37,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name            *gorp.SortedIndex[Key, Enumeration, string]
-	entriesColorKey *gorp.KeyReference[Key, Enumeration, color.Key]
-	search          *gorp.SearchIndex[Key, Enumeration]
+	name            *gorp.SortedIndex[Key, *Enumeration, string]
+	entriesColorKey *gorp.KeyReference[Key, *Enumeration, color.Key]
+	search          *gorp.SearchIndex[Key, *Enumeration]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -47,11 +47,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Enumeration, string](
+		name: gorp.NewSortedIndex[Key, *Enumeration, string](
 			"name",
 			func(e *Enumeration) string { return compare.TextKey(string(e.Name)) },
 		),
-		entriesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Enumeration, color.Key]{
+		entriesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Enumeration, color.Key]{
 			Name:     "entries.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -119,10 +119,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i3 := range e.Entries {
@@ -135,7 +136,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Enumeration](
+		search: gorp.NewSearchIndex[Key, *Enumeration](
 			"search",
 			func(e *Enumeration) []string {
 				return []string{e.Name}
@@ -146,8 +147,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Enumeration] {
-	return []gorp.Index[Key, Enumeration]{
+func (i indexes) all() []gorp.Index[Key, *Enumeration] {
+	return []gorp.Index[Key, *Enumeration]{
 		i.name,
 		i.search,
 	}
@@ -155,8 +156,8 @@ func (i indexes) all() []gorp.Index[Key, Enumeration] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Enumeration] {
-	return []gorp.Reference[Key, Enumeration]{
+func (i indexes) references() []gorp.Reference[Key, *Enumeration] {
+	return []gorp.Reference[Key, *Enumeration]{
 		i.entriesColorKey,
 	}
 }
@@ -164,13 +165,13 @@ func (i indexes) references() []gorp.Reference[Key, Enumeration] {
 // MatchSearch matches the enumerations whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Enumeration] {
+	return func(r Retrieve) gorp.Filter[Key, *Enumeration] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Enumeration]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Enumeration]
 
 // OrderBy walks the enumerations in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -180,7 +181,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Enumeration] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Enumeration] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -192,7 +193,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Enumeration] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Enumeration] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -209,27 +210,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Enumeration]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Enumeration]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Enumeration) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Enumeration](f)
+	return gorp.MatchBound[Retrieve, Key, *Enumeration](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Enumeration](fs...)
+	return gorp.AndBound[Retrieve, Key, *Enumeration](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Enumeration](fs...)
+	return gorp.OrBound[Retrieve, Key, *Enumeration](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Enumeration](f)
+	return gorp.NotBound[Retrieve, Key, *Enumeration](f)
 }
 
 // Search filters the enumerations to those whose text matches
@@ -247,8 +248,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Enumeration] {
-		return gorp.MatchKeys[Key, Enumeration](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Enumeration] {
+		return gorp.MatchKeys[Key, *Enumeration](keys...)
 	}
 }
 
@@ -256,7 +257,7 @@ func MatchKeys(keys ...Key) Filter {
 // enumerations whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Enumeration] {
+	return func(r Retrieve) gorp.Filter[Key, *Enumeration] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -284,14 +285,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple enumerations match, the first one is
 // used.
 func (r Retrieve) Entry(e *Enumeration) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of enumerations as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Enumeration) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

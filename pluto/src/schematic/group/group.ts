@@ -512,6 +512,9 @@ export const retargetMoves = ({
 }: RetargetParams): Diagram.NodeChange[] => {
   if (parentOf.size === 0) return changes;
   const groups = new Set(parentOf.values());
+  // Inside an assembly the parts edit separately, but share a drag with the tank.
+  const focused = nodes.find((n) => n.key === focus)?.config;
+  const together = focused?.variant === "group_box" && focused.assembly === true;
   const junctions = new Set(
     nodes
       .filter((n) => Node.isConfig(n.config) && Node.isJunction(n.config))
@@ -531,6 +534,8 @@ export const retargetMoves = ({
       p = parentOf.get(p)
     )
       chain.push(p);
+    if (together && focus != null && parentOf.get(change.key) === focus)
+      chain.push(focus);
     const picked = chain.filter(
       (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junctions.has(k)),
     );
@@ -601,8 +606,28 @@ export const refitBoxes = (
     if (a.type === "set_node_position")
       moved.set(a.setNodePosition.key, a.setNodePosition.position);
     else if (a.type === "remove_node") removed.add(a.removeNode.key);
+    else if (a.type === "set_node") {
+      const { key, parent, position } = a.setNode.node;
+      if (parent != null) {
+        moved.set(key, position);
+        reparented.set(key, parent);
+      }
+    }
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
+  }
+  if (removed.size > 0) {
+    const assemblies = new Map(
+      current.nodes
+        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
+        .map((n) => [n.key, n.parent]),
+    );
+    for (const { key, parent } of current.nodes) {
+      if (parent == null || !assemblies.has(parent)) continue;
+      if (removed.has(key)) reparented.set(key, null);
+      else if (removed.has(parent) && !reparented.has(key))
+        reparented.set(key, assemblies.get(parent) ?? null);
+    }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
   const containers = containersAfter(current, actions);
@@ -779,7 +804,7 @@ export const convertActions = ({
   };
   let converted: schematic.Action;
   if (isConfig(config)) {
-    if (config.wall != null) return null;
+    if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
   } else if (config.variant === "box") {
     const name = config.label.label;

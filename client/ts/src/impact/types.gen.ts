@@ -68,6 +68,27 @@ export interface EntryZ extends EntryZSchema {}
 /** Entry is one record that a change touches. */
 export const entryZ: EntryZ = entryZSchema;
 export interface Entry extends z.infer<typeof entryZ> {}
+const importPlanParamsZSchema = z.object({
+  /**
+   * filename is the name of the file, which names the imported record when the file
+   * holds no name.
+   */
+  filename: z.string(),
+  /** parent is the record to create the imported record under. */
+  parent: resource.idZ.optional(),
+  /** group is the group to put the imported record in. */
+  group: group.keyZ.optional(),
+  /** picks maps the text form of the record of an entry to the pick for it. */
+  picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
+});
+type ImportPlanParamsZSchema = typeof importPlanParamsZSchema;
+export interface ImportPlanParamsZ extends ImportPlanParamsZSchema {}
+/**
+ * ImportPlanParams are the params of the plan of an import, whose body is the file, as
+ * the import route takes it.
+ */
+export const importPlanParamsZ: ImportPlanParamsZ = importPlanParamsZSchema;
+export interface ImportPlanParams extends z.infer<typeof importPlanParamsZ> {}
 
 const deleteChangeZSchema = z.object({
   type: z.literal("delete"),
@@ -166,26 +187,6 @@ export interface MoveGroupsChangeZ extends MoveGroupsChangeZSchema {}
 export const moveGroupsChangeZ: MoveGroupsChangeZ = moveGroupsChangeZSchema;
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
-const importChangeZSchema = z.object({
-  type: z.literal("import"),
-  /** file is the text of the file to import, as the import route takes it. */
-  file: z.string(),
-  /**
-   * filename is the name of the file, which names the imported record when the file
-   * holds no name.
-   */
-  filename: z.string(),
-  /** parent is the record to create the imported record under. */
-  parent: resource.idZ.optional(),
-  /** group is the group to put the imported record in. */
-  group: group.keyZ.optional(),
-});
-type ImportChangeZSchema = typeof importChangeZSchema;
-export interface ImportChangeZ extends ImportChangeZSchema {}
-/** ImportChange imports one file, and plans each raw channel key that it holds. */
-export const importChangeZ: ImportChangeZ = importChangeZSchema;
-export interface ImportChange extends z.infer<typeof importChangeZ> {}
-
 export const CHANGE_TYPES = [
   "delete",
   "delete_groups",
@@ -194,7 +195,6 @@ export const CHANGE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
-  "import",
 ] as const;
 const changeTypeZSchema = z.enum(CHANGE_TYPES);
 type ChangeTypeZSchema = typeof changeTypeZSchema;
@@ -210,11 +210,13 @@ const changeZSchema = z.discriminatedUnion("type", [
   renameChannelChangeZ,
   renameGroupChangeZ,
   moveGroupsChangeZ,
-  importChangeZ,
 ]);
 type ChangeZSchema = typeof changeZSchema;
 export interface ChangeZ extends ChangeZSchema {}
-/** Change is a change that a plan covers. */
+/**
+ * Change is a change that a plan covers. The import of a file has upload routes of its
+ * own, which carry the file as the body (ImportPlanParams).
+ */
 export const changeZ: ChangeZ = changeZSchema;
 export type Change =
   | DeleteChange
@@ -223,8 +225,7 @@ export type Change =
   | MoveChannelsChange
   | RenameChannelChange
   | RenameGroupChange
-  | MoveGroupsChange
-  | ImportChange;
+  | MoveGroupsChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
@@ -236,7 +237,6 @@ export const CHANGE_SCHEMAS: {
   rename_channel: renameChannelChangeZ,
   rename_group: renameGroupChangeZ,
   move_groups: moveGroupsChangeZ,
-  import: importChangeZ,
 };
 const planZSchema = z.object({
   /** entries are the records that the change touches, sorted by record. */
@@ -262,6 +262,14 @@ export interface PlanZ extends PlanZSchema {}
 /** Plan is every record that a change touches, with the picks for each. */
 export const planZ: PlanZ = planZSchema;
 export interface Plan extends z.infer<typeof planZ> {}
+
+const importApplyParamsZSchema = importPlanParamsZ.extend({
+  token: z.string().default(""),
+});
+type ImportApplyParamsZSchema = typeof importApplyParamsZSchema;
+export interface ImportApplyParamsZ extends ImportApplyParamsZSchema {}
+export const importApplyParamsZ: ImportApplyParamsZ = importApplyParamsZSchema;
+export interface ImportApplyParams extends z.infer<typeof importApplyParamsZ> {}
 const planRequestZSchema = z.object({
   /** change is the change to plan. */
   change: changeZ,

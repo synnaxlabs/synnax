@@ -32,6 +32,9 @@ import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
+import { Tube } from "@/schematic/tube";
+
+const { WALL } = Tube;
 
 /** TINT is the opacity of the medium's color inside a tube. */
 const TINT = 0.28;
@@ -271,12 +274,7 @@ export const Drawing = ({
         <path key={key} {...base} stroke={stroke} strokeWidth={ln.width} />,
       );
       into.linings.push(
-        <path
-          key={key}
-          {...base}
-          className={core}
-          strokeWidth={ln.width - 2 * joints.WALL}
-        />,
+        <path key={key} {...base} className={core} strokeWidth={ln.width - 2 * WALL} />,
       );
     }
     into.walls.push(<path key={key} {...base} stroke={stroke} strokeWidth={tube} />);
@@ -287,7 +285,7 @@ export const Drawing = ({
           d={Strokes.ribs(
             ln.drawn ?? ln.points,
             radius,
-            tube / 2 - joints.WALL,
+            tube / 2 - WALL,
             RIB * Math.sqrt(ln.strokeWidth / 2),
             [clearOf(ln.joint?.ends[0]), clearOf(ln.joint?.ends[1])],
           )}
@@ -297,12 +295,7 @@ export const Drawing = ({
         />,
       );
     into.cores.push(
-      <path
-        key={key}
-        {...base}
-        className={core}
-        strokeWidth={tube - 2 * joints.WALL}
-      />,
+      <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
     );
     if (fill != null) {
       const tint = joints.centerline(
@@ -317,7 +310,7 @@ export const Drawing = ({
           {...base}
           d={tint}
           stroke={stroke}
-          strokeWidth={tube - 2 * joints.WALL}
+          strokeWidth={tube - 2 * WALL}
         />,
       );
     }
