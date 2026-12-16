@@ -123,17 +123,20 @@ const FORTY_FIVE_MIN = TimeSpan.minutes(45);
 
 describe("lineplot/toolbar/Data", () => {
   describe("time mode", () => {
-    const expectTimeMode = async (key: string, mode?: lineplot.TimeMode) =>
+    const expectTimeMode = async (key: string, mode: lineplot.TimeMode) =>
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).axes.x1.timeMode).toBe(mode),
+        expect((await reader.lineplots.retrieve(key)).axes.x1.kind).toEqual({
+          type: "time",
+          mode,
+        }),
       );
 
-    it("saves relative time on the x axis, then absolute time as no mode", async () => {
+    it("saves relative time on the x axis, then absolute time", async () => {
       const { key } = await renderData([fixed(9, 10)]);
       fireEvent.click(screen.getByText("Relative"));
       await expectTimeMode(key, "relative");
       fireEvent.click(screen.getByText("Absolute"));
-      await expectTimeMode(key, undefined);
+      await expectTimeMode(key, "absolute");
     });
 
     it("offers relative time once a range has a zero", async () => {
@@ -150,7 +153,7 @@ describe("lineplot/toolbar/Data", () => {
       await renderLinePlot(Toolbar, {
         linePlot: {
           ranges: [rolling(FIVE_MIN)],
-          axes: { x1: { key: "x1", type: "time", timeMode: "relative" } },
+          axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
         },
       });
       await screen.findByText("Ranges");
@@ -158,8 +161,16 @@ describe("lineplot/toolbar/Data", () => {
     });
 
     it("does not offer relative time on an x axis that does not show time", async () => {
+      const x = await client.channels.create({
+        name: uniqueName("plot_x"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       await renderLinePlot(Toolbar, {
-        linePlot: { axes: { x1: { key: "x1", type: "linear" } } },
+        linePlot: {
+          channels: { x1: x.key },
+          axes: { x1: { key: "x1", kind: { type: "value" } } },
+        },
       });
       await screen.findByText("Ranges");
       expect(screen.queryByText("Relative")).toBeNull();
