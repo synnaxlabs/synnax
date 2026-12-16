@@ -341,8 +341,7 @@ var _ = Describe("Factory", func() {
 					stop()
 				}()
 				// The connect waits up to the 10 s operation timeout unless the stop
-				// closes
-				// its network connection.
+				// closes its network connection.
 				Eventually(stopped, 2*time.Second).Should(BeClosed())
 				Eventually(started).Should(Receive())
 			},
