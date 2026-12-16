@@ -108,6 +108,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Control: dist.Control,
 		Signals: sigs,
 	}))
+	StartRun(sigs.Run)
 	apiSvc = MustSucceed(apicontrol.NewService(apicontrol.ServiceConfig{
 		Control: controlSvc,
 	}))
