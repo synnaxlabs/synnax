@@ -45,7 +45,8 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`,
+  and the root password with `--password synnax-test-password`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -80,7 +81,7 @@ cp -r console/dist/* core/pkg/console/dist/                             # 2. cop
 cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
 ./path/to/synnax start -mi --password synnax-test-password &
-cd integration && uv run tc console # 5. run tests
+cd integration && uv run tc console --password synnax-test-password # 5. run tests
 ```
 
 The `-tags=console` build tag activates `core/pkg/console/enabled.go`

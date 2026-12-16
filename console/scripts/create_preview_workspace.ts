@@ -517,7 +517,7 @@ const deleteOld = async (client: Synnax): Promise<void> => {
 const client = new Synnax({
   ...parse(process.argv[2] ?? process.env.SYNNAX_TEST_PORT ?? "9090"),
   username: "synnax",
-  password: "synnax-test-password",
+  password: process.env.SYNNAX_PASSWORD ?? "synnax-test-password",
 });
 const ch = await retrieveChannels(client);
 await deleteOld(client);

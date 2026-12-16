@@ -14,6 +14,7 @@ tasks from the Console, so an idle preview reads no simulator.
 Usage: seed.py <Core URL> <simulator host>
 """
 
+import os
 import signal
 import socket
 import sys
@@ -40,7 +41,7 @@ def connect(url: str) -> sy.Synnax:
         host=parsed.hostname,
         port=parsed.port,
         username="synnax",
-        password="synnax-test-password",
+        password=os.environ.get("SYNNAX_PASSWORD", "synnax-test-password"),
         insecure=parsed.scheme != "https",
     )
 
