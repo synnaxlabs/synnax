@@ -26,7 +26,8 @@ class ProjectGroups(ConsoleCase):
     group_a: str
     group_b: str
     _pages: list[str]
-    """The pages that the case created, which teardown deletes."""
+    """The pages to delete. Each goes in before its create call, since that call can fail
+    after the Core has the page."""
 
     def setup(self) -> None:
         super().setup()
@@ -40,26 +41,26 @@ class ProjectGroups(ConsoleCase):
         """Create a mix of page types for grouping tests."""
         self.page_a = f"Page Schematic {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Schematic.json")
-        self.console.pages.import_file(json_path, name=self.page_a)
         self._pages.append(self.page_a)
+        self.console.pages.import_file(json_path, name=self.page_a)
         self.console.layout.close_tab(self.page_a)
 
         self.page_b = f"Page Log {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Log.json")
-        self.console.pages.import_file(json_path, name=self.page_b)
         self._pages.append(self.page_b)
+        self.console.pages.import_file(json_path, name=self.page_b)
         self.console.layout.close_tab(self.page_b)
 
         self.page_c = f"Page Table {self.suffix}"
-        table = self.console.pages.create(Table, self.page_c)
-        self.page_c = table.page_name
         self._pages.append(self.page_c)
+        table = self.console.pages.create(Table, self.page_c)
+        self._pages[-1] = self.page_c = table.page_name
         table.close()
 
         self.page_d = f"Page Plot {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Plot.json")
-        self.console.pages.import_file(json_path, name=self.page_d)
         self._pages.append(self.page_d)
+        self.console.pages.import_file(json_path, name=self.page_d)
         self.console.layout.close_tab(self.page_d)
 
     def run(self) -> None:

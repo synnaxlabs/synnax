@@ -16,16 +16,16 @@ from tests.console.project.groups import ProjectGroups
 
 
 class Pages:
-    """Imports one page, then fails the next import."""
+    """Imports two pages, and times out after the Core has the second."""
 
     def __init__(self) -> None:
         self.imported: list[str] = []
         self.deleted: list[str] = []
 
     def import_file(self, _: str, *, name: str) -> None:
-        if self.imported:
-            raise TimeoutError("import timed out")
         self.imported.append(name)
+        if len(self.imported) == 2:
+            raise TimeoutError("import timed out")
 
     def delete_many(self, names: list[str]) -> None:
         self.deleted.extend(names)
@@ -39,7 +39,7 @@ class Layout:
 class TestProjectGroupsTeardown:
     """Cleans up after a run that stops while it creates its pages."""
 
-    def test_should_delete_the_created_page_and_run_the_base_teardown(
+    def test_should_delete_each_created_page_and_run_the_base_teardown(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         base: list[bool] = []
@@ -53,5 +53,6 @@ class TestProjectGroupsTeardown:
         with pytest.raises(TimeoutError):
             case.create_test_pages()
         case.teardown()
+        assert len(pages.imported) == 2
         assert pages.deleted == pages.imported
         assert base == [True]
