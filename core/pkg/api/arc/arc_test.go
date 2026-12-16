@@ -1509,8 +1509,13 @@ var _ = Describe("Service", func() {
 			"Should reject when the subject may update the arc but not create tasks",
 			func(ctx SpecContext) {
 				a := createArc(ctx, "set-rack-no-task-policy")
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
-				Expect(bind(ctx, a)).Error().To(MatchError(access.ErrDenied))
+				Expect(bind(ctx, a)).Error().To(denied(
+					author,
+					access.ActionCreate,
+					resource.ID{Type: resource.TypeTask},
+				))
 			},
 		)
 
@@ -1600,13 +1605,37 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "performance-no-task-policy")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
 				Expect(
 					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
 						Key:         a.Base().Key,
 						Performance: new(arctask.PerformanceHigh),
 					}),
-				).Error().To(MatchError(access.ErrDenied))
+				).Error().To(denied(
+					author,
+					access.ActionUpdate,
+					resource.ID{Type: resource.TypeTask},
+				))
+			},
+		)
+
+		It(
+			"Should reject a performance change without retrieve access to the arc",
+			func(ctx SpecContext) {
+				a := createArc(ctx, "performance-no-arc-retrieve")
+				deploy(ctx, a)
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					resource.ID{Type: resource.TypeTask},
+				)
+				Expect(
+					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+						Key:         a.Base().Key,
+						Performance: new(arctask.PerformanceHigh),
+					}),
+				).Error().To(denied(author, access.ActionRetrieve, a.ResourceID()))
 			},
 		)
 
