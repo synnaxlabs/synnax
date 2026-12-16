@@ -2544,6 +2544,81 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 
 		It(
+			"Should set the defaults of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Tab struct {
+					name string
+					size int64 = 5
+				}
+
+				Node union on variant {
+					leaf {
+						meta Tab?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root Node  = { variant = "leaf", meta = { name = "m" } }
+					tabs Tab[] = [{ name = "a" }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Meta = &Tab{}\n\t\tv0.Meta.SetDefaults()\n"+
+						"\t\tv0.Meta.Name = \"m\"",
+					"v0 := Tab{}\n\t\tv0.SetDefaults()\n\t\tv0.Name = \"a\"",
+				)
+			},
+		)
+
+		It(
+			"Should fill the default groups of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Bounds struct {
+					lower float64  = 0 { @default group "range" }
+					upper float64  = 1 { @default group "range" }
+					tags  string[] = ["t"]
+				}
+
+				Node union on variant {
+					leaf {
+						bounds Bounds?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root   Node     = { variant = "leaf", bounds = { lower = 2 } }
+					bounds Bounds[] = [{ upper = 3, tags = [] }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Bounds = &Bounds{}\n"+
+						"\t\tv0.Bounds.SetUngroupedDefaults()\n"+
+						"\t\tv0.Bounds.Lower = 2\n"+
+						"\t\tv0.Bounds.DefaultGroups()\n",
+					"v0 := Bounds{}\n"+
+						"\t\tv0.SetUngroupedDefaults()\n"+
+						"\t\tv0.Upper = 3\n"+
+						"\t\tv0.Tags = nil\n"+
+						"\t\tv0.DefaultGroups()\n",
+				)
+			},
+		)
+
+		It(
 			"Should build object array elements of a union literal",
 			func() {
 				objects := `
