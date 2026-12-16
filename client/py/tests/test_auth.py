@@ -205,7 +205,8 @@ class TestAuthRetry:
         assert not auth.authenticated
         auth.authenticate()
         assert auth.token == "abc"
-        assert [r.proof for r in login.requests] == [proof, proof]
+        logins = [r for r in login.requests if isinstance(r, _SessionCreateRequest)]
+        assert [r.proof for r in logins] == [proof, proof]
 
 
 def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
