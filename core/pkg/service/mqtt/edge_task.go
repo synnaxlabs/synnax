@@ -80,21 +80,35 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
-	if cfg.CommandChannel == 0 {
+	var cmdKey channel.Key
+	switch c := cfg.Command.Variant.(type) {
+	case nil, NoneEdgeCommand:
 		return t, declared, nil
+	case ChannelEdgeCommand:
+		cmdKey = c.Channel
+	case CreateEdgeCommand:
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s does not exist. Create it, then set its key",
+			cfg.Name, c.Name,
+		)
+	default:
+		return publishedTag{}, sparkplug.Tag{}, errors.Newf(
+			"tag %s: unknown command %T", cfg.Name, c,
+		)
 	}
-	cmd, ok := channels[cfg.CommandChannel]
+	cmd, ok := channels[cmdKey]
 	if !ok {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
-			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
 	}
 	command, err := newReadTag(SparkplugReadEntry{
 		Group:    node.Group,
 		EdgeNode: node.EdgeNode,
 		Tag:      cfg.Name,
-		Channel:  cfg.CommandChannel,
+		Channel:  cmdKey,
 	}, cmd.Index(), cmd.DataType)
 	if err != nil {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
