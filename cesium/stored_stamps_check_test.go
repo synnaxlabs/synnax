@@ -75,7 +75,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -195,7 +195,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		series := read(ctx, data, telem.TimeRangeMax).Series
 		Expect(series).To(HaveLen(1))
@@ -337,7 +337,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Expect(c.Close(ctx)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			series := read(ctx, data, span(40, 42)).Series
 			Expect(series).To(HaveLen(1))

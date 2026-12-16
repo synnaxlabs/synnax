@@ -76,8 +76,11 @@ func openEndGateDB(
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),
 	)...))
-	DeferCleanup(func() {
-		Expect(endGateWithin("the close of the DB", ts.Close)).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(endGateWithin(
+			"the close of the DB",
+			func() error { return ts.Close(ctx) },
+		)).To(Succeed())
 	})
 	StartRun(ts.Run)
 	r := newTestRelay(10_000)

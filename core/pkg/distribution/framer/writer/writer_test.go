@@ -1132,7 +1132,7 @@ var _ = Describe("Writer", func() {
 				}
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, tsKeys...))
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				lengths := make([]int64, len(keys))
 				for i, key := range tsKeys {
 					lengths[i] = fr.Get(key).Len()

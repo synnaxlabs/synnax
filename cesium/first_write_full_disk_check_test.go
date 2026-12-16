@@ -141,7 +141,7 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 			)
 			start := func() {
 				GinkgoHelper()
-				db = DeferClose(openDBOnFS(ctx, fs, opts...))
+				db = DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 				stop = StartRun(db.Run)
 			}
 			start()
@@ -157,7 +157,7 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 			Expect(w.Close(ctx)).To(MatchError(syscall.ENOSPC))
 			if then == restarted {
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				start()
 			}
 			if then != nothing {
