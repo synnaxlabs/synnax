@@ -34,7 +34,8 @@ need=$(((floor_gb * 1024 - before) * 1024 * 1024))
 # Go marks a used entry by its modification time.
 age=()
 ((keep_minutes == 0)) || age=(-mmin "+$keep_minutes")
-entries=$(find "$cache" -type f "${age[@]}" -printf '%T@ %s %p\n' | sort -n)
+entries=$(find "$cache" -ignore_readdir_race -type f "${age[@]}" \
+    -printf '%T@ %s %p\n' | sort -n)
 total=$(awk '{sum += $2} END {print sum + 0}' <<< "$entries")
 if ((total < need)); then
     echo "::warning::The Go build cache cannot restore the floor: $before MB free"
