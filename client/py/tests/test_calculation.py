@@ -190,7 +190,7 @@ class TestWindow:
     @pytest.mark.parametrize("duration", [0, -1])
     def test_refuse_duration_of_zero_or_less(self, duration: int) -> None:
         """Should refuse a duration of 0 or less."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="greater than 0"):
             calculation.Window(duration=sy.TimeSpan(duration))
 
     def test_positive_duration(self) -> None:
