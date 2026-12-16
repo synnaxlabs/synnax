@@ -163,8 +163,7 @@ var _ = Describe(
 							findErr,
 						)
 						// The log writes the entries queued before its last step, so
-						// the
-						// second Delete can end before the stop refuses it.
+						// the second Delete can end before the stop refuses it.
 						if delErr == nil {
 							Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
 						} else {

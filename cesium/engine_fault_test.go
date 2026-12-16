@@ -331,6 +331,30 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS}))
 	})
 
+	It("Should finish a removal of the files of a deleted channel before Run stops "+
+		"the state and the log", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the removal before it
+		// shuts the database.
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.channelHold.Store(hold)
+		deleted := make(chan error, 1)
+		go func() { deleted <- db.Delete([]cesium.ChannelKey{idx}) }()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(deleted).Should(Receive(Succeed()))
+		Expect(shut(ctx)).To(Succeed())
+		Expect(errs()).ToNot(ContainElement(beMarked(cesium.ErrRemoveFailed)))
+		faults.channelHold.Store(nil)
+		open(ctx)
+		Expect(db.RetrieveChannel(ctx, idx)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+	})
+
 	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
 		"and delete nothing", func(ctx SpecContext) {
 		cancel()

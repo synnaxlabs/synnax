@@ -108,8 +108,7 @@ type engine struct {
 	// which the stop of run waits for. A writer that closes after the stop starts only
 	// closes its own files.
 	appends *appendGate
-	// drained closes once appends drained after the context of run is done. The state
-	// stops after it.
+	// drained closes once appends drained in the stop of run. The state stops after it.
 	drained chan struct{}
 }
 
@@ -510,10 +509,11 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
+	// served closes once the orphan pass and each removal of deleted files end, as
+	// both need the state and the log.
+	served := make(chan struct{})
 	g.Go(func() error {
-		<-ctx.Done()
-		// The orphan pass reads a snapshot from the state, so the state stops after it.
-		<-e.ready
+		<-served
 		e.appends.close()
 		close(e.drained)
 		return nil
@@ -549,6 +549,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	if err == nil {
 		e.serve(ctx, removeDeleted)
 	}
+	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
 		panic(
