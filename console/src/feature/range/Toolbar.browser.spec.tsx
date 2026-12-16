@@ -27,6 +27,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
+import { probeText, ProbeMosaic } from "@/feature/panel/testutil";
 import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
 import { Range } from "@/feature/range";
 import type { Analytics } from "@/platform/analytics";
@@ -38,6 +39,7 @@ import {
   createConsoleWrapper,
   createTestClientWithGrants,
   type Grants,
+  getBySelector,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,
@@ -53,7 +55,14 @@ const renderToolbar = async ({
   favorites = [],
   as = client,
   analytics,
-}: { favorites?: ranger.Range[]; as?: Client; analytics?: Analytics.Sink } = {}) => {
+  layout = false,
+}: {
+  favorites?: ranger.Range[];
+  as?: Client;
+  analytics?: Analytics.Sink;
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
+} = {}) => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
   await selectTestProject(store, client);
@@ -64,6 +73,7 @@ const renderToolbar = async ({
     <HaulProvider>
       {Range.TOOLBAR.content}
       <Modals.Stack />
+      {layout && <ProbeMosaic types={["range"]} />}
     </HaulProvider>
   );
   const { unmount } = render(content, { wrapper });
@@ -767,6 +777,27 @@ describe("range/Toolbar", () => {
           return background;
         })
         .toBe("rgb(18, 52, 86)");
+    });
+
+    it("should open a range dropped on the layout as its tab", async () => {
+      const rng = await createRange(
+        uniqueName("drag"),
+        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      );
+      const { store } = await renderToolbar({ favorites: [rng], layout: true });
+      await screen.findByText("Create panel");
+      fireEvent.dragStart(await findLine("Favorites", rng.name), {
+        dataTransfer: new DataTransfer(),
+      });
+      fireEvent.drop(getBySelector(document, ".console-mosaic--empty"), {
+        dataTransfer: new DataTransfer(),
+      });
+      expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
+      const tab = await resolveFocusedTab(store, client);
+      expect(tab).toMatchObject({
+        variant: "resource",
+        resource: ranger.resourceID(rng.key),
+      });
     });
 
     it("should add a range dropped on the range picker of a line plot", async () => {

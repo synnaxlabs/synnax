@@ -1,0 +1,46 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { panel, resource } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+
+import { Mosaic } from "@/feature/panel/Mosaic";
+import { Panel } from "@/platform/panel";
+
+/** The text a probe tab shows for the resource it holds. */
+export const probeText = (key: string): string => `opened ${key}`;
+
+const PROBE: Panel.Tab = {
+  title: "Probe",
+  Content: () => <Text.Text>{probeText(PPanel.useTabResource({}).key)}</Text.Text>,
+  Name: () => <Text.Text>probe</Text.Text>,
+  Icon: () => <Icon.Visualize />,
+};
+
+const createTab = (): panel.NewTab => ({
+  variant: "view",
+  key: uuid.create(),
+  type: "probe",
+});
+
+export interface ProbeMosaicProps {
+  /** The resource types whose tabs show {@link probeText}. */
+  types: resource.Type[];
+}
+
+/** Renders the layout, so a spec can drop a resource into it and see its tab open. */
+export const ProbeMosaic = ({ types }: ProbeMosaicProps): ReactElement => (
+  <Panel.RendererContext value={Object.fromEntries(types.map((t) => [t, PROBE]))}>
+    <Mosaic onCreateTab={createTab} />
+  </Panel.RendererContext>
+);

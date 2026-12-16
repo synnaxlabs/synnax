@@ -326,7 +326,7 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   /** Real item overrides; every other resource type falls back to Tree.DefaultItem. */
   items?: Tree.Items;
   listRoot?: Tree.TreeProps["listRoot"];
-  /** Extra siblings rendered alongside the tree, e.g. CaptureStatuses. */
+  /** Extra siblings in the tree's haul context, such as a drop target. */
   extra?: ReactNode;
   /** The client that creates the session's project; defaults to the rendering one. */
   projectClient?: Synnax;
@@ -400,8 +400,8 @@ export const renderLiveTree = async ({
           )}
           <Modals.Stack />
         </Tree.Provider>
+        {extra}
       </Haul.Provider>
-      {extra}
     </>,
     { wrapper, onCaughtError },
   );
