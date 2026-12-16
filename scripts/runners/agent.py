@@ -270,7 +270,7 @@ def connect(
                 host=args.host,
                 port=args.port,
                 api_key=str(key["Parameter"]["Value"]),
-                insecure=not args.secure,
+                secure=args.secure,
                 ca_cert=str(CA_CERT) if args.secure and CA_CERT.exists() else None,
             )
             found = {c.name for c in client.channels.retrieve(sorted(wanted))}

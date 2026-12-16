@@ -264,7 +264,7 @@ public:
 
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
-        auto [res, err] = next(std::move(context));
+        auto [res, err] = next(context);
         if (err.matches(freighter::NO_TLS))
             err = x::errors::Error(
                 freighter::NO_TLS,
