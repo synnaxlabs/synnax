@@ -170,24 +170,63 @@ func (fc *fileController) acquireWriter(
 	return key, size, w, span.Error(err)
 }
 
-func (fc *fileController) tryAcquireWriter(
+// switchWriter trades w, which the caller holds, for a writer to a file with room. It
+// never waits for a descriptor: when no idle writer has room, the new handle takes the
+// descriptor of w. On an error, the caller holds neither writer.
+func (fc *fileController) switchWriter(
 	ctx context.Context,
-) (uint16, int64, *controlledWriter, bool, error) {
+	w *controlledWriter,
+) (key uint16, size int64, next *controlledWriter, err error) {
+	ctx, span := fc.T.Bench(ctx, "switch_writer")
+	defer span.End()
+	s, err := fc.FS.Stat(fileKeyToName(w.fileKey))
+	if err != nil {
+		return 0, 0, nil, span.Error(errors.Join(err, w.Close()))
+	}
+	if s.Size() < int64(fc.FileSize) {
+		w.Reset()
+		return w.fileKey, s.Size(), w, nil
+	}
+	if key, size, next, err = fc.acquireIdleWriter(); err != nil || next != nil {
+		return key, size, next, span.Error(errors.Join(err, w.Close()))
+	}
+	fc.writers.Lock()
+	delete(fc.writers.open, w.fileKey)
+	fc.writers.Unlock()
+	if err = w.TrackedWriteCloser.Close(); err != nil {
+		fc.freeDescriptor()
+		return 0, 0, nil, span.Error(err)
+	}
+	if next, size, err = fc.newWriter(ctx); err != nil {
+		return 0, 0, nil, span.Error(err)
+	}
+	return next.fileKey, size, next, nil
+}
+
+// acquireIdleWriter acquires an open writer that no caller holds and whose file has
+// room. It returns a nil writer when there is none.
+func (fc *fileController) acquireIdleWriter() (uint16, int64, *controlledWriter, error) {
 	fc.writers.RLock()
+	defer fc.writers.RUnlock()
 	for fileKey, w := range fc.writers.open {
 		s, err := fc.FS.Stat(fileKeyToName(fileKey))
 		if err != nil {
-			fc.writers.RUnlock()
-			return 0, 0, nil, false, err
+			return 0, 0, nil, err
 		}
-		size := s.Size()
-		if size < int64(fc.FileSize) && w.tryAcquire() {
-			fc.writers.RUnlock()
-			return w.fileKey, size, &w, true, nil
+		if s.Size() < int64(fc.FileSize) && w.tryAcquire() {
+			return w.fileKey, s.Size(), &w, nil
 		}
 	}
-	fc.writers.RUnlock()
+	return 0, 0, nil, nil
+}
 
+func (fc *fileController) tryAcquireWriter(
+	ctx context.Context,
+) (uint16, int64, *controlledWriter, bool, error) {
+	key, size, w, err := fc.acquireIdleWriter()
+	if err != nil || w != nil {
+		return key, size, w, w != nil, err
+	}
 	if fc.reserveDescriptor() {
 		w, size, err := fc.newWriter(ctx)
 		if err != nil {
@@ -195,10 +234,10 @@ func (fc *fileController) tryAcquireWriter(
 		}
 		return w.fileKey, size, w, true, nil
 	}
-	if err := fc.gcWriters(); err != nil {
+	if err = fc.gcWriters(); err != nil {
 		return 0, 0, nil, false, err
 	}
-	_, err := fc.gcReaders()
+	_, err = fc.gcReaders()
 	return 0, 0, nil, false, err
 }
 

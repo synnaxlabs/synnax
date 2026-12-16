@@ -10,6 +10,7 @@
 package domain_test
 
 import (
+	"context"
 	"encoding/binary"
 	"math"
 	"os"
@@ -1460,6 +1461,44 @@ var _ = Describe("Writer limits", func() {
 			Expect(w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil)).
 				To(MatchError(domain.ErrOffsetOverflow))
 		})
+
+	It(
+		"Should switch files on an ended ctx while another writer waits for a descriptor",
+		func(ctx SpecContext) {
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              xfs.NewMem(),
+				FileSize:        1 * telem.Byte,
+				MaxDescriptors:  1,
+				Instrumentation: PanicLogger(),
+			}))
+			w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+				Start: 10 * telem.SecondTS,
+			}))
+			waiting := make(chan *domain.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				waiting <- MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+					Start: 100 * telem.SecondTS,
+				}))
+			}()
+			Consistently(waiting, "50ms").ShouldNot(Receive())
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			MustSucceed(w.Write([]byte{1, 2, 3, 4}))
+			Expect(
+				w.CommitPrefix(ended, 20*telem.SecondTS, w.Len(), nil),
+			).To(Succeed())
+			MustSucceed(w.Write([]byte{5, 6}))
+			Expect(
+				w.CommitPrefix(ended, 30*telem.SecondTS, w.Len(), nil),
+			).To(Succeed())
+			Expect(waiting).ToNot(Receive())
+			Expect(w.Close()).To(Succeed())
+			var other *domain.Writer
+			Eventually(waiting).Should(Receive(&other))
+			Expect(other.Close()).To(Succeed())
+		},
+	)
 
 	It("Should close a writer whose file switch reaches the file limit",
 		func(ctx SpecContext) {
