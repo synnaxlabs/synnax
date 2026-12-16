@@ -14,7 +14,6 @@ import { assert, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Color } from "@/color";
-import { BaseSwatch } from "@/color/BaseSwatch";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
 import { Shortcut } from "@/shortcut";
@@ -565,17 +564,6 @@ describe("Swatch", () => {
       expect(dropHighlight(target)).toBe("light");
       fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
       expect(dropHighlight(target)).toBe("strong");
-    });
-
-    it("should ring a palette swatch under the drag, whose color hides the fill", () => {
-      const [, target] = renderPair(
-        <BaseSwatch value={`#${BLUE}`} onChange={vi.fn()} />,
-      );
-      expect(computed(target, "box-shadow")).toBe("none");
-      fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
-      expect(computed(target, "box-shadow")).toBe(
-        `${resolve("var(--haul-over-border-color)")} 0px 0px 0px 2px`,
-      );
     });
 
     it("should keep the chip of a swatch that can take the drag unchanged", () => {

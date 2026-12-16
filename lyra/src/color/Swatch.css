@@ -29,12 +29,6 @@
         --pluto-active-border-color: var(--pluto-hover-border-color);
 
         background: var(--pluto-swatch-fill);
-
-        /* The color hides the highlight fill, so a ring marks the swatch under the
-           drag. */
-        &[data-drag-over] {
-            box-shadow: 0 0 0 2px var(--pluto-drop-region-border-color);
-        }
     }
 
     /* Stripes, so a mixed value reads apart from the checkerboard of transparent. */
