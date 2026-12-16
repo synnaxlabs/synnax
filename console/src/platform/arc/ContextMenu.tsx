@@ -68,9 +68,7 @@ export const ContextMenu = ({
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
   const { update: handleDelete } = Arc.useDelete({
-    beforeUpdate: async () => {
-      return await confirm(arcs);
-    },
+    beforeUpdate: async () => await confirm(arcs),
   });
   // A click on empty space, or Arcs that still load, leave nothing to act on.
   if (arcs.length === 0)
