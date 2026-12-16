@@ -10,96 +10,20 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
-import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
-import { Node } from "@/schematic/node";
-import { createSynnaxWrapper } from "@/testutil";
-import { symbolNode } from "@/vis/symbolNode/aether";
+import {
+  active,
+  asNode,
+  center,
+  draw,
+  find,
+  MEDIUM,
+} from "@/schematic/node/symboltest";
 
-const NOOP = (): void => {};
-const SynnaxWrapper = createSynnaxWrapper({
-  client: null,
-  additionalRegistry: symbolNode.REGISTRY,
-});
-const MEDIUM = color.construct("#2bc46b");
 const REST = "var(--pluto-gray-l9)";
-
-interface DrawnProps {
-  name: string;
-  values: Map<string, number>;
-}
-
-/** Drawn draws the built-in agitator with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
-    builtin: true,
-    nodeColor: MEDIUM,
-  });
-  return (
-    <Node.Primitive.Div>
-      <Node.Custom.Drawing spec={spec} builtin paints={paints} />
-    </Node.Primitive.Div>
-  );
-};
-
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <Drawn name={name} values={values} />
-    </SynnaxWrapper>,
-  );
-  return container;
-};
-
-const find = async (container: Element, selector: string): Promise<SVGElement> =>
-  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
-
-const active = (value: number): Map<string, number> => new Map([["active", value]]);
-
-/** Renders the built-in as a node of a schematic, and returns the node. */
-const asNode = async (name: string): Promise<HTMLElement> => {
-  const SymbolNode = Node.REGISTRY.symbol.Node;
-  const config = Node.createConfig({
-    variant: "symbol",
-    spec: { type: "builtin", name },
-  });
-  const nodeTypes: NodeTypes = {
-    symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
-    ),
-  };
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <div style={{ width: 600, height: 500 }}>
-        <ReactFlowProvider>
-          <ReactFlow
-            className={CSS.B("schematic")}
-            nodes={[
-              { id: "s", type: "symbol", position: { x: 200, y: 100 }, data: {} },
-            ]}
-            nodeTypes={nodeTypes}
-            defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-          />
-        </ReactFlowProvider>
-      </div>
-    </SynnaxWrapper>,
-  );
-  return await vi.waitUntil(() =>
-    container.querySelector<HTMLElement>(".react-flow__node"),
-  );
-};
-
-const center = (el: Element): { x: number; y: number } => {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return { x: left + width / 2, y: top + height / 2 };
-};
 
 /** frameOf returns the box that the drawing of a node keeps, once it draws. */
 const frameOf = async (node: HTMLElement): Promise<HTMLElement> =>
@@ -168,6 +92,52 @@ describe("Agitators", () => {
     ];
     return new DOMRect(left, top, right - left, bottom - top);
   };
+
+  it.each(["left", "bottom"] as const)(
+    "should change the shaft and impeller independently while facing %s",
+    async (orientation) => {
+      const fields = {
+        shaftLength: 60,
+        impellerDiameter: 40,
+        orientation,
+        mirrored: true,
+      };
+      const original = await asNode("anchor_agitator", fields);
+      const longer = await asNode("anchor_agitator", { ...fields, shaftLength: 90 });
+      const wider = await asNode("anchor_agitator", {
+        ...fields,
+        impellerDiameter: 65,
+      });
+      const measure = async (node: HTMLElement) => {
+        const box = (await frameOf(node)).getBoundingClientRect();
+        const impeller = impellerOf(node);
+        const local = (el: Element) => {
+          const point = center(el);
+          return { x: point.x - box.left, y: point.y - box.top };
+        };
+        return {
+          along:
+            orientation === "left" ? impeller.top - box.top : impeller.left - box.left,
+          across: orientation === "left" ? impeller.width : impeller.height,
+          mount: local(handleOf(node, "4")),
+          flange: local(await find(node, ".pluto--solid")),
+        };
+      };
+      const [base, extended, broad] = await Promise.all(
+        [original, longer, wider].map(measure),
+      );
+      expect(Math.abs(extended.along - base.along)).toBeCloseTo(30, 0);
+      expect(extended.across).toBeCloseTo(base.across, 0);
+      expect(broad.across).toBeGreaterThan(base.across + 15);
+      expect(broad.along).toBeCloseTo(base.along, 0);
+      for (const { mount, flange } of [extended, broad]) {
+        expect(flange.x).toBeCloseTo(base.flange.x, 0);
+        expect(flange.y).toBeCloseTo(base.flange.y, 0);
+        expect(mount.x).toBeCloseTo(base.mount.x, 0);
+        expect(mount.y).toBeCloseTo(base.mount.y, 0);
+      }
+    },
+  );
 
   describe.each([
     ["agitator", 70.4, 68.8, 0.5, 0.01],

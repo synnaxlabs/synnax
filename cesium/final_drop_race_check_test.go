@@ -68,7 +68,7 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 		Eventually(committed).Should(Receive(BeNil()))
 
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(waitCheckValues(ctx, db, data)).To(Equal([]int64{1, 2, 3}))
 	},
 		Entry("at an end of the domain and a later write", func(
@@ -80,7 +80,7 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 			GinkgoHelper()
 			MustSucceed(clock.EndDomain(ctx, nil))
 			writeStamps(ctx, clock, idx, 20)
-			Expect(clock.Close()).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
 		}),
 		Entry("at a close and the write of the next session", func(
 			ctx context.Context,
@@ -89,14 +89,14 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 			idx cesium.ChannelKey,
 		) {
 			GinkgoHelper()
-			Expect(clock.Close()).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx},
 				Start:    20 * telem.SecondTS,
 			}))
 			writeStamps(ctx, next, idx, 20)
-			Expect(next.Close()).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
 		}),
 	)
 })

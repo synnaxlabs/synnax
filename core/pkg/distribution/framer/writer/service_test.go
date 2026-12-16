@@ -235,7 +235,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 		It(
@@ -258,7 +258,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 						live,
 					))),
 				)))
-				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+				Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 				Expect(l.Close()).To(Succeed())
 			},
 		)

@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
+import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
  * had, 28.8 pixels high: 71 or 72 by 36 units at the scale of built-in drawings. */
@@ -118,6 +119,41 @@ const wallAt = (name: string, spec: schematic.symbol.Spec): number => {
 };
 
 describe("Flowmeters", () => {
+  it.each([1, 2])(
+    "should open only the near wall of the Venturi at scale %d",
+    (scale) => {
+      const spec = sizedOf("flowmeter_venturi").draw(on(Tube.SMALL), scale);
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const tubes = svg.querySelector(
+        `.pluto-meter__wall[stroke-width="${Tube.SMALL}"]`,
+      )!;
+      const bore = tubes.nextElementSibling!;
+      expect(tubes.getAttribute("stroke-linecap")).toBe("butt");
+      expect(bore.getAttribute("stroke-linecap")).toBe("butt");
+      const ys = [...bore.getAttribute("d")!.matchAll(/M-?[\d.]+ (-?[\d.]+)/g)].map(
+        ([, y]) => Number(y) * scale,
+      );
+      const half = (Tube.SMALL - Tube.WALL) / 2;
+      expect(ys[0]).toBeCloseTo(-half + Tube.WALL / 2, 1);
+      expect(ys[1]).toBeCloseTo(-half * 0.55 + Tube.WALL / 2, 1);
+    },
+  );
+
+  it.each(["flowmeter_orifice", "flowmeter_nozzle", "flowmeter_venturi"])(
+    "should use size 1 for the impulse tubes on %s",
+    (name) => {
+      const spec = sizedOf(name).draw(on(20), 1);
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const tubes = svg.querySelector(
+        `.pluto-meter__wall[stroke-width="${Tube.SMALL}"]`,
+      );
+      expect(tubes?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      expect(Number(tubes?.nextElementSibling?.getAttribute("stroke-width"))).toBe(
+        Tube.SMALL - 2 * Tube.WALL,
+      );
+    },
+  );
+
   it("should list each meter in the flowmeters group, in the board's order", () => {
     expect(Flowmeters.GROUP.symbols).toEqual([
       "flowmeter_general",

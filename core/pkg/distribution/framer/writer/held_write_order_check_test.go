@@ -122,7 +122,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			}
 			DeferCleanup(hold.Free)
 			reports := make(chan error, 16)
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),

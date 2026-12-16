@@ -1665,6 +1665,118 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			It(
+				"Should call a hand-written translator without an error",
+				func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+						@pb hand
+					}
+				`)
+					loader.Add("schemas/synnax/color", `
+					import "schemas/x/color"
+
+					@go output "core/pkg/service/color"
+					@pb
+
+					Fixed struct {
+						name     string = "fixed"
+						value    color.Color
+						optional color.Color?
+						byKey    map<string, color.Color>
+						stops    color.Color[]
+					}
+				`)
+					resp := MustGenerateMulti(loader, pbPlugin)
+
+					ExpectContent(resp, "core/pkg/service/color/pb/translator.gen.go").
+						ToContain(
+							"Value: colorpb.ColorToPB(r.Value)",
+							"\tif pb.Value != nil {\n"+
+								"\t\tr.Value = colorpb.ColorFromPB(pb.Value)\n",
+							"pb.Optional = colorpb.ColorToPB(*r.Optional)",
+							"val := colorpb.ColorFromPB(pb.Optional)",
+							"pb.ByKey[k] = colorpb.ColorToPB(v)",
+							"r.ByKey[k] = colorpb.ColorFromPB(v)",
+							"Stops: lo.Map(r.Stops, func(v ",
+							"*colorpb.Color { return colorpb.ColorToPB(v) })",
+							"r.Stops = lo.Map(pb.Stops, func(v *colorpb.Color, _ int) ",
+							"{ return colorpb.ColorFromPB(v) })",
+						).
+						ToNotContain("err := colorpb.Color", "err = colorpb.Color")
+				},
+			)
+
+			It(
+				"Should call a hand-written translator without an error in a union, "+
+					"a typedef, and a nested array",
+				func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+						@pb hand
+					}
+				`)
+					loader.Add("schemas/synnax/paint", `
+					import "schemas/x/color"
+
+					@go output "core/pkg/service/paint"
+					@pb
+
+					Base struct {
+						key string
+					}
+
+					Body struct {
+						width float64
+					}
+
+					Fill union on variant extends Base {
+						solid color.Color
+						plain Body
+					}
+
+					Tinted union on variant extends color.Color {
+						plain Body
+					}
+
+					Accent color.Color
+
+					Row = color.Color[]
+
+					Grid struct {
+						rows Row[]
+					}
+				`)
+					resp := MustGenerateMulti(loader, pbPlugin)
+
+					ExpectContent(resp, "core/pkg/service/paint/pb/translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"\t\tvar err error\n\t\tinner := colorpb.ColorToPB(v.Color)\n"+
+								"\t\tpb.Base, err = BaseToPB(v.Base)",
+							"\t\tvar err error\n\t\tinner := colorpb.ColorFromPB(v.Solid)\n",
+							"\t\tpb.Color = colorpb.ColorToPB(v.Color)\n",
+							"m.Color = colorpb.ColorFromPB(pb.Color)",
+							"return color_pb.ColorToPB(color.Color(r)), nil",
+							"return paint.Accent(color_pb.ColorFromPB(pb)), nil",
+							"*RowWrapper { return &RowWrapper{Values: lo.Map(inner, ",
+						).
+						ToNotContain(
+							"err := colorpb.Color",
+							"err = colorpb.Color",
+							"ColorsToPB",
+						)
+				},
+			)
+
+			It(
 				"Should name an ancestor's slice translators by the ancestor's output",
 				func() {
 					loader.Add("schemas/base", `

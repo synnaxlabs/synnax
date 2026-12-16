@@ -293,6 +293,31 @@ describe("scale/aether/Scale", () => {
       expect(fillRegions(recorder)).toEqual([[0, 100, 60, 100]]);
     });
 
+    it.each([
+      [0, 200, 0],
+      [50, 100, 112],
+      [100, 0, 212],
+    ])(
+      "should fill submerged nozzles at %i percent without moving the scale",
+      (value, top, height) => {
+        const origin = { x: -1, y: -1 };
+        const { recorder } = setup(
+          {
+            outline: OUTLINE,
+            externalScale: true,
+            showSurface: true,
+            extent: { origin, box: box.construct(-12, -12, 84, 224) },
+          },
+          value,
+        );
+        expect(clips(recorder)).toEqual([
+          [OUTLINE, origin],
+          [OUTLINE, origin],
+        ]);
+        expect(fillRegions(recorder)).toEqual([[-12, top, 84, height]]);
+      },
+    );
+
     it("should clip the surface to the outline", () => {
       const { recorder } = setup({
         outline: OUTLINE,

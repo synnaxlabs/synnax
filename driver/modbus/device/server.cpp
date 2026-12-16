@@ -41,8 +41,8 @@ ConnectionConfig from_server(const srv::Connection &conn) {
         cfg.unit_id = rtu.unit_id;
     }
     const auto &base = srv::base(conn);
-    cfg.swap_bytes = base.bytes_swapped;
-    cfg.swap_words = base.words_swapped;
+    cfg.bytes_swapped = base.bytes_swapped;
+    cfg.words_swapped = base.words_swapped;
     cfg.timeout = base.timeout;
     cfg.retries = base.retries;
     return cfg;

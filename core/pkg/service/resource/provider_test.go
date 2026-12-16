@@ -93,8 +93,8 @@ func openFixture[E entry](
 	typ resource.Type,
 ) fixture[E] {
 	GinkgoHelper()
-	idx := gorp.NewSearchIndex("name", func(e *E) []string {
-		return []string{(*e).name()}
+	idx := gorp.NewSearchIndex("name", func(e E) []string {
+		return []string{e.name()}
 	})
 	table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, E]{
 		DB:      db,
@@ -117,7 +117,7 @@ func (f fixture[E]) config(t resource.Type) resource.TableProviderConfig[string,
 		Search: f.idx,
 		ID:     func(key string) resource.ID { return resource.ID{Type: t, Key: key} },
 		Key:    parseKey,
-		Name:   func(e *E) string { return (*e).name() },
+		Name:   func(e E) string { return e.name() },
 	}
 }
 
@@ -133,17 +133,17 @@ func (f fixture[E]) create(ctx context.Context, tx gorp.Tx, entries ...E) {
 var _ = Describe("SearchIndex", func() {
 	var (
 		db *gorp.DB
-		p  fixture[channelEntry]
+		p  fixture[*channelEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		p = openFixture[channelEntry](ctx, db, resource.TypeChannel)
+		p = openFixture[*channelEntry](ctx, db, resource.TypeChannel)
 		p.create(
 			ctx,
 			db,
-			channelEntry{Key: "a", Name: "turbopump inlet"},
-			channelEntry{Key: "b", Name: "turbopump"},
+			&channelEntry{Key: "a", Name: "turbopump inlet"},
+			&channelEntry{Key: "b", Name: "turbopump"},
 		)
 	})
 
@@ -194,18 +194,18 @@ var _ = Describe("SearchIndex", func() {
 var _ = Describe("TableProvider", func() {
 	var (
 		db       *gorp.DB
-		channels fixture[channelEntry]
+		channels fixture[*channelEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels = openFixture[channelEntry](ctx, db, resource.TypeChannel)
+		channels = openFixture[*channelEntry](ctx, db, resource.TypeChannel)
 		channels.create(
 			ctx,
 			db,
-			channelEntry{Key: "1", Name: "pump pressure"},
-			channelEntry{Key: "2", Name: "pump"},
-			channelEntry{Key: "3", Name: "valve"},
+			&channelEntry{Key: "1", Name: "pump pressure"},
+			&channelEntry{Key: "2", Name: "pump"},
+			&channelEntry{Key: "3", Name: "valve"},
 		)
 	})
 
@@ -275,14 +275,14 @@ var _ = Describe("TableProvider", func() {
 	})
 
 	Describe("Hidden", func() {
-		var provider *resource.TableProvider[string, channelEntry]
+		var provider *resource.TableProvider[string, *channelEntry]
 		BeforeEach(func(ctx SpecContext) {
 			channels.create(
 				ctx,
 				db,
-				channelEntry{Key: "4", Name: "pump"},
-				channelEntry{Key: "5", Name: "pump"},
-				channelEntry{Key: "6", Name: "pump station"},
+				&channelEntry{Key: "4", Name: "pump"},
+				&channelEntry{Key: "5", Name: "pump"},
+				&channelEntry{Key: "6", Name: "pump station"},
 			)
 			cfg := channels.config(resource.TypeChannel)
 			cfg.Hidden = func(e *channelEntry) bool {
@@ -308,7 +308,7 @@ var _ = Describe("TableProvider", func() {
 					armed     bool
 					searchErr error
 					lagging   *gorp.DB
-					p         *resource.TableProvider[string, channelEntry]
+					p         *resource.TableProvider[string, *channelEntry]
 				)
 				lagging = DeferClose(gorp.Wrap(
 					laggingKV{DB: memkv.New(), applied: func() {
@@ -324,14 +324,14 @@ var _ = Describe("TableProvider", func() {
 					gorp.WithCodec(msgpack.Codec),
 				))
 				StartRun(lagging.Run)
-				f := openFixture[channelEntry](ctx, lagging, resource.TypeChannel)
+				f := openFixture[*channelEntry](ctx, lagging, resource.TypeChannel)
 				cfg := f.config(resource.TypeChannel)
 				cfg.Hidden = func(*channelEntry) bool { return false }
 				p = resource.NewTableProvider(cfg)
-				f.create(ctx, lagging, channelEntry{Key: "1", Name: "pump"})
+				f.create(ctx, lagging, &channelEntry{Key: "1", Name: "pump"})
 				armed = true
 				Expect(f.table.NewDelete().
-					Where(gorp.MatchKeys[string, channelEntry]("1")).
+					Where(gorp.MatchKeys[string, *channelEntry]("1")).
 					Exec(ctx, lagging)).To(Succeed())
 				Expect(armed).To(BeFalse())
 				Expect(searchErr).ToNot(HaveOccurred())
@@ -350,14 +350,14 @@ var _ = Describe("TableProvider", func() {
 	})
 
 	Describe("HiddenKey", func() {
-		var provider *resource.TableProvider[string, channelEntry]
+		var provider *resource.TableProvider[string, *channelEntry]
 		BeforeEach(func(ctx SpecContext) {
 			channels.create(
 				ctx,
 				db,
-				channelEntry{Key: "4", Name: "pump"},
-				channelEntry{Key: "5", Name: "pump"},
-				channelEntry{Key: "6", Name: "pump station"},
+				&channelEntry{Key: "4", Name: "pump"},
+				&channelEntry{Key: "5", Name: "pump"},
+				&channelEntry{Key: "6", Name: "pump station"},
 			)
 			cfg := channels.config(resource.TypeChannel)
 			cfg.HiddenKey = func(key string) bool {

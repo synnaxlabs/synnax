@@ -26,6 +26,7 @@ export const GROUP: Group = {
     "heat_exchanger_spiral",
     "heat_exchanger_kettle",
     "heat_exchanger_coil",
+    "immersion_coil",
     "heat_exchanger_jacketed",
     "heat_exchanger_pipe_in_pipe",
     "heat_exchanger_air_cooled",

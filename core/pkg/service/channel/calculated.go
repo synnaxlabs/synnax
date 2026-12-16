@@ -23,12 +23,12 @@ var errNoOutputs = errors.New(
 
 // calculatedFilters holds the filters of MatchCalculated for one Service. The Service
 // builds them once, so that a request allocates none.
-type calculatedFilters struct{ in, out gorp.Filter[Key, Channel] }
+type calculatedFilters struct{ in, out gorp.Filter[Key, *Channel] }
 
 func newCalculatedFilters(
 	outputs func(context.Context, gorp.Snapshot) (Keys, error),
 ) calculatedFilters {
-	in := gorp.MatchKeysFunc[Key, Channel](func(ctx gorp.Context) ([]Key, error) {
+	in := gorp.MatchKeysFunc[Key, *Channel](func(ctx gorp.Context) ([]Key, error) {
 		if outputs == nil {
 			return nil, errNoOutputs
 		}
@@ -37,9 +37,9 @@ func newCalculatedFilters(
 	return calculatedFilters{in: in, out: gorp.Not(in)}
 }
 
-func matchCalculated(r Retrieve) gorp.Filter[Key, Channel] { return r.calculated.in }
+func matchCalculated(r Retrieve) gorp.Filter[Key, *Channel] { return r.calculated.in }
 
-func matchNotCalculated(r Retrieve) gorp.Filter[Key, Channel] {
+func matchNotCalculated(r Retrieve) gorp.Filter[Key, *Channel] {
 	return r.calculated.out
 }
 

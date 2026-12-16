@@ -169,7 +169,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			if arm {
 				c.arm()
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		if oneSession {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -189,13 +189,13 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			c.arm()
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		} else {
 			session(false, 1, 2, 3)
 			session(true, 10)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		c.mu.Lock()
 		image, synced, err := c.image, c.synced, c.err
 		c.mu.Unlock()
@@ -226,7 +226,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
-			DeferClose(re)
+			DeferCloseContext(re)
 			id := MustSucceed(strconv.ParseUint(
 				strings.TrimSuffix(path.Base(synced), ".seg"),
 				16,
@@ -260,7 +260,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))
-		DeferClose(re)
+		DeferCloseContext(re)
 		id := MustSucceed(strconv.ParseUint(
 			strings.TrimSuffix(path.Base(synced), ".seg"),
 			16,

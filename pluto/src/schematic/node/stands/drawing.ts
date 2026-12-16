@@ -12,13 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
-/** WALL is the width of a pipe's wall, and of the walls of a body. */
-const WALL = 1.5;
-/** PIPE is the outer width of the pipe that a port opens for. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
 const LIQUID = 0.3;
 const GAS = 0.1;
@@ -130,8 +128,6 @@ const shaft = (x0: number, x1: number, r: number = 3.5): string =>
   Sketch.fill(box(x0, -r, x1 - x0, 2 * r, 0.5), SHAFT.fill) +
   Sketch.stroke(`M${n(x0 + 0.5)} ${n(-r + 0.8)}H${n(x1 - 0.5)}`, SHAFT.lit, 0.8);
 
-// ---- Engines
-
 /** Chamber sets a combustion chamber in pixels: its injector head's length and radius,
  * the chamber's radius and length, the convergent, the throat, the bell and its exit
  * radius, the cooling jacket, where the fuel manifold sits past the throat, and its
@@ -176,7 +172,7 @@ const GENERATOR: Chamber = {
   rc: 11,
   lc: 46,
   conv: 12,
-  rt: PIPE / 2 - WALL / 2,
+  rt: Tube.DEFAULT_WIDTH / 2 - WALL / 2,
   bell: 0,
   re: 0,
   jacket: 0,
@@ -262,7 +258,12 @@ interface HeadOptions {
  */
 const head = (
   g: Chamber,
-  { oxSize = PIPE, fuelTop, fuelSize = PIPE, closed = false }: HeadOptions,
+  {
+    oxSize = Tube.DEFAULT_WIDTH,
+    fuelTop,
+    fuelSize = Tube.DEFAULT_WIDTH,
+    closed = false,
+  }: HeadOptions,
 ): string => {
   const { head: h, headR: R, rc } = g;
   const t = g.jacket;
@@ -378,7 +379,7 @@ const thrust = (): Sketch.Sketch => {
   const exit = throat + g.bell;
   const M = throat + g.manifold;
   const t = g.jacket;
-  const pipe = PIPE / 2 - WALL / 2;
+  const pipe = Tube.DEFAULT_WIDTH / 2 - WALL / 2;
   const jin = w.filter(([x]) => x <= M);
   const jout = offset(w, t, M);
   const ro = jout[jout.length - 1][1];
@@ -635,8 +636,6 @@ const turbopump = (): Sketch.Sketch => {
   };
 };
 
-// ---- Motors
-
 interface MotorOptions {
   /** hybrid draws one fuel grain and an injector that sprays oxidizer into a chamber
    * ahead of it. Otherwise the motor has four cast segments and an igniter. */
@@ -729,8 +728,6 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
   };
 };
 
-// ---- Pressure bottles
-
 /**
  * composite draws a composite overwrapped bottle: a dark overwrap of fiber around its
  * liner, with a polar boss at each end. Its line leaves the top boss.
@@ -764,6 +761,7 @@ const composite = (): Sketch.Sketch => {
 const steel = (): Sketch.Sketch => {
   const [w, h, neck] = [20, 110, 10];
   const body = capsule(0, neck + h / 2, w, h, w / 2);
+  const inset = 7.5 - (w + WALL) / 2;
   return {
     shapes:
       tint(body, GAS) +
@@ -772,13 +770,12 @@ const steel = (): Sketch.Sketch => {
       F(Sketch.plate(-7, neck - 1, 14, 2.5, 1)),
     x0: -7.5,
     x1: 7.5,
+    padding: { top: 0, bottom: 0, left: inset, right: inset },
     y0: -0.5,
     y1: neck + h + WALL / 2,
     handles: [["1", "top", [0, 0]]],
   };
 };
-
-// ---- Stacks
 
 /** STACK is a stack's height from its base, its pipe's outer width, and where its inlet
  * tees in above the base. */
@@ -801,7 +798,7 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
   // A vent's inlet tees in from the left, a flare's from the right, where its pilot
   // line runs.
   const k = flare ? 1 : -1;
-  const p = PIPE / 2 - WALL / 2;
+  const p = Tube.DEFAULT_WIDTH / 2 - WALL / 2;
   const y0 = -6;
   const inlet = -tee;
   const end = flare ? top + 3 : top;
@@ -829,6 +826,7 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
     ["1", flare ? "right" : "left", [k * (a + Sketch.FILLET), inlet]],
   ];
   let y = top - 0.75;
+  let padding: Sketch.Sketch["padding"];
   if (flare) {
     const f0 = top - 14;
     const H = 74;
@@ -853,11 +851,10 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
     ports.push(["2", "right", [11, top - 6]]);
     // The box holds the flame, so the label above a lit flare stays clear of it.
     y = f0 - H - 0.5;
+    padding = { top: H, right: 0, bottom: 0, left: 0, effects: true };
   }
-  return { shapes, x0: -26.5, x1: 26.5, y0: y, y1: 7.5, handles: ports };
+  return { shapes, x0: -26.5, x1: 26.5, y0: y, y1: 7.5, handles: ports, padding };
 };
-
-// ---- Actuators
 
 /** TRAVEL is how far an actuator's rod moves each way from its middle. */
 const TRAVEL = 9;
@@ -916,8 +913,6 @@ const actuator = (): Sketch.Sketch => {
     ],
   };
 };
-
-// ---- Thermal test and machines
 
 /** blade is one blade of a fan seen from its side, centered at (x, y). */
 const blade = (x: number, y: number, flip: boolean, l: number, rise: number): string =>
@@ -1285,8 +1280,6 @@ const dyno = (): Sketch.Sketch => {
   };
 };
 
-// ---- On a line
-
 /** LineKind draws a body that sits on a pipe of half width a, along x, with the pipe
  * meeting it at the origin. */
 type LineKind = (a: number) => Sketch.Sketch;
@@ -1422,8 +1415,6 @@ const FIXED = {
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
 
-// ---- Specs
-
 /**
  * Behavior names what a body shows: a fire, a machine that runs, a part that reports
  * its state, a position it follows, or nothing.
@@ -1544,10 +1535,6 @@ const INLINE: readonly Sketch.Port[] = [
   ["2", "right"],
 ];
 
-/** TUBE is the outer width of the pipe a body on a line draws for when none holds
- * it. */
-const TUBE = 10;
-
 /**
  * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under it to
@@ -1556,7 +1543,7 @@ const TUBE = 10;
 export const drawOnLine = (
   kind: LineKindName,
   behavior: Behavior,
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
 ): schematic.symbol.Spec => {
   const sketch = LINE[kind](tube / 2);
   return build(Sketch.layoutOnLine(sketch, INLINE), sketch.shapes, behavior);

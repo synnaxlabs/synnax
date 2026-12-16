@@ -74,10 +74,10 @@ var _ = Describe("Strict retrieve", func() {
 		inHidden = stored(name, 1_000_302, &hidden.Key)
 		alone = stored(solo, 1_000_303, &shown.Key)
 		top = stored(UniqueChannelName(), 1_000_304, nil)
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-			Set(ctx, inShown, inHidden, alone, top)).To(Succeed())
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
+			Set(ctx, &inShown, &inHidden, &alone, &top)).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 				Delete(ctx, inShown.Key(), inHidden.Key(), alone.Key(), top.Key())).
 				To(Succeed())
 		})

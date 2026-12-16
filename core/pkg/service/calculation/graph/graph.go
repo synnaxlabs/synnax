@@ -39,10 +39,40 @@ import (
 )
 
 // Changes is a batch of channel changes the Graph reconciles as a unit.
-type Changes = gorp.TxReader[channel.Key, channel.Channel]
+type Changes = gorp.TxReader[channel.Key, *channel.Channel]
 
-// channelChange is one change to a channel.
-type channelChange = gorp.EntryChange[channel.Key, channel.Channel]
+// channelChange is one change to a channel. Value is the zero channel for a delete
+// until keepDeletedName fills its name.
+type channelChange struct {
+	Key   channel.Key
+	Value channel.Channel
+	Kind  gorp.ChangeKind
+}
+
+// entryChanges returns batch as the changes that the Graph sends to its observers. A
+// delete keeps the channel that batch holds for it, such as its name.
+func entryChanges(batch []channelChange) Changes {
+	return func(yield func(gorp.EntryChange[channel.Key, *channel.Channel]) bool) {
+		for i := range batch {
+			if !yield(gorp.EntryChange[channel.Key, *channel.Channel]{
+				Key:   batch[i].Key,
+				Value: &batch[i].Value,
+				Kind:  batch[i].Kind,
+			}) {
+				return
+			}
+		}
+	}
+}
+
+// changeOf returns the channelChange of ch.
+func changeOf(ch gorp.EntryChange[channel.Key, *channel.Channel]) channelChange {
+	c := channelChange{Key: ch.Key, Kind: ch.Kind}
+	if ch.Value != nil {
+		c.Value = *ch.Value
+	}
+	return c
+}
 
 type node struct {
 	channel.Channel
@@ -201,7 +231,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	disconnectChannels := cfg.Channel.Observe().OnChange(
 		func(_ context.Context, r Changes) {
 			for ch := range r {
-				g.changed.Add(ch.Key, ch)
+				g.changed.Add(ch.Key, changeOf(ch))
 			}
 		},
 	)
@@ -210,7 +240,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 			for chg := range cfg.Group.Changes(c) {
 				if chg.Kind == gorp.ChangeUpdate &&
 					chg.Value.Scope == resource.TypeChannel {
-					g.folders.Add(chg.Key, chg.Value)
+					g.folders.Add(chg.Key, *chg.Value)
 				}
 			}
 		},
@@ -778,7 +808,7 @@ func (g *Graph) reconcile(
 			Kind:  gorp.ChangeUpdate,
 		})
 	}
-	g.obs.Notify(ctx, slices.Values(batch))
+	g.obs.Notify(ctx, entryChanges(batch))
 	g.changeDataTypes(ctx, updates)
 }
 

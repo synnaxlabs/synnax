@@ -75,7 +75,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -103,7 +103,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(seconds...)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		return fr.Get(idx).Series[0].Alignment
 	}
 	writer := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
@@ -159,7 +159,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Expect(fr.Get(data).Series[0].Alignment).
 				To(Equal(telem.NewAlignment(first.DomainIndex(), 1)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			series := read(ctx, data, span(10, 14)).Series
 			Expect(series).To(HaveLen(1))
 			Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1, 2}))
@@ -179,7 +179,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		w := writer(ctx, 12)
 		MustSucceed2(w.Write(ctx, frame(1, 2, 3, 4), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(21*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		series := read(ctx, data, telem.TimeRangeMax).Series
 		Expect(series).To(HaveLen(2))
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1, 2}))
@@ -193,9 +193,9 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		w := writer(ctx, 11)
 		MustSucceed2(w.Write(ctx, frame(1, 2, 3), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		series := read(ctx, data, telem.TimeRangeMax).Series
 		Expect(series).To(HaveLen(1))
@@ -219,7 +219,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("does not exist in the index")),
 		))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		Expect(read(ctx, data, telem.TimeRangeMax).Series).To(BeEmpty())
 	})
 
@@ -233,7 +233,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Expect(series[0].Alignment).
 				To(Equal(telem.NewAlignment(second.DomainIndex(), 2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(23*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(reported()).To(ContainElement(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring(fmt.Sprintf(
@@ -264,7 +264,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		))
 		MustSucceed2(w.Write(ctx, frame(2, 3), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.DeleteTimeRange(ctx, onData, span(12, 14))).To(Succeed())
 		Expect(db.DeleteTimeRange(ctx, clockKeys, span(12, 14))).To(Succeed())
 		series := read(ctx, data, telem.TimeRangeMax).Series
@@ -305,8 +305,8 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		pulled := fmt.Sprintf("clock %d took back the stamps from", idx)
 		Eventually(synced).Should(Receive(MatchError(ContainSubstring(pulled))))
 		failing.Store(false)
-		Expect(c.Close()).To(MatchError(syscall.EIO))
-		Expect(w.Close()).To(MatchError(ContainSubstring(pulled)))
+		Expect(c.Close(ctx)).To(MatchError(syscall.EIO))
+		Expect(w.Close(ctx)).To(MatchError(ContainSubstring(pulled)))
 		Expect(read(ctx, data, span(30, 32)).Series).To(BeEmpty())
 		Expect(read(ctx, idx, span(30, 32)).Series).To(BeEmpty())
 	})
@@ -334,10 +334,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			)))
 			Expect(c.Sync(ctx)).To(Succeed())
 			Expect(w.Sync(ctx)).To(Succeed())
-			Expect(c.Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(c.Close(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			series := read(ctx, data, span(40, 42)).Series
 			Expect(series).To(HaveLen(1))

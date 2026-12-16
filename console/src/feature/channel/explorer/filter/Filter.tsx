@@ -128,8 +128,6 @@ const GROUP: View.Filter.Property<channel.Where, group.Key[]> = {
   Value: GroupValue,
 };
 
-const DATA_TYPES = DataType.ALL;
-
 const nameOf = (dataType: string): string =>
   Telem.resolveDataTypeName(new DataType(dataType));
 
@@ -144,7 +142,7 @@ const DataTypePicker = ({
   >
     <Select.Dialog surface="menu" aria-label="Data types">
       <Select.List>
-        {DATA_TYPES.map((d) => {
+        {DataType.ALL.map((d) => {
           const DataTypeIcon = Telem.resolveDataTypeIcon(d);
           return (
             <Select.Item<string> key={d.toString()} itemKey={d.toString()}>

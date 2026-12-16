@@ -46,7 +46,7 @@ var _ = Describe("Check: a crash at any step of the truncation of channels to th
 		db, errs := openCollecting(ctx, createImageFS{FS: disk, m: m})
 		m.armed.Store(false)
 		Expect(errs()).To(BeEmpty())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(m.err).ToNot(HaveOccurred())
 		Expect(m.images).ToNot(BeEmpty())
 		cut := telem.NewSeriesV[int64](13, 14, 15).Data
@@ -61,7 +61,7 @@ var _ = Describe("Check: a crash at any step of the truncation of channels to th
 					img.step,
 				)
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 	})
 })

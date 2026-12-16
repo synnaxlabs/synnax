@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 import agent_progress
 from failed_jobs import RERUN, STOPS
@@ -47,9 +47,7 @@ class Harness:
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
         self.gh.serve("issue list", [])
-        curl = self.gh.bin_dir / "curl"
-        curl.write_text("#!/usr/bin/env bash\njq -r .text\n")
-        curl.chmod(0o755)
+        write_stubs(self.gh.bin_dir, {"curl": "#!/usr/bin/env bash\njq -r .text\n"})
         self.env = {
             **os.environ,
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",

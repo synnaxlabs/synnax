@@ -52,7 +52,7 @@ var _ = Describe("HTTP cut", func() {
 		Expect(s.Rack).To(Equal(rackKey))
 		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("weather-api")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("weather-api")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

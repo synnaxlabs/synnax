@@ -19,7 +19,11 @@ import {
   defaultConnector,
   type FetchResponse,
   HTTPClient,
+  HTTPStatusError,
+  Interrupted,
   NoTLS,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   unaryWithBreaker,
@@ -47,6 +51,27 @@ const paramsZ = z.object({ fileName: z.string(), project: z.string() });
 const encodeJSON = (value: unknown): Uint8Array<ArrayBuffer> =>
   new TextEncoder().encode(JSON.stringify(value));
 
+const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
+  new HTTPClient({
+    endpoint: ENDPOINT,
+    codec: new binary.JSONCodec(),
+    connector: {
+      fetch: async () => ({
+        ok: false,
+        status,
+        statusText,
+        body: null,
+        arrayBuffer: async () =>
+          typeof body === "string"
+            ? new TextEncoder().encode(body).buffer
+            : encodeJSON(body).buffer,
+      }),
+      dial: async () => {
+        throw new Error("no dial");
+      },
+    },
+  });
+
 describe("http", () => {
   test("echo", async () => {
     const response = await client.send(
@@ -59,8 +84,144 @@ describe("http", () => {
   });
 
   test("not found", async () => {
-    await expect(client.send("/not-found", {}, messageZ, messageZ)).rejects.toThrow(
-      "Not Found",
+    const send = client.send("/not-found", {}, messageZ, messageZ);
+    await expect(send).rejects.toThrow("Not Found");
+    await expect(send).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("keeps the service error of HTTP 400", async () => {
+    const c = answering(400, "Bad Request", {
+      type: "freighter.interrupted",
+      data: "stopped",
+    });
+    await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toBeInstanceOf(
+      Interrupted,
+    );
+  });
+
+  describe("an HTTP status with no error that the client decodes", () => {
+    test.each(["", "<html>Bad Request</html>", "{", { message: "Invalid input" }])(
+      "keeps HTTP 400 and the decode error for %j",
+      async (body) => {
+        const c = answering(400, "Bad Request", body);
+        const err = await c
+          .upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({ status: 400, cause: expect.any(Error) });
+      },
+    );
+
+    test.each([
+      [500, "Internal Server Error", {}],
+      [400, "Bad Request", { type: "nil", data: "" }],
+    ])("throws an HTTPStatusError for HTTP %d", async (status, statusText, body) => {
+      const c = answering(status, statusText, body);
+      for (const send of [
+        () => c.send("/echo", {}, messageZ, messageZ),
+        () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({
+          status,
+          message: `[freighter] HTTP ${status} from ${ENDPOINT.child("/echo").toString()}: ${statusText}`,
+        });
+      }
+    });
+  });
+
+  describe("a request larger than the target takes", () => {
+    // counting returns a client of the test server that lists the target of each
+    // fetch.
+    const counting = (): { c: HTTPClient; fetched: string[] } => {
+      const base = defaultConnector();
+      const fetched: string[] = [];
+      const connector: Connector = {
+        fetch: async (target, init) => {
+          fetched.push(target);
+          return await base.fetch(target, init);
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      return { c, fetched };
+    };
+
+    // padded returns the message whose JSON body has size bytes.
+    const padded = (size: number): string => {
+      const empty = new binary.JSONCodec().encode({ id: 1, message: "" }).byteLength;
+      return "a".repeat(size - empty);
+    };
+
+    test("sends a body of exactly REQUEST_SIZE_LIMIT bytes", async () => {
+      const { c, fetched } = counting();
+      const message = padded(REQUEST_SIZE_LIMIT);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      expect(await c.send("/echo", { id: 1, message }, messageZ, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(await c.upload("/echo", body, { encoding: "JSON" }, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(fetched).toHaveLength(2);
+    });
+
+    test("refuses a body one byte larger before it sends it", async () => {
+      const { c, fetched } = counting();
+      const size = REQUEST_SIZE_LIMIT + 1;
+      const message = padded(size);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(size);
+      for (const send of [
+        () => c.send("/echo", { id: 1, message }, messageZ, messageZ),
+        () => c.upload("/echo", body, { encoding: "JSON" }, messageZ),
+        () => c.upload("/echo", new Blob([body]), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(RequestTooLarge);
+        expect(err).toMatchObject({
+          size,
+          limit: REQUEST_SIZE_LIMIT,
+          message:
+            `[freighter] the request to ${ENDPOINT.child("/echo").toString()} has ` +
+            `${size} bytes, and the client sends at most ${REQUEST_SIZE_LIMIT}`,
+        });
+      }
+      expect(fetched).toEqual([]);
+    });
+
+    test.each([
+      ["no error", {}],
+      ["an error", { type: "freighter.eof", data: "too big" }],
+    ])(
+      "throws a RequestTooLarge with no sizes for HTTP 413 that holds %s",
+      async (_, body) => {
+        const c = answering(413, "Request Entity Too Large", body);
+        for (const send of [
+          () => c.send("/echo", {}, messageZ, messageZ),
+          () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+        ]) {
+          const err = await send().catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RequestTooLarge);
+          expect(err).toMatchObject({
+            size: undefined,
+            limit: undefined,
+            message:
+              `[freighter] ${ENDPOINT.child("/echo").toString()} refused the request ` +
+              "as too large: HTTP 413",
+          });
+        }
+      },
     );
   });
 
