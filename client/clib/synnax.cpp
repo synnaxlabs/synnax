@@ -29,7 +29,7 @@ namespace {
 /// @brief runs set on options, and turns a NULL options or a thrown exception into an
 /// error on err.
 template<typename F>
-int32_t set_option(SynnaxOptions *options, SynnaxError *err, F &&set) {
+int32_t set_option(SynnaxOptions *options, SynnaxError *err, const F &set) {
     clear_err(err);
     if (options == nullptr) {
         set_err(err, CODE_INTERNAL, "sy.validation", "null options");
