@@ -127,7 +127,8 @@ func removeEntry[T any, P Entry[T]](dst *[]T, key string, c Cursor) error {
 	return nil
 }
 
-// insertEntry inserts the action's value into the list, unless an entry has its key.
+// insertEntry inserts the action's value into the list. When an entry has its key, it
+// does nothing if the entry equals the decoded value, and fails if it does not.
 func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
@@ -137,8 +138,8 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 		return err
 	}
 	list := *dst
-	if entryAt[T, P](list, key) >= 0 {
-		return nil
+	if i := entryAt[T, P](list, key); i >= 0 {
+		return heldEntry(&list[i], key, c)
 	}
 	at := entryPosition[T, P](list, c.after)
 	entries := make([]T, len(list)+1)
@@ -149,6 +150,25 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	}
 	*dst = entries
 	return nil
+}
+
+// heldEntry returns nil when held equals the decoded value of the insert at c, and an
+// error wrapping validate.ErrValidation when it does not. They compare in canonical
+// JSON form after the decode, so member order and filled defaults do not count.
+func heldEntry[T any](held *T, key string, c Cursor) error {
+	if c.filled != nil {
+		// The document does not change, so it still matches the JSON form.
+		c.filled = new(bool)
+	}
+	var next T
+	if err := decode(&next, c); err != nil {
+		return err
+	}
+	b, err := json.Marshal(next)
+	if err == nil && sameJSON(*held, b) {
+		return nil
+	}
+	return conflict(c.path, key)
 }
 
 // moveEntry moves the entry with the action's key after the entry that it names.

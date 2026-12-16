@@ -84,8 +84,8 @@ type SetPayload patch.Set
 // RemovePayload removes an entry from a list or a field from an object.
 type RemovePayload patch.Remove
 
-// InsertPayload adds an entry to a list. It does nothing when an entry with the same
-// key exists.
+// InsertPayload adds an entry to a list. When an entry with the same key exists, it
+// does nothing if the entry equals the new entry, and fails if it does not.
 type InsertPayload patch.Insert
 
 // MovePayload moves an entry in a list. It does nothing when the entry is missing.

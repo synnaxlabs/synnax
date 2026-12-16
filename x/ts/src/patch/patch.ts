@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { deep } from "@/deep";
 import { narrow } from "@/narrow";
 import type { Guard, Insert, Move, Remove, Set } from "@/patch/types.gen";
 import type { record } from "@/record";
@@ -33,10 +34,12 @@ const identity = <T>(value: T): T => value;
  * Applies a path action to the document in place. A segment of a path into an object
  * names a field, and a segment into a list names the key of an entry: the string key of
  * an object entry, or the string of a string entry. An action whose guards fail, or
- * whose path goes through a missing list entry, does nothing.
+ * whose path goes through a missing list entry, does nothing, as does an insert of an
+ * entry that the list holds.
  *
  * @returns the actions that undo this one, or an empty list when it did nothing.
- * @throws {Error} if the document cannot hold the action.
+ * @throws {Error} if the document cannot hold the action, or if the action inserts a key
+ * that a different entry holds.
  */
 export const apply = (
   doc: record.Unknown,
@@ -171,7 +174,13 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
     list = node[last];
   }
   if (!Array.isArray(list)) throw notList(a.path);
-  if (entryIndex(list, key) >= 0) return [];
+  const held = entryIndex(list, key);
+  if (held >= 0) {
+    if (deep.equal(list[held], a.value)) return [];
+    throw new Error(
+      `${format(a.path)}: an entry with the key ${key} holds a different value`,
+    );
+  }
   list.splice(position(list, a.after), 0, structuredClone(a.value));
   if (created != null) return [undoCreate(a.path, created, a.guards)];
   if (listCreated != null) return [undoCreate(a.path, listCreated, a.guards)];

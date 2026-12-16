@@ -84,8 +84,8 @@ using SetPayload = ::x::patch::Set;
 /// @brief RemovePayload removes an entry from a list or a field from an object.
 using RemovePayload = ::x::patch::Remove;
 
-/// @brief InsertPayload adds an entry to a list. It does nothing when an entry with the
-/// same key exists.
+/// @brief InsertPayload adds an entry to a list. When an entry with the same key
+/// exists, it does nothing if the entry equals the new entry, and fails if it does not.
 using InsertPayload = ::x::patch::Insert;
 
 /// @brief MovePayload moves an entry in a list. It does nothing when the entry is

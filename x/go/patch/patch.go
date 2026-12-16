@@ -12,15 +12,17 @@
 // a segment into a list names the key of an entry, never an index. The key of an object
 // entry is its string key field, and the key of a string entry is the string. Actions
 // change the document in place. An action whose guards fail, or whose path goes through
-// a missing list entry, does nothing. An action the document cannot hold, or a path
-// that names __proto__, returns an error that wraps validate.ErrValidation. A generated
-// Patch method accepts only the actions that give the same result on the JSON form of
-// its record, writes only memory that the record owns, and leaves the record unchanged
-// on error.
+// a missing list entry, does nothing, as does an insert of an entry that the list
+// holds. An action the document cannot hold, an insert whose key a different entry
+// holds, or a path that names __proto__, returns an error that wraps
+// validate.ErrValidation. A generated Patch method accepts only the actions that give
+// the same result on the JSON form of its record, writes only memory that the record
+// owns, and leaves the record unchanged on error.
 package patch
 
 import (
 	"encoding/json/v2"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -101,7 +103,8 @@ func (r Remove) Apply(doc map[string]any) error {
 }
 
 // Apply inserts the entry into the list at the path in doc, creating the list when it
-// is absent.
+// is absent. When an entry has its key, it does nothing if the entry equals the value,
+// and returns an error wrapping validate.ErrValidation if it does not.
 func (ins Insert) Apply(doc map[string]any) error {
 	if err := checkPath(ins.Path); err != nil {
 		return err
@@ -130,7 +133,14 @@ func (ins Insert) Apply(doc map[string]any) error {
 		if err != nil {
 			return nil, err
 		}
-		if entryIndex(list, key) >= 0 {
+		if i := entryIndex(list, key); i >= 0 {
+			held, err := normalize(list[i])
+			if err != nil {
+				return nil, err
+			}
+			if !reflect.DeepEqual(held, value) {
+				return nil, conflict(ins.Path, key)
+			}
 			return c, nil
 		}
 		c[last] = slices.Insert(list, position(list, ins.After), value)
@@ -342,5 +352,14 @@ func noKey(path []string) error {
 		validate.ErrValidation,
 		"%s: the entry must be a string or an object with a string key",
 		format(path),
+	)
+}
+
+func conflict(path []string, key string) error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s: an entry with the key %s holds a different value",
+		format(path),
+		key,
 	)
 }

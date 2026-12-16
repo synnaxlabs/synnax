@@ -319,12 +319,34 @@
       "expected": { "config": { "channels": [{ "key": "a" }] } }
     },
     {
-      "name": "insert of an existing key does nothing",
+      "name": "insert of a held entry does nothing",
+      "doc": { "channels": [{ "key": "a", "port": 0, "range": { "lo": 0, "hi": 1 } }] },
+      "actions": [
+        {
+          "type": "insert",
+          "path": ["channels"],
+          "value": { "range": { "hi": 1, "lo": 0 }, "port": 0, "key": "a" }
+        }
+      ],
+      "expected": {
+        "channels": [{ "key": "a", "port": 0, "range": { "lo": 0, "hi": 1 } }]
+      }
+    },
+    {
+      "name": "insert of a key that a different entry holds fails",
       "doc": { "channels": [{ "key": "a", "port": 0 }] },
       "actions": [
         { "type": "insert", "path": ["channels"], "value": { "key": "a", "port": 1 } }
       ],
-      "expected": { "channels": [{ "key": "a", "port": 0 }] }
+      "error": "[channels]: an entry with the key a holds a different value"
+    },
+    {
+      "name": "insert of a key whose entry lacks a field fails",
+      "doc": { "channels": [{ "key": "a" }] },
+      "actions": [
+        { "type": "insert", "path": ["channels"], "value": { "key": "a", "port": 0 } }
+      ],
+      "error": "[channels]: an entry with the key a holds a different value"
     },
     {
       "name": "insert under a missing list entry does nothing",

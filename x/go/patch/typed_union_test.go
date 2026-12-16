@@ -392,12 +392,20 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 			},
 			After: after("z"),
 		}),
-		Entry("an insert of a key that exists", patch.Insert{
+		Entry("an insert of a key that a different entry holds", patch.Insert{
 			Path: []string{"entries"},
 			Value: map[string]any{
 				"key":  "a",
 				"name": "C",
 				"span": map[string]any{"start": 0.0, "end": 0.0},
+			},
+		}),
+		Entry("an insert of an entry that the list holds", patch.Insert{
+			Path: []string{"entries"},
+			Value: map[string]any{
+				"span": map[string]any{"end": 2.0, "start": 1.0},
+				"name": "A",
+				"key":  "a",
 			},
 		}),
 		Entry("an insert without a key", patch.Insert{
@@ -591,6 +599,43 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 		)
 	})
 
+	Describe("Insert of a held key", func() {
+		insert := func(key, name string) patch.Insert {
+			return patch.Insert{Path: []string{"entries"}, Value: map[string]any{
+				"key":  key,
+				"name": name,
+				"span": map[string]any{"start": 1.0, "end": 2.0},
+			}}
+		}
+
+		It("Should do nothing when the list holds an equal entry", func() {
+			doc := base
+			Expect(apply(&doc, insert("a", "A"))).To(Succeed())
+			Expect(doc).To(Equal(base))
+		})
+
+		It("Should fail when the list holds a different entry", func() {
+			doc := base
+			Expect(apply(&doc, insert("a", "Z"))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"[entries]: an entry with the key a holds a different value",
+				)),
+			))
+			Expect(doc).To(Equal(base))
+		})
+
+		It("Should insert an entry with a new key", func() {
+			doc := base
+			Expect(apply(&doc, insert("c", "C"))).To(Succeed())
+			Expect(doc.Entries).To(Equal([]entry{
+				{Key: "c", Name: "C", Span: span{Start: 1, End: 2}},
+				base.Entries[0],
+				base.Entries[1],
+			}))
+		})
+	})
+
 	Describe("Entry fields", func() {
 		var doc roster
 		BeforeEach(func() {
@@ -686,6 +731,19 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 				"span": map[string]any{"start": 5.0, "end": 6.0},
 			}, "entries", "a")))).To(BeFalse())
 		})
+
+		It(
+			"Should fill the defaults of an insert before it compares the entry",
+			func() {
+				doc := base
+				doc.Entries = []entry{{Key: "a", Name: "A"}}
+				Expect(MustSucceed(partial(&doc, patch.Insert{
+					Path:  []string{"entries"},
+					Value: map[string]any{"key": "a", "name": "A"},
+				}))).To(BeFalse())
+				Expect(doc.Entries).To(Equal([]entry{{Key: "a", Name: "A"}}))
+			},
+		)
 
 		It("Should still reject a member the document does not declare", func() {
 			doc := base

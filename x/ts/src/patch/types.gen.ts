@@ -89,8 +89,8 @@ const insertZSchema = z.object({
 type InsertZSchema = typeof insertZSchema;
 export interface InsertZ extends InsertZSchema {}
 /**
- * Insert adds an entry to a list. It does nothing when an entry with the same key
- * exists.
+ * Insert adds an entry to a list. When an entry with the same key exists, it does
+ * nothing if the entry equals the new entry, and fails if it does not.
  */
 export const insertZ: InsertZ = insertZSchema;
 export interface Insert extends z.infer<typeof insertZ> {}

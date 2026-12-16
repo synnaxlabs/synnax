@@ -36,7 +36,8 @@ SetPayload = patch.Set
 RemovePayload = patch.Remove
 
 
-# Adds an entry to a list. It does nothing when an entry with the same key exists.
+# Adds an entry to a list. When an entry with the same key exists, it does nothing
+# if the entry equals the new entry, and fails if it does not.
 InsertPayload = patch.Insert
 
 
