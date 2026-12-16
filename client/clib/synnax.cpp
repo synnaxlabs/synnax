@@ -50,7 +50,7 @@ int32_t synnax_client_open(
             );
             return CODE_INTERNAL;
         }
-        c.secure = secure != 0;
+        c.insecure = secure == 0;
         if (max_retries != 0) c.max_retries = max_retries;
         if (clock_skew_threshold > 0)
             c.clock_skew_threshold = x::telem::TimeSpan(clock_skew_threshold);

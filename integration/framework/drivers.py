@@ -55,7 +55,7 @@ class Process:
         args += ["--port", str(connection.port)]
         args += ["--username", connection.username]
         args += ["--password", connection.password]
-        args += [f"--secure={str(connection.secure).lower()}"]
+        args += [f"--insecure={str(not connection.secure).lower()}"]
         if connection.ca_cert is not None:
             args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]

@@ -65,10 +65,17 @@ void write_future_segment(const std::filesystem::path &path) {
     std::ofstream(path, std::ios::binary) << header;
 }
 
-/// @brief returns arguments that point the rack at a fresh state file.
+/// @brief returns arguments that point the rack at a fresh state file, without TLS as
+/// the test Core runs.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
     std::filesystem::remove(RACK_STATE_PATH);
-    std::vector<std::string> argv{"program", "--state-file", RACK_STATE_PATH};
+    std::vector<std::string> argv{
+        "program",
+        "--state-file",
+        RACK_STATE_PATH,
+        "--insecure",
+        "true",
+    };
     argv.insert(argv.end(), extra.begin(), extra.end());
     return x::args::Parser(argv);
 }
