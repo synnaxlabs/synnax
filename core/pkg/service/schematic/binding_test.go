@@ -300,11 +300,11 @@ var _ = Describe("Symbol node bindings", func() {
 				refused("1"),
 			),
 			Entry(
-				"an insert into the states of the stale node",
+				"an insert of a held state into the stale node",
 				func() schematic.Action {
 					return schematic.NewInsertAction(schematic.InsertPayload{
 						Path:  []string{"nodes", "stale", "config", "states"},
-						Value: map[string]any{"key": "active"},
+						Value: fits().States[0],
 					})
 				},
 				refused("1"),
