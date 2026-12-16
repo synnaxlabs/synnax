@@ -21,7 +21,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/api"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -66,7 +66,7 @@ func configureLogger() (*alamos.Logger, error) {
 	)}
 
 	if path := viper.GetString(FlagLogFilePath); path != "" {
-		if err := secret.CreateDir(filepath.Dir(path)); err != nil {
+		if err := xfs.CreatePrivateDir(filepath.Dir(path)); err != nil {
 			return nil, err
 		}
 		fileOutput := zapcore.AddSync(&lumberjack.Logger{

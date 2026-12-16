@@ -17,10 +17,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
 )
@@ -28,93 +28,15 @@ import (
 // syncDir does nothing, because Windows cannot flush a directory opened for reading.
 func syncDir(string) error { return nil }
 
-// The local service runs as SYSTEM, and an administrator can take ownership of any
-// file, so the two accounts get no access to a key file that they could not get.
-const (
-	systemSID = "S-1-5-18"
-	adminsSID = "S-1-5-32-544"
-)
-
-// trustedSIDs returns SYSTEM, the local Administrators group, the user of this process,
-// and the extra SIDs, each once.
-func trustedSIDs(extra ...*windows.SID) ([]string, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return nil, err
-	}
-	sids := []string{systemSID, adminsSID}
-	for _, sid := range append([]*windows.SID{user.User.Sid}, extra...) {
-		if s := sid.String(); !slices.Contains(sids, s) {
-			sids = append(sids, s)
-		}
-	}
-	return sids, nil
-}
-
-// protectedDescriptor returns a security descriptor with a protected DACL that gives
-// full access to sids and to no one else. aceFlags are the SDDL flags of each entry,
-// such as "OICI" for entries that the files and folders in a folder inherit.
-func protectedDescriptor(
-	sids []string,
-	aceFlags string,
-) (*windows.SECURITY_DESCRIPTOR, error) {
-	var sddl strings.Builder
-	sddl.WriteString("D:P")
-	for _, sid := range sids {
-		sddl.WriteString("(A;" + aceFlags + ";FA;;;" + sid + ")")
-	}
-	return windows.SecurityDescriptorFromString(sddl.String())
-}
-
-func securityAttributes(
-	sids []string,
-	aceFlags string,
-) (*windows.SecurityAttributes, error) {
-	sd, err := protectedDescriptor(sids, aceFlags)
-	if err != nil {
-		return nil, err
-	}
-	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
-	sa.Length = uint32(unsafe.Sizeof(*sa))
-	return sa, nil
-}
-
-// mkdirPrivate creates the folder at path. Only SYSTEM, the local Administrators
-// group, and the user of this process can open it or the files that it holds.
-func mkdirPrivate(path string) error {
-	sids, err := trustedSIDs()
-	if err != nil {
-		return err
-	}
-	sa, err := securityAttributes(sids, "OICI")
-	if err != nil {
-		return err
-	}
-	// A path of 248 characters or more needs the \\?\ prefix, which turns off the
-	// limit on path length.
-	long := path
-	if len(path) >= 248 && filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) {
-		long = `\\?\` + path
-	}
-	p, err := windows.UTF16PtrFromString(long)
-	if err != nil {
-		return err
-	}
-	if err = windows.CreateDirectory(p, sa); err != nil {
-		return &os.PathError{Op: "mkdir", Path: path, Err: err}
-	}
-	return nil
-}
-
 // createTemp creates a new file in dir whose name starts with prefix. From the moment
 // the file exists, only SYSTEM, the local Administrators group, and the user of this
 // process can open it.
 func createTemp(dir, prefix string) (*os.File, error) {
-	sids, err := trustedSIDs()
+	sids, err := xfs.TrustedSIDs()
 	if err != nil {
 		return nil, err
 	}
-	sa, err := securityAttributes(sids, "")
+	sa, err := xfs.SecurityAttributes(sids, "")
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +106,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	sids, err := trustedSIDs(owner)
+	sids, err := xfs.TrustedSIDs(owner)
 	if err != nil {
 		return false, false, err
 	}
@@ -192,7 +114,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	trusted, err := protectedDescriptor(sids, "")
+	trusted, err := xfs.ProtectedDescriptor(sids, "")
 	if err != nil {
 		return false, false, err
 	}

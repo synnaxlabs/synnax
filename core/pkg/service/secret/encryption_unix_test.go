@@ -30,20 +30,3 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
 	})
 })
-
-var _ = Describe("CreateDir", func() {
-	It("Should create a folder that only its owner can open", func() {
-		dir := filepath.Join(GinkgoT().TempDir(), "synnax", "logs")
-		Expect(secret.CreateDir(dir)).To(Succeed())
-		Expect(MustSucceed(os.Stat(dir)).Mode().Perm()).To(Equal(xfs.UserRWX))
-	})
-
-	It("Should not change a folder that exists", func() {
-		dir := GinkgoT().TempDir()
-		Expect(os.Chmod(dir, xfs.UserRWX|xfs.GroupRX)).To(Succeed())
-		Expect(secret.CreateDir(dir)).To(Succeed())
-		Expect(
-			MustSucceed(os.Stat(dir)).Mode().Perm(),
-		).To(Equal(xfs.UserRWX | xfs.GroupRX))
-	})
-})
