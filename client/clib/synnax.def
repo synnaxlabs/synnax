@@ -11,6 +11,18 @@
 ; functions in synnax.h. Only these symbols are exported from the DLL; gRPC and
 ; protobuf internals stay hidden to avoid collisions.
 EXPORTS
+    synnax_interface_version
+    synnax_options_new
+    synnax_options_free
+    synnax_options_set_host
+    synnax_options_set_port
+    synnax_options_set_username
+    synnax_options_set_password
+    synnax_options_set_api_key
+    synnax_options_set_secure
+    synnax_options_set_ca_cert
+    synnax_options_set_max_retries
+    synnax_options_set_clock_skew_threshold
     synnax_client_open
     synnax_client_close
     synnax_client_version

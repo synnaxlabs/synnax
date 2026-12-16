@@ -21,15 +21,29 @@
 extern "C" {
 #endif
 
+/// @brief opaque handle to the options of a client open (see synnax_options_new).
+typedef struct SynnaxOptions SynnaxOptions;
+
 /// @brief opaque handle to a connected client (see synnax_client_open).
 typedef struct SynnaxClient SynnaxClient;
 
 /// @brief opaque handle to an open writer (see synnax_writer_open).
 typedef struct SynnaxWriter SynnaxWriter;
 
-/// @brief result of a fallible call. code is 0 on success; nonzero on failure with
-/// type (e.g. "sy.validation") and a human-readable message filled in. May be NULL
-/// to ignore the details and branch on the return code alone.
+/// @brief the codes that a fallible call returns and writes to SynnaxError.code.
+typedef enum {
+    /// @brief the call succeeded.
+    SYNNAX_CODE_OK = 0,
+    /// @brief the Core or the client failed the call. SynnaxError.type names the error.
+    SYNNAX_CODE_ERROR = 1,
+    /// @brief an argument was not valid, or the library failed inside.
+    SYNNAX_CODE_INTERNAL = 2,
+} SynnaxCode;
+
+/// @brief result of a fallible call. code is a SynnaxCode: SYNNAX_CODE_OK on success,
+/// and on failure a nonzero code with type (e.g. "sy.validation") and a human-readable
+/// message filled in. May be NULL to ignore the details and branch on the return code
+/// alone.
 typedef struct {
     int32_t code;
     char type[128];
