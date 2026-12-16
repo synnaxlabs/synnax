@@ -231,7 +231,6 @@ describe("arc", () => {
               running: false,
               cmd: "",
               configHash: "",
-              rack: 0,
               data: {},
             },
           }),

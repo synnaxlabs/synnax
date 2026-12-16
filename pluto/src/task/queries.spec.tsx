@@ -42,7 +42,7 @@ describe("queries", () => {
           owner: task.resourceID(key),
           variant: "error",
           message: "Task failed",
-          details: { running: false, cmd: "", configHash: "", rack: 0, data: {} },
+          details: { running: false, cmd: "", configHash: "", data: {} },
         }),
       );
 
@@ -221,7 +221,6 @@ describe("queries", () => {
           running: true,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: {},
         },
       });
@@ -300,7 +299,6 @@ describe("queries", () => {
           running: false,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: { error: "Test error" },
         },
       });
@@ -543,7 +541,6 @@ describe("queries", () => {
           running: false,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: { errorCode: 500 },
         },
       });
@@ -634,7 +631,6 @@ describe("queries", () => {
             running: true,
             cmd: "",
             configHash: "",
-            rack: 0,
             data: {},
           },
         });

@@ -817,6 +817,25 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+		It("Should refuse a grant whose task is on no rack",
+			func(ctx SpecContext) {
+				draft := task.Task{Type: sift.ScanTaskType, Name: "Draft"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &draft)
+				})).To(Succeed())
+				cmd.Task = draft.Key
+				u := createUser(ctx)
+				allowGrants(ctx, u)
+				s := createSecret(ctx, "A", "v")
+				Expect(createGrant(
+					SubjectCtx(ctx, u.ResourceID()),
+					grantReq(s.Base().Key),
+				)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(ContainSubstring("command.task: ")),
+				))
+			},
+		)
 		It("Should return not found for a grant to a missing task",
 			func(ctx SpecContext) {
 				cmd.Task = uuid.New()

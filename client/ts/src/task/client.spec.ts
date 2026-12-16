@@ -137,7 +137,6 @@ describe("task.Client", () => {
     const untyped = (tasks: task.Client, config: record.Unknown): task.Task =>
       tasks.sugar({
         key: KEY,
-        rack: 0,
         name: "alert",
         type: "pagerduty_alert",
         config,
