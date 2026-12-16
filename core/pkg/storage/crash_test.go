@@ -225,7 +225,7 @@ var _ = Describe("Power loss", func() {
 			base,
 			func(disk *fault.FS) error {
 				GinkgoHelper()
-				res, err := diskBackups(disk).Undo(ctx)
+				res, err := diskBackups(disk).Undo()
 				if err != nil {
 					Expect(res).To(BeZero())
 				}
@@ -236,7 +236,7 @@ var _ = Describe("Power loss", func() {
 				if diskExists(disk, restoreMarkerFile) {
 					Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 						Error().To(beRefused())
-					MustSucceed(diskBackups(disk).Undo(ctx))
+					MustSucceed(diskBackups(disk).Undo())
 				}
 				Expect(diskExists(disk, failedUpdateFile)).To(BeFalse())
 				version := MustSucceed(
@@ -272,7 +272,7 @@ var _ = Describe("Power loss", func() {
 		for room := int64(0); ; room += 4 << 10 {
 			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
 			disk.Fill(room)
-			_, err := diskBackups(disk).Undo(ctx)
+			_, err := diskBackups(disk).Undo()
 			disk.Free()
 			if err == nil {
 				expectUndone(ctx, disk)
@@ -284,7 +284,7 @@ var _ = Describe("Power loss", func() {
 				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 					Error().To(beRefused())
 			}
-			MustSucceed(diskBackups(disk).Undo(ctx))
+			MustSucceed(diskBackups(disk).Undo())
 			expectUndone(ctx, disk)
 		}
 		Expect(stopped).To(BeNumerically(">", 0))
@@ -312,13 +312,13 @@ var _ = Describe("Power loss", func() {
 		stopped := 0
 		for ; ; stopped++ {
 			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
-			_, err := diskBackups(stopFS{FS: disk, left: new(stopped)}).Undo(ctx)
+			_, err := diskBackups(stopFS{FS: disk, left: new(stopped)}).Undo()
 			if err == nil {
 				break
 			}
 			Expect(err).To(MatchError(errStopped))
 			if diskExists(disk, restoreMarkerFile) {
-				MustSucceed(diskBackups(disk).Undo(ctx))
+				MustSucceed(diskBackups(disk).Undo())
 			}
 			expectUndone(ctx, disk)
 		}
@@ -344,7 +344,7 @@ var _ = Describe("Power loss", func() {
 			func(disk *fault.FS) {
 				GinkgoHelper()
 				if diskExists(disk, restoreMarkerFile) {
-					MustSucceed(diskBackups(disk).Undo(ctx))
+					MustSucceed(diskBackups(disk).Undo())
 				}
 				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 					Error().To(And(

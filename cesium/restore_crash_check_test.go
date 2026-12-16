@@ -274,7 +274,7 @@ var _ = Describe("Restore crashes", func() {
 	// crash cut short does, and expects the deleted channel back with no data.
 	expectAgain := func(ctx SpecContext, img restoreImage) {
 		GinkgoHelper()
-		Expect(cesium.RestoreMeta(ctx, img.again, backup, "orphans")).
+		Expect(cesium.RestoreMeta(img.again, backup, "orphans")).
 			To(Succeed(), "crash at the %s", img.step)
 		for range 2 {
 			db := openImage(ctx, img, img.again)
@@ -329,7 +329,7 @@ var _ = Describe("Restore crashes", func() {
 	It("Should give back the deleted channel empty with no delete, or keep the "+
 		"state before the restore, after a crash at any step of RestoreMeta",
 		func(ctx SpecContext) {
-			Expect(cesium.RestoreMeta(ctx, stepFS{FS: disk, m: m}, backup, "orphans")).
+			Expect(cesium.RestoreMeta(stepFS{FS: disk, m: m}, backup, "orphans")).
 				To(Succeed())
 			m.returned.Store(true)
 			m.take("return of RestoreMeta")

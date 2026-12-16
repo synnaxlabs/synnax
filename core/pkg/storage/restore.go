@@ -10,7 +10,6 @@
 package storage
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path"
@@ -64,8 +63,8 @@ type Restored struct {
 // store is not mounted. A failed Restore can run again, and OpenLayer does not open the
 // data until one finishes. The same holds after a power loss, and a Restore that
 // returned stays whole. With an error, Restore returns a zero Restored.
-func (b *Backups) Restore(ctx context.Context, name string) (Restored, error) {
-	return b.locked(func() (Restored, error) { return b.restore(ctx, name) })
+func (b *Backups) Restore(name string) (Restored, error) {
+	return b.locked(func() (Restored, error) { return b.restore(name) })
 }
 
 // locked runs f while it holds the lock on the data directory.
@@ -88,10 +87,7 @@ func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
 }
 
 // restore is Restore for a caller that holds the lock on the data directory.
-func (b *Backups) restore(
-	ctx context.Context,
-	name string,
-) (res Restored, err error) {
+func (b *Backups) restore(name string) (res Restored, err error) {
 	backups, err := b.List()
 	if err != nil {
 		return Restored{}, err
@@ -125,7 +121,7 @@ func (b *Backups) restore(
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(name)); err != nil {
 		return Restored{}, err
 	}
-	orphaned, err := b.restoreTS(ctx, src)
+	orphaned, err := b.restoreTS(src)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -169,11 +165,11 @@ var ErrUndone = errors.New("update already undone")
 // finishes it instead. It returns an error when there is no backup. When an earlier
 // undo already restored the newest backup and the lock closes, it returns ErrUndone
 // and that backup in Restored.Backup. With any other error, it returns a zero Restored.
-func (b *Backups) Undo(ctx context.Context) (Restored, error) {
+func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
 		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
 		if err == nil {
-			return b.restore(ctx, string(pending))
+			return b.restore(string(pending))
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return Restored{}, err
@@ -200,7 +196,7 @@ func (b *Backups) Undo(ctx context.Context) (Restored, error) {
 				newest.Name,
 			), ErrUndone)
 		}
-		return b.restore(ctx, newest.Name)
+		return b.restore(newest.Name)
 	})
 }
 
@@ -287,7 +283,7 @@ func (b *Backups) checkRestore() error {
 // restoreTS puts back the Cesium metadata of the backup src. It returns the path of the
 // directory that holds the channels the backup does not know, or an empty string when
 // there are none.
-func (b *Backups) restoreTS(ctx context.Context, src xfs.FS) (string, error) {
+func (b *Backups) restoreTS(src xfs.FS) (string, error) {
 	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return "", err
@@ -296,7 +292,7 @@ func (b *Backups) restoreTS(ctx context.Context, src xfs.FS) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err = cesium.RestoreMeta(ctx, ts, tsBackup, cesium.OrphansDir); err != nil {
+	if err = cesium.RestoreMeta(ts, tsBackup, cesium.OrphansDir); err != nil {
 		return "", err
 	}
 	if exists, err := ts.Exists(cesium.OrphansDir); err != nil || !exists {

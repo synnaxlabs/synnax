@@ -73,7 +73,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		backUpMeta(fs, backup)
 		convert(ctx, fs, rand.NewPCG(1, 2), 10)
-		Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 		files := undone(fs)
 		// A crash that keeps every change makes the setup durable, so a later crash
 		// loses only what the delete did not make durable.

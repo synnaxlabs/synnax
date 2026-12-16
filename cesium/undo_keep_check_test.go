@@ -58,7 +58,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 				MustSucceed(f.WriteAt(make([]byte, 8192), 0))
 				Expect(f.Close()).To(Succeed())
 			}
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 		}
 		var undone func(dir string, into map[string][]byte)
 		undone = func(dir string, into map[string][]byte) {
@@ -168,19 +168,19 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			}
 		}
 		convert(10, "0000000000000001.head")
-		Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 		first := map[string][]byte{}
 		undone("", first)
 		// The second undo has the names of the channel files of the first, so it takes
 		// the next identity up. It reads the identity from the head of generation 2.
 		convert(100_000, "0000000000000002.head")
 		crashed := false
-		Expect(cesium.RestoreMeta(ctx,
+		Expect(cesium.RestoreMeta(
 			undoCrashFS{FS: fs, crash: "0000000000000002.head", crashed: &crashed},
 			backup,
 			"orphans",
 		)).To(MatchError(errUndoCrash))
-		Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 		after := map[string][]byte{}
 		undone("", after)
 		bySuffix := map[string][]string{}

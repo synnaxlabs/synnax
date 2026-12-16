@@ -105,7 +105,7 @@ var _ = Describe("Restore", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 
 			name := onlyBackup(dir)
-			res := MustSucceed(newBackups(dir).Restore(ctx, name))
+			res := MustSucceed(newBackups(dir).Restore(name))
 			Expect(res.Backup.Name).To(Equal(name))
 			Expect(res.Backup.Version).To(Equal("0.59.0"))
 			Expect(res.OrphanedDir).
@@ -140,7 +140,7 @@ var _ = Describe("Restore", func() {
 			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 
-			res := MustSucceed(newBackups(dir).Restore(ctx, onlyBackup(dir)))
+			res := MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 			Expect(entries(res.OrphanedDir)).To(HaveLen(1))
 			for _, name := range linked {
 				store := filepath.Join(dir, name)
@@ -213,7 +213,7 @@ var _ = Describe("Restore", func() {
 		before := others()
 		Expect(len(before)).To(BeNumerically(">", 8))
 
-		MustSucceed(newBackups(dir).Restore(ctx, name))
+		MustSucceed(newBackups(dir).Restore(name))
 		Expect(others()).To(Equal(before))
 		Expect(entries(disk)).ToNot(ContainElement(stagedDir))
 		l = openLayer(ctx, dir, "0.59.0")
@@ -234,11 +234,11 @@ var _ = Describe("Restore", func() {
 			Expect(os.Mkdir(store+".restore", 0o700)).To(Succeed())
 			if !mounted {
 				Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
-				Expect(newBackups(dir).Restore(ctx, name)).Error().
+				Expect(newBackups(dir).Restore(name)).Error().
 					To(MatchError(ContainSubstring("no data at %s", store)))
 				Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
 			}
-			MustSucceed(newBackups(dir).Restore(ctx, name))
+			MustSucceed(newBackups(dir).Restore(name))
 			Expect(os.Readlink(store)).To(Equal(filepath.Join(disk, "kv")))
 			Expect(entries(dir)).ToNot(ContainElement(HavePrefix("kv.")))
 			openAt(ctx, dir, "0.59.0")
@@ -263,11 +263,11 @@ var _ = Describe("Restore", func() {
 			Expect(os.Symlink(retired, store+".old")).To(Succeed())
 			if !mounted {
 				Expect(os.Rename(target, target+".unmounted")).To(Succeed())
-				Expect(newBackups(dir).Restore(ctx, name)).Error().
+				Expect(newBackups(dir).Restore(name)).Error().
 					To(MatchError(ContainSubstring("no data at %s", store)))
 				Expect(os.Rename(target+".unmounted", target)).To(Succeed())
 			}
-			MustSucceed(newBackups(dir).Restore(ctx, name))
+			MustSucceed(newBackups(dir).Restore(name))
 			Expect(os.Readlink(store)).To(Equal(target))
 			Expect(os.Readlink(store + ".old")).To(Equal(retired))
 			Expect(entries(retired)).To(ConsistOf("CURRENT"))
@@ -288,7 +288,7 @@ var _ = Describe("Restore", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			moved = append(
 				moved,
-				MustSucceed(newBackups(dir).Restore(ctx, onlyBackup(dir))).OrphanedDir,
+				MustSucceed(newBackups(dir).Restore(onlyBackup(dir))).OrphanedDir,
 			)
 			Expect(os.RemoveAll(filepath.Join(dir, "backups"))).To(Succeed())
 		}
@@ -303,7 +303,7 @@ var _ = Describe("Restore", func() {
 	It("Should remove the version of a backup without one", func(ctx SpecContext) {
 		openAt(ctx, dir, "0.0.0")
 		openAt(ctx, dir, "0.60.0")
-		res := MustSucceed(newBackups(dir).Restore(ctx, onlyBackup(dir)))
+		res := MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 		Expect(res.Backup.Version).To(Equal(storage.UnknownVersion))
 		Expect(res.OrphanedDir).To(BeEmpty())
 		Expect(entries(filepath.Join(dir, "backups"))).
@@ -331,7 +331,7 @@ var _ = Describe("Restore", func() {
 				"Run `synnax update undo %s` again", name,
 			)))
 			Expect(entries(dir)).To(Equal(before))
-			MustSucceed(newBackups(dir).Restore(ctx, name))
+			MustSucceed(newBackups(dir).Restore(name))
 			Expect(entries(dir)).ToNot(ContainElement(
 				BeElementOf("kv.restore", restoreMarkerFile),
 			))
@@ -385,7 +385,7 @@ var _ = Describe("Restore", func() {
 			writeFile(filepath.Join(dir, restoreMarkerFile), name)
 			Expect(os.MkdirAll(filepath.Join(dir, "cesium", "orphaned", "9"), 0o700)).
 				To(Succeed())
-			res := MustSucceed(newBackups(dir).Restore(ctx, name))
+			res := MustSucceed(newBackups(dir).Restore(name))
 			Expect(
 				entries(filepath.Join(dir, "cesium")),
 			).ToNot(ContainElement("orphaned"))
@@ -399,7 +399,7 @@ var _ = Describe("Restore", func() {
 		name := onlyBackup(dir)
 		blocked := filepath.Join(dir, "VERSION.tmp", "blocked")
 		Expect(os.MkdirAll(blocked, 0o700)).To(Succeed())
-		Expect(newBackups(dir).Restore(ctx, name)).Error().
+		Expect(newBackups(dir).Restore(name)).Error().
 			To(MatchError(ContainSubstring("VERSION.tmp")))
 		Expect(storage.OpenLayer(
 			ctx,
@@ -411,7 +411,7 @@ var _ = Describe("Restore", func() {
 			),
 		))
 		Expect(os.RemoveAll(filepath.Dir(blocked))).To(Succeed())
-		MustSucceed(newBackups(dir).Restore(ctx, name))
+		MustSucceed(newBackups(dir).Restore(name))
 		openAt(ctx, dir, "0.59.0")
 	})
 
@@ -436,7 +436,7 @@ var _ = Describe("Restore", func() {
 				wayOn = Not(wayOn)
 			}
 			names, data := entries(dir), files(filepath.Join(dir, other))
-			Expect(newBackups(dir).Restore(ctx, name)).Error().To(MatchError(SatisfyAll(
+			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(SatisfyAll(
 				ContainSubstring("no data at %s: mount", filepath.Join(dir, store)),
 				wayOn,
 			)))
@@ -445,7 +445,7 @@ var _ = Describe("Restore", func() {
 			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 			Expect(os.RemoveAll(target)).To(Succeed())
 			Expect(os.Rename(target+".unmounted", target)).To(Succeed())
-			MustSucceed(newBackups(dir).Restore(ctx, name))
+			MustSucceed(newBackups(dir).Restore(name))
 			openAt(ctx, dir, "0.59.0")
 		},
 		Entry("the key-value store, with no mount point", "kv", "cesium", false),
@@ -463,7 +463,7 @@ var _ = Describe("Restore", func() {
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
 		)).Error().To(beRefused())
-		MustSucceed(newBackups(dir).Restore(ctx, onlyBackup(dir)))
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 		openAt(ctx, dir, "0.59.0")
 	})
 
@@ -475,7 +475,7 @@ var _ = Describe("Restore", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			openAt(ctx, dir, "0.60.0")
 			remove(filepath.Join(dir, "kv"))
-			MustSucceed(newBackups(dir).Restore(ctx, onlyBackup(dir)))
+			MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 			for _, name := range left {
 				Expect(filepath.Join(dir, name, "LOCK")).To(BeARegularFile())
 			}
@@ -512,7 +512,7 @@ var _ = Describe("Restore", func() {
 				filepath.Join(dir, "backups", "0000000001-0.59.0.tar.partial"),
 				"",
 			)
-			Expect(newBackups(dir).Restore(ctx, name)).Error().
+			Expect(newBackups(dir).Restore(name)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 			Expect(filepath.Join(dir, restoreMarkerFile)).
@@ -532,7 +532,7 @@ var _ = Describe("Restore", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			name := onlyBackup(dir)
 			dropFromArchive(archiveFile(dir, name), missing)
-			Expect(newBackups(dir).Restore(ctx, name)).Error().
+			Expect(newBackups(dir).Restore(name)).Error().
 				To(MatchError(ContainSubstring("has no %s directory", missing)))
 			Expect(entries(filepath.Join(dir, "backups"))).To(ConsistOf(name + ".tar"))
 			Expect(filepath.Join(dir, restoreMarkerFile)).
@@ -562,7 +562,7 @@ var _ = Describe("Restore", func() {
 		})).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(f.Close()).To(Succeed())
-		Expect(newBackups(dir).Restore(ctx, name)).Error().
+		Expect(newBackups(dir).Restore(name)).Error().
 			To(MatchError(ContainSubstring(`archive entry "../escape" is not a local path`)))
 		Expect(filepath.Join(dir, "backups", "escape")).ToNot(BeAnExistingFile())
 		Expect(entries(filepath.Join(dir, "backups"))).To(ConsistOf(name + ".tar"))
@@ -583,7 +583,7 @@ var _ = Describe("Restore", func() {
 					removes: new(int),
 				},
 			}))
-			Expect(b.Restore(ctx, name)).Error().To(MatchError(errRemove))
+			Expect(b.Restore(name)).Error().To(MatchError(errRemove))
 			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
 		},
 	)
@@ -597,7 +597,7 @@ var _ = Describe("Restore", func() {
 				Dirname: dir,
 				KVFS:    unlockFailFS{FS: vfs.Default},
 			}))
-			Expect(b.Restore(ctx, onlyBackup(dir))).Error().To(MatchError(errUnlock))
+			Expect(b.Restore(onlyBackup(dir))).Error().To(MatchError(errUnlock))
 			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
 		},
 	)
@@ -610,7 +610,7 @@ var _ = Describe("Restore", func() {
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
 		))
-		Expect(newBackups(dir).Restore(ctx, name)).Error().
+		Expect(newBackups(dir).Restore(name)).Error().
 			To(MatchError(ContainSubstring("Failed to acquire lock")))
 	})
 })
@@ -623,7 +623,7 @@ var _ = Describe("Undo", func() {
 		openAt(ctx, dir, "0.58.0")
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
-		res := MustSucceed(newBackups(dir).Undo(ctx))
+		res := MustSucceed(newBackups(dir).Undo())
 		Expect(res.Backup.Version).To(Equal("0.59.0"))
 		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
 	})
@@ -631,8 +631,8 @@ var _ = Describe("Undo", func() {
 	It("Should not undo the same update twice", func(ctx SpecContext) {
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
-		name := MustSucceed(newBackups(dir).Undo(ctx)).Backup.Name
-		res, err := newBackups(dir).Undo(ctx)
+		name := MustSucceed(newBackups(dir).Undo()).Backup.Name
+		res, err := newBackups(dir).Undo()
 		Expect(err).To(SatisfyAll(
 			MatchError(
 				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
@@ -644,7 +644,7 @@ var _ = Describe("Undo", func() {
 		))
 		Expect(res.Backup.Name).To(Equal(name))
 		Expect(res.Backup.Version).To(Equal("0.59.0"))
-		MustSucceed(newBackups(dir).Restore(ctx, name))
+		MustSucceed(newBackups(dir).Restore(name))
 	})
 
 	It(
@@ -652,19 +652,19 @@ var _ = Describe("Undo", func() {
 		func(ctx SpecContext) {
 			openAt(ctx, dir, "0.59.0")
 			openAt(ctx, dir, "0.60.0")
-			undone := MustSucceed(newBackups(dir).Undo(ctx))
+			undone := MustSucceed(newBackups(dir).Undo())
 			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
 				Dirname: dir,
 				KVFS:    unlockFailFS{FS: vfs.Default},
 			}))
-			Expect(b.Undo(ctx)).Error().To(SatisfyAll(
+			Expect(b.Undo()).Error().To(SatisfyAll(
 				MatchError(errUnlock),
 				Not(MatchError(
 					func(err error) bool { return errors.Is(err, storage.ErrUndone) },
 					"storage.ErrUndone",
 				)),
 			))
-			res, err := newBackups(dir).Undo(ctx)
+			res, err := newBackups(dir).Undo()
 			Expect(err).To(MatchError(
 				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
 				"storage.ErrUndone",
@@ -679,10 +679,10 @@ var _ = Describe("Undo", func() {
 			openAt(ctx, dir, "0.58.0")
 			openAt(ctx, dir, "0.59.0")
 			openAt(ctx, dir, "0.60.0")
-			MustSucceed(newBackups(dir).Undo(ctx))
+			MustSucceed(newBackups(dir).Undo())
 			name := MustSucceed(newBackups(dir).List())[backup].Name
 			writeFile(filepath.Join(dir, restoreMarkerFile), name)
-			res := MustSucceed(newBackups(dir).Undo(ctx))
+			res := MustSucceed(newBackups(dir).Undo())
 			Expect(res.Backup.Name).To(Equal(name))
 			Expect(recordedVersion(dir)).To(Equal(version))
 			Expect(filepath.Join(dir, restoreMarkerFile)).ToNot(BeAnExistingFile())
@@ -695,10 +695,10 @@ var _ = Describe("Undo", func() {
 		openAt(ctx, dir, "0.59.0")
 		Expect(os.Remove(filepath.Join(dir, "VERSION"))).To(Succeed())
 		openAt(ctx, dir, "0.60.0")
-		res := MustSucceed(newBackups(dir).Undo(ctx))
+		res := MustSucceed(newBackups(dir).Undo())
 		Expect(res.Backup.Version).To(Equal(storage.UnknownVersion))
 		Expect(filepath.Join(dir, "VERSION")).ToNot(BeAnExistingFile())
-		again, err := newBackups(dir).Undo(ctx)
+		again, err := newBackups(dir).Undo()
 		Expect(err).
 			To(MatchError(ContainSubstring("The last update is already undone")))
 		Expect(again).To(Equal(storage.Restored{Backup: res.Backup}))
@@ -709,19 +709,19 @@ var _ = Describe("Undo", func() {
 		func(ctx SpecContext) {
 			openAt(ctx, dir, "0.59.0")
 			openAt(ctx, dir, "0.60.0")
-			MustSucceed(newBackups(dir).Undo(ctx))
+			MustSucceed(newBackups(dir).Undo())
 			MustOpenContext(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
 			))
-			Expect(newBackups(dir).Undo(ctx)).Error().
+			Expect(newBackups(dir).Undo()).Error().
 				To(MatchError(ContainSubstring("Failed to acquire lock")))
 		},
 	)
 
 	It("Should return an error when there is no backup", func(ctx SpecContext) {
 		openAt(ctx, dir, "0.60.0")
-		Expect(newBackups(dir).Undo(ctx)).Error().
+		Expect(newBackups(dir).Undo()).Error().
 			To(MatchError(ContainSubstring("there is no update to undo")))
 	})
 })

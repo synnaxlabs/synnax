@@ -162,7 +162,7 @@ var _ = Describe("Meta backup", func() {
 					MustSucceed(json.Codec.Encode(changed)),
 				)).To(Succeed())
 
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				Expect(entryNames(fs, "")).
 					To(ConsistOf("1", "2", "orphans", "delete-intents"))
 				Expect(entryNames(fs, "orphans")).To(ConsistOf("3"))
@@ -189,7 +189,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				Expect(fs.Exists("orphans")).To(BeFalse())
 			},
 		)
@@ -204,7 +204,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				db = openDBOnFS(ctx, fs)
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(3))
@@ -231,7 +231,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(i.Close()).To(Succeed())
 				Expect(db.Close(ctx)).To(Succeed())
 
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				Expect(MustSucceed(fs.Stat("delete-intents")).Size()).To(BeZero())
 				for range 2 {
 					db = openDBOnFS(ctx, fs)
@@ -262,7 +262,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(data.Exists(channelKeyToPath(metaDataCh.Key))).To(BeFalse())
 				disk.Writeback()
 
-				Expect(cesium.RestoreMeta(ctx, data, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(data, backup, "orphans")).To(Succeed())
 				image := MustSucceed(
 					MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"),
 				)
@@ -293,7 +293,7 @@ var _ = Describe("Meta backup", func() {
 				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
 				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
 				data = MustSucceed(disk.Sub("db"))
-				err := cesium.RestoreMeta(ctx, data, backup, "orphans")
+				err := cesium.RestoreMeta(data, backup, "orphans")
 				for key := range uint64(8) {
 					image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
 						RunKey:            key + 1,
@@ -477,7 +477,7 @@ var _ = Describe("Meta backup", func() {
 			))
 			Expect(files).To(ContainElement(MatchRegexp(`^2/[0-9a-f]{16}\.seg$`)))
 
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, undone(files, rand.NewPCG(1, 2)))
 			expectOld(ctx, fs)
 		})
@@ -507,7 +507,7 @@ var _ = Describe("Meta backup", func() {
 					Expect(xfs.WriteFile(fs, file, []byte(file))).To(Succeed())
 				}
 
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				expectUndone(fs, undone(files, rand.NewPCG(1, 2)))
 				for _, file := range aside {
 					Expect(xfs.ReadFile(fs, file)).To(BeEquivalentTo(file))
@@ -525,7 +525,7 @@ var _ = Describe("Meta backup", func() {
 			MustSucceed(head.WriteAt(make([]byte, 64), 0))
 			Expect(head.Close()).To(Succeed())
 
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, undone(files, rand.NewPCG(1, 2)))
 			expectOld(ctx, fs)
 		})
@@ -537,7 +537,7 @@ var _ = Describe("Meta backup", func() {
 			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			tear(fs)
 
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, lo.Map(files, func(file string, _ int) string {
 				return file + ".0000000000000000.undone"
 			}))
@@ -547,13 +547,13 @@ var _ = Describe("Meta backup", func() {
 		It("Should keep the files of an earlier undo", func(ctx SpecContext) {
 			writeOld(fs)
 			first := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			kept := lo.Map(first, func(file string, _ int) []byte {
 				return MustSucceed(xfs.ReadFile(fs, file))
 			})
 
 			second := convert(ctx, fs, rand.NewPCG(3, 4), 20)
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, undone(second, rand.NewPCG(3, 4)))
 			for i, file := range first {
 				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
@@ -570,7 +570,7 @@ var _ = Describe("Meta backup", func() {
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
 				)
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				var (
 					mu       sync.Mutex
 					reported []error
@@ -622,7 +622,7 @@ var _ = Describe("Meta backup", func() {
 			"the key", func(ctx SpecContext) {
 			writeOld(fs)
 			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			db := openDBOnFS(ctx, fs)
 			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key})).
 				To(Succeed())
@@ -641,7 +641,7 @@ var _ = Describe("Meta backup", func() {
 			"finishes", func(ctx SpecContext) {
 			writeOld(fs)
 			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			db := openDBOnFS(ctx, fs)
 			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
@@ -651,7 +651,7 @@ var _ = Describe("Meta backup", func() {
 			Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 			Expect(i.Close()).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, files)
 			db = openDBOnFS(ctx, fs)
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
@@ -664,7 +664,7 @@ var _ = Describe("Meta backup", func() {
 			writeOld(fs)
 			first := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			tear(fs)
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			first = lo.Map(first, func(file string, _ int) string {
 				return file + ".0000000000000000.undone"
 			})
@@ -674,7 +674,7 @@ var _ = Describe("Meta backup", func() {
 
 			second := convert(ctx, fs, rand.NewPCG(3, 4), 20)
 			tear(fs)
-			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, lo.Map(second, func(file string, _ int) string {
 				return file + ".0000000000000001.undone"
 			}))
@@ -693,7 +693,7 @@ var _ = Describe("Meta backup", func() {
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
 				)
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				kept := lo.Map(first, func(file string, _ int) []byte {
 					return MustSucceed(xfs.ReadFile(fs, file))
 				})
@@ -765,7 +765,7 @@ var _ = Describe("Meta backup", func() {
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
 				)
-				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				convert(ctx, fs, rand.NewPCG(3, 4), 20)
 				dir := strconv.Itoa(int(metaDataCh.Key))
 				inDir := func(file string) bool { return path.Dir(file) == dir }
@@ -829,7 +829,7 @@ var _ = Describe("Meta backup", func() {
 			for at := uint64(1); ; at++ {
 				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
 				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
-				err := cesium.RestoreMeta(ctx,
+				err := cesium.RestoreMeta(
 					MustSucceed(disk.Sub("db")),
 					backup,
 					"orphans",
@@ -839,9 +839,7 @@ var _ = Describe("Meta backup", func() {
 						RunKey:            key + 1,
 						EntrySurvivalRate: 0.5,
 					})).Sub("db"))
-					Expect(
-						cesium.RestoreMeta(ctx, image, backup, "orphans"),
-					).To(Succeed())
+					Expect(cesium.RestoreMeta(image, backup, "orphans")).To(Succeed())
 					expectUndone(image, want)
 					expectOld(ctx, image)
 				}
@@ -890,7 +888,7 @@ var _ = Describe("Meta backup", func() {
 				func(ctx SpecContext, fs xfs.FS) {
 					newerHead(fs)
 					newerLog(fs)
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					convert(ctx, fs, rand.NewPCG(3, 4), 20)
 					newerHead(fs)
 					newerLog(fs)
@@ -901,7 +899,7 @@ var _ = Describe("Meta backup", func() {
 				"when an earlier undo has the names of identity 0",
 				func(ctx SpecContext, fs xfs.FS) {
 					tear(fs)
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					convert(ctx, fs, rand.NewPCG(3, 4), 20)
 					tear(fs)
 				},
@@ -912,7 +910,7 @@ var _ = Describe("Meta backup", func() {
 					"only",
 				func(ctx SpecContext, fs xfs.FS) {
 					tear(fs)
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					for _, info := range MustSucceed(fs.List("")) {
 						if strings.HasSuffix(info.Name(), ".undone") {
 							Expect(fs.Remove(info.Name())).To(Succeed())
@@ -927,7 +925,7 @@ var _ = Describe("Meta backup", func() {
 				"when an earlier undo of the same identity has every name but that of "+
 					"the head",
 				func(ctx SpecContext, fs xfs.FS) {
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					head := undone([]string{"0000000000000001.head"}, rand.NewPCG(1, 2))
 					Expect(fs.Remove(head[0])).To(Succeed())
 					convert(ctx, fs, rand.NewPCG(1, 2), 20)
@@ -939,7 +937,7 @@ var _ = Describe("Meta backup", func() {
 				func(ctx SpecContext, fs xfs.FS) {
 					Expect(rand.NewPCG(5, 6).Uint64()).
 						To(BeNumerically("<", rand.NewPCG(1, 2).Uint64()))
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					convert(ctx, fs, rand.NewPCG(5, 6), 20)
 				},
 				rand.NewPCG(5, 6).Uint64(),
@@ -948,7 +946,7 @@ var _ = Describe("Meta backup", func() {
 				"when an earlier undo with a higher identity has its names, and no head "+
 					"or log header passes",
 				func(ctx SpecContext, fs xfs.FS) {
-					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 					convert(ctx, fs, rand.NewPCG(3, 4), 20)
 					tear(fs)
 				},
