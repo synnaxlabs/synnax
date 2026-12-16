@@ -62,7 +62,8 @@ place.
 1. In the **Cores** list, click the Core.
 2. Enter your **Username** and **Password**, then click **Log in**. When the Core has an
    [OpenID Connect provider](/reference/enterprise/cli-reference#openid-connect-providers),
-   you can click **Log in with** _provider_ instead, and log in through the provider.
+   you can click **Log in with** _provider_ instead, and log in through the provider. A
+   Core that accepts only provider login shows no username or password.
 
 The root user of a new Core is `synnax` with the password `seldon`, unless the Core
 started with other
@@ -71,9 +72,11 @@ users get their credentials or an invite from the person who
 [registered them](/reference/enterprise/users).
 
 To use an invite, click **I have an invite code** and enter the code. An invite link
-opens the browser Console with the code filled in. Then choose a username and password
-and click **Redeem invite**, or click **Log in with** _provider_ to log in through the
-provider. An invite works one time.
+opens the browser Console with the code filled in. Then click **Log in with** _provider_
+to log in through the provider. On a Core that accepts passwords, you can instead choose
+a username and password and click **Redeem invite**. An invite works one time and
+expires 24 hours after it is made. A new invite replaces the old one. To make an invite,
+see [invite a user](/reference/enterprise/users#invite-a-user).
 
 The Console uses your password once to log in and does not store it. It keeps the
 session in the operating system keychain, so it connects again without the password
@@ -94,7 +97,8 @@ Core, click <Icon.Arrow.Left /> at the top left.
    `http://synnax.example.com:9090`. For a Core with TLS, use `https://`.
 2. Enter your **Username** and **Password**, then click **Log in**.
 
-The browser Console logs in through a provider only over HTTPS.
+The browser Console logs in through a provider only over HTTPS, or on `localhost`. Over
+plain HTTP elsewhere, it cannot log in to a Core that accepts only provider login.
 
 The browser Console keeps its session in a cookie. Browsers send this cookie to every
 port on the host, so give a Core that serves the browser Console a hostname it does not
