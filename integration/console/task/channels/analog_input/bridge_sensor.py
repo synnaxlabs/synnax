@@ -99,3 +99,13 @@ class PressureBridgeTable(Sensor[sy.ni.PressureUnits]):
 class PressureBridgeTwoPointLinear(TwoPointLinearSensor[sy.ni.PressureUnits]):
     chan_type = "Pressure bridge two-point linear"
     units_label = "Pressure units"
+
+
+class TorqueBridgeTable(Sensor[sy.ni.TorqueUnits]):
+    chan_type = "Torque bridge table"
+    units_label = "Torque units"
+
+
+class TorqueBridgeTwoPointLinear(TwoPointLinearSensor[sy.ni.TorqueUnits]):
+    chan_type = "Torque bridge two-point linear"
+    units_label = "Torque units"
