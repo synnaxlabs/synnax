@@ -627,6 +627,43 @@ TEST_F(DrainerTest, DrainsTheChannelsThatTheCoreStillHas) {
     ASSERT_EQ(drainer->lost().frames, times.size());
 }
 
+/// @brief it should report the samples of a channel that the Core deleted during an
+/// outage, which it drops while it sends the rest of the segment.
+TEST_F(DrainerTest, ReportsTheSamplesOfADeletedChannel) {
+    // The Core has no channel with this key, as after a delete.
+    constexpr std::uint32_t deleted = 0x7FFFFFF0;
+    auto header = this->header(this->cluster);
+    header.channels.push_back(deleted);
+    header.indexes.push_back(this->index.key);
+    header.data_types.push_back(x::telem::FLOAT32_T);
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto &t: {start, start + x::telem::SECOND}) {
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(t));
+            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            fr.emplace(deleted, x::telem::Series(std::vector{2.5f, 3.5f}));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    }
+    auto reported = std::make_shared<std::atomic<std::uint64_t>>(0);
+    Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_loss = [reported](const Losses &lost, const std::vector<BadSegment> &) {
+            reported->store(lost.deleted_samples);
+        },
+    });
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EVENTUALLY_EQ(reported->load(), 4);
+    ASSERT_EQ(drainer.lost().deleted_samples, 4);
+    ASSERT_EQ(drainer.lost().frames, 0);
+}
+
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     const auto writer = ASSERT_NIL_P(this->spool->open_writer({

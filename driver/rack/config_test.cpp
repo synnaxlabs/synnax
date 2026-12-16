@@ -866,7 +866,7 @@ TEST_F(RackConfigTest, LoadSpoolConfigFromEnvironmentVariables) {
 TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
     const auto health = spool_lost(
         "/data/spool",
-        {.frames = 3, .segments = 1},
+        {.frames = 3, .segments = 1, .deleted_samples = 5},
         {{.path = "/data/spool/4.seg.bad",
           .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
         0
@@ -876,8 +876,9 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         health.description,
         "The Core refused 3 spooled frames, most often because it had stored data at "
         "their times. The Driver deleted 1 spool segments of another cluster. The "
-        "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
-        "frame is not valid."
+        "Driver dropped 5 spooled samples of channels that were deleted from the Core. "
+        "The Driver kept the segments that failed their checks in /data/spool: "
+        "4.seg.bad: frame is not valid."
     );
 }
 

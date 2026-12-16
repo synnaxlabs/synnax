@@ -41,6 +41,11 @@ struct Losses {
     std::uint64_t frames = 0;
     /// @brief segments of another cluster, which the drainer deleted.
     std::uint64_t segments = 0;
+    /// @brief samples of channels that the Core deleted, which the drainer dropped
+    /// while it sent the other channels of their frames.
+    std::uint64_t deleted_samples = 0;
+
+    bool operator==(const Losses &) const = default;
 };
 
 /// @brief the configuration of a Drainer.
@@ -135,12 +140,14 @@ class Drainer {
         Reader &reader
     );
     /// @brief sends each frame through its own writer, drops and counts the ones that
-    /// the Core refuses, and commits the read offset after each frame.
+    /// the Core refuses, and commits the read offset after each frame. pruned holds
+    /// the samples of deleted channels that flush already removed from each frame.
     x::errors::Error flush_each(
         Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
-        Reader &reader
+        Reader &reader,
+        const std::vector<std::uint64_t> &pruned = {}
     );
     /// @brief opens a writer for the channels of header at start. When the Core has
     /// deleted some of the channels, it removes them from header and opens a writer for
