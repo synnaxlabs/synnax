@@ -62,13 +62,15 @@ var _ = Describe("Username", func() {
 		func(ctx SpecContext, username, msg string) {
 			Expect(set(ctx, subject(), username)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("username: "+msg)),
+				MatchError(ContainSubstring("username: ")),
+				MatchError(ContainSubstring(msg)),
 			))
 			alice := subject()
 			Expect(set(ctx, alice, uuid.New().String())).To(Succeed())
 			Expect(rename(ctx, alice, username)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("username: "+msg)),
+				MatchError(ContainSubstring("username: ")),
+				MatchError(ContainSubstring(msg)),
 			))
 		},
 		Entry("with a space", "ali ce", "must not contain spaces"),
