@@ -76,7 +76,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Properties: map[string]any{"version": 1},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		m = jsonMessage("Status",
 			jsonField("ts", "/ts", icd.TimestampJSONField{
@@ -147,12 +147,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+			if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 				Entry(&r).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+			return gorp.NewCreate[uuid.UUID, *http.WriteConfig]().
 				Entry(&w).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -250,7 +250,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 					"PUT /api/set_point#" + fieldKey(m, 1).String(): value.Key(),
 				},
 			}
-			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
 			store(ctx,
 				[]http.ReadEndpoint{
@@ -299,7 +299,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 					"PUT /invalid":                    idx.Key(),
 				},
 			}
-			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
 			store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key())})
 			Expect(move(ctx).Writes).To(HaveExactElements(
@@ -398,7 +398,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Name:     "Other API",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, other)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &other)
 		})).To(Succeed())
 		storeFor(ctx, other.Key, nil, []http.WriteEndpoint{
 			write("/setpoint", value.Key()),

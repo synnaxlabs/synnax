@@ -59,8 +59,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 			Virtual:     true,
 			Expression:  "return 2",
 		}
-		channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, doubled)).To(Succeed())
+		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
+		Expect(channels.Set(ctx, &doubled)).To(Succeed())
 		// v0.62 stores role and policy records, and their chains have run.
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
@@ -87,8 +87,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 			Actions: []access.Action{access.ActionUpdate},
 			Role:    r.Key,
 		}
-		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
-		Expect(stored.Set(ctx, byType, byKey)).To(Succeed())
+		stored := gorp.WrapWriter[policy.Key, *policy.Policy](n.DB)
+		Expect(stored.Set(ctx, &byType, &byKey)).To(Succeed())
 
 		l := MustOpenContext(layer.Open(ctx, n))
 
@@ -131,8 +131,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Virtual:     true,
 			Expression:  "return 2",
 		}
-		channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, doubled)).To(Succeed())
+		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
+		Expect(channels.Set(ctx, &doubled)).To(Succeed())
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   n.DB,
@@ -144,8 +144,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		})).To(Succeed())
 		Expect(policies.Close()).To(Succeed())
 		Expect(roles.Close()).To(Succeed())
-		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
-		Expect(stored.Set(ctx, policy.Policy{
+		stored := gorp.WrapWriter[policy.Key, *policy.Policy](n.DB)
+		Expect(stored.Set(ctx, &policy.Policy{
 			Key:     uuid.New(),
 			Name:    "every channel",
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
@@ -319,8 +319,8 @@ var _ = Describe("Calculation records upgrade", func() {
 				Window: calculation.Window{Reset: new(plain.Key())},
 			}},
 		}))
-		Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, status.Status[any]](v062StatusKey)).
+		Expect(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+			Where(gorp.MatchKeys[status.Key, *status.Status[any]](v062StatusKey)).
 			Exists(ctx, n.DB)).To(BeFalse())
 	})
 
@@ -362,8 +362,8 @@ var _ = Describe("Calculation records upgrade", func() {
 					{Type: channelv1.OperationTypeMax},
 				},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, untyped)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &untyped)).To(Succeed())
 		})
 
 		l := MustOpenContext(layer.Open(ctx, n))
@@ -535,8 +535,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 				LocalIndex:  keys[0].LocalKey,
 				DataType:    telem.Float32T,
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, index, ghost)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &index, &ghost)).To(Succeed())
 			reader = createV062Channel(ctx, n, channelv1.Channel{
 				Name:       "reader",
 				DataType:   telem.Float32T,
@@ -583,7 +583,7 @@ func createV062Channel(
 	ch.Virtual = true
 	ch.LocalKey = keys[0].LocalKey
 	ch.LocalIndex = keys[0].LocalIndex
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).Set(ctx, ch)).
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(ctx, &ch)).
 		To(Succeed())
 	return ch
 }
@@ -625,8 +625,8 @@ func createV062Store(
 		{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
 		{Type: channelv1.OperationTypeMax, ResetChannel: plain.Key()},
 	}
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-		Set(ctx, *plain, *doubled, *windowed)).To(Succeed())
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, plain, doubled, windowed)).To(Succeed())
 	// v0.62 stores status v2 records, and its status chain has run, so opening the
 	// status service once applies the chain before the record is written.
 	Expect(MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB})).
@@ -638,6 +638,6 @@ func createV062Store(
 		Message: "Failed to compile calculation",
 		Owner:   new(channel.ResourceID(doubled.Key())),
 	}
-	Expect(gorp.WrapWriter[status.Key, status.Status[any]](n.DB).Set(ctx, owned)).
+	Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(ctx, &owned)).
 		To(Succeed())
 }

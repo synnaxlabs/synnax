@@ -210,7 +210,7 @@ func (f *Factory) Close() error {
 // waits.
 func (f *Factory) onTaskChange(
 	_ context.Context,
-	r gorp.TxReader[task.Key, task.Task],
+	r gorp.TxReader[task.Key, *task.Task],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Value.Type == StreamTaskType {
@@ -520,6 +520,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		environment.Key,
 		environment.Environment,
+		*environment.Environment,
 		environment.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),

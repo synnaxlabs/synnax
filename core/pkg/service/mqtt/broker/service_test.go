@@ -952,8 +952,8 @@ var _ = Describe("Service", func() {
 					Name:  "Top",
 					Scope: resource.TypeDevice,
 				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
+					Entries(&[]*group.Group{&under, &top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {
 					act := broker.NewSetAction(broker.SetPayload{

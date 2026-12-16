@@ -86,7 +86,7 @@ var _ = Describe(
 						Table:    "txlabel",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Targets:  func(e **txItem) []string { return (*e).Labels },
+						Targets:  func(e *txItem) []string { return e.Labels },
 					},
 				)
 				items := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *txItem]{
@@ -129,7 +129,7 @@ var _ = Describe(
 							Exec(ctx, tx); err != nil {
 							return err
 						}
-						return items.NewCreate().Entry(&entries[i]).Exec(ctx, tx)
+						return items.NewCreate().Entry(entries[i]).Exec(ctx, tx)
 					})).To(Succeed())
 				}
 				after := inUseFrom("gorp/internal/index.")

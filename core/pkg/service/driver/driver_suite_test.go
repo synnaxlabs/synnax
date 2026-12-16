@@ -168,16 +168,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	watched := MustOpen(taskconfig.OpenService(
 		ctx,
-		taskconfig.ServiceConfig[kafka.WriteConfig]{
+		taskconfig.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig]{
 			DB:          node.DB,
 			Type:        watchedType,
 			Ladder:      kafkaversions.WriteConfigLadder,
 			SetEntryKey: (*kafka.WriteConfig).SetKey,
 			PatchEntry:  (*kafka.WriteConfig).Patch,
 			HashEntry:   (*kafka.WriteConfig).HashContent,
-			References: []gorp.Reference[uuid.UUID, kafka.WriteConfig]{
+			References: []gorp.Reference[uuid.UUID, *kafka.WriteConfig]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, string]{
+					gorp.KeyReferenceConfig[uuid.UUID, *kafka.WriteConfig, string]{
 						Name:     "device",
 						Table:    "status",
 						OnDelete: gorp.Restrict,
@@ -224,7 +224,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 // a status of its own, so a spec sees only the statuses the code under test writes.
 func createTask(ctx context.Context, t task.Task) {
 	GinkgoHelper()
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

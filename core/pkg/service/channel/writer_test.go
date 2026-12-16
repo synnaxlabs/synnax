@@ -1347,7 +1347,7 @@ var _ = Describe("Writer", func() {
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,
-						gorp.TxReader[channel.Key, channel.Channel],
+						gorp.TxReader[channel.Key, *channel.Channel],
 					) {
 					})
 					DeferCleanup(disconnect)
@@ -2388,13 +2388,13 @@ var _ = Describe("Writer", func() {
 					freshSvc := MustOpen(channel.OpenService(ctx, cfg))
 					holders := MustOpen(gorp.OpenTable(
 						ctx,
-						gorp.TableConfig[string, taggedHolder]{
+						gorp.TableConfig[string, *taggedHolder]{
 							DB:   freshDB,
 							Name: "restricting_holder",
-							References: []gorp.Reference[string, taggedHolder]{
+							References: []gorp.Reference[string, *taggedHolder]{
 								gorp.NewKeyReference(gorp.KeyReferenceConfig[
 									string,
-									taggedHolder,
+									*taggedHolder,
 									channel.Key,
 								]{
 									Name:     "channel",
@@ -2591,7 +2591,7 @@ var _ = Describe("Writer", func() {
 					LocalKey:    9002,
 					Virtual:     true,
 				}
-				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&untyped).
 					Exec(ctx, db)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2615,7 +2615,7 @@ var _ = Describe("Writer", func() {
 					LocalKey:    9003,
 					Virtual:     true,
 				}
-				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&untyped).
 					Exec(ctx, db)).To(Succeed())
 				name := UniqueChannelName()

@@ -44,7 +44,7 @@ func openAuthBench(b *testing.B) *auth.Service {
 			b.Error(err)
 		}
 	})
-	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
+	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 		DB:   db,
 		Name: string(resource.TypeUser),
 	})

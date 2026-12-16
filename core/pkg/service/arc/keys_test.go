@@ -279,7 +279,7 @@ sequence main {
 		b.Reads, b.Writes = nil, nil
 		stored.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, stored)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &stored)
 		})).To(Succeed())
 		started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 			DB:               db,

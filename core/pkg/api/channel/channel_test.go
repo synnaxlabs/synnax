@@ -935,7 +935,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			// A v0.62 store can hold one name in two folders.
 			kept.Name = name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, kept)).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},

@@ -1440,7 +1440,7 @@ var _ = Describe("Driver", func() {
 				openDriver(ctx, factory)
 				t := newTask(embeddedRackKey(ctx))
 				taskKey.Store(t.Key)
-				Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 					To(Succeed())
 				writeCommand(
 					ctx,
@@ -2260,7 +2260,7 @@ var _ = Describe("Driver", func() {
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-1"})
 			Eventually(recorded).Should(Equal([]string{"build a"}))
 			t.ConfigHash = "b"
-			Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+			Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 				To(Succeed())
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})
 			Eventually(recorded).
@@ -2331,7 +2331,7 @@ var _ = Describe("Driver", func() {
 					answered("cmd-stop")
 				}
 				t.ConfigHash = "bad"
-				Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 					To(Succeed())
 				writeCommand(
 					ctx,
@@ -2743,7 +2743,7 @@ var _ = Describe("Driver", func() {
 					Eventually(started).Should(Receive(Equal(target)))
 					t.ConfigHash = "in-flight"
 					Expect(
-						gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db),
+						gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db),
 					).
 						To(Succeed())
 				} else {
@@ -2907,7 +2907,7 @@ var _ = Describe("Driver", func() {
 		replaceTask := func(ctx context.Context, t task.Task) {
 			GinkgoHelper()
 			t.ConfigHash = "new"
-			Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+			Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 				To(Succeed())
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "replace"})
 		}

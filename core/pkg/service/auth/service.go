@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
@@ -103,7 +104,7 @@ func (c ServiceConfig) Validate() error {
 // Service logs subjects in and checks the session tokens their requests carry.
 type Service struct {
 	cfg        ServiceConfig
-	table      *gorp.Table[SessionKey, Session]
+	table      *gorp.Table[SessionKey, *Session]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -140,7 +141,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{cfg: cfg, indexes: newIndexes()}
 	s.mu.holds = make(map[SessionKey]*hold)
 	s.mu.seen = make(map[SessionKey]telem.TimeStamp)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, Session]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *Session]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -349,7 +350,7 @@ func (s *Service) endHold(key SessionKey) {
 
 func (s *Service) endDeletedHolds(
 	_ context.Context,
-	changes gorp.TxReader[SessionKey, Session],
+	changes gorp.TxReader[SessionKey, *Session],
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -597,8 +598,8 @@ func (s *Service) rehash(
 	hash := HashSecret(secret)
 	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[SessionKey, Session](key)).
-			Change(func(_ gorp.Context, session Session) Session {
+			Where(gorp.MatchKeys[SessionKey, *Session](key)).
+			Change(func(_ gorp.Context, session *Session) *Session {
 				if bytes.Equal(session.Hash, checked) {
 					session.Hash = hash
 				}
@@ -619,16 +620,15 @@ func (s *Service) touch(
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var sessions []Session
 		// a session that ended since the caller read it has no activity to mark
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[SessionKey, Session](keys...)).
-			Entries(&sessions).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[SessionKey, *Session](keys...)), &sessions).
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
 		for i := range sessions {
 			sessions[i].LastActive = marks[sessions[i].Key]
 		}
-		return s.table.NewCreate().Entries(&sessions).Exec(ctx, tx)
+		return s.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, tx)
 	})
 }
 
@@ -642,7 +642,7 @@ type Writer struct {
 // Delete ends the sessions with the given keys. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[SessionKey, Session](keys...)).
+		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -670,7 +670,7 @@ func (w Writer) SetCredentialVersion(
 	for i := range sessions {
 		sessions[i].CredentialVersion = version
 	}
-	return w.svc.table.NewCreate().Entries(&sessions).Exec(ctx, w.tx)
+	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
 // Open opens a session for the subject on the credential at its version in tx, and

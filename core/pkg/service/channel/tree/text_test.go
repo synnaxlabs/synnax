@@ -949,7 +949,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		higher := createIn(ctx, &g)
 		// A v0.62 Core can store one name twice.
 		higher.Name = lower.Name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &higher)).
 			To(Succeed())
 		Expect(MustSucceed(layer.Impact.Plan(
 			ctx,

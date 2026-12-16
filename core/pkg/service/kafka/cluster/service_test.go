@@ -640,10 +640,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan cluster.Cluster, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[cluster.Key, cluster.Cluster],
+				r gorp.TxReader[cluster.Key, *cluster.Cluster],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			c := create(ctx)
@@ -911,8 +911,8 @@ var _ = Describe("Service", func() {
 					Name:  "Top",
 					Scope: resource.TypeDevice,
 				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
+					Entries(&[]*group.Group{&under, &top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {
 					act := cluster.NewSetAction(cluster.SetPayload{

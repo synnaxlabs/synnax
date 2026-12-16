@@ -84,7 +84,7 @@ var _ = Describe("NewParenMigration", func() {
 	It("Should make the parens of each stored Arc touch", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Arc]{
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Arc]{
 			DB: db,
 		}))
 		old := textArc(text.Text{Doc: text.Create(gapText)})
@@ -100,10 +100,11 @@ var _ = Describe("NewParenMigration", func() {
 		stored := func(key v5.Key) v5.Arc {
 			GinkgoHelper()
 			var a v5.Arc
-			Expect(gorp.NewRetrieve[v5.Key, v5.Arc]().
-				Where(gorp.MatchKeys[v5.Key, v5.Arc](key)).
-				Entry(&a).
-				Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[v5.Key, *v5.Arc]().
+					Where(gorp.MatchKeys[v5.Key, *v5.Arc](key)),
+				&a,
+			).Exec(ctx, db)).To(Succeed())
 			return a
 		}
 		Expect(textOf(stored(old.Base().Key).Base()).Materialize().Raw).

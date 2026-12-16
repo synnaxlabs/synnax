@@ -369,7 +369,7 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 		Type:   typ,
 		Config: toJSON(cfg, json.OmitZeroStructFields(true)),
 	}
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

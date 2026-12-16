@@ -97,7 +97,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id int8) {
 					e := &int8Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[int8, *int8Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *int8Entry
 					Expect(gorp.NewRetrieve[int8, *int8Entry]().
 						Where(gorp.MatchKeys[int8, *int8Entry](id)).
@@ -117,7 +117,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id int16) {
 					e := &int16Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[int16, *int16Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *int16Entry
 					Expect(gorp.NewRetrieve[int16, *int16Entry]().
 						Where(gorp.MatchKeys[int16, *int16Entry](id)).
@@ -137,7 +137,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id int32) {
 					e := &entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[int32, *entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *entry
 					Expect(gorp.NewRetrieve[int32, *entry]().
 						Where(gorp.MatchKeys[int32, *entry](id)).
@@ -157,7 +157,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id int64) {
 					e := &int64Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[int64, *int64Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *int64Entry
 					Expect(gorp.NewRetrieve[int64, *int64Entry]().
 						Where(gorp.MatchKeys[int64, *int64Entry](id)).
@@ -177,7 +177,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id uint8) {
 					e := &uint8Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[uint8, *uint8Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *uint8Entry
 					Expect(gorp.NewRetrieve[uint8, *uint8Entry]().
 						Where(gorp.MatchKeys[uint8, *uint8Entry](id)).
@@ -195,7 +195,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id uint16) {
 					e := &uint16Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[uint16, *uint16Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *uint16Entry
 					Expect(gorp.NewRetrieve[uint16, *uint16Entry]().
 						Where(gorp.MatchKeys[uint16, *uint16Entry](id)).
@@ -213,7 +213,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id uint32) {
 					e := &uint32Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[uint32, *uint32Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *uint32Entry
 					Expect(gorp.NewRetrieve[uint32, *uint32Entry]().
 						Where(gorp.MatchKeys[uint32, *uint32Entry](id)).
@@ -231,7 +231,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id uint64) {
 					e := &uint64Entry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[uint64, *uint64Entry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *uint64Entry
 					Expect(gorp.NewRetrieve[uint64, *uint64Entry]().
 						Where(gorp.MatchKeys[uint64, *uint64Entry](id)).
@@ -249,7 +249,7 @@ var _ = Describe("KeyCodec", func() {
 				func(ctx SpecContext, id string) {
 					e := &stringEntry{ID: id, Data: "data"}
 					Expect(gorp.NewCreate[string, *stringEntry]().
-						Entry(&e).Exec(ctx, tx)).To(Succeed())
+						Entry(e).Exec(ctx, tx)).To(Succeed())
 					var res *stringEntry
 					Expect(gorp.NewRetrieve[string, *stringEntry]().
 						Where(gorp.MatchKeys[string, *stringEntry](id)).
@@ -266,7 +266,7 @@ var _ = Describe("KeyCodec", func() {
 			It("Should roundtrip", func(ctx SpecContext) {
 				e := &prefixEntry{ID: 42, Data: "data"}
 				Expect(gorp.NewCreate[string, *prefixEntry]().
-					Entry(&e).Exec(ctx, tx)).To(Succeed())
+					Entry(e).Exec(ctx, tx)).To(Succeed())
 				var res *prefixEntry
 				Expect(gorp.NewRetrieve[string, *prefixEntry]().
 					Where(gorp.MatchKeys[string, *prefixEntry](e.GorpKey())).
@@ -332,7 +332,7 @@ var _ = Describe("KeyCodec", func() {
 
 				var ids []uint32
 				for iter.First(); iter.Valid(); iter.Next() {
-					ids = append(ids, (*iter.Value()).GorpKey())
+					ids = append(ids, iter.Value().GorpKey())
 				}
 				Expect(iter.Error()).To(Succeed())
 				Expect(ids).To(Equal([]uint32{1, 200, 300}))
@@ -356,7 +356,7 @@ var _ = Describe("KeyCodec", func() {
 
 				var ids []int16
 				for iter.First(); iter.Valid(); iter.Next() {
-					ids = append(ids, (*iter.Value()).GorpKey())
+					ids = append(ids, iter.Value().GorpKey())
 				}
 				Expect(iter.Error()).To(Succeed())
 				Expect(ids).To(HaveLen(3))
@@ -371,9 +371,9 @@ var _ = Describe("KeyCodec", func() {
 				e1 := &uint32Entry{ID: 42, Data: "uint32"}
 				e2 := &int64Entry{ID: 42, Data: "int64"}
 				Expect(gorp.NewCreate[uint32, *uint32Entry]().
-					Entry(&e1).Exec(ctx, tx)).To(Succeed())
+					Entry(e1).Exec(ctx, tx)).To(Succeed())
 				Expect(gorp.NewCreate[int64, *int64Entry]().
-					Entry(&e2).Exec(ctx, tx)).To(Succeed())
+					Entry(e2).Exec(ctx, tx)).To(Succeed())
 
 				var res1 *uint32Entry
 				Expect(gorp.NewRetrieve[uint32, *uint32Entry]().
@@ -404,7 +404,7 @@ var _ = Describe("KeyCodec", func() {
 			defer func() { Expect(uint64Table.Close()).To(Succeed()) }()
 
 			Expect(gorp.NewCreate[uint64, *uint64Entry]().
-				Entry(new(&uint64Entry{ID: math.MaxUint64, Data: "data"})).
+				Entry(&uint64Entry{ID: math.MaxUint64, Data: "data"}).
 				Exec(ctx, notifyDB)).To(Succeed())
 
 			tx := DeferClose(notifyDB.OpenTx())
@@ -433,7 +433,7 @@ var _ = Describe("KeyCodec", func() {
 
 			tx := DeferClose(notifyDB.OpenTx())
 			Expect(gorp.NewCreate[int16, *int16Entry]().
-				Entry(new(&int16Entry{ID: -500, Data: "data"})).
+				Entry(&int16Entry{ID: -500, Data: "data"}).
 				Exec(ctx, tx)).To(Succeed())
 
 			var setKey int16
