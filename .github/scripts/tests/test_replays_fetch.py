@@ -680,6 +680,7 @@ class TestWorkflow:
             "AGENT_HANDOFF",
             "APP_CLIENT_ID",
             "BUDGET",
+            "CHECK_RUN_ID",
             "LABELS",
             "MODEL",
             "OUTPUT",

@@ -9,16 +9,18 @@
 
 """Pushes the workflow changes that an agent run held back, as the person who runs it.
 
-Usage: python3 scripts/agent/apply_patch.py RUN_ID [--repo OWNER/NAME] [--yes]
+Usage: python3 scripts/agent/apply_patch.py RUN_ID [CHECK_RUN_ID] [--repo OWNER/NAME]
+    [--yes]
 
-Run it from a checkout of the repository. It downloads the `agent-change-*` artifact of
-the run, decrypts its patch with the GPG private key in the keyring of GNUPGHOME, and
-shows the change. After a yes, it commits the change in a temporary worktree and pushes
-it with the `gh` login, never with force. When the run pushed a branch, it applies only
-the held files on top of that branch. Otherwise it applies the whole change on a new
-branch, `agent/held-RUN_ID`, from the commit the agent started from. The `gh` login
-needs the `workflow` scope, since GitHub refuses a push that changes a workflow without
-it.
+Run it from a checkout of the repository. It downloads the artifact
+`agent-change-CHECK_RUN_ID` of the run, or without CHECK_RUN_ID the one
+`agent-change-*` artifact, and fails when the run has several. It decrypts the patch
+with the GPG private key in the keyring of GNUPGHOME and shows the change. After a yes,
+it commits the change in a temporary worktree and pushes it with the `gh` login, never
+with force. When the run pushed a branch, it applies only the held files on top of that
+branch. Otherwise it applies the whole change on a new branch, `agent/held-RUN_ID`, from
+the commit the agent started from. The `gh` login needs the `workflow` scope, since
+GitHub refuses a push that changes a workflow without it.
 """
 
 import argparse
@@ -59,19 +61,28 @@ def scopes() -> set[str]:
     )
 
 
-def download(run_id: str, *, repo: str, into: Path) -> Path:
+def download(run_id: str, check_run_id: str | None, *, repo: str, into: Path) -> Path:
     """Downloads the change artifact of the run and returns its directory."""
-    cmd = ["gh", "run", "download", run_id, "--repo", repo]
-    run([*cmd, "--pattern", "agent-change-*", "--dir", str(into)])
+    cmd = ["gh", "run", "download", run_id, "--repo", repo, "--dir", str(into)]
+    if check_run_id is not None:
+        # gh extracts one artifact named by --name into the directory itself.
+        run([*cmd, "--name", f"agent-change-{check_run_id}"])
+        return into
+    run([*cmd, "--pattern", "agent-change-*"])
     found = sorted(p.parent for p in into.glob("*/change.json"))
     if len(found) != 1:
-        sys.exit(f"Run {run_id} has {len(found)} change artifacts, not 1.")
+        names = ", ".join(p.name for p in found)
+        sys.exit(
+            f"Run {run_id} has {len(found)} change artifacts ({names}), not 1. Name"
+            " one by the number after agent-change-, as the second argument."
+        )
     return found[0]
 
 
 def main(argv: Sequence[str], *, ask: Callable[[str], str] = input) -> int:
     p = argparse.ArgumentParser(prog="scripts/agent/apply_patch.py")
     p.add_argument("run_id")
+    p.add_argument("check_run_id", nargs="?")
     p.add_argument("--repo", default=os.environ.get("GH_REPO", REPO))
     p.add_argument("--yes", action="store_true", help="push without asking")
     a = p.parse_args(argv)
@@ -82,7 +93,8 @@ def main(argv: Sequence[str], *, ask: Callable[[str], str] = input) -> int:
         )
     with tempfile.TemporaryDirectory(prefix="agent-change-") as tmp:
         root = Path(tmp)
-        artifact = download(a.run_id, repo=a.repo, into=root / "artifact")
+        into = root / "artifact"
+        artifact = download(a.run_id, a.check_run_id, repo=a.repo, into=into)
         info = json.loads((artifact / "change.json").read_text())
         armor = (artifact / "change.patch.asc").read_bytes()
         patch = root / "change.patch"

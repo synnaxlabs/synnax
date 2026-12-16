@@ -82,7 +82,8 @@ default model. AGENT_GIT_NAME and AGENT_GIT_EMAIL are the bot identity for commi
 BLOB_READ_WRITE_TOKEN stores screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when
 set. A Claude Code or Codex login authenticates the CLI. pr and comment need a clean
 checkout. AGENT_DEADLINE, the Unix time the job stops the agent, gives the minutes a
-Claude Code run left.
+Claude Code run left. CHECK_RUN_ID, the ID of the job's check run, names the artifact
+`agent-change-CHECK_RUN_ID` that holds the change.
 """
 
 import argparse
@@ -305,18 +306,21 @@ def tier_labels(labels: list[str], *, files: Iterable[str]) -> list[str]:
     return [*(label for label in labels if not label.startswith("review/")), HUMAN]
 
 
-def held_note(held: list[str], *, run_id: str | None, saved: bool) -> str:
+def held_note(
+    held: list[str], *, run_id: str | None, check_run_id: str | None, saved: bool
+) -> str:
     """Returns the note that tells a person which workflow files the wrapper held back
-    and how to push them."""
+    and how to push them. check_run_id names the artifact of the change."""
     files = ", ".join(f"`{f}`" for f in held)
     note = f"No agent pushes a workflow file, so this run held back {files}."
     if not saved:
-        return f"{note} The run had no key to save the change, so it is lost."
+        return f"{note} The run could not save the change, so it is lost."
     if run_id is None:
         return f"{note} The encrypted change is in the patch directory of the run."
+    command = " ".join(a for a in (APPLY, run_id, check_run_id) if a)
     return (
         f"{note} A maintainer reviews and pushes it from a checkout of the repository"
-        f" with:\n\n```sh\n{APPLY} {run_id}\n```"
+        f" with:\n\n```sh\n{command}\n```"
     )
 
 
@@ -1303,7 +1307,9 @@ def deliver(argv: Sequence[str]) -> int:
     held = [f for f in files if f.startswith(HELD_PATHS)]
     saved = False
     if changed and opts.patch is not None and opts.patch_key is not None:
-        diff = ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv"]
+        # Without renames, as the held list is, so `git apply --include` keeps both
+        # sides of a move.
+        diff = [*names, "--binary", "--no-ext-diff", "--no-textconv"]
         patch = subprocess.run(
             [*diff, start, "HEAD"], check=True, capture_output=True, env=r.env
         ).stdout
@@ -1317,7 +1323,14 @@ def deliver(argv: Sequence[str]) -> int:
             info = {"branch": head, "pr": opts.pr, "start": start, "held": held}
             (opts.patch / "change.json").write_text(json.dumps(info, indent=2) + "\n")
             saved = True
-    note = held_note(held, run_id=env.get("GITHUB_RUN_ID"), saved=saved) if held else ""
+    note = ""
+    if held:
+        note = held_note(
+            held,
+            run_id=env.get("GITHUB_RUN_ID"),
+            check_run_id=env.get("CHECK_RUN_ID"),
+            saved=saved,
+        )
     if held:
         # One commit without the held files, since GitHub refuses a push whose commits
         # change a workflow.

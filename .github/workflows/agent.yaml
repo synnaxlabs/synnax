@@ -372,6 +372,7 @@ jobs:
           TRANSCRIPT_KEY:
             ${{ inputs.transcript != '' && inputs.recipient == '' &&
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          CHECK_RUN_ID: ${{ job.check_run_id }}
           # Encrypts the change the wrapper saves, since the artifacts are public.
           PATCH_KEY:
             ${{ inputs.recipient == '' && inputs.handoff == '' &&

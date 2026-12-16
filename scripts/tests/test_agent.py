@@ -41,6 +41,7 @@ from agent.agent import (
     default_title,
     gh_auth,
     git_auth,
+    held_note,
     instructions,
     keep_token,
     main,
@@ -1855,3 +1856,44 @@ class TestHeldWorkflows:
         assert labels == ["bug", tier]
         body = Path(create[create.index("--body-file") + 1]).read_text()
         assert f"## Review tier\n\n`{tier}`\n" in body
+
+    def test_should_comment_on_the_pr_when_it_holds_back_every_file(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        git(repo, "push", "--quiet", "origin", "HEAD:refs/heads/pr-branch")
+        before = git(remote.origin, "rev-parse", "pr-branch")
+        remote.gh.serve(
+            "pr view", {"headRefName": "pr-branch", "isCrossRepository": False}
+        )
+        remote.gh.serve("pr checkout")
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main([*argv, "--pr", "3"]) == 0
+        assert git(remote.origin, "rev-parse", "pr-branch") == before
+        comment = remote.gh.calls()[-1]
+        assert comment[:3] == ["pr", "comment", "3"]
+        body = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in body
+        assert f"{APPLY} 77" in body
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert (info["branch"], info["pr"]) == ("pr-branch", 3)
+
+    def test_should_say_the_change_is_lost_when_it_was_not_saved(
+        self, repo: Path, tmp_path: Path, remote: Remote
+    ) -> None:
+        assert main(change_agent(tmp_path, MIXED)) == 0
+        comment = remote.gh.calls()[-1]
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "could not save the change, so it is lost" in note
+        assert APPLY not in note
+
+    def test_should_name_the_artifact_in_the_command(self) -> None:
+        note = held_note(["a"], run_id="77", check_run_id="5", saved=True)
+        assert f"{APPLY} 77 5\n" in note
+        assert f"{APPLY} 77\n" in held_note(
+            ["a"], run_id="77", check_run_id=None, saved=True
+        )

@@ -111,6 +111,12 @@ class TestHeldChange:
         order = list(steps())
         assert order.index("Upload the change") > order.index("Run the agent")
 
+    def test_should_name_the_artifact_that_the_note_names(self) -> None:
+        env = steps()["Run the agent"]["env"]
+        assert env["CHECK_RUN_ID"] == "${{ job.check_run_id }}"
+        name = steps()["Upload the change"]["with"]["name"]
+        assert name == "agent-change-${{ job.check_run_id }}"
+
     def test_should_tell_the_issue_when_no_pr_carries_the_note(self) -> None:
         workflow = load("agent.yaml")
         assert workflow[True]["workflow_call"]["outputs"]["held"]["value"] == (
