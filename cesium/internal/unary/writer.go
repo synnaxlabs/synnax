@@ -2283,7 +2283,7 @@ func (w *Writer) abandon(ctx context.Context) {
 		}
 		dw.highWaterMark = 0
 		if err := dw.endDomain(ctx); err != nil {
-			dw.handleError(w.wrapError(err))
+			dw.handleError(err)
 		}
 	})
 }
