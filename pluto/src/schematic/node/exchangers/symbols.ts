@@ -15,6 +15,7 @@ import type { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import {
   type Behavior,
+  coil,
   draw,
   type KindName,
   sized,
@@ -63,12 +64,13 @@ const PASSAGES = {
 
 /** BUILTINS maps the name of each built-in heat exchanger to its spec. */
 export const BUILTINS: Record<
-  keyof typeof OLD | keyof typeof NEW | keyof typeof PASSAGES,
+  keyof typeof OLD | keyof typeof NEW | keyof typeof PASSAGES | "immersion_coil",
   schematic.symbol.Spec
 > = {
   ...record.map(OLD, ([kind]) => draw(kind, "still", true)),
   ...record.map(NEW, ([kind, behavior]: Exchanger) => draw(kind, behavior)),
   ...record.map(PASSAGES, (s) => s.draw()),
+  immersion_coil: coil(),
 };
 
 /** SIZED holds exchangers that draw for their pipes or keep a previous box. */
@@ -97,6 +99,7 @@ export const NAMES = {
   heat_exchanger_plate_fin: { name: "Plate fin", label: "Plate fin heat exchanger" },
   heat_exchanger_spiral: { name: "Spiral", label: "Spiral heat exchanger" },
   heat_exchanger_coil: { name: "Coil in a bath", label: "Coil heat exchanger" },
+  immersion_coil: { name: "Immersion coil", label: "Immersion coil" },
   heat_exchanger_jacketed: { name: "Jacketed vessel", label: "Jacketed vessel" },
   heat_exchanger_pipe_in_pipe: {
     name: "Pipe in pipe",

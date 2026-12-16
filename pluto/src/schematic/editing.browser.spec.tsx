@@ -418,7 +418,8 @@ interface Rendered {
   key: string;
   stored: () => Promise<schematic.Schematic>;
   undo: () => void;
-  /** Adds a valve with no position, as a click in the symbol list does. */
+  redo: () => void;
+  /** Adds a symbol with no position, as a click in the symbol list does. */
   add: () => Promise<void>;
   /** Drags the items from outside the schematic and drops them at a point. */
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
@@ -445,6 +446,8 @@ interface Arrange {
 }
 
 interface RenderOptions {
+  listed?: string;
+  accessory?: "jacket" | "coil" | "agitator";
   snap?: Diagram.snap.State;
   /** Whether the schematic is in edit mode. Defaults to true. */
   editable?: boolean;
@@ -459,7 +462,14 @@ const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
-  { snap, editable = true, viewer = client, theme }: RenderOptions = {},
+  {
+    snap,
+    editable = true,
+    viewer = client,
+    theme,
+    listed = "valve",
+    accessory,
+  }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -483,10 +493,20 @@ const renderSchematic = async (
   });
   const Undo = (): ReactElement => {
     const { undo } = Schematic.useUndo();
+    const { redo } = Schematic.useRedo();
     return (
-      <button type="button" onClick={undo} style={{ position: "fixed", bottom: 0 }}>
-        Undo
-      </button>
+      <>
+        <button
+          type="button"
+          onClick={redo}
+          style={{ position: "fixed", bottom: 0, left: 135 }}
+        >
+          Redo
+        </button>
+        <button type="button" onClick={undo} style={{ position: "fixed", bottom: 0 }}>
+          Undo
+        </button>
+      </>
     );
   };
   const arrange: { current: Arrange | null } = { current: null };
@@ -517,12 +537,24 @@ const renderSchematic = async (
       if (arrange.current == null) throw new Error("the schematic is not drawn");
       run(arrange.current);
     });
+  const Accessory = (): ReactElement => {
+    const { add } = Schematic.useAccessories("t");
+    return (
+      <button
+        type="button"
+        onClick={() => add(accessory!)}
+        style={{ position: "fixed", bottom: 0, right: 0 }}
+      >
+        Add part
+      </button>
+    );
+  };
   const Add = (): ReactElement => {
     const addNode = Schematic.useAddNode();
     const handleClick = () =>
       addNode({
         key: uuid.create(),
-        config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+        config: { variant: "symbol", spec: { type: "builtin", name: listed } },
       });
     return (
       <button
@@ -530,7 +562,7 @@ const renderSchematic = async (
         onClick={handleClick}
         style={{ position: "fixed", bottom: 0, right: 0 }}
       >
-        Add valve
+        Add part
       </button>
     );
   };
@@ -570,7 +602,7 @@ const renderSchematic = async (
         <Errors.SuspenseBoundary loading={null}>
           <Schematic.Suspended schematicKey={key}>
             <Undo />
-            <Add />
+            {accessory == null ? <Add /> : <Accessory />}
             <button
               type="button"
               onClick={() => setEdit((e) => !e)}
@@ -657,9 +689,10 @@ const renderSchematic = async (
     key,
     stored: async () => await client.schematics.retrieve({ key }),
     undo: () => fireEvent.click(screen.getByText("Undo")),
+    redo: () => fireEvent.click(screen.getByText("Redo")),
     add: async () =>
       await act(async () => {
-        fireEvent.click(screen.getByText("Add valve"));
+        fireEvent.click(screen.getByText("Add part"));
         await frame();
       }),
     haul,
@@ -1853,6 +1886,167 @@ describe("Schematic editing", () => {
     };
     const parentOf = async (s: Rendered, key: string): Promise<string | undefined> =>
       (await s.stored()).nodes.find((n) => n.key === key)?.parent;
+
+    it.each(["click", "drop"])(
+      "should put a new assembly inside a container by %s, undo and redo it",
+      async (method) => {
+        const listed =
+          method === "click" ? "heat_exchanger_jacketed" : "heat_exchanger_coil";
+        const s = await renderSchematic([CONTAINER], [], [], { listed });
+        if (method === "click") await s.add();
+        else
+          await s.haul(
+            [
+              Schematic.createHaulItem({
+                key: "bath",
+                config: { variant: "symbol", spec: { type: "builtin", name: listed } },
+              }),
+            ],
+            center(query('.react-flow__node[data-id="c"]')),
+          );
+        const check = async () => {
+          const { nodes } = await s.stored();
+          expect(nodes).toHaveLength(4);
+          const group = nodes.find((n) => n.parent === "c");
+          expect(group?.config).toMatchObject({ variant: "group_box", assembly: true });
+          const members = nodes.filter((n) => n.parent === group?.key);
+          expect(members).toHaveLength(2);
+          const tank = members.find(
+            (n) => n.config.variant === "tank" && n.config.jacketCoverage == null,
+          )!;
+          const other = members.find((n) => n !== tank)!;
+          if (method === "click") {
+            expect(other.config).toMatchObject({ variant: "tank", jacketCoverage: 75 });
+            expect(other.position.x).toBeCloseTo(tank.position.x - 16);
+            expect(other.zIndex).toBeLessThan(tank.zIndex);
+            expect(port(other.key, "7").x).toBeLessThan(port(other.key, "8").x);
+            expect(
+              document.querySelector(
+                `.react-flow__handle[data-nodeid="${other.key}"][data-handleid="1"]`,
+              ),
+            ).toBeNull();
+          } else
+            expect(other.config).toMatchObject({
+              variant: "symbol",
+              spec: { name: "immersion_coil" },
+            });
+        };
+        await waitFor(check);
+        if (method === "click")
+          await waitFor(() => expect(selectedKeys()).toHaveLength(3));
+        s.undo();
+        await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(1));
+        s.redo();
+        await waitFor(check);
+      },
+    );
+
+    it("should copy a tank assembly with its own mount and move the copied parts together", async () => {
+      const s = await renderSchematic([tank("t", { x: 300, y: 100 })], [], [], {
+        accessory: "agitator",
+      });
+      await s.add();
+      const original = await nodesOf(s, 3);
+      const hit = body("t");
+      await tap(hit);
+      await waitFor(() => expect(selectedKeys()).toHaveLength(4));
+      focusCanvas();
+      await pressDuplicate();
+      const copied = (await nodesOf(s, 6)).filter(
+        (n) => !original.some((o) => o.key === n.key),
+      );
+      const owner = copied.find((n) => n.config.variant === "group_box")!;
+      expect(owner.config).toMatchObject({ assembly: true });
+      const host = copied.find((n) => n.config.variant === "tank")!;
+      const drive = copied.find((n) => n.config.variant === "symbol")!;
+      expect([host.parent, drive.parent]).toEqual([owner.key, owner.key]);
+      expect((await s.stored()).edges).toContainEqual(
+        expect.objectContaining({
+          source: expect.objectContaining({ node: drive.key }),
+          target: expect.objectContaining({ node: host.key }),
+        }),
+      );
+      const from = body(host.key);
+      await drag(from, xy.translate(from, { x: 30, y: 10 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const by = (before: schematic.Node) =>
+          xy.sub(nodes.find((n) => n.key === before.key)!.position, before.position);
+        expect(by(host).x).toBeGreaterThan(0);
+        expect(by(drive)).toEqual(by(host));
+        expect(by(owner)).toEqual(by(host));
+        expect(by(original[0])).toEqual(xy.ZERO);
+      });
+    });
+
+    it("should select the assembly then the exposed jacket on a later click", async () => {
+      const s = await renderSchematic([tank("t", { x: 300, y: 100 })], [], [], {
+        accessory: "jacket",
+      });
+      await s.add();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(3));
+      const { nodes } = await s.stored();
+      const jacket = nodes.find(
+        (n) => n.config.variant === "tank" && n.config.jacketCoverage != null,
+      )!;
+      const bounds = query(
+        `.react-flow__node[data-id="${jacket.key}"]`,
+      ).getBoundingClientRect();
+      const exposed = {
+        x: bounds.left + 0.05 * bounds.width,
+        y: bounds.top + 0.15 * bounds.height,
+      };
+      await waitFor(() =>
+        expect(
+          document
+            .elementFromPoint(exposed.x, exposed.y)
+            ?.closest(".react-flow__node")
+            ?.getAttribute("data-id"),
+        ).toBe(jacket.key),
+      );
+      await tap(exposed);
+      await waitFor(() =>
+        expect(selectedKeys()).toEqual(nodes.map((n) => n.key).sort()),
+      );
+      await tap(exposed);
+      await waitFor(() => expect(selectedKeys()).toEqual([jacket.key]));
+    });
+
+    it.each(["agitator", "coil", "jacket"] as const)(
+      "should add a %s to a grouped tank in one assembly edit",
+      async (accessory) => {
+        const s = await renderSchematic(
+          [CONTAINER, { ...tank("t", { x: 390, y: 70 }), parent: "c" }],
+          [],
+          [],
+          { accessory },
+        );
+        await s.add();
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(nodes).toHaveLength(4);
+          const group = nodes.find((n) => n.parent === "c")!;
+          expect(group.config).toMatchObject({ assembly: true });
+          const part = nodes.find((n) => n.parent === group.key && n.key !== "t")!;
+          expect(part).toBeDefined();
+          if (accessory === "agitator") {
+            expect(edges).toHaveLength(1);
+            expect(
+              Math.abs(port(part.key, "4").x - port("t", edges[0].target.param).x),
+            ).toBeLessThan(1);
+          }
+          if (accessory === "jacket")
+            expect(part.zIndex).toBeLessThan(nodes.find((n) => n.key === "t")!.zIndex);
+        });
+        s.undo();
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(nodes).toHaveLength(2);
+          expect(nodes.find((n) => n.key === "t")?.parent).toBe("c");
+          expect(edges).toHaveLength(0);
+        });
+      },
+    );
 
     it("should put a symbol dropped inside a container in it, and undo both in one step", async () => {
       const s = await renderSchematic([CONTAINER, valve("v", { x: 100, y: 100 })]);
@@ -3054,7 +3248,7 @@ describe("Schematic editing", () => {
 
     it("should give the canvas the focus, so Control+D copies the landed symbol", async () => {
       const s = await renderSchematic(FAR, [], [], { snap: BOX });
-      screen.getByText("Add valve").focus();
+      screen.getByText("Add part").focus();
       const node = await add(s);
       await waitFor(() =>
         expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
@@ -3234,6 +3428,108 @@ describe("Schematic editing", () => {
         expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
       });
       expect((await s.stored()).nodes).toHaveLength(2);
+    });
+  });
+
+  describe("dimension grips", () => {
+    const mixer = (key: string, x: number, scale: number): NewNode => ({
+      key,
+      position: { x, y: 200 },
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name: "agitator" },
+        scale,
+        orientation: "top",
+        mirrored: true,
+        impellerDiameter: 40,
+        shaftLength: 50,
+      },
+    });
+    const grip = (field: string): Element =>
+      query(`[data-dimension-node="a"][data-dimension="${field}"]`);
+
+    it("changes only compatible unlocked impellers by the same distance and undoes a paused drag once", async () => {
+      const s = await renderSchematic(
+        [
+          mixer("a", 100, 2),
+          mixer("b", 400, 1),
+          { ...mixer("c", 600, 1), locked: true },
+          valve("v", { x: 800, y: 200 }),
+        ],
+        [],
+        ["a", "b", "c", "v"],
+      );
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("impellerDiameter"));
+      const shaft = center(grip("shaftLength"));
+      expect(from.x).toBeCloseTo(shaft.x);
+      expect(from.y - shaft.y).toBeCloseTo(40);
+      fireEvent.pointerOver(grip("impellerDiameter"));
+      expect(query('[data-dimension-node="b"]').getAttribute("data-dimension")).toBe(
+        "impellerDiameter",
+      );
+      expect(document.querySelector('[data-dimension-node="c"]')).toBeNull();
+      const diameters = async () =>
+        (await s.stored()).nodes.map(({ config }) =>
+          config.variant === "symbol" ? config.impellerDiameter : undefined,
+        );
+      await pausedDrag(from, { x: from.x, y: from.y + 20 });
+      await waitFor(async () =>
+        expect(await diameters()).toEqual([60, 80, 40, undefined]),
+      );
+      s.undo();
+      await waitFor(async () =>
+        expect(await diameters()).toEqual([40, 40, 40, undefined]),
+      );
+    });
+
+    it("keeps the grip reachable when the shaft extends outside the saved frame", async () => {
+      const a = mixer("a", 100, 1);
+      if (a.config.variant === "symbol") a.config.shaftLength = 180;
+      const s = await renderSchematic([a], [], ["a"]);
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      expect(from.x).toBeGreaterThan(body("a").x + 100);
+      await glide(body("a"), from, 0);
+      expect(document.elementFromPoint(from.x, from.y)).toBe(grip("shaftLength"));
+      await drag(from, { x: from.x - 30, y: from.y });
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 150 }),
+      );
+    });
+
+    it("keeps room for a full turn when shrinking a coil from its corner", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "coil",
+            position: { x: 200, y: 200 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "immersion_coil" },
+            },
+          },
+        ],
+        [],
+        ["coil"],
+      );
+      const from = grab("coil", "handle.bottom.right");
+      await drag(from, xy.translate(from, { x: -112, y: -112 }));
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({ scale: 0.28 }),
+      );
+    });
+
+    it("restores the shaft on a canceled gesture", async () => {
+      const s = await renderSchematic([mixer("a", 100, 1)], [], ["a"]);
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      await step("pointerdown", from, 1);
+      await glide(from, { x: from.x + 20, y: from.y }, 1);
+      expect(center(grip("shaftLength")).x).toBeCloseTo(from.x + 20);
+      fireEvent.pointerCancel(window, { pointerId: 1 });
+      await waitFor(() => expect(center(grip("shaftLength")).x).toBeCloseTo(from.x));
+      expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
     });
   });
 
@@ -3732,7 +4028,7 @@ describe("Schematic editing", () => {
     it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
       const s = await renderSchematic(FAR);
-      screen.getByText("Add valve").focus();
+      screen.getByText("Add part").focus();
       await s.drop([ch.key], pane());
       const [node] = await made(s, 1);
       await waitFor(() =>

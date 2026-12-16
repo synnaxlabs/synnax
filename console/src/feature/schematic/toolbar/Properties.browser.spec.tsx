@@ -814,6 +814,214 @@ describe("Schematic toolbar Properties", () => {
       expect(screen.getByText("1 of 2")).toBeTruthy();
     });
 
+    it("shows one coverage control and no accessory menu for a single jacket", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["jacket"],
+        createConfig: () => ({ ...createTankConfig(), jacketCoverage: 70 }),
+      });
+      await openTab("Style");
+      expect(await screen.findAllByText("Coverage")).toHaveLength(1);
+      expect(screen.queryByText("Accessories")).toBeNull();
+      const input = getInputByItemLabel(result.container, "Coverage");
+      fireEvent.change(input, { target: { value: "90" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "jacket")).jacketCoverage)
+        .toBe(90);
+    });
+
+    it("adds a jacket through the tank properties and exposes separate coverage", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      fireEvent.click(await screen.findByRole("button", { name: "Jacket" }));
+      await expect
+        .poll(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          return nodes.filter(
+            (n) => n.config.variant === "tank" && n.config.jacketCoverage != null,
+          ).length;
+        })
+        .toBe(1);
+      expect((await retrieveConfig(key, "tank")).jacketCoverage).toBeUndefined();
+    });
+
+    it("keeps tank fields editable with a coil, including the smallest usable size", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const coil = await screen.findByRole("button", { name: "Coil" });
+      fireEvent.click(coil);
+      await waitFor(() => expect(coil.hasAttribute("aria-disabled")).toBe(true));
+      for (const [label, value] of [
+        ["Width", "10"],
+        ["Height", "80"],
+      ]) {
+        const input = getInputByItemLabel(result.container, label);
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+      }
+      await expect
+        .poll(async () => await retrieveConfig(key, "tank"))
+        .toMatchObject({ dimensions: { width: 35, height: 80 } });
+      fireEvent.click(await screen.findByRole("button", { name: "Jacket" }));
+      await expect
+        .poll(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          return nodes.map((n) => n.config);
+        })
+        .toContainEqual(
+          expect.objectContaining({
+            variant: "tank",
+            jacketCoverage: 75,
+            dimensions: { width: 67, height: 76 },
+          }),
+        );
+    });
+
+    it("disables a coil on a small tank without changing the tank", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: () => ({
+          ...createTankConfig(),
+          dimensions: { width: 30, height: 40 },
+        }),
+      });
+      await openTab("Style");
+      expect(
+        (await screen.findByRole("button", { name: "Coil" })).hasAttribute(
+          "aria-disabled",
+        ),
+      ).toBe(true);
+      expect(await retrieveConfig(key, "tank")).toMatchObject({
+        dimensions: { width: 30, height: 40 },
+      });
+    });
+
+    it("changes only the jackets and coils in a selection with a tank", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["tank", "jacket", "coil"],
+        createConfig: (k) =>
+          k === "tank"
+            ? createTankConfig()
+            : k === "jacket"
+              ? { ...createTankConfig(), jacketCoverage: 60 }
+              : schematic.symbolNodeConfigZ.parse({
+                  variant: "symbol",
+                  spec: { type: "builtin", name: "immersion_coil" },
+                }),
+      });
+      await openTab("Style");
+      await screen.findByText("Coil");
+      for (const [label, value] of [
+        ["Coverage", "80"],
+        ["Turns", "3"],
+        ["Tube size", "2"],
+      ]) {
+        const input = getInputByItemLabel(result.container, label);
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+      }
+      await expect
+        .poll(async () => await retrieveConfig(key, "jacket"))
+        .toMatchObject({ jacketCoverage: 80 });
+      await expect
+        .poll(async () => await retrieveConfig(key, "coil"))
+        .toMatchObject({ turns: 3, tubeSize: 2 });
+      expect((await retrieveConfig(key, "tank")).jacketCoverage).toBeUndefined();
+    });
+
+    it("limits the probe depth of a scaled transmitter to the width of its pipe", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["a", "b"],
+        sessionState: { selected: ["a"] },
+        edges: [
+          {
+            key: "e",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "2" },
+            config: { variant: "pipe", strokeWidth: 1 },
+          },
+        ],
+        createConfig: (k) =>
+          k === "b"
+            ? createValveConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "temperature_transmitter" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Probe depth");
+      const input = getInputByItemLabel(result.container, "Probe depth");
+      fireEvent.change(input, { target: { value: "90" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "a")).probeDepth)
+        .toBe(3);
+      expect(input.value).toBe("6");
+    });
+
+    it.each([["coil"], ["coil", "other"]].map((keys) => [keys]))(
+      "leaves room for one turn in the scale of %j",
+      async (nodeKeys) => {
+        const { key, result } = await renderProperties({
+          nodeKeys,
+          createConfig: () =>
+            schematic.symbolNodeConfigZ.parse({
+              variant: "symbol",
+              spec: { type: "builtin", name: "immersion_coil" },
+            }),
+        });
+        await openTab("Style");
+        await screen.findByText("Scale");
+        const input = getInputByItemLabel(result.container, "Scale");
+        fireEvent.change(input, { target: { value: "5" } });
+        fireEvent.blur(input);
+        await expect
+          .poll(async () => (await retrieveConfig(key, "coil")).scale)
+          .toBe(0.28);
+      },
+    );
+
+    it("scrubs mixed shaft lengths by a shared distance and types an exact length", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["a", "b", "v"],
+        createConfig: (k) =>
+          k === "v"
+            ? createValveConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "agitator" },
+                shaftLength: 50,
+                scale: k === "a" ? 1 : 2,
+              }),
+      });
+      await openTab("Style");
+      const section = (await screen.findByText("Agitator")).closest(
+        ".lyra-form-section",
+      );
+      expect(section?.textContent).toContain("2 of 3");
+      const input = getInputByItemLabel(result.container, "Shaft length");
+      expect(input.placeholder).toBe("Mixed");
+      const shafts = async () =>
+        await Promise.all(
+          ["a", "b", "v"].map(async (k) => (await retrieveConfig(key, k)).shaftLength),
+        );
+      const { release } = dragHandle(input, 15 + 40);
+      release();
+      await expect.poll(shafts).toEqual([60, 55, undefined]);
+      fireEvent.change(input, { target: { value: "80" } });
+      fireEvent.blur(input);
+      await expect.poll(shafts).toEqual([80, 40, undefined]);
+      await waitFor(() => expect(input.value).toBe("80"));
+    });
+
     it("applies a symbol scale to every selected symbol", async () => {
       const { key, result } = await renderProperties({ nodeKeys: ["n1", "n2"] });
       await openTab("Style");

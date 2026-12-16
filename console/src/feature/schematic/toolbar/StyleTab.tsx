@@ -26,8 +26,6 @@ import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.ElementConfig;
 
-const SCALE_BOUNDS = { lower: 5, upper: 1000 };
-
 const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["strokeColor", "Stroke"],
   ["fillColor", "Fill"],
@@ -195,6 +193,11 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           />
         </Form.Section>
       )}
+      <Schematic.Node.DimensionFields
+        configs={configs}
+        onChange={handleChange}
+        reach={(count) => <Reach count={count} total={total} />}
+      />
       {valves.length > 0 && (
         <Form.Section
           title="Valve"
@@ -233,7 +236,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={SCALE_BOUNDS}
+              bounds={Schematic.Node.Form.scaleBounds(configs.values())}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
