@@ -18,6 +18,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { InternalError, ValidationError } from "@/errors";
+import { isOffline } from "@/query/offline";
 import { hash, type Trigger } from "@/query/query";
 import { space } from "@/query/space";
 import {
@@ -25,6 +26,7 @@ import {
   answerOf,
   isChange,
   type Keyed,
+  REFETCH_RETRY,
   type Table,
   type TableEvent,
 } from "@/query/table";
@@ -185,6 +187,8 @@ interface Entry<Q, K extends record.Key, D extends Data, V, C> {
   /** The table versions and epoch when the window stopped seeing changes. */
   seen?: Seen;
   refetchTimer?: ReturnType<typeof setTimeout>;
+  /** The retry that the refetch timer runs, or 0 when it runs no retry. */
+  refetchRetry?: number;
   composed?: {
     records: V[];
     keys: K[];
@@ -788,15 +792,31 @@ export class Lists<
   }
 
   /** Refetches a maintained window after a debounce. An idle window refetches on its
-   *  next read instead. */
-  private scheduleRefetch(entry: Entry<Q, K, D, V, C>): void {
+   *  next read instead. A failed refetch is retried with growing delay. */
+  private scheduleRefetch(entry: Entry<Q, K, D, V, C>, retry = 0): void {
     entry.stale = true;
-    if (entry.handlers.size === 0 || entry.refetchTimer != null) return;
+    if (entry.handlers.size === 0) return;
+    if (entry.refetchTimer != null) {
+      // A change refetches after the debounce, not after the wait of a retry.
+      if (retry > 0 || entry.refetchRetry === 0) return;
+      this.clearRefetch(entry);
+    }
+    entry.refetchRetry = retry;
+    const { baseInterval, scale } = REFETCH_RETRY;
+    const delay =
+      retry === 0 ? space.DEFAULT_DEBOUNCE : baseInterval.mult(scale ** (retry - 1));
     entry.refetchTimer = setTimeout(() => {
       entry.refetchTimer = undefined;
       // A failed refetch leaves the window in place, and the next read fetches it.
       this.enqueue(entry, async () => await this.replace(entry)).catch(
         (exc: unknown) => {
+          if (
+            !this.closed &&
+            entry.teardown != null &&
+            !isOffline(exc) &&
+            retry < REFETCH_RETRY.maxRetries
+          )
+            return this.scheduleRefetch(entry, retry + 1);
           if (
             space.reportsFailedRefetch(this.hooks, {
               subscribed: entry.handlers.size > 0,
@@ -806,7 +826,7 @@ export class Lists<
             this.report(exc);
         },
       );
-    }, space.DEFAULT_DEBOUNCE.milliseconds);
+    }, delay.milliseconds);
   }
 
   private clearRefetch(entry: Entry<Q, K, D, V, C>): void {
