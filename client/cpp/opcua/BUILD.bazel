@@ -35,8 +35,8 @@ cc_library(
 )
 
 cc_test(
-    name = "opcua_test",
-    srcs = ["opcua_test.cpp"],
+    name = "json_test",
+    srcs = ["json_test.cpp"],
     deps = [
         ":opcua",
         "//x/cpp/testutil",

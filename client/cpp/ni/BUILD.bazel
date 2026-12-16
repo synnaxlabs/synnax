@@ -39,8 +39,8 @@ cc_library(
 )
 
 cc_test(
-    name = "ni_test",
-    srcs = ["ni_test.cpp"],
+    name = "json_test",
+    srcs = ["json_test.cpp"],
     deps = [
         ":ni",
         "//x/cpp/testutil",

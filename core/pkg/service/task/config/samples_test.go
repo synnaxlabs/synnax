@@ -88,6 +88,7 @@ var _ = Describe("SamplesPerReadMigration", func() {
 			)},
 		})).To(Succeed())
 		retrieve := func(key uuid.UUID) opcua.ReadConfig {
+			GinkgoHelper()
 			var got opcua.ReadConfig
 			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *opcua.ReadConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](key)), &got).
