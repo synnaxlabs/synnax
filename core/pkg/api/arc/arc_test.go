@@ -1615,6 +1615,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "performance-ok")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
@@ -1636,6 +1637,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "auto-start-ok")
 				deploy(ctx, a)
+				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
@@ -1652,10 +1654,31 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should bubble up not found for a nonexistent arc", func(ctx SpecContext) {
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionRetrieve,
+				resource.ID{Type: resource.TypeArc},
+			)
 			Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
 				Key:  uuid.New(),
 				Rack: new(testRack.Key),
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
+
+		It(
+			"Should deny a missing arc to a subject that cannot retrieve it",
+			func(ctx SpecContext) {
+				key := uuid.New()
+				Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+					Key:  key,
+					Rack: new(testRack.Key),
+				})).Error().To(denied(
+					author,
+					access.ActionRetrieve,
+					arc.ResourceID(key),
+				))
+			},
+		)
 	})
 })
