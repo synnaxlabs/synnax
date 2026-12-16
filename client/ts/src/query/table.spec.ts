@@ -2732,6 +2732,105 @@ describe("a fetch against a write during it", () => {
       expect(skipped).not.toHaveBeenCalled();
     });
   });
+  describe("to a key the table did not hold", () => {
+    const newHeld = () => {
+      const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+      const fetch = vi.fn(
+        async (_: string[]) =>
+          await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+      );
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      return { table, answers, fetch };
+    };
+    // A frame that the table cannot apply without the record, such as a partial update.
+    const frame = (table: query.Table<string, Doc>, seq?: number) =>
+      table.mirrorSet("k1", (prev) => (prev == null ? undefined : doc("frame")), seq);
+
+    it.each([{ seq: 5 }, { seq: undefined }])(
+      "should fetch the key again when the read predates a frame at seq $seq",
+      async ({ seq }) => {
+        const { table, answers } = newHeld();
+        const read = table.retrieve(["k1"]);
+        await expect.poll(() => answers.length).toBe(1);
+        frame(table, seq);
+        answers[0]({ records: [doc("read")], seq: 4 });
+        expect(await read).toEqual([doc("read")]);
+        await expect.poll(() => answers.length).toBe(2);
+        answers[1]({ records: [doc("frame")], seq: 5 });
+        await expect.poll(() => table.get("k1")).toEqual(doc("frame"));
+      },
+    );
+
+    it("should not fetch the key again when the read holds the frame", async () => {
+      const { table, answers, fetch } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      frame(table, 5);
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await read;
+      // A fetch again of "k1" would join this batch.
+      const next = table.retrieve(["k2"]);
+      await expect.poll(() => answers.length).toBe(2);
+      answers[1]({ records: [], seq: 6 });
+      await next;
+      expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k1"], ["k2"]]);
+    });
+
+    it("should fetch the key again when a frame lands before the answer of the refetch", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      frame(table, 5);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      await read;
+      await expect.poll(() => answers.length).toBe(2);
+      table.mirrorSet("k1", (prev) => prev && doc(`${prev.name}+6`), 6);
+      answers[1]({ records: [doc("five")], seq: 5 });
+      await expect.poll(() => answers.length).toBe(3);
+      expect(table.get("k1")).toEqual(doc("read+6"));
+      answers[2]({ records: [doc("six")], seq: 6 });
+      await expect.poll(() => table.get("k1")).toEqual(doc("six"));
+    });
+
+    it("should keep the entry from a read that predates a frame and a reopen until a later read", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (since) => {
+        frame(table, 5);
+        table.ingest([doc("read")], { since, seq: 4 });
+        table.streamOpened();
+        table.ingest([doc("stale")], { since, seq: 5 });
+      });
+      expect(table.get("k1")).toEqual(doc("read"));
+      await table.track(async (since) => {
+        table.ingest([doc("later")], { since, seq: 1 });
+      });
+      expect(table.get("k1")).toEqual(doc("later"));
+    });
+
+    it("should not store the record of a read that predates its delete", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      table.mirrorDelete(["k1"]);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      expect(await read).toEqual([]);
+      expect(table.status("k1")).toBe("unknown");
+    });
+
+    it("should not fetch the key again for a frame before the read", async () => {
+      const { table, answers, fetch } = newHeld();
+      frame(table, 5);
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await read;
+      const next = table.retrieve(["k2"]);
+      await expect.poll(() => answers.length).toBe(2);
+      answers[1]({ records: [], seq: 6 });
+      await next;
+      expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k1"], ["k2"]]);
+    });
+  });
 });
 
 describe("a set of values since a stamp", () => {
