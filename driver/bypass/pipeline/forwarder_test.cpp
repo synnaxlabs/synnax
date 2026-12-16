@@ -3647,19 +3647,21 @@ TEST_F(ForwarderSpoolTest, KeepsTheFrameThatTheSpoolRefusesDuringAnOutage) {
 /// goes away twice while the spool is full, and count those of each other spill.
 TEST_F(ForwarderSpoolTest, HoldsTheRefusedFramesOfOneSpillAtATime) {
     const auto server = std::make_shared<GatedFactory>();
+    auto opened = std::make_shared<std::atomic<bool>>(false);
     const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = budget,
          .drain_timeout = SHORT_DRAIN,
+         .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [] {
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-         }}
+         .segment_header =
+             [] { return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL}; }}
     );
     x::defer::defer release([&server] { server->allow(1'000'000); });
+    ASSERT_EVENTUALLY_TRUE(opened->load());
     std::atomic<int> written = 0;
     std::vector<float> want;
     for (size_t loss = 1; loss <= 2; loss++) {
@@ -3725,9 +3727,9 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesTheRefusedFrames) {
         static_cast<void>(forwarder.write(frame(static_cast<float>(written++))));
         return forwarder.dropped().full == 1;
     }());
-    std::vector<float> kept;
+    std::vector<float> kept(written - 1);
     for (int i = 0; i < written - 1; i++)
-        kept.push_back(static_cast<float>(i));
+        kept[i] = static_cast<float>(i);
     // The next backoff from an unreachable Core stores the queue.
     *full = false;
     server->lose();
