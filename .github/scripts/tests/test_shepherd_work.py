@@ -63,6 +63,7 @@ class Harness:
         self.gate("success")
         self.codeql(check="success")
         self.graphql()
+        self.reviews()
         self.comments()
 
     def pull(self, state: str = "clean") -> None:
@@ -160,6 +161,11 @@ class Harness:
             "timelineItems": {"nodes": self.queue_events},
         }
         self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": pull}}})
+
+    def reviews(self, count: int = 0) -> None:
+        user = {"login": "someone", "type": "User"}
+        review = {"id": 1, "user": user, "state": "COMMENTED", "body": "A bug."}
+        self.gh.serve("api */reviews*", [review] * count)
 
     def comments(self, outside: bool = False) -> None:
         user = {"login": "sedosaur[bot]", "type": "Bot"}
@@ -323,6 +329,10 @@ class TestShepherdWork:
         gh.threads(count=2)
         assert gh.run() == ["threads 2"]
 
+    def test_should_report_review_bodies_that_need_action(self, gh: Harness) -> None:
+        gh.reviews(count=2)
+        assert gh.run() == ["reviews 2"]
+
     def test_should_report_findings_outside_the_diff(self, gh: Harness) -> None:
         gh.comments(outside=True)
         assert gh.run() == ["outside-diff"]
@@ -333,6 +343,7 @@ class TestShepherdWork:
         gh.codeql(3)
         gh.removed(at="2026-01-01T13:00:00Z")
         gh.threads(count=1)
+        gh.reviews(count=1)
         gh.comments(outside=True)
         assert gh.run() == [
             "conflict",
@@ -340,5 +351,6 @@ class TestShepherdWork:
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",
+            "reviews 1",
             "outside-diff",
         ]

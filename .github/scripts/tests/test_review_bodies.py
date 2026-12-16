@@ -1,0 +1,127 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from scripts_common import FakeGH
+
+SCRIPT = Path(__file__).resolve().parents[1] / "review_bodies.sh"
+
+
+def review(
+    id: int,
+    body: str = "1. A bug.",
+    login: str = "someone",
+    kind: str = "User",
+    state: str = "COMMENTED",
+) -> dict[str, Any]:
+    return {
+        "id": id,
+        "user": {"login": login, "type": kind},
+        "state": state,
+        "body": body,
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "html_url": f"https://github.com/synnaxlabs/synnax/pull/7#review-{id}",
+    }
+
+
+def comment(body: str, kind: str = "Bot") -> dict[str, Any]:
+    return {"user": {"login": "synnax-claude-code[bot]", "type": kind}, "body": body}
+
+
+class Harness:
+    """A fake gh serving one pull request, its reviews, and its comments."""
+
+    def __init__(self, path: Path) -> None:
+        self.gh = FakeGH(path)
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+        }
+        self.gh.serve("api */pulls/7", {"user": {"login": "agent[bot]"}})
+        self.reviews()
+        self.comments()
+
+    def reviews(self, *reviews: dict[str, Any]) -> None:
+        self.gh.serve("api */reviews*", list(reviews))
+
+    def comments(self, *comments: dict[str, Any]) -> None:
+        self.gh.serve("api */comments*", list(comments))
+
+    def run(self) -> list[int]:
+        result = subprocess.run(
+            [str(SCRIPT), "7"], env=self.env, capture_output=True, text=True, check=True
+        )
+        return [json.loads(line)["id"] for line in result.stdout.splitlines()]
+
+
+@pytest.fixture
+def gh(tmp_path: Path) -> Harness:
+    return Harness(tmp_path)
+
+
+class TestReviewBodies:
+    """Prints the review bodies from people that need action."""
+
+    def test_should_print_nothing_without_reviews(self, gh: Harness) -> None:
+        assert gh.run() == []
+
+    def test_should_print_a_body_from_a_person(self, gh: Harness) -> None:
+        gh.reviews(review(1), review(2, state="CHANGES_REQUESTED"))
+        assert gh.run() == [1, 2]
+
+    def test_should_print_the_fields_of_the_review(self, gh: Harness) -> None:
+        gh.reviews(review(1))
+        result = subprocess.run(
+            [str(SCRIPT), "7"], env=gh.env, capture_output=True, text=True, check=True
+        )
+        assert json.loads(result.stdout) == {
+            "id": 1,
+            "author": "someone",
+            "state": "COMMENTED",
+            "submitted_at": "2026-01-01T00:00:00Z",
+            "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
+            "body": "1. A bug.",
+        }
+
+    @pytest.mark.parametrize(
+        "skipped",
+        [
+            review(1, body=""),
+            review(1, body=" \n "),
+            review(1, kind="Bot", login="sedosaur[bot]"),
+            review(1, login="agent[bot]"),
+            review(1, state="APPROVED"),
+            review(1, state="DISMISSED"),
+        ],
+    )
+    def test_should_skip_a_review_that_needs_no_action(
+        self, gh: Harness, skipped: dict[str, Any]
+    ) -> None:
+        gh.reviews(skipped)
+        assert gh.run() == []
+
+    def test_should_skip_a_review_an_agent_answered(self, gh: Harness) -> None:
+        gh.reviews(review(1), review(2), review(3))
+        gh.comments(
+            comment("<!-- agent:outside-diff -->\n<!-- agent:review 1 -->\n"),
+            comment("Fixed.\n<!-- agent:review 3 -->"),
+        )
+        assert gh.run() == [2]
+
+    def test_should_ignore_an_answer_from_a_person(self, gh: Harness) -> None:
+        gh.reviews(review(1))
+        gh.comments(comment("<!-- agent:review 1 -->", kind="User"))
+        assert gh.run() == [1]

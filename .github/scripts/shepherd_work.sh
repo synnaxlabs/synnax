@@ -15,7 +15,8 @@
 # for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
 # failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
 # failed merge group run when found, "threads <count>" for review threads that need
-# action, and "outside-diff" for open Sedosaur findings outside the diff.
+# action, "reviews <count>" for review bodies from people that need action, and
+# "outside-diff" for open Sedosaur findings outside the diff.
 
 set -euo pipefail
 
@@ -122,6 +123,11 @@ fi
 THREADS=$("$HERE/review_threads.sh" "$PR" | wc -l | tr -d ' ')
 if [ "$THREADS" -gt 0 ]; then
     echo "threads $THREADS"
+fi
+
+REVIEWS=$("$HERE/review_bodies.sh" "$PR" | wc -l | tr -d ' ')
+if [ "$REVIEWS" -gt 0 ]; then
+    echo "reviews $REVIEWS"
 fi
 
 OUTSIDE=$("$HERE/outside_diff.sh" "$PR")
