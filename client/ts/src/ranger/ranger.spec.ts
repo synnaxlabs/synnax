@@ -238,6 +238,102 @@ describe("range", () => {
     });
   });
 
+  describe("setters", () => {
+    const createRange = async (name: string) =>
+      await client.ranges.create({
+        name,
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.seconds(1)),
+      });
+    it("should set the end of a range", async () => {
+      const r = await createRange("set-end");
+      await client.ranges.setEnd(r.key, TimeStamp.seconds(9));
+      const stored = await createTestClient().ranges.retrieve(r.key);
+      expect(stored.timeRange).toEqual(
+        new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(9)),
+      );
+    });
+    it("should set the time range of a range", async () => {
+      const r = await createRange("set-time-range");
+      const timeRange = new TimeRange(TimeStamp.seconds(3), TimeStamp.seconds(4));
+      await client.ranges.setTimeRange(r.key, timeRange);
+      const stored = await createTestClient().ranges.retrieve(r.key);
+      expect(stored.timeRange).toEqual(timeRange);
+    });
+    it("should reject a time range that starts after it ends", async () => {
+      const r = await createRange("set-time-range-invalid");
+      await expect(
+        client.ranges.setTimeRange(r.key, {
+          start: TimeStamp.seconds(5),
+          end: TimeStamp.seconds(4),
+        }),
+      ).rejects.toThrow();
+    });
+    it("should set a range to a fixed color, then clear it", async () => {
+      const r = await createRange("set-color");
+      await client.ranges.setColor(r.key, "#ff0000");
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toEqual({
+        type: "fixed",
+        value: color.construct("#ff0000"),
+      });
+      await client.ranges.setColor(r.key, null);
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toBeUndefined();
+    });
+    it("should nest a range in a parent, then make it top level", async () => {
+      const parent = await createRange("set-parent-parent");
+      const child = await createRange("set-parent-child");
+      await client.ranges.setParent(child.key, parent);
+      expect((await createTestClient().ranges.retrieve(child.key)).parent).toBe(
+        parent.key,
+      );
+      await client.ranges.setParent(child.key, null);
+      expect(
+        (await createTestClient().ranges.retrieve(child.key)).parent,
+      ).toBeUndefined();
+    });
+    it("should reject a range as its own parent", async () => {
+      const r = await createRange("set-parent-self");
+      await expect(client.ranges.setParent(r.key, r.key)).rejects.toThrow();
+    });
+    it("should create a child range", async () => {
+      const parent = await createRange("child-parent");
+      const child = await parent.createChildRange({
+        name: "child",
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.milliseconds(500)),
+      });
+      expect(child.parent).toBe(parent.key);
+      const children = await createTestClient().ranges.retrieve({
+        parents: [parent.key],
+      });
+      expect(children.map(({ key }) => key)).toEqual([child.key]);
+    });
+  });
+
+  describe("write", () => {
+    it("should write data at the start of the range", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      await r.write({
+        [time.key]: [start, start.add(TimeSpan.seconds(1))],
+        [data.key]: new Float32Array([1, 2]),
+      });
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+  });
+
   describe("retrieve", () => {
     it("should retrieve a range by key", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
