@@ -58,7 +58,8 @@ import (
 )
 
 type CoreConfig struct {
-	// Version is the version that the Core reports, and that it updates its data to.
+	// Version is the version that the Core updates its data to, and that it checks its
+	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
 	Version              string
