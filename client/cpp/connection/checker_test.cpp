@@ -16,6 +16,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "absl/base/log_severity.h"
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/connection/checker.h"
@@ -231,6 +234,50 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     EXPECT_LT(fast.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_FALSE(slow.clock_skew_exceeded);
+    checker.stop();
+}
+
+/// @brief it should give up at the timeout of a check, and set no deadline without one.
+TEST(TestChecker, ChecksWithTimeout) {
+    auto mock = mock_client(make_response());
+    const auto *raw = mock.get();
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
+    const auto before = std::chrono::system_clock::now();
+    ASSERT_NIL(checker.check(5 * x::telem::SECOND).error);
+    const auto after = std::chrono::system_clock::now();
+    ASSERT_EQ(raw->deadlines.size(), 2);
+    EXPECT_FALSE(raw->deadlines[0].has_value());
+    ASSERT_TRUE(raw->deadlines[1].has_value());
+    EXPECT_GE(raw->deadlines[1].value(), before + std::chrono::seconds(5));
+    EXPECT_LE(raw->deadlines[1].value(), after + std::chrono::seconds(5));
+    checker.stop();
+}
+
+/// @brief it should log a clock skew once while it lasts, since a caller can check
+/// before each call.
+TEST(TestChecker, LogsALastingClockSkewOnce) {
+    const auto late = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto res = make_response("test-cluster", "0.54.0", late.nanoseconds());
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            ::testing::_,
+            ::testing::HasSubstr("Measured excessive clock skew"))
+    )
+        .Times(1);
+    log.StartCapturingLogs();
+    auto checker = Checker(
+        mock_client(res),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
+    EXPECT_TRUE(checker.check().clock_skew_exceeded);
+    log.StopCapturingLogs();
     checker.stop();
 }
 

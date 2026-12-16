@@ -272,6 +272,13 @@ outbox refuses and counts new calls. It still takes the first `range.end` of one
 last `max_open_ranges` ranges whose create it took, while it holds fewer than
 `max_ends_when_full` such ends.
 
+Each segment starts with a header record that holds the cluster key, as a spool segment
+does (§3.3). When the outbox opens, it deletes the segments of another cluster and
+counts their unsent calls, and the rack status shows the count. A segment with unsent
+calls and no header fails the open as corrupt. Before each send, the outbox checks that
+the Core is still the cluster of its calls. While it is another cluster, the outbox
+holds its calls, until the Driver restarts for the new cluster (§3.6) and deletes them.
+
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
 older than the stored status does not replace it.
