@@ -47,8 +47,9 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to True
 	EnableAutoCommit *bool
 	// Start marks the start of the writer's claim and, unless Writer.SetDomainStart
-	// sets another, of the domain it writes. A zero Start means the time the writer
-	// opens. A non-zero Start fails the open when stored data holds it.
+	// sets another, of the domain it writes. With a zero Start, the writer claims no
+	// time until it stores its first sample, and the domain starts at the open time. A
+	// non-zero Start fails the open when stored data holds it.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -170,8 +171,9 @@ type sharedWriter struct {
 	sessionStart telem.TimeStamp
 	// alignments reserves the alignment domain of each domain after the first.
 	alignments *telem.AlignmentCounter
-	// commits counts the commits of the domain writer.
-	commits uint64
+	// commits counts the commits of the domain writer. Holders change it under the
+	// claim's lock, and a closing writer reads it with no lock.
+	commits atomic.Uint64
 	// session is the state of the domain that the holders of the claim write now.
 	session *session
 	// handleError receives the report of samples that closed writers left in a domain.
@@ -352,6 +354,11 @@ type Writer struct {
 	// domainStart is where the domain starts if this writer persists its first
 	// sample. Defaults to cfg.Start, or to the open time when cfg.Start is zero.
 	domainStart telem.TimeStamp
+	// started is true once an unstored writer gave its claim a start. The claim of a
+	// writer that stores starts with its domain instead.
+	started bool
+	// began is true once the writer moved its claim to start a domain.
+	began bool
 	// domainStartStale is true once a write call wrote or skipped its series after
 	// domainStart was set, so it no longer names the first sample of the next write.
 	domainStartStale bool
@@ -423,6 +430,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 		idx:         db.index(),
 		wrapError:   db.wrapError,
 		domainStart: start,
+		started:     !cfg.Start.IsZero(),
 		handleError: db.cfg.ErrorHandler,
 	}
 	if w.claim, err = db.claims.Open(
@@ -430,6 +438,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 			Bounded:   *cfg.Bounded,
 			Holder:    cfg.Holder,
 			TimeRange: cfg.claimTimeRange(start),
+			Idle:      cfg.Start.IsZero(),
 			Open: func() (*sharedWriter, error) {
 				a, err := db.leadingAlignment.Next()
 				if err != nil {
@@ -811,6 +820,7 @@ func (w *Writer) behind(dw *sharedWriter, a telem.Alignment) bool {
 // startDomain starts the shared domain at the writer's start, with the first sample of
 // the session at a, or at the start of the published alignment domain for p derived.
 func (w *Writer) startDomain(dw *sharedWriter, a telem.Alignment, p placement) error {
+	w.began = true
 	// Move first, so that no delete can reach the domain setStart checks.
 	if err := w.claim.MoveStart(w.domainStart); err != nil {
 		return err
@@ -874,6 +884,12 @@ func (w *Writer) writeLocked(
 		a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
 	}
 	if !stored {
+		if !w.started {
+			if err = w.claim.Start(w.domainStart); err != nil {
+				return 0, err
+			}
+			w.started = true
+		}
 		w.noteWrite(dw, 0, 0, 0, false, false)
 		return a, nil
 	}
@@ -1090,7 +1106,7 @@ func (w *Writer) noteWrite(
 		w.wroteTo = dw.tracker.count(dw.Writer)
 	}
 	w.stamped = w.stamped || paired
-	w.wroteAt = dw.commits
+	w.wroteAt = dw.commits.Load()
 }
 
 // join judges the first write of the writer into the session of dw, which holds from
@@ -1635,7 +1651,8 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	if end.IsZero() || w.lastSession() != nil && dw.session.committed.Load() < to {
 		return false
 	}
-	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+	return dw.commits.Load() > w.wroteAt &&
+		(dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
 // lastSession returns the session of the writer's last write, or of its last drop when
@@ -1823,7 +1840,7 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, g); err != nil {
 				return err
 			}
-			w.wroteAt = dw.commits
+			w.wroteAt = dw.commits.Load()
 		}
 		thenErr = then()
 		return nil
@@ -2176,7 +2193,7 @@ func (w *Writer) commitAt(
 	if err := dw.CommitPrefix(ctx, end, dw.tracker.size(dw.Writer, k), g); err != nil {
 		return err
 	}
-	dw.commits++
+	dw.commits.Add(1)
 	dw.session.committed.Store(k)
 	dw.tracker.publish(end, k)
 	return nil
@@ -2216,7 +2233,8 @@ func (w *Writer) unstoredCommit(
 // first stores the samples that closed holders handed to the domain and that the index
 // stamps, as CommitHandedUnless does, and reports only the rest. Its history change
 // runs once the claim is released. Readers see the commit then, or before the release
-// for an index.
+// for an index. When no commit stored samples through the claim, Close frees the time
+// that only the writer claimed, also while other writers with no start share the claim.
 func (w *Writer) Close(ctx context.Context) error {
 	if w.closed {
 		return nil
@@ -2225,6 +2243,7 @@ func (w *Writer) Close(ctx context.Context) error {
 	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
+	w.abandon(ctx)
 	var g domain.Group
 	err := w.claim.Release(func(dw *sharedWriter) error {
 		// No holder is left to change the session of dw or to wait for its lock.
@@ -2238,6 +2257,35 @@ func (w *Writer) Close(ctx context.Context) error {
 	})
 	g.Publish(ctx)
 	return w.wrapError(err)
+}
+
+// abandon makes the claim idle again when the region stored nothing and holds at most
+// samples that only the writer wrote, which it drops. The other holders of the claim
+// then hold no time until their own first write. It leaves samples that a commit asked
+// to store and that wait for stamps of another writer, as a later commit can store
+// them. While another holder has the claim's lock, abandon does not wait, and that
+// holder does this when it releases the lock. An error goes to the error handler.
+func (w *Writer) abandon(ctx context.Context) {
+	if !w.began || *w.cfg.Bounded || w.claim.Resource().commits.Load() > 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	w.claim.UseLater(func(dw *sharedWriter) {
+		if dw.commits.Load() > 0 {
+			return
+		}
+		if dw.Len() > 0 && (dw.shared || (dw.first != nil && dw.first != w) ||
+			(dw.session.held() && !w.stampsIndex(dw))) {
+			return
+		}
+		if !w.claim.Idle() {
+			return
+		}
+		dw.highWaterMark = 0
+		if err := dw.endDomain(ctx); err != nil {
+			dw.handleError(err)
+		}
+	})
 }
 
 // reportHeld reports an error that wraps index.ErrDiscontinuous for the samples of the

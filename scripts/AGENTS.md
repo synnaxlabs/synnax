@@ -180,7 +180,10 @@ and stops. The scaler deletes a runner's registration, then drains it with
 runner is offline, the scaler deletes the registration again, then stops its instance;
 the GitHub App needs administration write for the delete. Its own uv project and CI job.
 A pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
-`windows-latest`), or its jobs never start an instance.
+`windows-latest`), or its jobs never start an instance. A queued job starts or borrows
+an instance only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner
+that ends its job usually takes the next one in that time. A younger job still keeps
+idle runners up.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
 they set the labels of a runner GitHub lists, and register a runner it does not list.
@@ -208,11 +211,12 @@ sample, timestamped by `runner_scaler_history_time`. Each line names its pool or
 `<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
 `starting <runners>` when the scaler starts instances, `borrowing <runners>` when it
 starts the instances of another pool whose runners carry the label, `none needed` when
-runners cover the queue, `none ready to start` when a stopped instance waits out its
-last command, and `none to start` when no stopped instance is left.
-`<Pool>: 0 jobs queued` ends the queue. A closed gate hides the queue, so it logs no
-end. `<runner> online <span> after its start` is when a runner in a `starting` or
-`borrowing` line connects. Read it next to `runner_<pool>_queue_wait`.
+runners cover the queue, `waiting out the 15s start grace` when runners cover the jobs
+past the grace, `none ready to start` when a stopped instance waits out its last
+command, and `none to start` when no stopped instance is left. `<Pool>: 0 jobs queued`
+ends the queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` or `borrowing`
+line connects. Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps

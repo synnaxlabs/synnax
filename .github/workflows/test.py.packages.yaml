@@ -117,7 +117,8 @@ jobs:
       - *install_uv
       - *check_wheels
 
-  # The versions are the oldest supported Python and the newest.
+  # The versions are the oldest supported Python and the newest. The images in this file
+  # come from public mirrors, since Docker Hub can refuse the pulls of hosted runners.
   alpine:
     name:
       Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
@@ -128,9 +129,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
         python:
           - version: "3.13"
-            image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+            image: public.ecr.aws/docker/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
           - version: "3.15"
-            image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
+            image: public.ecr.aws/docker/library/python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -179,7 +180,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
-      IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      IMAGE: public.ecr.aws/docker/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - *checkout
       - *install_uv
@@ -209,7 +210,7 @@ jobs:
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           cache-image: false
-          image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          image: mirror.gcr.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: arm
 
       # The NumPy wheel of piwheels loads OpenBLAS from the system.

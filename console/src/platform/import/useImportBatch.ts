@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { panel, resource } from "@synnaxlabs/client";
+import { type panel, type resource, TooLargeError } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 
+import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
 
 /** Maps the resources importItem created to the tabs that open them. */
@@ -40,7 +41,7 @@ export interface ImportBatch {
 const importOne = async <I extends { name: string }>(
   item: I,
   importItem: ImportBatchParams<I>["importItem"],
-  handleError: Status.ErrorHandler,
+  onFailure: (error: unknown, name: string) => void,
   onSuccess?: ImportBatchParams<I>["onSuccess"],
 ): Promise<void | resource.ID> => {
   try {
@@ -48,7 +49,7 @@ const importOne = async <I extends { name: string }>(
     onSuccess?.(item);
     return id;
   } catch (e) {
-    handleError(e, { message: "Failed to import", name: item.name });
+    onFailure(e, item.name);
   }
 };
 
@@ -59,7 +60,13 @@ const importOne = async <I extends { name: string }>(
  */
 export const useImportBatch = (): ImportBatch => {
   const handleError = Status.useErrorHandler();
+  const addStatus = Status.useAdder();
   const openTabs = Panel.useOpenTabs();
+  const onFailure = (error: unknown, name: string): void => {
+    const heading = { message: "Failed to import", name };
+    if (!TooLargeError.matches(error)) return handleError(error, heading);
+    addStatus({ ...heading, variant: "error", description: Impact.IMPORT_TOO_LARGE });
+  };
   return async <I extends { name: string }>({
     items,
     importItem,
@@ -70,10 +77,10 @@ export const useImportBatch = (): ImportBatch => {
     let ids: (void | resource.ID)[] = [];
     if (sequential)
       for (const item of items)
-        ids.push(await importOne(item, importItem, handleError, onSuccess));
+        ids.push(await importOne(item, importItem, onFailure, onSuccess));
     else
       ids = await Promise.all(
-        items.map((item) => importOne(item, importItem, handleError, onSuccess)),
+        items.map((item) => importOne(item, importItem, onFailure, onSuccess)),
       );
     openTabs(resourceTabs(ids), { placement });
   };

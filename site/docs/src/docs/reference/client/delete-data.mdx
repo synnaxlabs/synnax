@@ -73,8 +73,9 @@ The Core rejects a delete in these cases:
 - **An index channel with data that depends on it** -> you cannot delete samples of an
   index channel while a data channel that it indexes has samples in the time range.
   Delete the data channels first, or in the same call as the index channel.
-- **An open writer** -> you cannot delete a time range that an open writer can write to.
-  Close the writer first.
+- **An open writer** -> you cannot delete a time range that an open writer holds. Close
+  the writer first. A writer that opened with no `start` holds no time until its first
+  write.
 - **A channel key or name that does not exist** -> the Core deletes nothing and raises a
   not found error. When the name matches a channel in a folder, the error names the path
   of that channel.
