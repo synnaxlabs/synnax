@@ -7,13 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, ClassVar
+from collections.abc import Callable
+from typing import Any, ClassVar, override
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 import synnax as sy
+from freighter import Middleware, UnaryClient
+from freighter.transport import RQ, RS
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
 from x import net
@@ -33,6 +36,35 @@ def modbus_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.modbus.ser
             ),
         )
     ).key
+
+
+class InterleavedClient(UnaryClient):
+    """Runs a callback once, between the read and the dispatch of a deploy, so the
+    deploy edits a stale copy of the server."""
+
+    def __init__(
+        self, wrapped: UnaryClient, before_dispatch: Callable[[], None]
+    ) -> None:
+        self._wrapped = wrapped
+        self._before_dispatch: Callable[[], None] | None = before_dispatch
+
+    @override
+    def use(self, *args: Middleware) -> None:
+        self._wrapped.use(*args)
+
+    @override
+    def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
+        if target == "/modbus/server/dispatch" and self._before_dispatch is not None:
+            before, self._before_dispatch = self._before_dispatch, None
+            before()
+        return self._wrapped.send(target, req, res_t, params=params)
 
 
 @pytest.mark.modbus
@@ -703,6 +735,7 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert srv.reads == [
             sy.modbus.server.Read(
+                key=str(chs[0].key),
                 location=sy.modbus.server.InputRegisterLocation(
                     address=0,
                     value=sy.modbus.server.WholeValue(data_type="uint8"),
@@ -711,6 +744,7 @@ class TestModbusBindings:
                 channel=chs[0].key,
             ),
             sy.modbus.server.Read(
+                key=str(chs[1].key),
                 location=sy.modbus.server.HoldingRegisterLocation(
                     address=5,
                     value=sy.modbus.server.WholeValue(data_type="uint16"),
@@ -738,10 +772,12 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert srv.writes == [
             sy.modbus.server.Write(
+                key=str(chs[0].key),
                 location=sy.modbus.server.CoilWriteLocation(address=10),
                 channel=chs[0].key,
             ),
             sy.modbus.server.Write(
+                key=str(chs[1].key),
                 location=sy.modbus.server.HoldingRegisterWriteLocation(
                     address=20,
                     value=sy.modbus.server.WholeWriteValue(data_type="float32"),
@@ -923,6 +959,119 @@ class TestModbusBindings:
         )
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [w.channel for w in srv.writes] == [chs[2].key, chs[3].key]
+
+    def test_concurrent_reads_keep_both(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep the reads of two tasks that deploy from copies of the server
+        that hold neither."""
+        _, chs = self._channels(client, 2)
+        first, second = (
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=i)
+                ],
+            )
+            for i, ch in enumerate(chs)
+        )
+        unary = client._transport.unary
+        second.write_bindings(
+            InterleavedClient(unary, lambda: first.write_bindings(unary))
+        )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [ch.key for ch in chs]
+
+    def test_concurrent_writes_keep_both(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep the writes of two tasks that deploy from copies of the server
+        that hold neither."""
+        _, chs = self._channels(client, 2)
+        first, second = (
+            sy.modbus.WriteTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterWriteChannel(channel=ch.key, address=i)
+                ],
+            )
+            for i, ch in enumerate(chs)
+        )
+        unary = client._transport.unary
+        second.write_bindings(
+            InterleavedClient(unary, lambda: first.write_bindings(unary))
+        )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [w.channel for w in srv.writes] == [ch.key for ch in chs]
+
+    def test_concurrent_reads_of_one_value(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should raise a ValidationError, and keep the first read, when two tasks bind
+        one value to different channels at once."""
+        _, chs = self._channels(client, 2)
+        first, second = (
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=3)
+                ],
+            )
+            for ch in chs
+        )
+        unary = client._transport.unary
+        with pytest.raises(
+            sy.ValidationError, match="repeats the location and index of another read"
+        ):
+            second.write_bindings(
+                InterleavedClient(unary, lambda: first.write_bindings(unary))
+            )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [chs[0].key]
+
+    def test_redeploy_sends_nothing(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should not dispatch when the server holds each binding under another key."""
+        index, chs = self._channels(client, 2)
+        location: dict[str, JsonValue] = {"table": "coil", "address": 1}
+        client.modbus.servers.dispatch(
+            modbus_server,
+            [
+                sy.modbus.server.insert(
+                    sy.modbus.server.InsertPayload(
+                        path=["reads"],
+                        value={
+                            "key": "read",
+                            "location": location,
+                            "index": index.key,
+                            "channel": chs[0].key,
+                        },
+                    )
+                ),
+                sy.modbus.server.insert(
+                    sy.modbus.server.InsertPayload(
+                        path=["writes"],
+                        value={
+                            "key": "write",
+                            "location": location,
+                            "channel": chs[1].key,
+                        },
+                    )
+                ),
+            ],
+        )
+        dispatches: list[None] = []
+        unary = client._transport.unary
+        sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[sy.modbus.CoilReadChannel(channel=chs[0].key, address=1)],
+        ).write_bindings(InterleavedClient(unary, lambda: dispatches.append(None)))
+        sy.modbus.WriteTask(
+            device=modbus_server,
+            channels=[sy.modbus.CoilWriteChannel(channel=chs[1].key, address=1)],
+        ).write_bindings(InterleavedClient(unary, lambda: dispatches.append(None)))
+        assert dispatches == []
 
     def test_skips_unset_channels(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key

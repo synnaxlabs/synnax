@@ -113,20 +113,24 @@ message BaseLocation {
 
 // Read binds a value that read tasks read to its channel.
 message Read {
+  // key uniquely identifies the binding within the server.
+  string key = 1;
   // location is the value that the channel holds.
-  Location location = 1;
+  Location location = 2;
   // index is the index channel of the channel.
-  uint32 index = 2;
+  uint32 index = 3;
   // channel is the channel that holds the samples of the value.
-  uint32 channel = 3;
+  uint32 channel = 4;
 }
 
 // Write binds a value that write tasks write to its command channel.
 message Write {
+  // key uniquely identifies the binding within the server.
+  string key = 1;
   // location is the value that the channel commands.
-  WriteLocation location = 1;
+  WriteLocation location = 2;
   // channel is the channel whose commands write tasks send to the value.
-  uint32 channel = 2;
+  uint32 channel = 3;
 }
 
 // Stats holds the request counters of a server.

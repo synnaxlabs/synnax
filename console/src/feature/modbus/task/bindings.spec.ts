@@ -148,6 +148,53 @@ describe("Modbus task bindings", () => {
       expect(Modbus.Task.readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
     });
 
+    it("should keep the bindings of two deploys that hold stale copies", async () => {
+      const server = await createModbusServer(client);
+      const { index, channels } = await createChannels(4);
+      const bindings = (address: number, read: number, write: number) => ({
+        reads: [
+          {
+            location: Modbus.Task.readLocation(holdingRead(address)),
+            index,
+            channel: read,
+          },
+        ],
+        writes: [
+          {
+            location: Modbus.Task.writeLocation(holdingWrite(address)),
+            channel: write,
+          },
+        ],
+      });
+      await Modbus.Task.bind(client, server, bindings(1, channels[0], channels[1]));
+      await Modbus.Task.bind(client, server, bindings(2, channels[2], channels[3]));
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map(({ channel }) => channel)).toEqual([
+        channels[0],
+        channels[2],
+      ]);
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([
+        channels[1],
+        channels[3],
+      ]);
+    });
+
+    it("should refuse a stale deploy that binds a value another deploy bound", async () => {
+      const server = await createModbusServer(client);
+      const { channels } = await createChannels(2);
+      const location = Modbus.Task.writeLocation(holdingWrite(3));
+      await Modbus.Task.bind(client, server, {
+        writes: [{ location, channel: channels[0] }],
+      });
+      await expect(
+        Modbus.Task.bind(client, server, {
+          writes: [{ location, channel: channels[1] }],
+        }),
+      ).rejects.toThrow("sets an address that another write sets");
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([channels[0]]);
+    });
+
     it("should replace each write that sets an address of the new write", async () => {
       const server = await createModbusServer(client);
       const { channels } = await createChannels(4, DataType.FLOAT32);
