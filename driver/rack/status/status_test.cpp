@@ -97,6 +97,36 @@ public:
     }
 };
 
+/// @brief a status set transport that fails the first rack heartbeat with err, and
+/// echoes every other write.
+class FailedBeatSetClient final : public synnax::status::SetClient {
+    const synnax::resource::ID rack;
+    const x::errors::Error err;
+
+public:
+    std::atomic<int> beats = 0;
+    std::atomic<int> task_writes = 0;
+
+    FailedBeatSetClient(synnax::resource::ID rack, const x::errors::Error &err):
+        rack(std::move(rack)), err(err) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
+        if (!owns(this->rack, req.statuses(0)))
+            this->task_writes++;
+        else if (this->beats++ == 0)
+            return {{}, this->err};
+        grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+};
+
 /// @brief a status set transport that fails the first lost task status writes, and
 /// echoes every other write.
 class LostTaskWriteSetClient final : public synnax::status::SetClient {
@@ -254,8 +284,11 @@ std::shared_ptr<driver::task::SynnaxContext> create_context(
 
 /// @brief returns a T that the status client of client writes through, as the rack.
 template<typename T, typename... Args>
-std::shared_ptr<T>
-route_statuses(synnax::Synnax &client, const synnax::rack::Key rack, Args... args) {
+std::shared_ptr<T> route_statuses(
+    synnax::Synnax &client,
+    const synnax::rack::Key rack,
+    const Args &...args
+) {
     auto transport = std::make_shared<T>(synnax::rack::resource_id(rack), args...);
     client.statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
     return transport;
@@ -439,6 +472,32 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
         std::chrono::milliseconds(10)
     );
     EXPECT_EQ(transport->task_writes.load(), 3);
+}
+
+/// @brief it should send task statuses again after the Core cancelled a heartbeat, and
+/// not after the stop of the Driver cut one.
+TEST(stateTests, ResendsTaskStatusesOnlyWhenTheCoreCancelsAHeartbeat) {
+    for (const auto &[err, writes]:
+         {std::pair{freighter::CANCELLED, 2}, std::pair{x::errors::CANCELLED, 1}}) {
+        auto client = std::make_shared<synnax::Synnax>(new_test_client());
+        const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+        const auto transport = route_statuses<FailedBeatSetClient>(
+            *client,
+            rack.key,
+            err
+        );
+        const auto ctx = create_context(client, rack.key);
+        Task hb(rack, state_task(), ctx);
+        x::defer::defer stop([&hb]() { hb.stop(false); });
+        // Beat 1 fails. Beat 3 starts once beat 2 is done.
+        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+            transport->beats.load(),
+            3,
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(10)
+        );
+        EXPECT_EQ(transport->task_writes.load(), writes) << err;
+    }
 }
 
 /// @brief it should send task statuses again after a heartbeat that succeeds more than

@@ -316,6 +316,25 @@ TEST_F(OutboxTest, SendsCallsAfterReopen) {
     ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first", "second"}));
 }
 
+/// @brief it should keep a call whose send the stop of the Driver cancelled, and send
+/// it after a reopen.
+TEST_F(OutboxTest, SendsACancelledCallAfterReopen) {
+    {
+        const auto transport = transport_of({x::errors::CANCELLED});
+        const auto outbox = this->open_outbox(
+            transport,
+            Config{}.max_bytes,
+            x::telem::HOUR
+        );
+        ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+        ASSERT_EVENTUALLY_EQ(transport->sent().size(), 1);
+    }
+    const auto transport = transport_of({x::errors::NIL});
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first"}));
+}
+
 /// @brief it should not send a call again after a reopen once the Core took it.
 TEST_F(OutboxTest, DoesNotResendSentCalls) {
     {

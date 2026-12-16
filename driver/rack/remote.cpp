@@ -78,6 +78,11 @@ x::errors::Error Config::enroll() {
     if (const auto err = client.auth->authenticate()) return err;
     const auto [cluster_key, key_err] = parse_cluster_key(client.connectivity->check());
     if (key_err) return key_err;
+    // A stop waits for these calls, as one that it cuts could leave a rack or a key
+    // that nothing uses.
+    auto creator_cfg = this->connection;
+    creator_cfg.canceler = this->cancelers.closing;
+    const auto creator = synnax::Synnax(creator_cfg, {}, client.auth);
     std::pair<synnax::rack::Rack, x::errors::Error> res;
     bool created = false;
     if (this->remote_info.rack_key != 0 &&
@@ -86,22 +91,22 @@ x::errors::Error Config::enroll() {
         if (res.second.matches(x::errors::NOT_FOUND)) {
             LOG(INFO) << "rack " << this->remote_info.rack_key
                       << " not found. Creating a new rack";
-            res = create_rack(client);
+            res = create_rack(creator);
             created = true;
         }
     } else {
-        res = create_rack(client);
+        res = create_rack(creator);
         created = true;
     }
     if (res.second) return res.second;
-    auto [key, create_err] = client.api_keys.create(
+    auto [key, create_err] = creator.api_keys.create(
         API_KEY_NAME,
         synnax::rack::resource_id(res.first.key)
     );
     if (create_err) {
         // A retry creates another rack, so remove the one no key logs in as.
         if (created)
-            if (const auto del_err = client.racks.del(res.first.key))
+            if (const auto del_err = creator.racks.del(res.first.key))
                 LOG(WARNING) << "failed to remove rack " << res.first.key << ": "
                              << del_err;
         if (!create_err.matches(synnax::auth::ERR_ACCESS_DENIED)) return create_err;
