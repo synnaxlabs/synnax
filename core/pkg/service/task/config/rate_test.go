@@ -28,6 +28,7 @@ var _ = Describe("Rates", func() {
 		ctx SpecContext,
 	) {
 		rateDB := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(rateDB.Run)
 		high := &kafka.ScanConfig{}
 		high.Key, high.Rate = uuid.New(), 10*telem.MaxRate
 		valid := &kafka.ScanConfig{}
