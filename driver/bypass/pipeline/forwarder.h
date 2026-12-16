@@ -1961,8 +1961,7 @@ class Forwarder {
     /// binary search over writer opens finds the first frame that it does not hold,
     /// and the read offset moves before it, so the next writer starts there. Without
     /// timestamps, past the drain deadline, after an open error, or when the search
-    /// finds no held frame, the next writer opens at the open time and commits each
-    /// marked frame alone.
+    /// finds no held frame, the next writer commits each marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
     /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
     x::errors::Error skip_held(
