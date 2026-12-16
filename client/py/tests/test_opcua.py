@@ -254,6 +254,34 @@ class TestOPCReadTask:
         assert [r.channel for r in server.reads] == [replaced.key]
         assert [u.channel for u in server.unresolved] == [double.key]
 
+    def test_configure_rebinds_a_channel_from_a_stale_server(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should move the binding of a channel to the node of a configure that read
+        the server before another configure bound the channel."""
+        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        stale = client.opcua.servers.retrieve(key=opc_server)
+
+        def read_task(node: str) -> sy.opcua.ReadTask:
+            return sy.opcua.ReadTask(
+                name="test-task",
+                device=opc_server,
+                channels=[sy.opcua.ReadChannel(node_id=node, channel=ch.key)],
+            )
+
+        client.tasks.configure(read_task("ns=2;s=A"))
+        monkeypatch.setattr(sy.opcua.server.Client, "retrieve", lambda *_, **__: stale)
+        client.tasks.configure(read_task("nsu=urn:test;s=B"))
+        monkeypatch.undo()
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert [(r.channel, r.node) for r in server.reads] == [
+            (ch.key, "nsu=urn:test;s=B")
+        ]
+        assert server.unresolved == []
+
     def test_configure_rebinds_a_changed_field(
         self,
         client: sy.Synnax,

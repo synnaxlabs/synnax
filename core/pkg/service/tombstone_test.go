@@ -627,7 +627,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		expectShows(ctx, sch, dead.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, nil, "")
+			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, nil, nil, "")
 			return err
 		})).To(Succeed())
 		expectShows(ctx, sch, live.Key())
@@ -845,7 +845,14 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, nil, "")
+				_, err := layer.Tree.ApplyUngroup(
+					ctx,
+					tx,
+					[]group.Key{g.Key},
+					nil,
+					nil,
+					"",
+				)
 				return err
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
