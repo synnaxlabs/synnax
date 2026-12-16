@@ -256,6 +256,11 @@ form:
 | `BigInt64Array`, `BigUint64Array`  | An array of strings. |
 | Other typed arrays                 | An array of numbers. |
 
+These forms are the same as in the protobuf JSON format. A read gives back the stored
+form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
+back. To get a `bigint` or a number again, parse the sample with a schema, such as
+`z.coerce.bigint()` or `z.coerce.number()`.
+
 ### Errors
 
 `write` does not wait for the Core. When the Core rejects a write, the next call to
