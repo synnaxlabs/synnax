@@ -241,16 +241,36 @@ var _ = Describe("Actions", func() {
 		}))
 	})
 
-	It("Should keep the stored binding on an insert of a key in the list", func() {
+	It("Should keep the stored binding on an insert of an equal binding", func() {
 		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key":     "2",
+					"node":    "nsu=urn:plc;s=Temp",
+					"field":   "",
+					"index":   1,
+					"channel": 2,
+				},
+			},
+		)))
+		Expect(res.Reads).To(Equal(base.Reads))
+	})
+
+	It("Should refuse an insert of a key that a different binding holds", func() {
+		Expect(server.Reduce(base, server.NewInsertAction(
 			server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
 					"key": "2", "node": "i=85", "field": "", "index": 1, "channel": 2,
 				},
 			},
-		)))
-		Expect(res.Reads).To(Equal(base.Reads))
+		))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"[reads]: an entry with the key 2 holds a different value",
+			)),
+		))
 	})
 
 	It("Should move a binding by key", func() {
