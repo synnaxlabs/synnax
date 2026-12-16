@@ -256,8 +256,7 @@ func (u *UniqueIndex[K, E, V]) holder(
 }
 
 // stored implements uniqueMember. It reads the entries with the keys that the index
-// maps
-// to v, with no query and no binding, since it returns only a key.
+// maps to v, with no query and no binding, since it returns only a key.
 func (u *UniqueIndex[K, E, V]) stored(
 	ctx context.Context,
 	snap Snapshot,
