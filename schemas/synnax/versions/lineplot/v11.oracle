@@ -40,14 +40,14 @@ Title = v5.Title
 Legend = v5.Legend
 
 Channels struct extends v5.Channels {
+    -x2
     x1 channel.Key? {
-        @doc value """
+        @doc value    """
             is the channel rendered on the x1 axis. Absent to plot the lines against
             time.
         """
         @validate min 1
     }
-    -x2
 
     @doc value """
         binds channel keys to each axis. x1 holds a single channel; y1 through y4 carry
@@ -75,7 +75,8 @@ XAxisKind union on type {
         }
 
         @doc value """
-            plots the lines against time. The x channel is absent or a timestamp channel.
+            plots the lines against time. The x channel is absent or a timestamp
+            channel.
         """
     }
     value {
@@ -179,6 +180,7 @@ Axes struct {
 }
 
 Line struct extends v10.Line {
+    -x_channel
     key {
         @doc value """
             is the line's stable identity, a UUID string. It is a function of the plot's
@@ -186,7 +188,6 @@ Line struct extends v10.Line {
             the Console derive the same key for the same line.
         """
     }
-    -x_channel
 }
 
 Rule struct extends v10.Rule {}
