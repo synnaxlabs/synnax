@@ -16,8 +16,8 @@ from console.task.channels.analog import Analog, Options
 
 
 class SensorOptions[U: str](Options, total=False):
-    """Options that every force and pressure bridge channel type accepts. U is the
-    type of the units of the quantity."""
+    """Options that every force, pressure, and torque bridge channel type accepts. U
+    is the type of the units of the quantity."""
 
     units: U | None
     bridge_configuration: sy.ni.BridgeConfig | None
@@ -29,8 +29,8 @@ class SensorOptions[U: str](Options, total=False):
 
 
 class Sensor[U: str](Analog):
-    """Base class for the force and pressure bridge channel types of NI analog read
-    tasks. A subclass sets the label of the units field of its quantity."""
+    """Base class for the force, pressure, and torque bridge channel types of NI
+    analog read tasks. A subclass sets the label of the units field of its quantity."""
 
     units_label: str
 
