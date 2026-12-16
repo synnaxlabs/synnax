@@ -45,19 +45,19 @@ class TestSplit:
 
     def test_should_minimize_the_slowest_shard(self) -> None:
         times = [Time(0.0, s) for s in (5.0, 1.0, 1.0, 1.0, 1.0, 1.0)]
-        assert go_shard_suites.split(times, 2, 2) == [range(0, 1), range(1, 6)]
+        assert go_shard_suites.split(times, 2, 2) == [range(1), range(1, 6)]
 
     def test_should_count_the_first_build_alone(self) -> None:
         times = [Time(0.0, 3.0), Time(8.0, 0.0), Time(0.0, 3.0)]
         # A run that starts with the heavy build takes 8 + 3, and one that ends with
         # it takes 3 + 8 / 2.
-        assert go_shard_suites.split(times, 2, 2) == [range(0, 2), range(2, 3)]
+        assert go_shard_suites.split(times, 2, 2) == [range(2), range(2, 3)]
 
     def test_should_build_the_other_suites_jobs_at_a_time(self) -> None:
         times = [Time(4.0, 0.0)] * 4
-        assert go_shard_suites.split(times, 1, 4) == [range(0, 4)]
+        assert go_shard_suites.split(times, 1, 4) == [range(4)]
         # With one job, a run of three takes 12 and a run of two takes 8.
-        assert go_shard_suites.split(times, 2, 1) == [range(0, 2), range(2, 4)]
+        assert go_shard_suites.split(times, 2, 1) == [range(2), range(2, 4)]
 
     def test_should_leave_shards_empty_when_suites_run_out(self) -> None:
         runs = go_shard_suites.split([Time(1.0, 1.0)], 3, 2)
