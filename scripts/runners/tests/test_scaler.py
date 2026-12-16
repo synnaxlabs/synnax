@@ -637,10 +637,12 @@ class TestScalerBorrow:
         labels: dict[str, set[str]] | None = None,
         found: dict[str, dict] | None = None,
         running: set[str] | None = None,
+        due: dict[str, int] | None = None,
     ) -> set[str]:
         """Steps s with C++ runner C busy and build runners A and B stopped."""
         return s.step(
             known={A, B, C},
+            due=due,
             status={A: OFFLINE, B: OFFLINE, C: BUSY} | (status or {}),
             labels={A: BOTH, B: BOTH, C: CPP_LABELS} | (labels or {}),
             queued=queued,
@@ -663,6 +665,24 @@ class TestScalerBorrow:
             "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
             f"0 instances offline, borrowing {A}"
         ] in client.written("log")
+
+    def test_should_log_the_start_grace_of_a_job_inside_it(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1}, due={})
+        assert [
+            "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
+            f"0 instances offline, waiting out the {START_GRACE} start grace"
+        ] in client.written("log")
+
+    def test_should_not_borrow_for_a_cpp_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1}, due={})
+        assert started(client) == []
+        assert not [f for f in client.written("log") if "borrowing" in str(f)]
 
     def test_should_log_a_borrow_once_while_disabled(self, client: Client) -> None:
         s = scaler(client)
