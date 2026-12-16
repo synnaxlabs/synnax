@@ -409,8 +409,12 @@ var _ = Describe("Hash slots", func() {
 		})).To(Succeed())
 	})
 	DescribeTable(
-		"Should return ErrBusy when no slot frees within the wait",
-		func(ctx SpecContext, username func() string) {
+		"Should fail while a slow check holds the only slot",
+		func(
+			ctx SpecContext,
+			attempt func(context.Context) error,
+			expected error,
+		) {
 			done := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
@@ -418,17 +422,57 @@ var _ = Describe("Hash slots", func() {
 				Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			}()
-			Eventually(func() error {
-				_, err := svc.Authenticate(ctx, proof(username(), "p"))
-				return err
-			}).WithPolling(time.Millisecond).Should(MatchError(auth.ErrBusy))
+			Eventually(func() error { return attempt(ctx) }).
+				WithPolling(time.Millisecond).
+				Should(MatchError(expected))
 			Eventually(done).WithTimeout(time.Minute).Should(BeClosed())
 			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		},
-		Entry("for a known username", func() string { return known }),
-		Entry("for an unknown username", func() string { return "nobody" }),
+		Entry(
+			"with ErrBusy for a known username",
+			func(ctx context.Context) error {
+				_, err := svc.Authenticate(ctx, proof(known, "p"))
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with ErrBusy for an unknown username",
+			func(ctx context.Context) error {
+				_, err := svc.Authenticate(ctx, proof("nobody", "p"))
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with ErrBusy for a proof before a new hash",
+			func(ctx context.Context) error {
+				creds := auth.PasswordProof{Username: known, Password: "p"}
+				_, err := svc.HashProven(ctx, creds, "new")
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with the context error when the context ends first",
+			func(ctx context.Context) error {
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				_, err := svc.Authenticate(cancelled, proof(known, "p"))
+				return err
+			},
+			context.Canceled,
+		),
 	)
+	It("Should check and upgrade a hash with one slot", func(ctx SpecContext) {
+		alice := subject()
+		name := uuid.New().String()
+		createHash(ctx, db, alice, name, pbkdf2SHA256("p"))
+		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
+			To(Equal(alice))
+		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$argon2id$"))
+	})
 })
 
 var _ = Describe("Hash strength", func() {

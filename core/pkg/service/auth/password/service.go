@@ -47,8 +47,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakHashes *bool
-	// MaxConcurrentHashes is the most password checks and hashes that run at once.
-	// Each Argon2id check holds about 19 MiB.
+	// MaxConcurrentHashes is the most password checks that run at once. A check
+	// includes the hash that upgrades the stored password or, in HashProven, hashes the
+	// new one. Each Argon2id hash holds about 19 MiB.
 	//
 	// [OPTIONAL] - Defaults to the number of CPUs.
 	MaxConcurrentHashes int
@@ -170,6 +171,11 @@ func (s *Service) Authenticate(
 			proof.Variant,
 		)
 	}
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	defer release()
 	p, h, err := s.verify(ctx, creds)
 	if err != nil {
 		return auth.Identity{}, err
@@ -182,7 +188,8 @@ func (s *Service) Authenticate(
 	return identityOf(p), nil
 }
 
-// verify checks the password after its snapshot closes, since a check is slow.
+// verify checks the password after its snapshot closes, since a check is slow. The
+// caller holds a hash slot.
 func (s *Service) verify(
 	ctx context.Context,
 	creds auth.PasswordProof,
@@ -201,13 +208,11 @@ func (s *Service) verify(
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return Password{}, nil, err
 	}
-	release, err := s.acquire(ctx)
-	if err != nil {
-		return Password{}, nil, err
-	}
-	defer release()
 	if !found {
-		_ = s.current.verify(s.dummy, creds.Password)
+		if err := s.current.verify(s.dummy, creds.Password); err != nil &&
+			!errors.Is(err, auth.ErrInvalidCredentials) {
+			return Password{}, nil, err
+		}
 		return Password{}, nil, auth.ErrInvalidCredentials
 	}
 	h, err := s.check(p, creds)
@@ -290,6 +295,11 @@ func (s *Service) HashProven(
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
 	p, _, err := s.verify(ctx, proof)
 	if err != nil {
 		return Hash{}, err
@@ -328,19 +338,15 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 	return nil, false
 }
 
-// rehash leaves the record alone when its hash changed after the check.
+// rehash leaves the record alone when its hash changed after the check. The caller
+// holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
 	key Key,
 	checked []byte,
 	plaintext string,
 ) error {
-	release, err := s.acquire(ctx)
-	if err != nil {
-		return err
-	}
 	hash, err := s.current.hash(plaintext)
-	release()
 	if err != nil {
 		return err
 	}
