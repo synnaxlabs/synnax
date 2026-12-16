@@ -65,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("icd")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("enumeration", c.Enumeration)
@@ -74,7 +74,7 @@ func (c ServiceConfig) Validate() error {
 
 // Service creates, edits, retrieves, and deletes ICDs.
 type Service struct {
-	table        *gorp.Table[Key, ICD]
+	table        *gorp.Table[Key, *ICD]
 	indexes      indexes
 	state        *actions.State[Key, Action]
 	enumerations *enumeration.Service
@@ -97,21 +97,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, ICD]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *ICD]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
-		References: []gorp.Reference[Key, ICD]{
+		References: []gorp.Reference[Key, *ICD]{
 			newEnumerationReference(cfg.Enumeration),
 		},
-		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},
 		// An enumeration replace rewrites the ICD outside any ICD write, so the service
 		// sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic *ICD) error {
 			s.state.Dispatcher().
-				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))
 			return nil
 		},
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
@@ -137,7 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, ICD]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *ICD]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),

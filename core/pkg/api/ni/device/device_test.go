@@ -10,7 +10,6 @@
 package device_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -339,95 +338,46 @@ var _ = Describe("Service", func() {
 			Expect(res.Devices).To(HaveLen(1))
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []device.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) device.Key {
+		testutil.DescribeNameOrder(func() testutil.NameOrder[device.Key] {
+			return testutil.NameOrder[device.Key]{
+				Create: func(ctx SpecContext, name string) device.Key {
 					return createDevice(
 						ctx,
 						func(d *device.Device) { d.Name = name },
 					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apidevice.Order) []device.Key {
-				GinkgoHelper()
-				var (
-					keys  []device.Key
-					after *apidevice.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apidevice.RetrieveRequest{
-							Where: &device.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Devices) == 0 {
-						return keys
-					}
-					last := res.Devices[len(res.Devices)-1]
-					keys = append(keys, last.Key)
-					after = &apidevice.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apidevice.Order{Field: apidevice.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apidevice.Order{
-					Field:      apidevice.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apidevice.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apidevice.RetrieveRequest{
-						Order: &apidevice.Order{Field: apidevice.OrderFieldName},
-						After: &apidevice.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apidevice.RetrieveRequest{
-						SearchTerm: "PXI",
-						Order:      &apidevice.Order{Field: apidevice.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apidevice.RetrieveRequest{Order: &apidevice.Order{Field: "color"}},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[device.Key],
+				) ([]testutil.Named[device.Key], error) {
+					req := apidevice.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &device.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apidevice.Order{
+							Field:      apidevice.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apidevice.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[device.Key], len(res.Devices))
+					for i, e := range res.Devices {
+						named[i] = testutil.Named[device.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 
 		It("Should page past the after key", func(ctx SpecContext) {

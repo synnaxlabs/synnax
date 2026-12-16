@@ -75,7 +75,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("sift.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -89,9 +89,9 @@ type Service struct {
 	// Environments stores Sift environments.
 	Environments *environment.Service
 	// Scan stores sift_scan task configuration records.
-	Scan *config.Service[ScanConfig]
+	Scan *config.Service[ScanConfig, *ScanConfig]
 	// Stream stores sift_stream task configuration records.
-	Stream *config.Service[StreamConfig]
+	Stream *config.Service[StreamConfig, *StreamConfig]
 	closer xio.MultiCloser
 	cfg    ServiceConfig
 }
@@ -117,7 +117,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            ScanTaskType,
@@ -131,7 +131,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Stream, err = config.OpenService(
-		ctx, config.ServiceConfig[StreamConfig]{
+		ctx, config.ServiceConfig[StreamConfig, *StreamConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            StreamTaskType,

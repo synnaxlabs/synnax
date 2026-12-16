@@ -190,7 +190,7 @@ var _ = Describe("FramerCodec", func() {
 					received <- nil
 				}
 			})
-			DeferCleanup(router.Stop)
+			StartRun(router.Run)
 			srv := httptest.NewServer(router)
 			DeferCleanup(srv.Close)
 			headers := nethttp.Header{}

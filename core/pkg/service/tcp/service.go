@@ -70,7 +70,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("tcp.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -82,7 +82,7 @@ func (c ServiceConfig) Validate() error {
 // types.
 type Service struct {
 	// Service stores tcp_read and tcp_write task configuration records.
-	*bus.Service[ReadConfig, WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Servers stores TCP servers.
 	Servers *server.Service
 	closer  xio.MultiCloser
@@ -107,19 +107,25 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
-	if s.Service, err = bus.OpenService(ctx, bus.ServiceConfig[ReadConfig, WriteConfig]{
-		DB:              cfg.DB,
-		Channels:        icd.ReadChannels(cfg.Channel),
-		ICD:             cfg.ICD,
-		Make:            "tcp",
-		ReadLadder:      versions.ReadConfigLadder,
-		WriteLadder:     versions.WriteConfigLadder,
-		ReadReferences:  readConfigReferences(),
-		WriteReferences: writeConfigReferences(),
-		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Service) {
+	if s.Service, err = bus.OpenService(
+		ctx,
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+			DB:              cfg.DB,
+			Channels:        icd.ReadChannels(cfg.Channel),
+			ICD:             cfg.ICD,
+			Make:            "tcp",
+			ReadLadder:      versions.ReadConfigLadder,
+			WriteLadder:     versions.WriteConfigLadder,
+			ReadReferences:  readConfigReferences(),
+			WriteReferences: writeConfigReferences(),
+			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(
+		err,
+		s.Service,
+	) {
 		return nil, err
 	}
 	return s, nil

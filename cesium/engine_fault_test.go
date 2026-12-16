@@ -66,12 +66,12 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		go func() { ran <- db.Run(runCtx) }()
 	}
 	// shut stops Run and closes the DB, and returns the errors of both.
-	shut := func() error {
+	shut := func(ctx context.Context) error {
 		GinkgoHelper()
 		cancel()
 		var runErr error
 		Eventually(ran).Should(Receive(&runErr))
-		return xerrors.Join(runErr, db.Close())
+		return xerrors.Join(runErr, db.Close(ctx))
 	}
 	errs := func() []error {
 		handled.Lock()
@@ -83,7 +83,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		handled.errs = nil
 		mem = xfs.NewMem()
 		open(ctx)
-		DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, next = GenerateChannelKey(), telem.SecondTS
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      idx,
@@ -109,7 +109,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		if committed {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		return xerrors.Join(w.Sync(ctx), w.Close())
+		return xerrors.Join(w.Sync(ctx), w.Close(ctx))
 	}
 	// commitUntil commits one stamp of idx at a time until the error handler gets an
 	// error that matches fault. A log switches only at a frame that passes three
@@ -134,7 +134,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			return errs()
 		}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
 			Should(ContainElement(fault))
-		Expect(xerrors.Join(w.Sync(ctx), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(ctx), w.Close(ctx))).To(Succeed())
 	}
 
 	syncFails := func(ctx context.Context) {
@@ -165,7 +165,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(write(ctx, false)).To(Succeed())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		mem = image
 		faults.segmentRemoves.Store(true)
 		open(ctx)
@@ -196,10 +196,10 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		}), nil))
 		next += telem.SecondTS
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(xerrors.Join(w.Sync(ctx), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(ctx), w.Close(ctx))).To(Succeed())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		for _, key := range keys {
 			dir := strconv.Itoa(int(key))
 			for _, info := range MustSucceed(image.List(dir)) {
@@ -214,7 +214,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	orphanFails := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(write(ctx, true)).To(Succeed())
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		orphan := MustSucceed(mem.Open(
 			strconv.Itoa(int(idx))+"/00000000000000ff.seg",
 			os.O_CREATE|os.O_RDWR,
@@ -244,7 +244,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(deleted).Should(Receive(Succeed()))
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		Expect(errs()).To(BeEmpty())
 		faults.logHold.Store(nil)
 		open(ctx)
@@ -279,7 +279,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(deleted).Should(Receive(Succeed()))
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		Expect(errs()).To(BeEmpty())
 		faults.logHold.Store(nil)
 		open(ctx)
@@ -296,7 +296,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		cancel()
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Delete([]cesium.ChannelKey{idx})).To(MatchError(cesium.ErrDBClosed))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
 	})
@@ -310,7 +310,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	) {
 		provoke(ctx)
 		Eventually(errs).Should(ContainElement(fault))
-		Expect(shut()).To(closed)
+		Expect(shut(ctx)).To(closed)
 		open(ctx)
 	},
 		Entry(
@@ -340,7 +340,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
-					"failed to remove the heads and logs that log 3 no longer needs",
+					"failed to remove the heads, logs, and parts that log 3 no longer needs",
 				)),
 				Not(MatchError(ContainSubstring("failed to write the head"))),
 			),
@@ -413,7 +413,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 			runCtx, cancel = context.WithCancel(ctx)
 			stop           = GoRun(runCtx, db.Run)
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
 		Expect(db.CreateChannel(
@@ -453,7 +453,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		Expect(faulted.Sync(ctx)).To(MatchError(errSyncFault))
 		faults.dirs.Store(false)
 		write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(3)))
-		Expect(clean.Close()).To(Succeed())
+		Expect(clean.Close(ctx)).To(Succeed())
 		unlinkFault := func(key cesium.ChannelKey) types.GomegaMatcher {
 			return SatisfyAll(
 				beMarked(cesium.ErrCleanFailed),
@@ -473,6 +473,6 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 			ContainElement(unlinkFault(data)),
 		))
 		faults.segmentRemoves.Store(false)
-		Expect(faulted.Close()).To(MatchError(errSyncFault))
+		Expect(faulted.Close(ctx)).To(MatchError(errSyncFault))
 	})
 })

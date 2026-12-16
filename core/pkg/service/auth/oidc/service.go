@@ -100,7 +100,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("oidc")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("user", c.User)
 	v.Ternary("new_user_role", c.NewUserRole == uuid.Nil(), "must be set")
@@ -119,7 +119,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores links and checks proofs of provider accounts.
 type Service struct {
 	cfg       ServiceConfig
-	table     *gorp.Table[LinkKey, Link]
+	table     *gorp.Table[LinkKey, *Link]
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
@@ -281,7 +281,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		issuers:   make(set.Set[string], len(cfg.Providers)),
 		transport: &http.Transport{Proxy: http.ProxyFromEnvironment},
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[LinkKey, Link]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[LinkKey, *Link]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),

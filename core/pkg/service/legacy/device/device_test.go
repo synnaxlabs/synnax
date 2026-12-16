@@ -52,7 +52,7 @@ var _ = Describe("Service", func() {
 	// store writes d as a release before typed devices stored it.
 	store := func(ctx SpecContext, d device.Device) device.Device {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, d)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)).
 			To(Succeed())
 		return d
 	}
@@ -69,7 +69,7 @@ var _ = Describe("Service", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](key)).
 			Exists(ctx, tx))
 	}
 
@@ -83,13 +83,16 @@ var _ = Describe("Service", func() {
 			other.Make = "Other Make"
 			store(ctx, other)
 			var res []device.Device
-			Expect(svc.NewRetrieve().
-				Where(device.And(
-					device.MatchMakes("Test Make"),
-					device.MatchRacks(rackSvc.EmbeddedKey),
-				)).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
+			Expect(gorp.BindValues(
+				svc.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](
+						func(_ gorp.Context, d *device.Device) (bool, error) {
+							return d.Make == "Test Make" &&
+								d.Rack == rackSvc.EmbeddedKey, nil
+						},
+					)),
+				&res,
+			).Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(ConsistOf(HaveField("Key", first.Key)))
 		})
 	})
@@ -97,7 +100,7 @@ var _ = Describe("Service", func() {
 	Describe("Delete", func() {
 		It("Should delete a device and the status it owns", func(ctx SpecContext) {
 			d := store(ctx, newDevice("deleted", rackSvc.EmbeddedKey))
-			Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+			Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 				Key:     "deleted-status",
 				Owner:   new(d.ResourceID()),
 				Name:    d.Name,
@@ -111,20 +114,77 @@ var _ = Describe("Service", func() {
 				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 		})
 
-		It("Should delete the devices that a deleted device holds", func(
-			ctx SpecContext,
-		) {
-			chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
-			module := newDevice("module", rackSvc.EmbeddedKey)
-			module.Parent = &chassis.Key
-			store(ctx, module)
-			Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
-			Expect(exists(ctx, module.Key)).To(BeFalse())
+		It("Should delete the devices that a deleted device holds, with their statuses",
+			func(ctx SpecContext) {
+				chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
+				module := newDevice("module", rackSvc.EmbeddedKey)
+				module.Parent = &chassis.Key
+				store(ctx, module)
+				other := store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+				for _, d := range []device.Device{module, other} {
+					Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     d.Key + "-status",
+						Owner:   new(d.ResourceID()),
+						Name:    d.Name,
+						Variant: status.VariantSuccess,
+					})).To(Succeed())
+				}
+				Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
+				Expect(exists(ctx, module.Key)).To(BeFalse())
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](module.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](other.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(Succeed())
+			},
+		)
+
+		It("Should delete the devices held through another held device",
+			func(ctx SpecContext) {
+				chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
+				module := newDevice("module", rackSvc.EmbeddedKey)
+				module.Parent = &chassis.Key
+				store(ctx, module)
+				channel := newDevice("channel", rackSvc.EmbeddedKey)
+				channel.Parent = &module.Key
+				store(ctx, channel)
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+					Key:     "channel-status",
+					Owner:   new(channel.ResourceID()),
+					Name:    channel.Name,
+					Variant: status.VariantSuccess,
+				})).To(Succeed())
+				Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
+				Expect(exists(ctx, channel.Key)).To(BeFalse())
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](channel.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should fail when the transaction is closed", func(ctx SpecContext) {
+			Expect(tx.Close()).To(Succeed())
+			Expect(svc.Delete(ctx, tx, "any")).
+				To(MatchError(ContainSubstring("the transaction has ended")))
 		})
 
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
 			Expect(svc.Delete(ctx, tx, "missing")).To(Succeed())
 		})
+	})
+
+	It("Should refuse to open the device table twice", func(ctx SpecContext) {
+		Expect(device.OpenService(ctx, device.ServiceConfig{DB: db, Status: stat})).
+			Error().To(MatchError(ContainSubstring(`table "device" is already open`)))
+	})
+
+	It("Should refuse a configuration with no database", func(ctx SpecContext) {
+		Expect(device.OpenService(ctx, device.ServiceConfig{Status: stat})).Error().
+			To(MatchError(ContainSubstring("db: must be non-nil")))
 	})
 
 	It("Should refuse to delete a rack that holds a device", func(ctx SpecContext) {

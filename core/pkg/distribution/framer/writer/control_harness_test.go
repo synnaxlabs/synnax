@@ -156,7 +156,7 @@ func openTestDBOn(
 			cesium.WithLogFileSize(logFileSize),
 		)
 	}
-	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
+	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:                db,

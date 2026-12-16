@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, record, zod } from "@synnaxlabs/x";
+import { array, type destructor, record, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
@@ -48,10 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_project_delete";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
@@ -229,15 +227,21 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * @param data - the bundle as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member cannot be imported.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
-    const res = await this.cfg.file.upload(
-      "/project/import",
-      data,
-      { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
-      importResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/project/import",
+          data,
+          { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
+          importResZ,
+        ),
+      "file",
     );
     this.store.set(res.project);
     return res.project;

@@ -313,7 +313,7 @@ func (n *edgeNode) brokerConfig(
 // never waits.
 func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
@@ -384,7 +384,7 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 }
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
-	reconnect(ctx, e.ins, reconnectHooks{
+	_, disconnect := reconnect(ctx, e.ins, reconnectHooks{
 		newClient:         e.newClient,
 		operationTimeout:  e.operationTimeout,
 		reconnectInterval: e.reconnectInterval,
@@ -426,11 +426,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.clearClient(nil)
 			if ctx.Err() != nil {
 				// The broker sends the last will only for a connection that drops.
-				deathCtx, cancel := context.WithTimeout(
-					context.Background(), stateTimeout,
-				)
-				e.publishDeath(deathCtx, client)
-				cancel()
+				e.publishDeath(client)
 			}
 		},
 		failed: func() {
@@ -438,6 +434,9 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			settle()
 		},
 	})
+	if disconnect != nil {
+		disconnect()
+	}
 }
 
 // serve answers rebirth requests until ctx is cancelled or the connection is lost.
@@ -572,16 +571,17 @@ func (n *edgeNode) endSession() {
 	n.mu.seq.EndSession()
 }
 
-func (e *edgeSession) publishDeath(ctx context.Context, client paho.Client) {
+// publishDeath publishes the NDEATH message through client, and waits up to
+// stateTimeout for the broker to take it.
+func (e *edgeSession) publishDeath(client paho.Client) {
 	pub, err := e.death()
 	if err == nil {
-		err = wait(
-			ctx,
+		err = waitTimeout(
 			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
-			e.operationTimeout,
+			stateTimeout,
 		)
 	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
 	}
 }

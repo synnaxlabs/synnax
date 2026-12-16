@@ -92,7 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("secret.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("grant", c.Grant)
 	v.NotNil("now", c.Now)
@@ -105,7 +105,7 @@ func (c ServiceConfig) Validate() error {
 // that may read it.
 type Service struct {
 	aead    cipher.AEAD
-	table   *gorp.Table[Key, Secret]
+	table   *gorp.Table[Key, *Secret]
 	state   *actions.State[Key, Action]
 	indexes indexes
 	closer  xio.MultiCloser
@@ -126,7 +126,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.aead, err = openCipher(ctx, s.cfg.DB, s.cfg.EncryptionKey); !ok(err, nil) {
 		return nil, err
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Secret]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Secret]{
 		DB:              s.cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -139,7 +139,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.cfg.Signals == nil {
 		return s, nil
 	}
-	if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Secret]{
+	if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Secret]{
 		Changes:  s.table.Changes,
 		Resource: ResourceID,
 	}); !ok(err, nil) {
@@ -160,7 +160,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that the commit c made to secrets.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Secret] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Secret] {
 	return s.table.Changes(c)
 }
 
@@ -183,7 +183,7 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idem
 
 // Observe returns an observable that notifies on each committed change to the stored
 // secrets.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Secret]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Secret]] {
 	return s.table.Observe()
 }
 

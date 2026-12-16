@@ -91,11 +91,11 @@ type Segment[I, O Value] interface {
 	Source[O]
 }
 
-// Flow is an entity that starts goroutines that process a stream of values.
-// All processing goroutines should be started when Flow is called, and should stop
-// when the provided context is cancelled. Any options defined or provided should
-// not affect the algorithmic structure of the Flow, and should instead modify
-// runtime context or behavior.
+// Flow is an entity that starts goroutines that process a stream of values. All
+// processing goroutines should be started when Flow is called, and should stop when the
+// provided context is cancelled. Any options defined or provided should not affect the
+// algorithmic structure of the Flow, and should instead modify runtime context or
+// behavior.
 type Flow interface {
 	// Flow starts the Flow process under the provided signal.Context.
 	Flow(ctx signal.Context, opts ...Option)
@@ -109,19 +109,19 @@ type Sink[O Value] interface {
 	Flow
 }
 
-// Source is an interface that sends values to a set of Inlets. The user of a
-// Source should be unaware of what occurs internally, and should only pass values
-// through the Inlet interfaces.
+// Source is an interface that sends values to a set of Inlets. The user of a Source
+// should be unaware of what occurs internally, and should only pass values through the
+// Inlet interfaces.
 type Source[I Value] interface {
 	OutTo(inlets ...Inlet[I])
 	Flow
 }
 
-// TransformFunc is a function that transforms a value from one type to
-// another. It takes in the input value i and converts it to an output value O. If
-// the returned error is not nil, the transform goroutine will exit with the error.
-// If shouldSend is false, the output value will not be sent, and the transform will
-// move on to processing the next value.
+// TransformFunc is a function that transforms a value from one type to another. It
+// takes in the input value i and converts it to an output value O. If the returned
+// error is not nil, the transform goroutine will exit with the error. If shouldSend is
+// false, the output value will not be sent, and the transform will move on to
+// processing the next value.
 type TransformFunc[I, O Value] func(ctx context.Context, i I) (o O, shouldSend bool, err error)
 
 // Inlet is the end of a Stream that accepts values and can be addressed.

@@ -22,7 +22,8 @@ from github import API, REPO
 from log import Log
 from publisher import OPEN_LEEWAY
 from registry import RunnerRegistry
-from scaler import Scaler
+from scaler import START_GRACE, Scaler
+from test_jobs import Responses, jobs, queued
 
 POOL = "ubuntu-build-bot"
 LABELS = {"self-hosted", POOL}
@@ -54,15 +55,20 @@ def idle_poll() -> dict[str, Any]:
 
 
 def offline_pair_step(
-    s: Scaler, found: dict, queued: dict[str, int] | None = None
+    s: Scaler,
+    found: dict,
+    queued: dict[str, int] | None = None,
+    due: dict[str, int] | None = None,
 ) -> set[str]:
     """Steps s with runners A and B known and offline, on the instances in found, with
-    one queued job unless queued says otherwise."""
+    one queued job unless queued says otherwise, and every queued job due unless due
+    says otherwise."""
     return s.step(
         known={A, B},
         status={A: OFFLINE, B: OFFLINE},
         labels={A: LABELS, B: LABELS},
         queued={POOL: 1} if queued is None else queued,
+        due=due,
         found=found,
         running=set(),
     )
@@ -121,6 +127,23 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [A]
 
+    def test_should_start_no_instance_for_a_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        j = jobs(Responses({}), client=client)
+        now = sy.TimeStamp.now()
+        created = (now - START_GRACE + sy.TimeSpan.SECOND).datetime()
+        j.apply([queued(1, labels=sorted(LABELS), created=created.isoformat())])
+        due = j.counts(now=now, waited=START_GRACE)
+        offline_pair_step(s, found, queued=j.counts(), due=due)
+        assert started(client) == []
+        later = now + 2 * sy.TimeSpan.SECOND
+        due = j.counts(now=later, waited=START_GRACE)
+        offline_pair_step(s, found, queued=j.counts(), due=due)
+        assert started(client) == [A]
+
     def test_should_count_a_commanded_instance_before_it_moves(
         self, client: Client
     ) -> None:
@@ -138,6 +161,26 @@ class TestScaler:
         found = {"i-0aaa": spot, "i-0bbb": instance("stopped")}
         offline_pair_step(s, found)
         assert started(client) == [B]
+
+    def test_should_not_count_a_runner_that_went_offline_after_it_came_online(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        at = sy.TimeStamp.now() - 2 * RECOMMAND_DELAY
+        s.commander.commanded[A] = (at, True)
+        s.online[A] = at
+        up = instance("running") | {"launched": sy.TimeStamp.now()}
+        offline_pair_step(s, {"i-0aaa": up, "i-0bbb": instance("stopped")})
+        assert started(client) == [B]
+
+    def test_should_count_a_runner_still_booting_after_its_start(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        up = instance("running") | {"launched": sy.TimeStamp.now()}
+        offline_pair_step(s, {"i-0aaa": up, "i-0bbb": instance("stopped")})
+        assert started(client) == []
 
     def test_should_start_a_spot_instance_for_the_overflow(
         self, client: Client
@@ -439,6 +482,14 @@ class TestScaler:
         cycle(s, status={A: IDLE}, **(idle_poll() | {"queued": {POOL: 1}}))
         assert runner_commands(client) == [True]
 
+    def test_should_keep_idle_runners_for_a_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        poll = idle_poll() | {"queued": {POOL: 1}, "due": {}}
+        cycle(s, status={A: IDLE}, **poll)
+        assert runner_commands(client) == [True]
+
     def test_should_keep_runners_with_a_job_in_progress(self, client: Client) -> None:
         s = scaler(client)
         cycle(s, status={A: OFFLINE}, **(idle_poll() | {"running": {A}}))
@@ -586,10 +637,12 @@ class TestScalerBorrow:
         labels: dict[str, set[str]] | None = None,
         found: dict[str, dict] | None = None,
         running: set[str] | None = None,
+        due: dict[str, int] | None = None,
     ) -> set[str]:
         """Steps s with C++ runner C busy and build runners A and B stopped."""
         return s.step(
             known={A, B, C},
+            due=due,
             status={A: OFFLINE, B: OFFLINE, C: BUSY} | (status or {}),
             labels={A: BOTH, B: BOTH, C: CPP_LABELS} | (labels or {}),
             queued=queued,
@@ -612,6 +665,24 @@ class TestScalerBorrow:
             "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
             f"0 instances offline, borrowing {A}"
         ] in client.written("log")
+
+    def test_should_log_the_start_grace_of_a_job_inside_it(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1}, due={})
+        assert [
+            "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
+            f"0 instances offline, waiting out the {START_GRACE} start grace"
+        ] in client.written("log")
+
+    def test_should_not_borrow_for_a_cpp_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1}, due={})
+        assert started(client) == []
+        assert not [f for f in client.written("log") if "borrowing" in str(f)]
 
     def test_should_log_a_borrow_once_while_disabled(self, client: Client) -> None:
         s = scaler(client)

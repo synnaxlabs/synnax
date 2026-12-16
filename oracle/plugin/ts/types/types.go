@@ -2043,9 +2043,14 @@ func (p *Plugin) wrapArray(
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
+			method := arrayDefaultMethod(*field.Default)
+			if method == "prefault" {
+				fd.ZodSchemaType = fmt.Sprintf("z.ZodPrefault<%s>", arraySchema)
+			}
 			fd.ZodType = fmt.Sprintf(
-				"%s.default(%s)",
+				"%s.%s(%s)",
 				arrayZod,
+				method,
 				p.tsDefaultLiteral(
 					field.Type,
 					*field.Default,
@@ -3425,11 +3430,13 @@ func (p *Plugin) applyDefault(
 			isString,
 		)
 	case resolution.ValueKindArray:
+		method := arrayDefaultMethod(defaultVal)
 		return fmt.Sprintf(
-			"%s.default(%s)",
+			"%s.%s(%s)",
 			zodType,
+			method,
 			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
-		), false
+		), method == "prefault"
 	case resolution.ValueKindStruct:
 		// .prefault re-parses the literal, so a partial value a caller supplies is
 		// merged with each field's own default rather than rejected.
@@ -3667,6 +3674,24 @@ func (p *Plugin) tsDefaultLiteral(
 	}
 }
 
+// arrayDefaultMethod returns the zod method that applies the array default v. An object
+// element takes the defaults of its fields only when .prefault parses the literal.
+func arrayDefaultMethod(v resolution.ExpressionValue) string {
+	if hasObjectElement(v) {
+		return "prefault"
+	}
+	return "default"
+}
+
+// hasObjectElement reports whether the array literal v holds an object literal, in
+// itself or in a nested array literal.
+func hasObjectElement(v resolution.ExpressionValue) bool {
+	return slices.ContainsFunc(v.Elements, func(e resolution.ExpressionValue) bool {
+		return e.Kind == resolution.ValueKindStruct ||
+			(e.Kind == resolution.ValueKindArray && hasObjectElement(e))
+	})
+}
+
 // tsStructLiteral renders a struct default as a TypeScript object literal, resolving
 // each field's value against its declared type in the struct named by typeRef.
 func (p *Plugin) tsStructLiteral(
@@ -3739,6 +3764,11 @@ func (p *Plugin) enumVariantToTS(ev validation.EnumVariant, data *templateData) 
 	if !data.declares(ev.Type) {
 		ns := qualifier(ev.Type, data.Request.Resolutions, data)
 		variantRef = ns + "." + variantRef
+	} else if data.importsDeclared {
+		data.AddImport(
+			paths.CalculateImport(data.OutputPath, data.OutputPath)+"/types.gen",
+			enumName,
+		)
 	}
 	return variantRef
 }
@@ -3762,6 +3792,9 @@ type templateData struct {
 	sharedWhere bool
 	// aliases holds the alias of each imported name that two modules export.
 	aliases map[imports.Key]string
+	// importsDeclared is true when the file imports the types of its output from
+	// types.gen instead of declaring them.
+	importsDeclared bool
 }
 
 // declares reports whether the file declares typ, which holds when typ has the file's

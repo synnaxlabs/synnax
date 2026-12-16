@@ -148,7 +148,7 @@ var _ = Describe("Writer open", func() {
 					Bounded:  true,
 				})
 				if err == nil {
-					err = w.Close()
+					err = w.Close(ctx)
 				}
 				opened <- err
 			}()
@@ -249,7 +249,7 @@ var _ = Describe("Writer open", func() {
 				(10 * telem.SecondTS).Range(12*telem.SecondTS),
 				dataKey,
 			))))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 	})
 
@@ -353,7 +353,7 @@ var _ = Describe("Writer open", func() {
 					Start:    10 * telem.SecondTS,
 				}))
 				opened <- indexLen(ctx)
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}()
 			Consistently(opened, 200*time.Millisecond).ShouldNot(Receive())
 			finishDelete()
@@ -379,7 +379,7 @@ var _ = Describe("Writer open", func() {
 				telem.NewSeriesSecondsTSV(10, 11),
 			))
 			mustCommit(ctx, w)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 	})
 })

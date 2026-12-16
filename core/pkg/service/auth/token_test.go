@@ -10,6 +10,8 @@
 package auth_test
 
 import (
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"uuid"
 
@@ -24,9 +26,43 @@ var _ = Describe("Token", func() {
 		key := uuid.New()
 		token, hash := MustSucceed2(auth.NewToken("syk_", key))
 		Expect(token).To(HavePrefix("syk_"))
-		parsedKey, parsedHash := MustSucceed2(auth.ParseToken("syk_", token))
+		parsedKey, secret := MustSucceed2(auth.ParseToken("syk_", token))
 		Expect(parsedKey).To(Equal(key))
-		Expect(parsedHash).To(Equal(hash))
+		Expect(auth.HashSecret(secret)).To(Equal(hash))
+	})
+	It("Should hash a secret with SHA-384 after a tag byte", func() {
+		secret := []byte("secret")
+		sum := sha512.Sum384(secret)
+		hash := auth.HashSecret(secret)
+		Expect(hash).To(HaveLen(1 + sha512.Size384))
+		Expect(hash[1:]).To(Equal(sum[:]))
+	})
+	Describe("MatchSecret", func() {
+		secret := []byte("secret")
+		legacy := sha256.Sum256(secret)
+		DescribeTable(
+			"Should check a secret against its hash",
+			func(hash []byte, secret string, match, stale bool) {
+				gotMatch, gotStale := auth.MatchSecret(hash, []byte(secret))
+				Expect(gotMatch).To(Equal(match))
+				Expect(gotStale).To(Equal(stale))
+			},
+			Entry("SHA-384", auth.HashSecret(secret), "secret", true, false),
+			Entry(
+				"wrong secret for SHA-384",
+				auth.HashSecret(secret),
+				"wrong",
+				false,
+				false,
+			),
+			Entry("SHA-256 from an earlier release", legacy[:], "secret", true, true),
+			Entry("wrong secret for SHA-256", legacy[:], "wrong", false, true),
+			Entry("untagged SHA-384", func() []byte {
+				sum := sha512.Sum384(secret)
+				return sum[:]
+			}(), "secret", false, false),
+			Entry("empty hash", []byte{}, "secret", false, false),
+		)
 	})
 	It("Should make a different secret every time", func() {
 		key := uuid.New()

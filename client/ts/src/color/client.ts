@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
+import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -42,6 +42,7 @@ import {
 } from "@/color/where.gen";
 import { group } from "@/group";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_color_action_set";
 export const DELETE_CHANNEL_NAME = "sy_color_delete";
@@ -52,10 +53,7 @@ const deleteReqZ = z.object({ keys: keyZ.array() });
 const retrieveBuiltinsResZ = z.object({ colors: namedZ.array() });
 const emptyZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one named color. */
 export type RetrieveSingleParams = { key: Key };

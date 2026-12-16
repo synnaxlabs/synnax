@@ -337,7 +337,7 @@ describe("Editor", () => {
       renderEditor({ initialValue: "y", isBlock: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/block\//);
+      expect(uri).toMatch(/^arc:\/\/block\/[^?#]+#/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "y",
         "arc",
@@ -397,6 +397,13 @@ describe("Editor", () => {
         pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}\\?stored$`),
       },
       {
+        name: "the stored text of a block",
+        props: { resource, isBlock: true, stored: true },
+        pattern: new RegExp(
+          `^arc://block/arc:${resource.key}/${random}\\?stored#${random}$`,
+        ),
+      },
+      {
         name: "a module with no resource",
         props: { isModule: true },
         pattern: new RegExp(`^arc://module/${random}$`),
@@ -415,6 +422,11 @@ describe("Editor", () => {
         name: "the stored text of a module with no resource",
         props: { isModule: true, stored: true },
         pattern: new RegExp(`^arc://module/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a block with no resource",
+        props: { isBlock: true, stored: true },
+        pattern: new RegExp(`^arc://block/${random}\\?stored#${random}$`),
       },
     ];
     it.each(specs)(

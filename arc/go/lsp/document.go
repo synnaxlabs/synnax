@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
@@ -55,7 +54,6 @@ type document struct {
 	// analyzed is the content that IR and Diagnostics come from.
 	analyzed  string
 	Version   int32
-	debouncer *debounce.Debouncer
 	wordChars lsp.WordChars
 	// tokens is shared by every snapshot of the document.
 	tokens *tokenCache

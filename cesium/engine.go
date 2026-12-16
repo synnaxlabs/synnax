@@ -50,16 +50,14 @@ const (
 type engine struct {
 	// errorHandler gets each error that the engine survives and no call returns.
 	errorHandler func(error)
-	// logFailed reports the first storage fault of the log once.
-	logFailed sync.Once
-	fs        xfs.FS
-	clock     xtime.Clock
-	db        uint64
-	exec      func(f func())
-	state     *state.State
-	log       *log.Log
-	ckpt      *checkpoint.Owner
-	budget    *segment.Budget
+	fs           xfs.FS
+	clock        xtime.Clock
+	db           uint64
+	exec         func(f func())
+	state        *state.State
+	log          *log.Log
+	ckpt         *checkpoint.Owner
+	budget       *segment.Budget
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// reserve is the delete reserve of the log.
@@ -85,11 +83,11 @@ type engine struct {
 		sync.RWMutex
 		m map[ChannelKey]map[uint64]*segmentHandles
 	}
-	// head is the generation of the head that recovery used.
-	head uint64
-	// switched is the generation of a log that recovery made live, whose head the
-	// checkpointer writes once it runs, or zero.
-	switched uint64
+	// switched is the generation of a log that recovery made live, or zero, and
+	// switchedHead is the state before the first entry of that log, until run gives it
+	// to the checkpointer to write as the head of the log.
+	switched     uint64
+	switchedHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -106,9 +104,8 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
-	// appends holds the writer syncs, writer closes, and range deletes in progress,
-	// which close waits for. A writer that closes after close starts only closes its
-	// own files.
+	// appends tracks active seeks, reads, writer syncs, writer closes and range
+	// deletes. After shutdown starts, a writer closes only its own files.
 	appends *appendGate
 }
 
@@ -121,11 +118,10 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if old && len(r.heads) == 0 {
-		return nil, nil, errors.Wrap(
-			errors.ErrUnsupported,
-			"the pointer log cannot open a root of the old layout",
-		)
+	// pickHead removes each head that is not complete, and such a head can be all that
+	// shows that its log is lost.
+	if err = r.checkLogs(); err != nil {
+		return nil, nil, err
 	}
 	snapshot, err := r.pickHead()
 	if err != nil {
@@ -151,11 +147,17 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
+		if old {
+			return nil, nil, errors.Wrap(
+				errors.ErrUnsupported,
+				"the pointer log cannot open a root of the old layout",
+			)
+		}
 		if snapshot, err = e.create(o, r); err != nil {
 			return nil, nil, err
 		}
 	}
-	e.db, e.head = r.db, r.head.Generation
+	e.db = r.db
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
@@ -229,13 +231,13 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err != nil {
 		return err
 	}
+	if switched {
+		e.switched, e.switchedHead = r.gen, e.state.Replayed()
+	}
 	if records != nil {
 		if err = e.state.Replay(sequence, records); err != nil {
 			return err
 		}
-	}
-	if switched {
-		e.switched = r.gen
 	}
 	cfg := log.Config{
 		FS:            e.fs,
@@ -243,6 +245,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		OnDurable:     e.durable,
 		OnRefused:     e.refused,
 		OnCovered:     e.covered,
+		OnFailed:      e.logFailed,
 		Prepare:       e.prepare,
 		OnSwitched:    e.switchedTo,
 		DB:            r.db,
@@ -268,6 +271,8 @@ func (e *engine) recover(r *recovery) (err error) {
 		SwitchInterval: logSwitchInterval,
 		Clock:          e.clock,
 		Switch:         e.log.Switch,
+		Parts:          r.parts,
+		Live:           r.head.Generation,
 	})
 	return err
 }
@@ -353,19 +358,22 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 	}
 }
 
-// refused hands an entry that the log refused to the state. The state fails the
-// requests that wait for it, and returns no error of its own. The first failed sync of
-// the log goes to the error handler once, since no write is durable after it until a
-// restart.
-func (e *engine) refused(records []log.Record, err error) {
-	if errors.Is(err, log.ErrSyncFailed) {
-		e.logFailed.Do(func() {
-			e.errorHandler(errors.Wrap(
-				err,
-				"the log failed a sync, and no write is durable until the next Open",
-			))
-		})
+// logFailed hands the fault that fails the log to the error handler, since no write is
+// durable after it until a restart. Once close starts, close returns the fault instead.
+func (e *engine) logFailed(err error) {
+	if e.appends.closingStarted() {
+		return
 	}
+	msg := "the log failed, and no write is durable until the next Open"
+	if errors.Is(err, log.ErrSyncFailed) {
+		msg = "the log failed a sync, and no write is durable until the next Open"
+	}
+	e.errorHandler(errors.Wrap(err, msg))
+}
+
+// refused hands an entry that the log refused to the state. The state fails the
+// requests that wait for it, and returns no error of its own.
+func (e *engine) refused(records []log.Record, err error) {
 	if stateErr := e.state.Refused(records, err); stateErr != nil &&
 		!e.appends.closingStarted() {
 		e.errorHandler(errors.Wrap(stateErr, "state failed a refused log entry"))
@@ -491,7 +499,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	owners.Go(e.log.Run, signal.CancelOnFail())
 	owners.Go(e.ckpt.Run, signal.CancelOnFail())
 	if e.switched != 0 {
-		e.switchedTo(e.switched)
+		e.onHead(e.switched, e.switchedHead)
+		e.switchedHead = nil
 	}
 	snapshot, err := e.state.Snapshot()
 	if err == nil {
@@ -544,12 +553,11 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
-// deletes in progress, then closes the state, so no Seal reaches the log after its
-// Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
+// close waits for active seeks, reads, writer syncs, writer closes and range deletes.
+// It waits for all chunks of Next or Prev. It closes the state before the log so no
+// Seal reaches a closing log. The log writes its queued entries and mark before the
+// checkpointer stops. Then close stops new file removals and waits for those in
+// progress. The next Open removes the files that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		e.appends.close()
@@ -559,12 +567,8 @@ func (e *engine) close() error {
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()
-		e.closeErr = errors.Join(
-			logErr,
-			stateErr,
-			e.cover.waitAll(context.Background()),
-			e.closeAllHandles(),
-		)
+		e.cover.waitAll()
+		e.closeErr = errors.Join(logErr, stateErr, e.closeAllHandles())
 	})
 	return e.closeErr
 }
@@ -602,8 +606,8 @@ func segmentFile(name string) bool {
 }
 
 // orphans removes each segment and check file of a channel directory that snapshot does
-// not name, and cuts each named segment file to its committed length. In the root, it
-// keeps what a switch keeps.
+// not name, and cuts each named segment file to its committed length. The checkpointer
+// cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[string]state.Segment)
 	for _, ch := range snapshot.Channels {
@@ -624,7 +628,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 			return err
 		}
 	}
-	return checkpoint.Clean(e.fs, e.head)
+	return nil
 }
 
 func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error {
@@ -707,10 +711,4 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		Length:   int64(seg.Length),
 		TailCRC:  seg.TailCRC,
 	}
-}
-
-// storedAfter reports whether readers see a sample of key after stamp.
-func (e *engine) storedAfter(key ChannelKey, stamp telem.TimeStamp) bool {
-	ch := e.state.Channel(key)
-	return ch != nil && ch.Last() > stamp
 }

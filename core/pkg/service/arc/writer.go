@@ -49,8 +49,8 @@ type Writer struct {
 	tasks       *task.Service
 	matchTasks  func(arcs ...Key) task.Filter
 	status      *status.Service
-	table       *gorp.Table[Key, Arc]
-	drifts      *gorp.Table[drift.Key, drift.Record]
+	table       *gorp.Table[Key, *Arc]
+	drifts      *gorp.Table[drift.Key, *drift.Record]
 	dispatcher  actions.Dispatcher[Key, Action]
 	sweeper     textSweeper
 	written     *stamp.Set[Key]
@@ -160,15 +160,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		}
 	}
 	var deleted []Arc
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](keys...)).
-		SkipMissingKeys().
-		Entries(&deleted).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](keys...)).
+		SkipMissingKeys(), &deleted).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Arc](keys...)).
+		Where(gorp.MatchKeys[Key, *Arc](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -301,9 +300,8 @@ func (w Writer) UpdateTask(
 // retrieveBindable returns the Arc with key, or an error when it is a module.
 func (w Writer) retrieveBindable(ctx context.Context, key Key) (Arc, error) {
 	var a Arc
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, w.tx); err != nil {
 		return Arc{}, err
 	}
@@ -434,12 +432,12 @@ func (w Writer) storeKeys(
 ) error {
 	var synced Arc
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Change(func(_ gorp.Context, a Arc) Arc {
+		Where(gorp.MatchKeys[Key, *Arc](key)).
+		Change(func(_ gorp.Context, a *Arc) *Arc {
 			next := a.Base()
 			next.Reads, next.Writes = reads, writes
 			a.SetBase(next)
-			synced = a
+			synced = *a
 			return a
 		}).
 		Exec(ctx, w.tx); err != nil {

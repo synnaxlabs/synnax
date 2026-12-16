@@ -65,6 +65,11 @@ var _ = Describe("References", func() {
 			"c"),
 		Entry("no key of a routing table", "pt -> {high: a, low: b.c}", "pt", "a",
 			"b.c"),
+		Entry("a channel that a stage assigns after a comma",
+			"sequence s { stage a { x = 1, pt = 0 } }", "s", "a", "x", "pt"),
+		Entry("no name of a named input value in a stage",
+			"sequence s { stage a { x = 1, pt -> wait(d=1s, b=c), y = 2 } }",
+			"s", "a", "x", "pt", "c", "y"),
 		Entry("no name in a comment", "// pt\nx := 1 /* stand.pt */", "x"),
 		Entry("text that does not parse", "x := := stand.pt +", "x", "stand.pt"),
 	)
@@ -185,6 +190,18 @@ var _ = Describe("EditPaths", func() {
 			"func f() f64 {\n    return stand.old + stand.gone\n}",
 			rename("rig", "tc"),
 		)).To(Equal("func f() f64 {\n    return stand.new + stand.gone\n}"))
+	})
+
+	It("Should edit a channel that a stage assigns after a comma", func(
+		ctx SpecContext,
+	) {
+		Expect(edit(
+			ctx,
+			"sequence s {\n    stage a {\n        stand.pt = 1, pt = 0\n    }\n}",
+			rename("rig", "tc"),
+		)).To(Equal(
+			"sequence s {\n    stage a {\n        rig.tc = 1, tc = 0\n    }\n}",
+		))
 	})
 
 	It("Should not edit a local variable named like the channel", func(

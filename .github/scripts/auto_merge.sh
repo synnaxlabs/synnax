@@ -46,7 +46,7 @@ DEQUEUE='mutation($id: ID!) {
 }'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want approvable enabled ours held head base < <(
+read -r state want approvable enabled ours held head base < <(
     "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
@@ -56,7 +56,7 @@ read -r state stacked want approvable enabled ours held head base < <(
         | ($eligible and any($l[]; . == "review/human")
             and .user.login == "'"$BOT"'") as $approvable
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
-        | "\(.state) \(.stack != null) \($want) \($approvable) "
+        | "\(.state) \($want) \($approvable) "
             + "\(.auto_merge != null) \($ours) \(any($l[]; . == "hold")) "
             + "\(.head.sha) " + .base.ref'
 )
@@ -122,9 +122,12 @@ dequeue() {
 }
 
 blocked=false
-if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
-    && [ "$approvable" = true ]; then
-    check_approval
+stacked=false
+if [ "$state" = open ] && [ "$held" = false ]; then
+    stacked=$("$(dirname "$0")/stacked.sh" "$PR")
+    if [ "$stacked" = false ] && [ "$approvable" = true ]; then
+        check_approval
+    fi
 fi
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
@@ -137,7 +140,7 @@ elif [ "$held" = true ]; then
         echo held
     fi
 elif [ "$stacked" = true ]; then
-    echo "unchanged: the pull request is in a stack"
+    echo "::notice::unchanged: the pull request is in a stack"
 elif [ "$approvable" = true ] && [ "$want" = false ] \
     && { [ "$ours" = true ] || [ "$blocked" = true ]; }; then
     dequeue

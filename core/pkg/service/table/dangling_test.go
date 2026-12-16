@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
@@ -38,15 +37,12 @@ var _ = Describe("DanglingMigration", func() {
 	) {
 		fresh := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(fresh.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, issuedChannel]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, *issuedChannel]{
 			DB:     fresh,
 			Name:   "channel",
 			Issued: func(channel.Key) bool { return true },
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        fresh,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups := channeltestutil.OpenGroups(ctx, fresh)
 		MustOpen(color.OpenService(ctx, color.ServiceConfig{DB: fresh, Group: groups}))
 		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: fresh}))
 		tables := MustOpen(table.OpenService(ctx, table.ServiceConfig{
@@ -69,7 +65,7 @@ var _ = Describe("DanglingMigration", func() {
 			})
 		}
 		tbl.Rows = []table.Row{row}
-		Expect(gorp.WrapWriter[table.Key, table.Table](fresh).Set(ctx, tbl)).
+		Expect(gorp.WrapWriter[table.Key, *table.Table](fresh).Set(ctx, &tbl)).
 			To(Succeed())
 		issued := func(t gorp.Target) (bool, error) {
 			return t != gorp.NewTarget("channel", cleared), nil

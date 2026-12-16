@@ -10,7 +10,6 @@
 package cluster_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -292,114 +290,51 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []cluster.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(
-					prefix,
-					func(name string) cluster.Key {
-						return createCluster(
-							ctx,
-							func(c *cluster.Cluster) { c.Name = name },
-						).Key
-					},
-				)
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
-				GinkgoHelper()
-				var (
-					keys  []cluster.Key
-					after *apicluster.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apicluster.RetrieveRequest{
-							Where: &cluster.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Clusters) == 0 {
-						return keys
-					}
-					last := res.Clusters[len(res.Clusters)-1]
-					keys = append(keys, last.Key)
-					after = &apicluster.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apicluster.Order{Field: apicluster.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apicluster.Order{
-					Field:      apicluster.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apicluster.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
+		testutil.DescribeNameOrder(func() testutil.NameOrder[cluster.Key] {
+			return testutil.NameOrder[cluster.Key]{
+				Create: func(ctx SpecContext, name string) cluster.Key {
+					return createCluster(
+						ctx,
+						func(c *cluster.Cluster) { c.Name = name },
+					).Key
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apicluster.RetrieveRequest{
-						Order: &apicluster.Order{Field: apicluster.OrderFieldName},
-						After: &apicluster.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apicluster.RetrieveRequest{
-						SearchTerm: "Plant",
-						Order:      &apicluster.Order{Field: apicluster.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apicluster.RetrieveRequest{
-						Order: &apicluster.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[cluster.Key],
+				) ([]testutil.Named[cluster.Key], error) {
+					req := apicluster.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &cluster.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apicluster.Order{
+							Field:      apicluster.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apicluster.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[cluster.Key], len(res.Clusters))
+					for i, e := range res.Clusters {
+						named[i] = testutil.Named[cluster.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
