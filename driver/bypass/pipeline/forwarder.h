@@ -232,12 +232,13 @@ struct ForwarderConfig {
     /// or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
     /// @brief the shortest time between two commits of a spill replay. Each commit
-    /// syncs the read offset to the disk.
+    /// syncs the read offset to the disk. The live writer also commits at most this
+    /// long after a send, so the Core confirms the frames it took.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
-    /// @brief the most frames between two commits of a spill replay. After a lost Core
-    /// writer, the Core can hold the frames since the last commit. The next writer
-    /// finds the first frame that the Core does not hold by a binary search, with about
-    /// log2(commit_frames) opens.
+    /// @brief the most frames between two commits of a spill replay or of the live
+    /// writer. After a lost Core writer, the Core can hold the frames since the last
+    /// commit. The next writer finds the first frame that the Core does not hold by a
+    /// binary search, with about log2(commit_frames) opens.
     size_t commit_frames = 65536;
     /// @brief the longest time that the backlog writer sends frames of an outage
     /// before it commits and lets the live writer send new frames.

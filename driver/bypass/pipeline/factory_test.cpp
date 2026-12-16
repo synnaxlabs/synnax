@@ -200,7 +200,8 @@ public:
                 return {nullptr, freighter::UNREACHABLE};
             }
         }
-        auto writer = ASSERT_NIL_P(this->core->open_writer(config, canceler));
+        auto [writer, err] = this->core->open_writer(config, canceler);
+        if (err) return {nullptr, err};
         return {std::make_unique<Writer>(*this, std::move(writer)), x::errors::NIL};
     }
 };
@@ -317,7 +318,7 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
 }
 
 /// @brief it should store every live frame that it sent after a frame that the Core
-/// holds, though the client reports the overlap at a later write.
+/// holds, though the Core reports the overlap only at the next commit.
 TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto [index, data] = create_indexed_pair(*client);
@@ -356,7 +357,8 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
         gate,
         {.channels = {index.key, data.key},
          .subject = {.key = "held_live", .name = "held_live"}},
-        {.on_open = [opened] { *opened = true; },
+        {.commit_frames = 10,
+         .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
          .segment_header =
