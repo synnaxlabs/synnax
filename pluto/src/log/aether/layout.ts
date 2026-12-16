@@ -395,10 +395,18 @@ export const moveView = (lines: Lines, view: Bottom, rows: number): void => {
     }
 };
 
+/** The bottom of a view: its time, and its entry when the thumb places entries. */
+export interface Target {
+  time: TimeStamp;
+  entry?: LogEntry;
+}
+
 /** The thumb of a paused view's scrollbar, in the pixels of the region. */
 export interface Scrollbar {
   y: number;
   height: number;
+  /** Maps progress down the track, from 0 to 1, to the bottom of the view. */
+  track: (progress: number) => Target;
 }
 
 const SCROLLBAR_RENDER_THRESHOLD = 0.98;
@@ -406,6 +414,15 @@ const SCROLLBAR_RENDER_THRESHOLD = 0.98;
 // height falls below a pixel.
 const SCROLLBAR_MIN_HEIGHT = 32;
 const UNIT: bounds.Bounds = { lower: 0, upper: 1 };
+
+// Returns the time at progress through the range, from 0 at its start to 1.
+const timeAt = (range: TimeRange, progress: number): TimeStamp => {
+  const start = range.start.valueOf();
+  const span = range.end.valueOf() - start;
+  const scale = 1_000_000;
+  const share = BigInt(Math.round(bounds.clamp(UNIT, progress) * scale));
+  return new TimeStamp(start + (span * share) / BigInt(scale));
+};
 
 // Returns where the rows sit in the range, from 0 to 1.
 const timeShare = (
@@ -425,25 +442,41 @@ const timeShare = (
 /**
  * @returns the thumb of a paused view that shows rows, or null when the view shows
  * nearly every line. When the view spans less than all of the stored times, the thumb
- * places times; else it places entries by count.
+ * places times; else it places entries by count. A drag progress of 0 or more puts the
+ * thumb there.
  */
 export const layoutScrollbar = (
   lines: Lines,
   view: Bottom,
   rows: Row[],
   stored: TimeRange | null | undefined,
+  dragProgress: number = -1,
 ): Scrollbar | null => {
   const { entries, region } = lines;
   const regHeight = box.height(region);
+  const at = (progress: number, height: number): number =>
+    box.top(region) +
+    (dragProgress >= 0 ? dragProgress : progress) * (regHeight - height);
   const shown = stored == null ? null : timeShare(entries, stored, rows);
   // A view that spans the stored times can still hide lines, which only line counts
   // can place.
-  if (shown != null && shown.bottom - shown.top < SCROLLBAR_RENDER_THRESHOLD) {
-    const proportional = (shown.bottom - shown.top) * regHeight;
-    const height = Math.min(Math.max(proportional, SCROLLBAR_MIN_HEIGHT), regHeight);
-    const outside = shown.top + 1 - shown.bottom;
-    const progress = outside <= 0 ? 0 : shown.top / outside;
-    return { y: box.top(region) + progress * (regHeight - height), height };
+  if (
+    stored != null &&
+    shown != null &&
+    shown.bottom - shown.top < SCROLLBAR_RENDER_THRESHOLD
+  ) {
+    const span = shown.bottom - shown.top;
+    const height = Math.min(
+      Math.max(span * regHeight, SCROLLBAR_MIN_HEIGHT),
+      regHeight,
+    );
+    const progress = span >= 1 ? 0 : shown.top / (1 - span);
+    // Lines can bunch in time, so the top of the track goes to the oldest lines and not
+    // to where an even spread would put them.
+    const track = (p: number): Target => ({
+      time: timeAt(stored, p <= 0 ? 0 : p * (1 - span) + span),
+    });
+    return { y: at(progress, height), height, track };
   }
   const totalHeight = Math.ceil(entries.length * lines.lineHeight);
   if (totalHeight <= 0) return null;
@@ -462,8 +495,11 @@ export const layoutScrollbar = (
   const scrollRange = entries.length - position(lines, top);
   const fromEnd = entries.length - position(lines, view);
   const progress = scrollRange <= 0 ? 0 : bounds.clamp(UNIT, fromEnd / scrollRange);
-  return {
-    y: box.bottom(region) - height - progress * (regHeight - height),
-    height,
+  const track = (p: number): Target => {
+    const end = entries.length - Math.round((1 - p) * scrollRange);
+    const entry =
+      entries[bounds.clamp({ lower: top.offset, upper: entries.length }, end) - 1];
+    return { time: entry.timestamp, entry };
   };
+  return { y: at(1 - progress, height), height, track };
 };

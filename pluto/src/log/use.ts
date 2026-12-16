@@ -45,6 +45,8 @@ export interface UseProps
         | "channelDataTypes"
         | "channelColors"
         | "position"
+        | "thumb"
+        | "dragProgress"
       >,
       "visible"
     >,
@@ -79,6 +81,7 @@ export interface UseReturn {
     selectAll: () => void;
     clearSelection: () => void;
     seek: (time: string) => void;
+    seekProgress: (progress: number) => void;
   };
 }
 

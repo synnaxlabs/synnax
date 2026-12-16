@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
+  drawDragTime,
   drawRows,
   drawScrollbar,
   drawSelection,
@@ -64,6 +65,11 @@ import { render } from "@/vis/render";
 
 export type { Line, Selection } from "@/log/aether/input";
 
+const thumbZ = z.object({ top: z.number(), height: z.number() });
+
+/** The scrollbar thumb, in whole pixels below the top of the region. */
+export interface Thumb extends z.infer<typeof thumbZ> {}
+
 export const logStateZ = log.logZ
   .pick({
     channels: true,
@@ -97,6 +103,10 @@ export const logStateZ = log.logZ
     // of nanoseconds, since a number cannot hold it exactly. Empty while live. Main
     // sets it only when it creates the log.
     position: z.string().default(""),
+    // The thumb that a paused view draws, if any.
+    thumb: thumbZ.nullable().default(null),
+    // Where a dragged thumb sits on its track, from 0 at the top to 1, or -1.
+    dragProgress: z.number().default(-1),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
   });
@@ -129,6 +139,11 @@ export const methodsZ = {
   clearSelection: z.function({ input: z.tuple([]), output: VOID }),
   /** Moves the view to a time, a decimal count of nanoseconds, and pauses it. */
   seek: z.function({ input: z.tuple([z.string()]), output: VOID }),
+  /**
+   * Moves a paused view to where a thumb at progress down the scrollbar track puts it.
+   * Progress 1 resumes live. A live view does not move.
+   */
+  seekProgress: z.function({ input: z.tuple([z.number()]), output: VOID }),
 };
 
 const CANVAS: render.Canvas2DVariant = "lower2d";
@@ -142,6 +157,8 @@ const EDGE_SCROLL_RATE = 0.2;
 interface InternalState extends Paint {
   render: render.Context;
   handleError: status.ErrorHandler;
+  // The font of the time beside a dragged thumb.
+  dragTimeFont: string;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   configs: Record<string, log.ChannelEntry>;
   // Display name per channel (alias if set, otherwise server name).
@@ -183,6 +200,8 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
+  // Maps progress down the drawn thumb's track to the bottom of the view it stands for.
+  private track: Scrollbar["track"] | null = null;
   // The source and its streamed line count when the log paused. Null while live.
   private pausedAt: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
@@ -233,6 +252,7 @@ export class Log
     });
     i.theme = theming.use(ctx);
     i.font = theme.fontString(i.theme, { level: s.font, variant: "code" });
+    i.dragTimeFont = theme.fontString(i.theme, { level: "small", variant: "numeric" });
     let restored: string | null = null;
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
@@ -475,7 +495,9 @@ export class Log
     return {
       lines,
       rows,
-      scrollbar: scrolling ? layoutScrollbar(lines, view, rows, stored) : null,
+      scrollbar: scrolling
+        ? layoutScrollbar(lines, view, rows, stored, this.state.dragProgress)
+        : null,
       position: scrolling ? shown.toString() : "",
     };
   }
@@ -486,13 +508,30 @@ export class Log
     const selected = selectedOf(this.state);
     if (selected != null) drawSelection(canvas, lines, paint, rows, selected);
     drawRows(canvas, lines, paint, rows);
-    if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
+    if (scrollbar == null) return;
+    drawScrollbar(canvas, lines, paint, scrollbar);
+    const { dragProgress, timeZone } = this.state;
+    if (dragProgress < 0) return;
+    const text = scrollbar.track(dragProgress).time.toPreciseString(timeZone);
+    const font = paint.dragTimeFont;
+    const width = paint.render.text.width(text, font);
+    drawDragTime(canvas, lines, paint, scrollbar, { text, font, width });
   }
 
-  afterDraw({ rows, position }: Layout): void {
+  afterDraw({ lines, rows, scrollbar, position }: Layout): void {
     this.drawn = rows.map((row) => this.entries[row.entry]);
-    if (this.state.position === position) return;
-    this.setState((p) => ({ ...p, position }));
+    this.track = scrollbar?.track ?? null;
+    const thumb =
+      scrollbar == null
+        ? null
+        : {
+            top: Math.round(scrollbar.y - box.top(lines.region)),
+            height: Math.round(scrollbar.height),
+          };
+    const { thumb: prev } = this.state;
+    const thumbChanged = prev?.top !== thumb?.top || prev?.height !== thumb?.height;
+    if (this.state.position === position && !thumbChanged) return;
+    this.setState((p) => ({ ...p, position, thumb }));
   }
 
   // Anchors the selection and the bottom of a paused view to their entries.
@@ -537,6 +576,24 @@ export class Log
       view.tail = 0;
     }
     this.seeking = null;
+  }
+
+  seekProgress(progress: number): void {
+    if (!this.state.scrolling || this.track == null) return;
+    if (progress >= 1) {
+      this.resume();
+      return this.moved();
+    }
+    const { time, entry } = this.track(progress);
+    const offset = entry == null ? 0 : locate(this.entries, entry) + 1;
+    // The time finds an entry evicted since the render again.
+    if (offset === 0) return this.seek(time.valueOf().toString());
+    this.seeking = null;
+    this.scrollState = {
+      ...ZERO_SCROLL_STATE,
+      offset: Math.max(topOf(this.lines).offset, offset),
+    };
+    this.moved();
   }
 
   seek(time: string): void {

@@ -17,6 +17,7 @@ import {
   type Scrollbar,
   SCROLLBAR_WIDTH,
 } from "@/log/aether/layout";
+import { card } from "@/vis/card/aether";
 import type { draw2d } from "@/vis/draw2d";
 
 // Per-theme prefix color muting — multiplied with the base color's HSLA.
@@ -151,3 +152,29 @@ export const drawScrollbar = (
     fill: t.colors.gray.l6,
     radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
   });
+
+/** Draws a time beside a dragged thumb, in a font of a given width. */
+export const drawDragTime = (
+  canvas: draw2d.Canvas,
+  { region: reg, lineHeight }: Lines,
+  { theme: t, textColor }: Paint,
+  { y, height }: Scrollbar,
+  { text, font, width: textWidth }: { text: string; font: string; width: number },
+): void => {
+  const width = textWidth + CONTENT_PADDING * 2;
+  const region = box.construct(
+    {
+      x: box.right(reg) - SCROLLBAR_WIDTH - CONTENT_PADDING - width,
+      y: y + height / 2 - lineHeight / 2,
+    },
+    { width, height: lineHeight },
+  );
+  card.draw(canvas, t, region);
+  canvas.text({
+    text,
+    font,
+    color: textColor,
+    position: { x: box.left(region) + CONTENT_PADDING, y: box.center(region).y },
+    align: "center",
+  });
+};
