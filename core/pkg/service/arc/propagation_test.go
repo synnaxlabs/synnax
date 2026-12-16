@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
@@ -771,7 +770,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			record(ctx, a)
 			Expect(write(ctx, func(w arc.Writer) error {
 				tsk, err := w.UpdateTask(
-					ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key)},
+					ctx,
+					a.Base().Key,
+					arc.TaskUpdate{Unbind: true},
 				)
 				Expect(tsk).To(BeNil())
 				return err
