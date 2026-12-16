@@ -71,6 +71,8 @@ of each index, so Cesium makes the choice.
 - **Control claim**: The time range of a writer's control region (RFC 0014). It runs
   from its start to the end of time, and moves back to a domain that starts before it.
   Writers with overlapping claims on one channel compete by authority.
+- **Storage claim**: The time range that a writer holds in Cesium. It keeps late data
+  and deletes out, and holds no authority.
 - **Open check**: When a writer opens, Cesium fails it if stored data on one of its
   channels holds the start.
 - **Open time**: The time on the Core when the writer opens.
@@ -82,12 +84,16 @@ of each index, so Cesium makes the choice.
 | Job                           | Today, from | After, from                                    |
 | ----------------------------- | ----------- | ---------------------------------------------- |
 | Domain start of each index    | `Start`     | The first timestamp written to the index (NEW) |
-| Control claim start           | `Start`     | `Start`, or the first sample when zero (NEW)   |
+| Storage claim start           | `Start`     | `Start`, or the first sample when zero (NEW)   |
 | Open check                    | `Start`     | `Start`, only when it is not zero              |
 | Position of a data-only group | `Start`     | `Start`, which must not be zero (NEW)          |
 
 Only the domain start needs the data, so only the domain start moves. The other three
 jobs need a time before data arrives, so they stay on `Start`.
+
+The control claim of a writer with no `Start` still starts at the open time, in the
+Core. Every control claim runs to the end of time, so two of them always overlap, and
+their starts decide nothing.
 
 ### 3.1 The example, after
 
@@ -329,6 +335,9 @@ A writer with no `Start` has no time to check at open. A conflict with stored da
 its first write instead, as a writer error. In Python and TypeScript, the next `write`
 or `close` raises it. In a read task, the task status shows it. A caller that wants the
 error at open passes a `Start`.
+
+A writer that closes before any commit gives its storage claim back, also when another
+writer with no `Start` shares the claim. Late data for that time then stores.
 
 ### 6.2 Read tasks claim control at task start
 

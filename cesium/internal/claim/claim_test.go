@@ -541,6 +541,54 @@ var _ = Describe("Claim", func() {
 					To(MatchError(claim.ErrHeld))
 			},
 		)
+
+		It("Should take the start of a claim that calls Start", func() {
+			first := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			second := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			Expect(first.Start(20 * telem.SecondTS)).To(Succeed())
+			Expect(second.Start(30 * telem.SecondTS)).To(Succeed())
+			MustSucceed(s.Hold((10 * telem.SecondTS).Range(20 * telem.SecondTS)))()
+			Expect(s.Hold((20 * telem.SecondTS).SpanRange(1))).Error().
+				To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should wait for a hold at Start", func() {
+			release := MustSucceed(
+				s.Hold((10 * telem.SecondTS).Range(20 * telem.SecondTS)),
+			)
+			c := MustSucceed(s.Open(idle(live(15 * telem.SecondTS))))
+			started := make(chan error, 1)
+			go func() { started <- c.Start(15 * telem.SecondTS) }()
+			Consistently(started).ShouldNot(Receive())
+			release()
+			Eventually(started).Should(Receive(BeNil()))
+		})
+
+		It("Should hold no time again after Idle", func() {
+			first := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			second := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			Expect(first.MoveStart(10 * telem.SecondTS)).To(Succeed())
+			Expect(first.Idle()).To(BeTrue())
+			tr := (10 * telem.SecondTS).Range(30 * telem.SecondTS)
+			MustSucceed(s.Hold(tr))()
+			Expect(second.MoveStart(20 * telem.SecondTS)).To(Succeed())
+			Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should keep its time at Idle while another claim has a start", func() {
+			first := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			second := MustSucceed(s.Open(idle(live(1 * telem.SecondTS))))
+			opened := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			tr := (10 * telem.SecondTS).SpanRange(1)
+			Expect(first.Idle()).To(BeFalse())
+			Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
+			Expect(second.Start(15 * telem.SecondTS)).To(Succeed())
+			Expect(opened.Idle()).To(BeFalse())
+			Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
+			Expect(opened.Release(func(*int) error { return nil })).To(Succeed())
+			Expect(second.Idle()).To(BeTrue())
+			MustSucceed(s.Hold(tr))()
+		})
 	})
 
 	Describe("MoveStart and Reach", func() {

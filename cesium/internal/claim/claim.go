@@ -11,7 +11,7 @@
 // that is not bounded joins the region its time range reaches, and shares the region's
 // resource. A claim holds no authority: every holder may use the resource. A hold keeps
 // every writer off a time range until it releases. An idle claim holds no time until
-// MoveStart gives it a start.
+// MoveStart or Start gives it a start, and Idle makes a claim idle again.
 package claim
 
 import (
@@ -97,8 +97,9 @@ type Config[R any] struct {
 	//
 	// [REQUIRED]
 	TimeRange telem.TimeRange
-	// Idle makes the claim hold no time until MoveStart gives it a start. An idle claim
-	// opens beside every hold and claim. Unless it is bounded, it joins the region that
+	// Idle makes the claim hold no time until MoveStart or Start gives it a start. An
+	// idle claim opens beside every hold and claim. Unless it is bounded, it joins the
+	// region that
 	// ends where TimeRange ends, and later opens with that end join it.
 	//
 	// [OPTIONAL] Defaults to false.
@@ -127,6 +128,9 @@ type Set[R any] struct {
 type Claim[R any] struct {
 	region *region[R]
 	holder any
+	// started is true once the claim has a start of its own, from its open or from
+	// Start. The region is then not idle. Guarded by region.set.mu.
+	started bool
 }
 
 type region[R any] struct {
@@ -268,7 +272,7 @@ func (r *region[R]) wake() {
 
 // add adds a claim of cfg to r. The caller must hold r.set.mu.
 func (r *region[R]) add(cfg Config[R]) *Claim[R] {
-	c := &Claim[R]{region: r, holder: cfg.Holder}
+	c := &Claim[R]{region: r, holder: cfg.Holder, started: !cfg.Idle}
 	switch {
 	case cfg.Idle:
 	case r.idle:
@@ -407,17 +411,7 @@ func (c *Claim[R]) moveStart(start telem.TimeStamp) (wait <-chan struct{}, err e
 	defer s.mu.Unlock()
 	r := c.region
 	if r.idle {
-		first := start.Range(r.timeRange.End)
-		if r.bounded {
-			first = start.SpanRange(telem.Nanosecond)
-		}
-		if h := s.holdAt(first); h != nil {
-			return h.released, nil
-		}
-		if err = s.resize(r, first); err == nil {
-			r.idle = false
-		}
-		return nil, err
+		return r.begin(start)
 	}
 	if start.Before(r.timeRange.Start) {
 		return nil, s.resize(r, start.Range(r.timeRange.End))
@@ -426,6 +420,65 @@ func (c *Claim[R]) moveStart(start telem.TimeStamp) (wait <-chan struct{}, err e
 		r.timeRange.Start = start
 	}
 	return nil, nil
+}
+
+// begin gives r, which is idle, its first start, or returns the released channel of a
+// hold that r would reach. The caller must hold r.set.mu.
+func (r *region[R]) begin(start telem.TimeStamp) (wait <-chan struct{}, err error) {
+	first := start.Range(r.timeRange.End)
+	if r.bounded {
+		first = start.SpanRange(telem.Nanosecond)
+	}
+	if h := r.set.holdAt(first); h != nil {
+		return h.released, nil
+	}
+	if err = r.set.resize(r, first); err == nil {
+		r.idle = false
+	}
+	return nil, err
+}
+
+// Start gives the claim a start of its own, as an open that is not idle does. An idle
+// region takes start as MoveStart does. Any other region keeps its time range, and
+// stays claimed until the claim releases or calls Idle.
+func (c *Claim[R]) Start(start telem.TimeStamp) error {
+	for {
+		wait, err := c.start(start)
+		if wait == nil {
+			return err
+		}
+		<-wait
+	}
+}
+
+func (c *Claim[R]) start(start telem.TimeStamp) (wait <-chan struct{}, err error) {
+	r := c.region
+	r.set.mu.Lock()
+	defer r.set.mu.Unlock()
+	if r.idle {
+		if wait, err = r.begin(start); wait != nil || err != nil {
+			return wait, err
+		}
+	}
+	c.started = true
+	return nil, nil
+}
+
+// Idle makes the claim and its region hold no time again, as before MoveStart or Start
+// gave the region its first start. It returns false, and changes nothing, when another
+// claim of the region has a start of its own. Call it only in Use, and only while the
+// resource holds no data that the region must protect.
+func (c *Claim[R]) Idle() bool {
+	r := c.region
+	r.set.mu.Lock()
+	defer r.set.mu.Unlock()
+	for o := range r.claims {
+		if o != c && o.started {
+			return false
+		}
+	}
+	c.started, r.idle = false, true
+	return true
 }
 
 // Reach moves the end of the claim's region forward to end. It does nothing when the

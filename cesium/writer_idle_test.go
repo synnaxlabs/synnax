@@ -11,15 +11,52 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// writeFaultFS fails each write to a file under the directory dir with *err, while that
+// is not nil.
+type writeFaultFS struct {
+	xfs.FS
+	dir   string
+	under bool
+	err   *error
+}
+
+type writeFaultFile struct {
+	xfs.File
+	err *error
+}
+
+func (f writeFaultFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	f.FS, f.under = sub, f.under || name == f.dir
+	return f, err
+}
+
+func (f writeFaultFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !f.under {
+		return file, err
+	}
+	return writeFaultFile{File: file, err: f.err}, nil
+}
+
+func (f writeFaultFile) Write(p []byte) (int, error) {
+	if *f.err != nil {
+		return 0, *f.err
+	}
+	return f.File.Write(p)
+}
 
 var _ = Describe("Writer with no start", func() {
 	// future is later than the open time of every writer, so that a claim from the open
@@ -28,6 +65,8 @@ var _ = Describe("Writer with no start", func() {
 	var (
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
+		// writeErr fails each write to data while it is not nil.
+		writeErr error
 	)
 	at := func(seconds telem.TimeStamp) telem.TimeStamp {
 		return future + seconds*telem.SecondTS
@@ -62,7 +101,7 @@ var _ = Describe("Writer with no start", func() {
 	}
 	expectStored := func(ctx context.Context, values ...int64) {
 		GinkgoHelper()
-		var stored []int64
+		stored := make([]int64, 0, len(values))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 		for _, series := range fr.Get(data).Series {
 			stored = append(stored, series.Unmarshal[int64]()...)
@@ -72,8 +111,11 @@ var _ = Describe("Writer with no start", func() {
 	keys := func() []cesium.ChannelKey { return []cesium.ChannelKey{idx, data} }
 
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		writeErr = nil
+		db = mustOpenDBOnFS(ctx, writeFaultFS{
+			FS: xfs.NewMem(), dir: strconv.Itoa(int(data)), err: &writeErr,
+		})
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -139,6 +181,134 @@ var _ = Describe("Writer with no start", func() {
 		mustCommit(ctx, live)
 		Expect(live.Close(ctx)).To(Succeed())
 		expectStored(ctx, 1, 2, 4)
+	})
+
+	Describe("Next to a writer that stores nothing", func() {
+		conflict := MatchError(ContainSubstring(
+			"cannot start writer because there is already data",
+		))
+		// storeAfter closes w, and expects late data from second 5 on to store next to
+		// an idle writer, which then stores its own first sample.
+		storeAfter := func(
+			ctx context.Context,
+			idle, w *cesium.Writer,
+			closed OmegaMatcher,
+			before ...int64,
+		) {
+			GinkgoHelper()
+			Expect(w.Close(ctx)).To(closed)
+			fill(ctx, 100, at(6))
+			fill(ctx, 101, at(20))
+			Expect(db.DeleteTimeRange(ctx, keys(), at(20).Range(at(21)))).
+				To(Succeed())
+			Expect(write(ctx, idle, 102, at(15))).To(Succeed())
+			Expect(mustCommit(ctx, idle)).To(Equal(at(15) + 1))
+			Expect(idle.Close(ctx)).To(Succeed())
+			expectStored(ctx, append(before, 100, 102)...)
+		}
+
+		It("Should free the time of a first write that fails on the index", func(
+			ctx SpecContext,
+		) {
+			fill(ctx, 1, at(5))
+			idle := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{})
+			Expect(write(ctx, w, 2, at(5))).To(conflict)
+			storeAfter(ctx, idle, w, conflict, 1)
+		})
+
+		It("Should free the time of a first write that fails on a data channel", func(
+			ctx SpecContext,
+		) {
+			idle := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{})
+			failed := errors.New("write failed")
+			writeErr = failed
+			Expect(write(ctx, w, 1, at(5))).To(MatchError(failed))
+			writeErr = nil
+			storeAfter(ctx, idle, w, MatchError(failed))
+		})
+
+		It("Should free the time of samples that it never committed", func(
+			ctx SpecContext,
+		) {
+			idle := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{})
+			Expect(write(ctx, w, 1, at(5))).To(Succeed())
+			storeAfter(ctx, idle, w, Succeed())
+		})
+
+		It("Should free the time of an open with a start", func(ctx SpecContext) {
+			idle := open(ctx, cesium.WriterConfig{})
+			storeAfter(ctx, idle, open(ctx, cesium.WriterConfig{Start: at(5)}),
+				Succeed())
+		})
+
+		It("Should keep the time of a writer that wrote after the failed write", func(
+			ctx SpecContext,
+		) {
+			fill(ctx, 1, at(5))
+			other := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{})
+			Expect(write(ctx, w, 2, at(5))).To(conflict)
+			Expect(write(ctx, other, 3, at(10))).To(Succeed())
+			Expect(w.Close(ctx)).To(conflict)
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys(), Clock: idx, Start: at(11), Bounded: true,
+			})).Error().To(MatchError(ContainSubstring("held by another writer")))
+			Expect(mustCommit(ctx, other)).To(Equal(at(10) + 1))
+			Expect(other.Close(ctx)).To(Succeed())
+			expectStored(ctx, 1, 3)
+		})
+
+		It("Should keep the samples of a writer that shares its domain", func(
+			ctx SpecContext,
+		) {
+			other := open(ctx, cesium.WriterConfig{})
+			w := open(ctx, cesium.WriterConfig{})
+			Expect(write(ctx, w, 1, at(5))).To(Succeed())
+			Expect(write(ctx, other, 2, at(6))).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys(), at(5).Range(at(9)))).
+				To(MatchError(ContainSubstring("held by another writer")))
+			Expect(mustCommit(ctx, other)).To(Equal(at(6) + 1))
+			Expect(other.Close(ctx)).To(Succeed())
+			expectStored(ctx, 1, 2)
+		})
+	})
+
+	It("Should hold the time of an unstored writer from its first write", func(
+		ctx SpecContext,
+	) {
+		idle := open(ctx, cesium.WriterConfig{})
+		live := open(ctx, cesium.WriterConfig{Unstored: true})
+		fill(ctx, 1, at(20))
+		Expect(write(ctx, live, 2, at(10))).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys(), at(0).Range(at(30)))).
+			To(MatchError(ContainSubstring("held by another writer")))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys(), Clock: idx, Start: at(11), Bounded: true,
+		})).Error().To(MatchError(ContainSubstring("held by another writer")))
+		mustCommit(ctx, live)
+		fill(ctx, 3, at(9))
+		Expect(live.Close(ctx)).To(Succeed())
+		fill(ctx, 4, at(11))
+		Expect(idle.Close(ctx)).To(Succeed())
+		expectStored(ctx, 3, 4, 1)
+	})
+
+	It("Should open a bounded writer next to a live writer, and refuse its commit "+
+		"there", func(ctx SpecContext) {
+		live := open(ctx, cesium.WriterConfig{Start: at(10)})
+		late := open(ctx, cesium.WriterConfig{Bounded: true})
+		Expect(write(ctx, late, 1, at(11))).
+			To(MatchError(ContainSubstring("held by another writer")))
+		Expect(late.Close(ctx)).
+			To(MatchError(ContainSubstring("held by another writer")))
+		Expect(write(ctx, live, 2, at(11))).To(Succeed())
+		mustCommit(ctx, live)
+		Expect(live.Close(ctx)).To(Succeed())
+		expectStored(ctx, 2)
 	})
 
 	It("Should share its domain with another live writer", func(ctx SpecContext) {
