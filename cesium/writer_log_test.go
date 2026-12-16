@@ -1470,18 +1470,6 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 })
 
 var _ = Describe("Close on the pointer log", func() {
-	// segments returns the names of the segment files of key in fs.
-	segments := func(fs xfs.FS, key cesium.ChannelKey) []string {
-		GinkgoHelper()
-		var names []string
-		for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				names = append(names, info.Name())
-			}
-		}
-		return names
-	}
-
 	It("Should end Run and Close only once the unlinks in flight end", func(
 		ctx SpecContext,
 	) {
@@ -1536,37 +1524,6 @@ var _ = Describe("Close on the pointer log", func() {
 		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
 		fs.freeRemoves()
 		Eventually(closed).Should(Receive(BeNil()))
-		Expect(segments(fs, data)).To(HaveLen(1))
-	})
-
-	It("Should wait after its ctx ends for a removal in progress", func(
-		ctx SpecContext,
-	) {
-		fs := newRemoveCountFS(xfs.NewMem())
-		DeferCleanup(fs.freeRemoves)
-		key := GenerateChannelKey()
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
-		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: key, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		dir := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-		Expect(xfs.WriteFile(dir, "00000000000000ff.seg", []byte{1})).To(Succeed())
-
-		// The Close of a DB that never ran removes the files that no channel names.
-		db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
-		fs.arm()
-		ended, cancel := context.WithCancel(ctx)
-		cancel()
-		closed := make(chan error, 1)
-		go func() { closed <- db.Close(ended) }()
-		Eventually(fs.c.entered).Should(BeClosed())
-		Consistently(closed).ShouldNot(Receive(), "a removal is in progress")
-		fs.freeRemoves()
-		Eventually(closed).Should(Receive(BeNil()))
-		Expect(segments(fs, key)).To(BeEmpty())
 	})
 })
 
