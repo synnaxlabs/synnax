@@ -168,8 +168,8 @@ class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
     sim_classes = [OPCUATLSDriverCertificateSim]
 
     def run(self) -> None:
-        super().run()
         self.test_pins_server_certificate()
+        super().run()
 
     def test_pins_server_certificate(self) -> None:
         """The Driver pins the certificate that the server presented."""

@@ -473,7 +473,7 @@ var _ = Describe("Service", Ordered, func() {
 		) (impact.Plan, error) {
 			var applied impact.Plan
 			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyUngroup(ctx, tx, keys, nil, token)
+				applied, err = svc.ApplyUngroup(ctx, tx, keys, nil, nil, token)
 				return err
 			})
 			return applied, err
@@ -515,7 +515,9 @@ var _ = Describe("Service", Ordered, func() {
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
 				create(ctx, dead.Name, p)
 				deleteShown(ctx, g)
-				plan := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil))
+				plan := MustSucceed(
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
+				)
 				Expect(plan.Entries).To(Equal([]impact.Entry{
 					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
 				}))
@@ -531,7 +533,9 @@ var _ = Describe("Service", Ordered, func() {
 				name := UniqueChannelName()
 				deleteNamed(ctx, name, p)
 				dead := deleteNamed(ctx, name, g)
-				plan := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil))
+				plan := MustSucceed(
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
+				)
 				Expect(plan.Entries).To(Equal([]impact.Entry{
 					dropOf(dead, p.Name+"."+g.Name+"."+name),
 				}))
@@ -544,7 +548,7 @@ var _ = Describe("Service", Ordered, func() {
 					dead := deleteNamed(ctx, UniqueChannelName(), g)
 					create(ctx, dead.Name, g)
 					plan := MustSucceed(
-						svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil),
+						svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
 					)
 					Expect(plan.Entries).To(Equal([]impact.Entry{
 						dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
@@ -565,7 +569,7 @@ var _ = Describe("Service", Ordered, func() {
 						later = dropOf(inF, p.Name+"."+f.Name+"."+name)
 					}
 					plan := MustSucceed(
-						svc.PlanUngroup(ctx, db, []group.Key{f.Key, g.Key}, nil),
+						svc.PlanUngroup(ctx, db, []group.Key{f.Key, g.Key}, nil, nil),
 					)
 					Expect(plan.Entries).To(Equal([]impact.Entry{later}))
 				},
@@ -582,7 +586,7 @@ var _ = Describe("Service", Ordered, func() {
 					return groups.NewWriter(tx).Create(ctx, &g)
 				})).To(Succeed())
 				Expect(
-					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil),
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
 				).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -595,7 +599,7 @@ var _ = Describe("Service", Ordered, func() {
 				func(ctx SpecContext) {
 					g := createFolder(ctx, nil)
 					keys := []group.Key{g.Key}
-					ungrouped := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
+					ungrouped := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 					deleted := MustSucceed(svc.PlanDelete(ctx, db, keys))
 					Expect(ungrouped.Token).ToNot(Equal(deleted.Token))
 				},
@@ -620,6 +624,7 @@ var _ = Describe("Service", Ordered, func() {
 						db,
 						[]group.Key{first.Key, second.Key},
 						nil,
+						nil,
 					)
 					done <- err
 				}()
@@ -637,7 +642,7 @@ var _ = Describe("Service", Ordered, func() {
 				h := createFolder(ctx, &g)
 				dead := deleteShown(ctx, g)
 				planned := MustSucceed(
-					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil),
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
 				)
 				Expect(ungroup(ctx, planned.Token, g.Key)).To(Equal(planned))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&p.Key))
@@ -794,7 +799,7 @@ var _ = Describe("Service", Ordered, func() {
 				p := createFolder(ctx, nil)
 				g := createFolder(ctx, &p)
 				planned := MustSucceed(
-					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil),
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
 				)
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
 				create(ctx, dead.Name, p)
@@ -814,14 +819,14 @@ var _ = Describe("Service", Ordered, func() {
 					parent := createFolder(ctx, nil)
 					g := createFolder(ctx, &parent)
 					keys := []group.Key{g.Key}
-					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
+					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 					renameFolder(ctx, renamed(g, parent))
 					_, err := ungroup(ctx, planned.Token, g.Key)
 					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
 					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 					Expect(
 						changed.Plan,
-					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))))
+					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))))
 					Expect(folderExists(ctx, g)).To(BeTrue())
 				},
 				Entry("a rename of the folder", func(g, _ group.Group) group.Key {

@@ -41,7 +41,8 @@ const (
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
-	// stateTimeout bounds the offline STATE message of a connection that stops.
+	// stateTimeout bounds the offline STATE message of a connection that stops, and the
+	// NDEATH message of an edge node that stops.
 	stateTimeout = time.Second
 )
 
@@ -260,11 +261,7 @@ func (c *connection) publishOffline(client paho.Client, hostID string) {
 	}
 	pub := sparkplug.EncodeState(hostID, false, telem.Now())
 	token := client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload)
-	err := errBrokerTimeout
-	if token.WaitTimeout(stateTimeout) {
-		err = token.Error()
-	}
-	if err != nil {
+	if err := waitTimeout(token, stateTimeout); err != nil {
 		c.ins.L.Warn("failed to publish the offline STATE message", zap.Error(err))
 	}
 }
@@ -816,10 +813,8 @@ func (a *attachment) close() (unused bool) {
 	unused = len(c.mu.attachments) == 0
 	c.mu.Unlock()
 	if len(orphaned) > 0 && client != nil && !unused {
-		ctx, cancel := context.WithTimeout(context.Background(), c.operationTimeout)
-		defer cancel()
 		token := client.Unsubscribe(orphaned...)
-		if err := wait(ctx, token, c.operationTimeout); err != nil {
+		if err := waitTimeout(token, c.operationTimeout); err != nil {
 			c.ins.L.Warn("failed to unsubscribe", zap.Error(err))
 		}
 	}
@@ -997,6 +992,14 @@ func wait(ctx context.Context, token paho.Token, timeout time.Duration) error {
 	case <-timer.C:
 		return errBrokerTimeout
 	}
+}
+
+// waitTimeout waits for token like wait, for a message that a stop must still send.
+func waitTimeout(token paho.Token, timeout time.Duration) error {
+	if !token.WaitTimeout(timeout) {
+		return errBrokerTimeout
+	}
+	return token.Error()
 }
 
 // pool holds the shared connection of each broker. Safe for concurrent use.
@@ -1203,6 +1206,43 @@ func newClientOptions(
 		SetWriteTimeout(operationTimeout)
 }
 
+// network holds the network connection of one client. Safe for concurrent use.
+type network struct {
+	ins alamos.Instrumentation
+	mu  struct {
+		sync.Mutex
+		// conn is nil until the dial of the client ends.
+		conn   net.Conn
+		closed bool
+	}
+}
+
+// set gives conn to n. After close, it closes conn and returns an error.
+func (n *network) set(conn net.Conn) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.mu.closed {
+		return errors.Combine(net.ErrClosed, conn.Close())
+	}
+	n.mu.conn = conn
+	return nil
+}
+
+// close closes the connection, also one that set gets later.
+func (n *network) close() {
+	n.mu.Lock()
+	conn := n.mu.conn
+	n.mu.conn, n.mu.closed = nil, true
+	n.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	// Paho closes the connection first on a clean disconnect.
+	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		n.ins.L.Debug("failed to close the broker connection", zap.Error(err))
+	}
+}
+
 // open connects a new client with opts. It makes one attempt, and cancelling ctx
 // aborts that attempt. The caller calls disconnect when it is done with the client.
 func open(
@@ -1212,23 +1252,30 @@ func open(
 	opts *paho.ClientOptions,
 	operationTimeout time.Duration,
 ) (client *session, disconnect func(), err error) {
-	netCtx, closeNet := context.WithCancel(context.Background())
+	nc := &network{ins: ins}
 	opts.SetCustomOpenConnectionFn(
 		func(uri *url.URL, opts paho.ClientOptions) (net.Conn, error) {
-			return dial(netCtx, ins, uri, opts)
+			conn, err := dial(ctx, uri, opts)
+			if err != nil {
+				return nil, err
+			}
+			if err = nc.set(conn); err != nil {
+				return nil, err
+			}
+			return conn, nil
 		},
 	)
 	client = newSession(newClient, opts, operationTimeout)
 	disconnect = func() {
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
-		closeNet()
+		nc.close()
 		client.close()
 	}
 	token := client.Connect()
 	select {
 	case <-token.Done():
 	case <-ctx.Done():
-		closeNet()
+		nc.close()
 		<-token.Done()
 	}
 	if err = errors.Combine(ctx.Err(), describeRefusal(token.Error())); err != nil {
@@ -1254,11 +1301,10 @@ func describeRefusal(err error) error {
 	}
 }
 
-// dial opens the network connection of a client. Cancelling ctx aborts the dial, and
-// closes the connection at any later time.
+// dial opens the network connection of a client. Cancelling ctx aborts the dial. It
+// does not close a connection that dial returned.
 func dial(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	uri *url.URL,
 	opts paho.ClientOptions,
 ) (net.Conn, error) {
@@ -1282,11 +1328,5 @@ func dial(
 		}
 		conn = tlsConn
 	}
-	context.AfterFunc(ctx, func() {
-		// Paho closes the connection first on a clean disconnect.
-		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			ins.L.Debug("failed to close the broker connection", zap.Error(err))
-		}
-	})
 	return conn, nil
 }

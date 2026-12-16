@@ -104,9 +104,9 @@ type engine struct {
 	deletes chan struct{}
 	// closeErr is the error that run returns, which Close of the DB returns again.
 	closeErr error
-	// appends holds the writer syncs, writer closes, and range deletes in progress,
-	// which the stop of run waits for. A writer that closes after the stop starts only
-	// closes its own files.
+	// appends tracks active seeks, reads, writer syncs, writer closes, and range
+	// deletes, which the stop of run waits for. After the stop starts, a writer closes
+	// only its own files.
 	appends *appendGate
 	// drained closes once appends drained in the stop of run. The state stops after it.
 	drained chan struct{}

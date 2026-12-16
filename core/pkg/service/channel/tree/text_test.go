@@ -789,10 +789,10 @@ var _ = Describe("Text pass", Ordered, func() {
 			u := createFolder(ctx, spaced(), nil)
 			ch, a := keep(ctx, u)
 			groups := []group.Key{u.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
 			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, groups, nil, planned.Token)
+				return svc.ApplyUngroup(ctx, tx, groups, nil, nil, planned.Token)
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
@@ -871,13 +871,13 @@ var _ = Describe("Text pass", Ordered, func() {
 		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
 		keys := []group.Key{f.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
-		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass))
+		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass, nil))
 		Expect(planned.Entries).To(ContainElement(impact.Entry{
 			Record: a,
 			Effect: impact.EffectUpdateText,
 		}))
 		Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-			return svc.ApplyUngroup(ctx, tx, keys, pass, planned.Token)
+			return svc.ApplyUngroup(ctx, tx, keys, pass, nil, planned.Token)
 		})).To(Succeed())
 		Expect(
 			arcText(ctx, a),
