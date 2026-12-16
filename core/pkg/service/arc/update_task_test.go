@@ -376,11 +376,7 @@ var _ = Describe("UpdateTask", func() {
 			Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(tsk.Key)).Exec(ctx, tx)).
 				To(Succeed())
 		},
-		Entry(
-			"rack",
-			arc.TaskUpdate{Rack: new(testRack.Key)},
-			"rack",
-		),
+		Entry("rack", arc.TaskUpdate{Rack: new(rack.Key(1))}, "rack"),
 		Entry(
 			"performance",
 			arc.TaskUpdate{Performance: new(arctask.PerformanceHigh)},
