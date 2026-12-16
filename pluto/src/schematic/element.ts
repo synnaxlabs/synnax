@@ -80,8 +80,12 @@ export interface TabFields {
 }
 
 /** The schema is shared across symbols. Paste only fields the drawing uses. */
-export const takesStyle = (config: ElementConfig, field: ConfigField): boolean => {
-  if (field === "scale" && config.variant === "symbol") return scalable(config);
+export const takesStyle = (
+  config: ElementConfig,
+  field: ConfigField,
+  fitted = false,
+): boolean => {
+  if (field === "scale" && config.variant === "symbol") return scalable(config, fitted);
   if (field === "jacketCoverage")
     return config.variant === "tank" && config.jacketCoverage != null;
   if (config.variant === "tank" && config.jacketCoverage != null)

@@ -1996,6 +1996,70 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("fits a replacement coil immediately and restores the old mount on undo", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 300, y: 100 },
+            config: { variant: "tank", dimensions: { width: 250, height: 320 } },
+          },
+        ],
+        [],
+        [],
+        { accessory: "agitator" },
+      );
+      await s.add();
+      const nodes = await nodesOf(s, 3);
+      const part = nodes.find((n) => n.config.variant === "symbol")!;
+      fireEvent.dblClick(query(`.react-flow__node[data-id="${part.key}"]`));
+      await waitFor(() => expect(selectedKeys()).toEqual([part.key]));
+      const stored = async () =>
+        (await s.stored()).nodes.find((n) => n.key === part.key);
+      await s.change("immersion_coil");
+      await waitFor(async () =>
+        expect(await stored()).toMatchObject({
+          position: { x: 300, y: 132 },
+          config: { spec: { name: "immersion_coil" }, scale: 2 },
+        }),
+      );
+      s.undo();
+      await waitFor(async () => expect(await stored()).toEqual(part));
+    });
+
+    it("edits a fitted coil inside its tank without moving its ports", async () => {
+      const s = await renderSchematic([tank("t", { x: 300, y: 100 })], [], [], {
+        accessory: "coil",
+      });
+      await s.add();
+      const nodes = await nodesOf(s, 3);
+      const coil = nodes.find((n) => n.config.variant === "symbol")!;
+      const el = query(`.react-flow__node[data-id="${coil.key}"]`);
+      fireEvent.dblClick(el);
+      await waitFor(() => expect(selectedKeys()).toEqual([coil.key]));
+      await step("pointermove", body(coil.key), 0);
+      const from = await waitFor(() =>
+        center(query(`[data-dimension-node="${coil.key}"][data-dimension="coilSpan"]`)),
+      );
+      const ports = () => [port(coil.key, "1"), port(coil.key, "2")];
+      const before = ports();
+      await glide(body(coil.key), from, 0);
+      await drag(from, { x: from.x - 10, y: from.y });
+      const stored = async () =>
+        (await s.stored()).nodes.find((n) => n.key === coil.key)!;
+      await waitFor(async () =>
+        expect((await stored()).config).toMatchObject({
+          ...coil.config,
+          coilSpan: expect.any(Number),
+        }),
+      );
+      expect(ports()).toEqual(before);
+      expect(el.querySelector(".react-flow__resize-control.handle")).toBeNull();
+      s.undo();
+      await waitFor(async () => expect((await stored()).config).toEqual(coil.config));
+      expect(ports()).toEqual(before);
+    });
+
     it("should move a focused agitator alone and keep its mount through undo", async () => {
       const s = await renderSchematic([tank("t", { x: 300, y: 200 })], [], [], {
         accessory: "agitator",
@@ -3581,6 +3645,43 @@ describe("Schematic editing", () => {
     });
     const grip = (field: string): Element =>
       query(`[data-dimension-node="a"][data-dimension="${field}"]`);
+
+    it("keeps both pipes on the pressure ports through a spacing change and undo", async () => {
+      const sensor: NewNode = {
+        key: "a",
+        position: { x: 300, y: 180 },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "differential_pressure_transmitter" },
+          orientation: "left",
+          portSpacing: 72,
+        },
+      };
+      const s = await renderSchematic(
+        [sensor, valve("b", { x: 90, y: 220 }), valve("c", { x: 530, y: 220 })],
+        [pipe("l", ["b", "2"], ["a", "1"]), pipe("r", ["a", "2"], ["c", "1"])],
+        ["a"],
+      );
+      const connected = (spacing: number) => {
+        const left = port("a", "1");
+        const right = port("a", "2");
+        expect(right.x - left.x).toBeCloseTo(spacing, 0);
+        expect(near(pointsOf("l").at(-1)!, left)).toBe(true);
+        expect(near(pointsOf("r")[0], right)).toBe(true);
+      };
+      await waitFor(() => connected(72));
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("portSpacing"));
+      await glide(body("a"), from, 0);
+      const to = { x: from.x + 10, y: from.y };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      connected(92);
+      await step("pointerup", to, 0);
+      await waitFor(() => connected(92));
+      s.undo();
+      await waitFor(() => connected(72));
+    });
 
     it("changes only compatible unlocked impellers by the same distance and undoes a paused drag once", async () => {
       const s = await renderSchematic(

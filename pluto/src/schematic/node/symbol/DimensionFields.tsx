@@ -13,6 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { bounds } from "@synnaxlabs/x";
 import { type ReactElement, useRef, useState } from "react";
 
+import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Handle } from "@/schematic/node/common/handle";
 import {
@@ -35,7 +36,10 @@ interface FieldProps extends Pick<Props, "onChange"> {
 
 const display = (v: number): number => Number(v.toFixed(2));
 
-const helpOf = (targets: Measurement[]): string | undefined => {
+const helpOf = (
+  targets: Measurement[],
+  fitted: ReadonlySet<string>,
+): string | undefined => {
   const { field, unit } = targets[0];
   if (field === "turns" || field === "tubeSize") {
     const { upper } = bounds.intersection(targets.map((t) => t.limits));
@@ -44,9 +48,13 @@ const helpOf = (targets: Measurement[]): string | undefined => {
     if (field === "turns")
       return upper === 12 ? label : `${label} at the current coil depth and tube size.`;
     if (upper === 4) return label;
-    return targets.some((t) => t.fitted?.turns === 1)
-      ? `${label}. Increase coil depth or scale for a larger tube.`
-      : `${label}. Reduce turns or increase coil depth or scale.`;
+    const limiting = targets.filter((t) => t.limits.upper === upper);
+    const room = limiting.some((t) => fitted.has(t.key))
+      ? "increase coil depth or enlarge the tank"
+      : "increase coil depth or scale";
+    return limiting.some((t) => t.fitted?.turns === 1)
+      ? `${label}. For a larger tube, ${room}.`
+      : `${label}. Reduce turns or ${room}.`;
   }
   const max = targets.find((t) => t.value >= t.limits.upper);
   if (max != null) {
@@ -63,6 +71,7 @@ const helpOf = (targets: Measurement[]): string | undefined => {
 };
 
 const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
+  const fitted = useFittedCoils();
   const first = targets[0];
   const common = targets.every((t) => display(t.value) === display(first.value))
     ? display(first.value)
@@ -76,7 +85,7 @@ const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
   return (
     <Input.Item
       label={label}
-      helpText={helpOf(targets)}
+      helpText={helpOf(targets, fitted)}
       align="start"
       padHelpText={false}
     >

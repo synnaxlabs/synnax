@@ -179,6 +179,25 @@ describe("Category", () => {
         ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
       });
 
+      it("pastes coil dimensions but leaves a fitted coil at its tank scale", () => {
+        const source = symbol("immersion_coil", {
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        const target = symbol("immersion_coil", { scale: 1.5 });
+        expect(Category.paste(source, target, ["style"], true)).toMatchObject({
+          scale: 1.5,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+      });
+
       it("pastes coverage only between jackets and preserves each level channel", () => {
         const plain = schematic.tankNodeConfigZ.parse({
           variant: "tank",

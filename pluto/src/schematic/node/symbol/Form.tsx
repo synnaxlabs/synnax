@@ -25,6 +25,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
+import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import {
   changeBuiltin,
   fixedEnds,
@@ -602,6 +603,7 @@ const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement =
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
+  const fitted = useFittedCoils().has(nodeKey);
   const fixed = ref.type === "builtin" && fixedEnds(ref.name);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
@@ -616,7 +618,9 @@ const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement =
       />
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
-        {scalable(config) && <NodeForm.ScaleField path={path.scale} config={config} />}
+        {scalable(config, fitted) && (
+          <NodeForm.ScaleField path={path.scale} config={config} />
+        )}
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}
           label="Motion"
