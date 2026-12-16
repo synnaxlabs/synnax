@@ -93,7 +93,7 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stop()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			gate := orphanGateFS{
 				FS:      disk,
 				armed:   &atomic.Bool{},
@@ -121,6 +121,6 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 			// Run removes the files of a deleted channel after the orphan pass.
 			Eventually(disk.Exists).WithArguments("3").Should(BeFalse())
 			Expect(stop()).To(Succeed())
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 })

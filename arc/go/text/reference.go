@@ -103,10 +103,15 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 	}
 	switch next.GetTokenType() {
 	case parser.ArcLexerASSIGN:
-		return !slices.Contains(
-			[]int{parser.ArcLexerLPAREN, parser.ArcLexerCOMMA},
-			prev.GetTokenType(),
-		)
+		switch prev.GetTokenType() {
+		case parser.ArcLexerLPAREN:
+			return false
+		case parser.ArcLexerCOMMA:
+			// A comma also splits the items of a stage body, where the name is the
+			// target of an assignment.
+			return opener(tokens, i) != parser.ArcLexerLPAREN
+		}
+		return true
 	case parser.ArcLexerCOLON:
 		return !slices.Contains(
 			[]int{parser.ArcLexerLBRACE, parser.ArcLexerCOMMA},
@@ -187,4 +192,22 @@ func Bind(
 		return nil, false, nil
 	}
 	return nil, false, err
+}
+
+// opener returns the type of the innermost bracket that is open at i, or 0 when none
+// is.
+func opener(tokens []antlr.Token, i int) int {
+	depth := 0
+	for j := i - 1; j >= 0; j-- {
+		switch tokens[j].GetTokenType() {
+		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
+			depth++
+		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+			if depth == 0 {
+				return tokens[j].GetTokenType()
+			}
+			depth--
+		}
+	}
+	return 0
 }

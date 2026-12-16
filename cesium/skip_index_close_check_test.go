@@ -23,6 +23,6 @@ var _ = Describe("Check: a skipped channel that names a live index", func() {
 		setMeta(disk, data, map[string]any{"data_type": ""})
 		db, errs := openReporting(ctx, disk)
 		Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

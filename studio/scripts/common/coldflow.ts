@@ -141,6 +141,24 @@ export const startColdflow = async (
   ]);
 };
 
+/**
+ * startSequence starts the Ox Coldflow sequence of the TPC stand, as the schematic's
+ * Start Sequence button does, and waits until the OX main valve opens.
+ */
+export const startSequence = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const writer = await client.openWriter({
+    start: TimeStamp.now(),
+    channels: ["start_sim_cmd_time", "start_sim_cmd"],
+  });
+  await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
+  await writer.close();
+  await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
+};
+
 /** changes returns the times at which a valve on the stand changes state during tr. */
 const changes = async (
   client: Synnax,

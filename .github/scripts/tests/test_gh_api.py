@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "gh_api.sh"
 EMPTY = "unexpected end of JSON input"
@@ -86,9 +86,8 @@ class TestGhAPI:
     def test_keeps_an_error_body_out_of_stdout(self, tmp_path: Path) -> None:
         """Should print the body of a failed call to stderr, not stdout."""
         body = '{"message":"API rate limit exceeded for installation"}'
-        fake = tmp_path / "gh"
-        fake.write_text(f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n")
-        fake.chmod(0o755)
+        gh = f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n"
+        write_stubs(tmp_path, {"gh": gh})
         env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
         result = subprocess.run(
             [str(SCRIPT), "repos/a/b/pulls/7"], env=env, capture_output=True, text=True
@@ -145,11 +144,7 @@ class TestCount:
 
     @staticmethod
     def fake(tmp_path: Path, script: str) -> dict[str, str]:
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        fake = bin_dir / "gh"
-        fake.write_text(f"#!/bin/sh\n{script}\n")
-        fake.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": f"#!/bin/sh\n{script}\n"})
         return {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",

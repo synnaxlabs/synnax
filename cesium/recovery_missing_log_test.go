@@ -60,7 +60,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		stop := StartRun(db.Run)
 		fn(db)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// live reports whether a switch made log g live. Before it, the log is short or
 	// holds only zeros.
@@ -695,7 +695,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		fs = headReadFS{FS: fs, reads: &reads}
 		db := MustSucceed(open(ctx))
 		Expect(reads.Load()).To(BeEquivalentTo(1))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
 

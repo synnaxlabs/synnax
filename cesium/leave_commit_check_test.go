@@ -197,7 +197,7 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
-		return DeferClose(openDBOnFS(ctx, fs, opts...))
+		return DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	}
 	channels := func(ctx SpecContext, db *cesium.DB) (idx, data cesium.ChannelKey) {
 		GinkgoHelper()
@@ -229,9 +229,9 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 				held      []leaveSample
 			}
 			var db *cesium.DB
-			DeferCleanup(func() {
+			DeferCleanup(func(ctx SpecContext) {
 				if db != nil {
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				}
 			})
 			// Each batch of lists opens on a new file system, which frees the channels
@@ -291,13 +291,13 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 					Expect(held).To(Equal(wrote[:len(held)]), fmt.Sprint(steps))
 					outcomes = append(outcomes, outcome{idx, data, steps, held})
 				}
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fs, opts...)
 				for _, o := range outcomes {
 					Expect(readLeave(ctx, db, o.idx, o.data)).
 						To(Equal(o.held), fmt.Sprint(o.steps))
 				}
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 		},
 		Entry("in one file", 6, true),
