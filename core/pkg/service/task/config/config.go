@@ -245,6 +245,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 		name string,
 		stored, e E,
 	) (func(context.Context, gorp.Tx) error, error)
+	// UpgradeEntry changes an entry that Decode decoded from a version older than
+	// Ladder.Latest, so that it passes a rule that a later version added. Decode runs
+	// it after it fills defaults. An entry at Ladder.Latest skips it, so an import
+	// refuses what a save refuses.
+	//
+	// [OPTIONAL] - nil when no later version added a rule that older entries break.
+	UpgradeEntry func(e E)
 	// ReconcileEntry changes a normalized entry, such as to agree with other resources
 	// read through tx, so that a config from an older version or another Core passes
 	// ResolveEntry and ValidateEntry. Normalize runs it at every version. Prepare and
@@ -257,8 +264,8 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
 	// Rates returns the rate fields of an entry that the schema bounds at
-	// telem.MaxRate. Opening the service and Normalize lower each rate above the bound
-	// to it.
+	// telem.MaxRate. Opening the service lowers each stored rate above the bound to it.
+	// Decode does the same to an entry older than Ladder.Latest, before UpgradeEntry.
 	//
 	// [OPTIONAL] - nil when the entry has no such rate.
 	Rates func(E) []*telem.Rate
@@ -282,6 +289,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.LegacyVersion = override.Numeric(c.LegacyVersion, other.LegacyVersion)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.ResolveEntry = override.Nil(c.ResolveEntry, other.ResolveEntry)
+	c.UpgradeEntry = override.Nil(c.UpgradeEntry, other.UpgradeEntry)
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
 	c.Rates = override.Nil(c.Rates, other.Rates)
@@ -341,6 +349,7 @@ func OpenService[T any, E entry[T]](
 	migrations := slices.Clone(cfg.Migrations)
 	if cfg.Rates != nil {
 		migrations = append(migrations, boundRatesMigration(cfg.Rates))
+		s.cfg.UpgradeEntry = upgradeRates(cfg.Rates, cfg.UpgradeEntry)
 	}
 	onTargetSet := make(
 		map[string]func(context.Context, gorp.Tx, E) error,
@@ -705,19 +714,19 @@ func (s *Service[T, E]) Decode(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
+	e := E(&t)
 	if older {
 		t = defaults.Fill(t)
+		if s.cfg.UpgradeEntry != nil {
+			s.cfg.UpgradeEntry(e)
+		}
 	}
-	e := E(&t)
 	return Decoded{normalize: func(
 		ctx context.Context,
 		tx gorp.Tx,
 	) (msgpack.EncodedJSON, error) {
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 			return nil, err
-		}
-		if s.cfg.Rates != nil {
-			boundRates(s.cfg.Rates(e))
 		}
 		if s.cfg.ReconcileEntry != nil {
 			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {

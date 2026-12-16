@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -662,5 +663,31 @@ var _ = Describe("Service", func() {
 		Entry("zero", 0.0, "state_rate: must be greater than 0"),
 		Entry("negative", -1.0, "state_rate: must be greater than 0"),
 		Entry("above 1 GHz", 2e9, "state_rate: must be less than or equal to 1e+09"),
+	)
+
+	DescribeTable("Should bound an imported rate above 1 GHz by its version",
+		func(ctx SpecContext, store func() config.Store, field string) {
+			s := store()
+			in := msgpack.EncodedJSON{field: 1e10}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				field + ": must be less than or equal to 1e+09",
+			)))
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+				Normalize(ctx, db))
+			_, importErr := s.Prepare(ctx, db, uuid.New(), "", current)
+			Expect(importErr).To(MatchError(saveErr.Error()))
+			By("Lowering the rate of an older import to 1 GHz")
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+				Normalize(ctx, db))
+			Expect(older[field]).To(BeNumerically("==", 1e9))
+		},
+		Entry("scan rate", func() config.Store { return svc.Scan }, "rate"),
+		Entry(
+			"write state rate",
+			func() config.Store { return svc.Write },
+			"state_rate",
+		),
 	)
 })
