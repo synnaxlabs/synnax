@@ -118,6 +118,18 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         parser.field_err("sample_rate", "must be greater than 0");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
         parser.field_err("stream_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) { return !item.disabled; },
+            100000000,
+            "must be at most 100000000 times the stream rate, divided by the number of channels"
+        );
     return result;
 }
 

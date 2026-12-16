@@ -22,6 +22,8 @@ ReadConfig struct extends v2.ReadConfig {
     device opcua_server.Key? {
         @doc value "is the key of the OPC UA server the task reads from, if any."
     }
+
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
 WriteConfig struct extends task.PersistConfig {

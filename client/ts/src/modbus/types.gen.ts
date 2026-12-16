@@ -348,10 +348,23 @@ export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-const readConfigZSchema = task.readConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
-  channels: readChannelZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: modbusServer.keyZ.optional(),
+    channels: readChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100000000 times the stream rate, divided by the number of channels",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
