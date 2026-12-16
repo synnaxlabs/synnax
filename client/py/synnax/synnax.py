@@ -275,6 +275,9 @@ class Synnax(framer.Client):
             and zero sets no limit. A keep-alive waits behind the data sent before it,
             so a slow link that carries large frames needs a longer timeout. A bare
             number is seconds.
+        :param max_retries: How many times to retry a request that fails to reach the
+            Core, such as the login of a new client. When the connection does not open,
+            the client waits one second before each retry. Zero turns retries off.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second. A
             slow connection raises it by half the round trip.
@@ -337,7 +340,7 @@ class Synnax(framer.Client):
         transport.use(auth_client.middleware())
         transport.use_async(auth_client.async_middleware())
         connectivity = connection.Checker(
-            client=transport.unary,
+            client=transport.unary_no_retry,
             client_version=VERSION,
             clock_skew_threshold=clock_skew_threshold,
             embedded=embedded,
