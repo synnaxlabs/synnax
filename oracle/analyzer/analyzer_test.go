@@ -1503,9 +1503,9 @@ Node union on variant {
 					value string { @validate non_nil }
 				}
 			`, "test.Entry.value has a non_nil rule, but its type is not a UUID"),
-			Entry("non_nil on a distinct integer", `
-				Count int32 { @validate non_nil }
-			`, "test.Count has a non_nil rule, but its type is not a UUID"),
+			Entry("non_nil on a UUID type", `
+				Key uuid { @validate non_nil }
+			`, "test.Key has a non_nil rule, which only a field can have"),
 			Entry("required on an optional UUID field", `
 				Entry struct {
 					owner uuid? { @validate required }
@@ -1513,12 +1513,12 @@ Node union on variant {
 			`, "test.Entry.owner is an optional UUID with a required rule"),
 		)
 
-		It("Should accept a non_nil rule on a UUID field and a UUID type", func() {
+		It("Should accept a non_nil rule on a UUID field", func() {
 			_, diag := Analyze(`
-				Key uuid { @validate non_nil }
+				Key uuid
 				Entry struct {
 					owner uuid? { @validate non_nil }
-					key   Key?
+					key   Key? { @validate non_nil }
 				}
 			`, "test", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())

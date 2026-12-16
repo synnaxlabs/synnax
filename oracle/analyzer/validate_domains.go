@@ -568,8 +568,9 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 	}
 }
 
-// validateNonNilRules errors on a non_nil rule on a field or a type that is not a UUID,
-// and on a required rule on an optional UUID field, which no language checks.
+// validateNonNilRules errors on a non_nil rule on a type, which would also refuse the
+// nil key that asks the Core to mint one, and on a field that is not a UUID. It also
+// errors on a required rule on an optional UUID field, which no language checks.
 func validateNonNilRules(table *resolution.Table, diag *diagnostics.Files) {
 	report := func(t resolution.Type, format, name string) {
 		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, format, name))
@@ -581,9 +582,9 @@ func validateNonNilRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
-			ref := resolution.TypeRef{Name: t.QualifiedName}
-			if validation.Parse(t.Domains["validate"]).NonNil && !isUUID(ref) {
-				report(t, notUUID, t.QualifiedName)
+			if validation.Parse(t.Domains["validate"]).NonNil {
+				report(t, "%s has a non_nil rule, which only a field can have",
+					t.QualifiedName)
 			}
 		case resolution.StructForm:
 			for _, f := range resolution.OwnedFields(t, form, table) {

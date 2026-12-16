@@ -216,18 +216,18 @@ A key that can be absent, such as a draft task's rack, is `X?`, with a rule on t
 number key, `@validate min_length 1` on a string key, and `@validate non_nil` on a UUID
 key. The rule refuses a zero key from an old client loudly. Go, Zod, and Pydantic check
 `non_nil` on an `X?` UUID when it is present; `required` checks nothing there, so the
-analyzer rejects it. `min` is a number rule: on a string or UUID key, no language checks
-it and the analyzer does not reject it. Never give a new `@ref` key a zero default
-(`= 0`, `= ""`) to mean "no target". Clear an optional key with a patch remove, never
-with a write of `0`. Old fields with a zero default keep it until they move to `X?`. A
-key where `0` asks the Core to assign one, such as a new channel's key, is not absence
-and keeps its zero. A `detach` reference needs `X?`, an array, or (on an old field only)
-a zero default. A required field in an array element or a map value also detaches: the
-detach drops the element or the entry. The same rules hold for top-level and nested
-fields. A nested `map<K, Key>` holds one target per value, and its detach drops the
-entry. A walk also reaches through the values of a map of structs. A walk skips a
-`@go marshal omit` field, because no stored entry holds it. Drop the `@ref` of a field
-that only such a field reaches.
+analyzer rejects it, and it rejects `non_nil` on a type. `min` is a number rule: on a
+string or UUID key, no language checks it and the analyzer does not reject it. Never
+give a new `@ref` key a zero default (`= 0`, `= ""`) to mean "no target". Clear an
+optional key with a patch remove, never with a write of `0`. Old fields with a zero
+default keep it until they move to `X?`. A key where `0` asks the Core to assign one,
+such as a new channel's key, is not absence and keeps its zero. A `detach` reference
+needs `X?`, an array, or (on an old field only) a zero default. A required field in an
+array element or a map value also detaches: the detach drops the element or the entry.
+The same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one
+target per value, and its detach drops the entry. A walk also reaches through the values
+of a map of structs. A walk skips a `@go marshal omit` field, because no stored entry
+holds it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
