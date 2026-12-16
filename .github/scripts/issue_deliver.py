@@ -45,7 +45,12 @@ import gh
 from flake_agent import DONE
 
 LABEL = "review/human"
-PROTECTED = (".github/workflows/", ".github/agents/")
+PROTECTED = (
+    ".github/workflows/",
+    ".github/agents/",
+    ".github/scripts/",
+    ".github/actions/",
+)
 # GitHub refuses a longer body or title.
 MAX_TEXT = 60_000
 MAX_TITLE = 200
