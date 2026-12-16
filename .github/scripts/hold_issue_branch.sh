@@ -11,8 +11,9 @@
 
 # Holds the CI of a branch that Agent - Issue pushed until a maintainer approves its
 # head, by the same rule as a fork. Usage: hold_issue_branch.sh <pr_number> <sha>
-# <head_ref>. Exits 0 for any other branch and for an approved head, and 1 for a head
-# that waits. Each push needs a new approval.
+# <head_ref>. Exits 0 for any other branch and for an approved head. For a head that
+# waits, it writes held=true to GITHUB_OUTPUT and exits 1. Each push needs a new
+# approval.
 
 set -euo pipefail
 
@@ -28,6 +29,7 @@ APPROVED=$("$(dirname "$0")/fork_approved.sh" "$PR" "$SHA")
 if [ "$APPROVED" = true ]; then
     exit 0
 fi
+echo "held=true" >> "${GITHUB_OUTPUT:-/dev/null}"
 echo "::error::An agent wrote ${REF} from an issue. A maintainer reads the diff," \
     "approves ${SHA}, and then reruns the failed jobs of this run."
 exit 1

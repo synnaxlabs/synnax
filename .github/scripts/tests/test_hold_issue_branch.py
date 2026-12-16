@@ -34,9 +34,12 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
+        self.output = path / "output"
+        self.output.touch()
         self.env = {
             **os.environ,
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(self.output),
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
         self.verdicts()
@@ -71,12 +74,14 @@ class TestHold:
         result = harness.run()
         assert result.returncode == 1
         assert "::error::" in result.stdout
+        assert harness.output.read_text() == "held=true\n"
 
     def test_should_pass_an_issue_agent_head_that_a_maintainer_approved(
         self, harness: Harness
     ) -> None:
         harness.verdicts(verdict())
         assert harness.run().returncode == 0
+        assert harness.output.read_text() == ""
 
     def test_should_hold_a_new_push_after_an_approval(self, harness: Harness) -> None:
         harness.verdicts(verdict(sha="earlier"))
@@ -99,6 +104,7 @@ class TestHold:
     def test_should_not_hold_another_branch(self, harness: Harness, ref: str) -> None:
         assert harness.run(ref).returncode == 0
         assert harness.gh.calls() == []
+        assert harness.output.read_text() == ""
 
     def test_should_fail_when_the_reviews_cannot_be_read(
         self, harness: Harness
@@ -149,7 +155,14 @@ class TestWorkflow:
         assert steps[hold].get("if") == condition
         before = [step.get("uses", "") for step in steps[:hold]]
         assert all(uses.startswith("actions/checkout@") for uses in before)
-        assert "ref" not in steps[0].get("with", {})
+        scripts = steps[hold - 1]
+        assert scripts["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+        assert scripts["with"]["sparse-checkout"] == ".github/scripts"
+        path = scripts["with"]["path"]
+        assert scripts.get("if") == condition
+        run = steps[hold]["run"].split()
+        assert run[0] == f"{path}/.github/scripts/hold_issue_branch.sh"
+        assert steps[hold]["id"] == "hold"
         env = steps[hold]["env"]
         assert env["HEAD_REF"] == "${{ github.event.pull_request.head.ref }}"
         assert env["HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
@@ -169,3 +182,10 @@ class TestWorkflow:
 
     def test_should_hold_every_compare_of_the_classifier(self) -> None:
         assert held("check.classify.yaml", "pick") == set(jobs("check.classify.yaml"))
+
+    def test_should_not_wake_the_shepherd_for_a_held_head(self) -> None:
+        graph = jobs("ci.yaml")
+        assert graph["changes"]["outputs"]["held"] == "${{ steps.hold.outputs.held }}"
+        shepherd = graph["shepherd"]
+        assert "changes" in needs(shepherd)
+        assert "needs.changes.outputs.held != 'true'" in shepherd["if"]
