@@ -133,7 +133,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			cancel()
 			Expect(c.Close(ctx)).To(Succeed())
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
-			Expect(c.Next(ctx, fr, frame.Frame{})).Error().To(HaveOccurred())
+			Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+				To(MatchError(ContainSubstring("module closed with exit_code(0)")))
 		})
 	})
 
