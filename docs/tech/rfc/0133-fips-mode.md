@@ -71,14 +71,13 @@ A `false` from a flag, an environment variable, or a config file counts as set.
 (`core/cmd/service/config.go`), so it changes:
 
 - **Install**: It writes `fips` only when the operator gives the flag. Otherwise the
-  line stays out, so the Core follows the system's FIPS mode when it changes later.
-- **Older installs**: Their files hold a `fips: false` that nobody chose, and a new
-  install keeps an existing file. Before phase 6, `false` and a missing line meant the
-  same thing. On Linux the Core runs as `synnax` and cannot write
-  `/etc/synnax/config.yaml`, so the first start of the release with phase 6 stores a
-  hash of that file in the data folder instead. While the file keeps that hash, its
-  `false` counts as not set, and the Core logs that the line can go. After an edit, a
-  `false` in the file counts as chosen.
+  line stays out, so the Core follows the system's FIPS mode when it changes later. It
+  also writes `config-version: 2`.
+- **Older installs**: A service config file with no `config-version` comes from an older
+  install, which wrote `fips: false` whether or not anyone chose it. In that file,
+  `false` counts as not set, and the Core logs that the line can go. The Core reads only
+  the file, so this works before the second start, on a file that the Core cannot write.
+  A `false` in any other config file counts as set.
 
 Go reads its FIPS setting before `main`, so the Core starts itself again with
 `fips140=on` in `GODEBUG`. It does this before it opens logs, the data folder, or a
