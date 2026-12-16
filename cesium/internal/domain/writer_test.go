@@ -1481,7 +1481,7 @@ var _ = Describe("Writer limits", func() {
 					Start: 100 * telem.SecondTS,
 				}))
 			}()
-			Consistently(waiting, "50ms").ShouldNot(Receive())
+			Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
 			ended, cancel := context.WithCancel(ctx)
 			cancel()
 			MustSucceed(w.Write([]byte{1, 2, 3, 4}))

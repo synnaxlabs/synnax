@@ -35,6 +35,7 @@ func BenchmarkFileSwitch(b *testing.B) {
 }
 
 func benchFileSwitch(b *testing.B, newFS func() xfs.FS) {
+	b.Helper()
 	// switches is how many files each DB gets, below the 65,535 that a DB can hold.
 	const switches = 10_000
 	var (
