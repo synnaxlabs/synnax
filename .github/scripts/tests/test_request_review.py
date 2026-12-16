@@ -1,0 +1,253 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+import subprocess
+from typing import Any
+
+import pytest
+
+from request_review import GATE, HUMAN, blockers, engaged, request
+
+REPO = "synnaxlabs/synnax"
+SHA = "abc"
+REVIEWERS = f"repos/{REPO}/pulls/5/requested_reviewers"
+
+
+def pull(**fields: Any) -> dict[str, Any]:
+    """A ready review/human pull request that a bot opened."""
+    base: dict[str, Any] = {
+        "state": "OPEN",
+        "isDraft": False,
+        "mergeable": "MERGEABLE",
+        "headRefOid": SHA,
+        "baseRefName": "main",
+        "author": {"__typename": "Bot"},
+        "labels": {"nodes": [{"name": HUMAN}]},
+        "reviewThreads": {"nodes": [{"isResolved": True}]},
+        "latestOpinionatedReviews": {"nodes": []},
+    }
+    return {**base, **fields}
+
+
+class Fake:
+    """Serves pull request 5 through the gh API calls the script makes, and records its
+    writes."""
+
+    def __init__(self) -> None:
+        self.pulls = [pull()]
+        self.required = [GATE, "OK", "CodeQL gate"]
+        self.runs: dict[str, list[dict[str, Any]]] = {
+            "OK": [run("success")],
+            "CodeQL gate": [run("success")],
+        }
+        self.statuses: list[dict[str, str]] = []
+        self.timeline: list[dict[str, Any]] = []
+        self.writes: list[tuple[str, ...]] = []
+        self.reads: list[str] = []
+
+    def api(self, *args: str) -> str:
+        jq = args[args.index("--jq") + 1] if "--jq" in args else "."
+        if args[0] == "graphql":
+            body: Any = {"data": {"repository": {"pullRequest": self.pulls.pop(0)}}}
+        elif args[0] == "--paginate":
+            self.reads.append(args[1])
+            assert args[1] == f"repos/{REPO}/issues/5/timeline?per_page=100"
+            body = self.timeline
+        elif args[0].startswith(f"repos/{REPO}/rules/branches/main?"):
+            rule = {"type": "required_status_checks", "parameters": {}}
+            rule["parameters"] = {
+                "required_status_checks": [{"context": c} for c in self.required]
+            }
+            body = [{"type": "pull_request"}, rule]
+        elif "/check-runs?" in args[0]:
+            assert f"/commits/{SHA}/" in args[0]
+            name = args[0].split("check_name=")[1].split("&")[0].replace("%20", " ")
+            body = {"check_runs": self.runs.get(name, [])}
+        elif args[0] == f"repos/{REPO}/commits/{SHA}/status?per_page=100":
+            body = {"statuses": self.statuses}
+        else:
+            raise AssertionError(f"unexpected read {args}")
+        return subprocess.run(
+            ["jq", "-c", jq],
+            input=json.dumps(body),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    def write(self, *args: str) -> str:
+        self.writes.append(args)
+        return ""
+
+    def request(self) -> str:
+        return request(
+            self.api, self.write, REPO, number=5, sha=SHA, reviewer="someone"
+        )
+
+
+def run(conclusion: str | None, *, started: str = "2026-12-16T10:00:00Z") -> Any:
+    status = "completed" if conclusion else "in_progress"
+    return {"status": status, "conclusion": conclusion, "started_at": started}
+
+
+@pytest.fixture
+def fake() -> Fake:
+    return Fake()
+
+
+class TestRequest:
+    """Tests the review request for a bot pull request once it is ready."""
+
+    def test_requests_the_reviewer_when_the_pull_request_is_ready(
+        self, fake: Fake
+    ) -> None:
+        assert fake.request() == "requested someone"
+        assert fake.writes == [(REVIEWERS, "-X", "POST", "-f", "reviewers[]=someone")]
+
+    def test_waits_while_ci_runs(self, fake: Fake) -> None:
+        """Should not ask for a review of a pull request whose CI has not passed."""
+        fake.runs["OK"] = [run(None)]
+        assert fake.request() == "not ready: OK in_progress"
+        assert fake.writes == []
+
+    def test_waits_while_ci_fails(self, fake: Fake) -> None:
+        fake.runs["OK"] = [run("failure")]
+        assert "OK failure" in fake.request()
+        assert fake.writes == []
+
+    def test_takes_the_newest_run_of_a_check(self, fake: Fake) -> None:
+        fake.runs["OK"] = [
+            run("failure", started="2026-12-16T09:00:00Z"),
+            run("success", started="2026-12-16T10:00:00Z"),
+        ]
+        assert fake.request() == "requested someone"
+
+    def test_waits_for_a_required_check_that_has_not_reported(self, fake: Fake) -> None:
+        del fake.runs["CodeQL gate"]
+        assert fake.request() == "not ready: CodeQL gate missing"
+
+    def test_reads_a_required_commit_status(self, fake: Fake) -> None:
+        fake.required.append("license/cla")
+        fake.statuses = [{"context": "license/cla", "state": "pending"}]
+        assert fake.request() == "not ready: license/cla pending"
+
+    def test_leaves_the_review_gate_to_the_job_that_runs_this(self, fake: Fake) -> None:
+        """Should not read the Review gate status, which the gate job posts after it
+        judged the head."""
+        assert fake.request() == "requested someone"
+        assert GATE not in fake.runs
+
+    def test_reads_mergeable_again_when_github_has_not_computed_it(
+        self, fake: Fake
+    ) -> None:
+        fake.pulls = [pull(mergeable="UNKNOWN"), pull()]
+        assert fake.request() == "requested someone"
+
+    @pytest.mark.parametrize(
+        "event",
+        [
+            {"event": "review_requested", "user": {"type": "Bot"}},
+            {"event": "reviewed", "user": {"type": "User"}},
+        ],
+    )
+    def test_asks_no_reviewer_once_anyone_was_asked_or_reviewed(
+        self, fake: Fake, event: dict[str, Any]
+    ) -> None:
+        """Should leave a pull request alone after a request, even one a person
+        removed or handed to someone else, so a push asks nobody again."""
+        fake.timeline = [event]
+        assert fake.request() == "unchanged: a reviewer was asked or reviewed"
+        assert fake.writes == []
+
+    def test_requests_the_reviewer_after_a_bot_review(self, fake: Fake) -> None:
+        """Should not count a review that Sedosaur posted."""
+        fake.timeline = [
+            {"event": "commented", "user": {"type": "User"}},
+            {"event": "reviewed", "user": {"type": "Bot"}},
+        ]
+        assert fake.request() == "requested someone"
+
+    def test_skips_a_head_the_gate_did_not_judge(self, fake: Fake) -> None:
+        fake.pulls = [pull(headRefOid="def")]
+        assert fake.request() == "unchanged: the head moved"
+        assert fake.writes == []
+
+    def test_reads_the_timeline_only_when_ready(self, fake: Fake) -> None:
+        fake.runs["OK"] = [run(None)]
+        fake.request()
+        assert fake.reads == []
+
+
+class TestBlockers:
+    """Tests the rules of a ready pull request that the Review gate does not hold."""
+
+    def test_passes_a_ready_pull_request(self) -> None:
+        assert blockers(pull(), sha=SHA, checks={"OK": "success"}) == []
+
+    @pytest.mark.parametrize("state", ["skipped", "neutral"])
+    def test_accepts_a_check_github_accepts(self, state: str) -> None:
+        assert blockers(pull(), sha=SHA, checks={"OK": state}) == []
+
+    @pytest.mark.parametrize(
+        ("fields", "blocker"),
+        [
+            ({"isDraft": True}, "draft"),
+            ({"mergeable": "CONFLICTING"}, "conflicts"),
+            ({"mergeable": "UNKNOWN"}, "mergeable unknown"),
+            ({"author": {"__typename": "User"}}, "a person opened it"),
+            ({"author": None}, "a person opened it"),
+            ({"labels": {"nodes": [{"name": "review/bot"}]}}, f"not {HUMAN}"),
+            (
+                {"reviewThreads": {"nodes": [{"isResolved": False}] * 2}},
+                "2 open threads",
+            ),
+            (
+                {
+                    "latestOpinionatedReviews": {
+                        "nodes": [
+                            {
+                                "state": "CHANGES_REQUESTED",
+                                "author": {"__typename": "User"},
+                            }
+                        ]
+                    }
+                },
+                "changes requested",
+            ),
+        ],
+    )
+    def test_names_each_failed_rule(self, fields: dict[str, Any], blocker: str) -> None:
+        assert blockers(pull(**fields), sha=SHA, checks={}) == [blocker]
+
+    def test_ignores_a_bot_request_for_changes(self) -> None:
+        reviews = {
+            "nodes": [{"state": "CHANGES_REQUESTED", "author": {"__typename": "Bot"}}]
+        }
+        assert (
+            blockers(pull(latestOpinionatedReviews=reviews), sha=SHA, checks={}) == []
+        )
+
+    def test_names_only_the_state_of_a_closed_pull_request(self) -> None:
+        assert blockers(pull(state="MERGED", isDraft=True), sha=SHA, checks={}) == [
+            "merged"
+        ]
+
+
+class TestEngaged:
+    """Tests whether a reviewer was asked or a person reviewed."""
+
+    def test_counts_a_request(self) -> None:
+        assert engaged([{"event": "review_requested", "bot": True}])
+
+    def test_counts_a_review_by_a_person(self) -> None:
+        assert engaged([{"event": "reviewed", "bot": False}])
+
+    def test_ignores_a_review_by_a_bot(self) -> None:
+        assert not engaged([{"event": "reviewed", "bot": True}])

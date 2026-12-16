@@ -122,8 +122,6 @@ jobs:
 
         ${{ matrix.slice.list }}
 
-        The reviewer for a `review/human` PR is
-        `${{ vars.AGENT_REVIEWER || 'pjdotson' }}`.
         End each PR body with the line `Bug hunt run ${{ github.run_id }}`.
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
