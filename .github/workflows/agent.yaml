@@ -110,13 +110,6 @@ on:
           as this artifact for 7 days. A private agent keeps no transcript."
         type: string
         default: ""
-      workflows:
-        description:
-          "Whether the App token that the agent's work is pushed with can change
-          .github/workflows. Only a caller that runs a task a maintainer wrote sets it.
-          Needs output pr, and no pr, handoff, or recipient."
-        type: boolean
-        default: false
       posthog:
         description:
           "Repository Python script that reads PostHog into the directory in its first
@@ -133,6 +126,11 @@ on:
         description:
           "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
+      held:
+        description:
+          "When the agent changed .github/workflows, which no agent pushes, the note
+          that names the files and the command that pushes them"
+        value: ${{ jobs.run.outputs.held }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
         required: false
@@ -160,6 +158,7 @@ jobs:
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
       report: ${{ steps.agent.outputs.report }}
+      held: ${{ steps.agent.outputs.held }}
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
@@ -202,6 +201,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      # The jobs of a seat share its disk, and a job that fills it loses its work. The
+      # Go build cache entries used in the last 5 hours stay, since a go command of
+      # another job can still read them. A cold Core build takes about 25 GB. The trim
+      # aims 2 GB above the floor, since the other jobs write while it runs.
+      - name: Free the disk
+        run: |
+          scripts/runners/go-cache-floor.sh 32 300
+          free=$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')
+          if [ "$free" -lt 30 ]; then
+            echo "::error::The disk has $free GB free, under the floor of 30 GB."
+            exit 1
+          fi
 
       # A PR branch can predate the wrapper, so the job runs this revision's copy.
       - name: Keep the wrapper
@@ -360,17 +372,16 @@ jobs:
           TRANSCRIPT_KEY:
             ${{ inputs.transcript != '' && inputs.recipient == '' &&
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          # Encrypts the change the wrapper saves, since the artifacts are public.
+          PATCH_KEY:
+            ${{ inputs.recipient == '' && inputs.handoff == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
-          WORKFLOWS: ${{ inputs.workflows }}
         run: |
           # With no recipient, the report would reach the public log.
           if [ "$PRIVATE" = true ] && [ -z "$RECIPIENT" ]; then
             echo "::error::The report is private, but the recipient key is empty."
-            exit 1
-          fi
-          if [ "$WORKFLOWS" = true ] && [ -n "$RECIPIENT$AGENT_HANDOFF" ]; then
-            echo "::error::workflows takes no recipient and no handoff."
             exit 1
           fi
           # Off the command line, where a pkill -f in another job matches it.
@@ -399,10 +410,11 @@ jobs:
             mkdir -p "$AGENT_HANDOFF"
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
-            if [ "$WORKFLOWS" = true ]; then args+=(--workflows); fi
-            if [ "$OUTPUT" != report ]; then
-              args+=(--patch "$RUNNER_TEMP/change/change.patch")
-            fi
+          fi
+          if [ -n "$PATCH_KEY" ] && [ "$OUTPUT" != report ]; then
+            printf '%s\n' "$PATCH_KEY" > "$RUNNER_TEMP/patch-key.asc"
+            args+=(--patch "$RUNNER_TEMP/change")
+            args+=(--patch-key "$RUNNER_TEMP/patch-key.asc")
           fi
           # The repository is public, so its artifacts are too.
           if [ -n "$TRANSCRIPT_KEY" ]; then
@@ -414,14 +426,14 @@ jobs:
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
 
-      # GitHub can refuse the push, such as a change to a workflow from a token without
-      # the workflows permission. `git apply` takes the patch.
+      # The wrapper saves the change, encrypted, when it holds back a workflow file. A
+      # failed push loses no work either. scripts/agent/apply_patch.py reads it.
       - name: Upload the change
-        if: failure() && inputs.handoff == '' && inputs.recipient == ''
+        if: always() && (steps.agent.outputs.held != '' || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-change-${{ job.check_run_id }}
-          path: ${{ runner.temp }}/change/change.patch
+          path: ${{ runner.temp }}/change
           if-no-files-found: ignore
           retention-days: 7
 

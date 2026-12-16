@@ -683,6 +683,7 @@ class TestWorkflow:
             "LABELS",
             "MODEL",
             "OUTPUT",
+            "PATCH_KEY",
             "POSTHOG_DIR",
             "PR",
             "PRIVATE",

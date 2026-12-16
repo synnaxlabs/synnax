@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.error
 from collections.abc import Iterator
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -27,12 +28,12 @@ import pytest
 from scripts_common import FakeBlob, FakeGH, git
 
 from agent.agent import (
+    APPLY,
+    HUMAN,
     LIMITED,
     MAX_RESUMES,
     PERMISSIONS,
     REJECTED,
-    WORKFLOWS,
-    WORKFLOWS_HINT,
     App,
     Options,
     agent_command,
@@ -171,25 +172,6 @@ class TestParse:
     def test_should_reject_a_directory_without_the_sandbox(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "claude", "--add-dir", "d"], env={})
-
-    @pytest.mark.parametrize(
-        "flags",
-        [
-            [],
-            ["--app", "c", "--app-key-fd", "3", "--output", "report"],
-            ["--app", "c", "--app-key-fd", "3", "--pr", "7"],
-        ],
-    )
-    def test_should_take_workflows_only_for_a_new_pr_as_the_app(
-        self, flags: list[str]
-    ) -> None:
-        with pytest.raises(SystemExit):
-            parse(["--prompt", "x", "--agent", "claude", "--workflows", *flags], env={})
-
-    def test_should_take_workflows_for_a_new_pr_as_the_app(self) -> None:
-        argv = ["--prompt", "x", "--agent", "claude", "--workflows"]
-        argv += ["--app", "c", "--app-key-fd", "3"]
-        assert parse(argv, env={}).workflows
 
     def test_should_split_labels(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--labels", "a, b,,c"]
@@ -1679,220 +1661,197 @@ class TestAppToken:
         assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"
 
 
-def ci_agent(tmp_path: Path, name: str) -> list[str]:
-    """A fake Claude Code that changes the file name and picks review/bot."""
-    fake = tmp_path / "ci-agent"
+def change_agent(tmp_path: Path, script: str) -> list[str]:
+    """A fake Claude Code that runs the shell script in the checkout, then writes the
+    PR files of FAKE_AGENT and picks review/bot."""
+    fake = tmp_path / "change-agent"
     fake.write_text(
         FAKE_AGENT.replace(
             'pathlib.Path("fixed.txt").write_text("fixed")',
-            f"path = pathlib.Path({name!r})\n"
-            "path.parent.mkdir(parents=True, exist_ok=True)\n"
-            'path.write_text("fixed")',
+            f"import subprocess\nsubprocess.run(['sh', '-ec', {script!r}], check=True)",
         )
     )
     fake.chmod(0o755)
     return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
 
 
+MIXED = (
+    "echo fixed > fixed.txt; mkdir -p .github/workflows;"
+    " echo ci > .github/workflows/ci.yaml"
+)
+
+
+@dataclass
+class Remote:
+    origin: Path
+    gh: FakeGH
+    output: Path
+    summary: Path
+
+    def branches(self) -> list[str]:
+        out = git(
+            self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+        )
+        return out.splitlines()
+
+    def tree(self, branch: str) -> list[str]:
+        return git(self.origin, "ls-tree", "-r", "--name-only", branch).splitlines()
+
+
+@pytest.fixture
+def remote(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blob: FakeBlob
+) -> Remote:
+    """A bare origin of repo, a fake gh that opens PR 1, and the files of the step
+    outputs and the step summary, for run 77."""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    gh = FakeGH(tmp_path)
+    gh.serve("pr create", "https://github.com/synnaxlabs/synnax/pull/1")
+    gh.serve("pr comment")
+    monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("VERCEL_BLOB_API_URL", blob.url)
+    output, summary = tmp_path / "github_output", tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+    return Remote(origin=origin, gh=gh, output=output, summary=summary)
+
+
+def patch_args(tmp_path: Path, key: Path) -> list[str]:
+    return ["--patch", str(tmp_path / "change"), "--patch-key", str(key)]
+
+
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
 @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
-class TestWorkflowChange:
-    """Tests for a change that a push can be refused for, or that needs a person."""
+class TestHeldWorkflows:
+    """Tests for a change to a workflow, which no agent pushes."""
 
-    def app_argv(self, key: Path) -> list[str]:
-        read_end, write_end = os.pipe()
-        os.write(write_end, key.read_bytes())
-        os.close(write_end)
-        return ["--app", "c", "--app-key-fd", str(read_end)]
+    def test_should_ask_no_token_for_workflows(self) -> None:
+        assert "workflows" not in PERMISSIONS
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--workflows"], env={})
 
-    @pytest.fixture
-    def app_env(
-        self, repo: Path, github: FakeGitHub, tmp_path: Path, monkeypatch: Any
-    ) -> FakeGH:
-        gh = FakeGH(tmp_path)
-        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
-        monkeypatch.setenv("GITHUB_API_URL", github.url)
-        monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
-        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-        return gh
-
-    @pytest.mark.parametrize(
-        ("flags", "permissions"),
-        [([], PERMISSIONS), (["--workflows"], {**PERMISSIONS, **WORKFLOWS})],
-    )
-    def test_should_ask_for_workflows_write_only_with_the_flag(
+    def test_should_push_only_the_files_outside_workflows(
         self,
-        key: Path,
-        github: FakeGitHub,
-        app_env: FakeGH,
+        repo: Path,
         tmp_path: Path,
-        flags: list[str],
-        permissions: dict[str, str],
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
     ) -> None:
-        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--dry-run", *flags]
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, gpg_key[1])]
         assert main(argv) == 0
-        [(_, _, _, body)] = [req for req in github.requests if req[0] == "POST"]
-        assert body["permissions"] == permissions
-
-    def test_should_ask_for_workflows_write_on_each_refresh(
-        self, key: Path, github: FakeGitHub, tmp_path: Path
-    ) -> None:
-        permissions = {**PERMISSIONS, **WORKFLOWS}
-        app = App(
-            client_id="c",
-            key=key.read_bytes(),
-            repo="o/r",
-            api=github.url,
-            permissions=permissions,
-        )
-        stop = keep_token(
-            app, path=tmp_path / "token", masked=False, refresh=0.01, retry=0.01
-        )
-        github.wait_minted(3)
-        stop()
-        bodies = [req[3] for req in github.requests if req[0] == "POST"]
-        assert len(bodies) >= 3
-        assert all(body["permissions"] == permissions for body in bodies)
-
-    def test_should_warn_and_run_without_workflows_when_the_app_lacks_it(
-        self,
-        repo: Path,
-        key: Path,
-        github: FakeGitHub,
-        app_env: FakeGH,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        github.failures = [200, 422]
-        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--workflows"]
-        assert main([*argv, "--dry-run"]) == 0
-        bodies = [req[3] for req in github.requests if req[0] == "POST"]
-        assert [body["permissions"] for body in bodies] == [
-            {**PERMISSIONS, **WORKFLOWS},
-            PERMISSIONS,
+        [branch] = remote.branches()
+        assert "fixed.txt" in remote.tree(branch)
+        assert ".github/workflows/ci.yaml" not in remote.tree(branch)
+        assert git(remote.origin, "rev-list", "--count", branch) == "2"
+        create, comment = remote.gh.calls()[-2:]
+        assert create[:3] == ["pr", "create", "--base"]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
+        assert labels == [HUMAN]
+        assert comment[:3] == [
+            "pr",
+            "comment",
+            "https://github.com/synnaxlabs/synnax/pull/1",
         ]
-        assert f"::warning::{WORKFLOWS_HINT}\n" in capsys.readouterr().out
-        assert git(repo, "show", "HEAD:fixed.txt") == "fixed"
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in note
+        assert f"{APPLY} 77" in note
+        assert note.strip() in remote.summary.read_text()
+        assert "held<<" in remote.output.read_text()
 
-    def test_should_drop_workflows_on_a_refresh_that_github_refuses(
-        self,
-        key: Path,
-        github: FakeGitHub,
-        tmp_path: Path,
-        capfd: pytest.CaptureFixture[str],
-    ) -> None:
-        app = App(
-            client_id="c",
-            key=key.read_bytes(),
-            repo="o/r",
-            api=github.url,
-            permissions={**PERMISSIONS, **WORKFLOWS},
-        )
-        github.failures = [200, 200, 200, 422]
-        stop = keep_token(
-            app, path=tmp_path / "token", masked=False, refresh=0.01, retry=0.01
-        )
-        github.wait_minted(3)
-        stop()
-        bodies = [req[3]["permissions"] for req in github.requests if req[0] == "POST"]
-        assert bodies[:3] == [{**PERMISSIONS, **WORKFLOWS}] * 2 + [PERMISSIONS]
-        assert all(body == PERMISSIONS for body in bodies[2:])
-        assert not app.workflows
-        assert capfd.readouterr().out.count(f"::warning::{WORKFLOWS_HINT}") == 1
-
-    @pytest.mark.parametrize("failure", [401, 403, 500])
-    def test_should_stop_on_any_other_failed_mint(
+    def test_should_push_nothing_for_a_change_to_workflows_alone(
         self,
         repo: Path,
-        key: Path,
-        github: FakeGitHub,
-        app_env: FakeGH,
         tmp_path: Path,
-        failure: int,
-    ) -> None:
-        github.failures = [200, failure]
-        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--workflows"]
-        with pytest.raises(urllib.error.HTTPError, match=str(failure)):
-            main(argv)
-        assert not (repo / "fixed.txt").exists()
-
-    def test_should_keep_the_patch_and_repeat_the_hint_when_a_push_is_refused(
-        self,
-        repo: Path,
-        key: Path,
-        github: FakeGitHub,
-        app_env: FakeGH,
-        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        origin = tmp_path / "origin.git"
-        git(tmp_path, "init", "--quiet", "--bare", str(origin))
-        hook = origin / "hooks" / "pre-receive"
-        hook.write_text("#!/bin/sh\necho 'refusing to update workflow' >&2\nexit 1\n")
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main(argv) == 0
+        assert remote.branches() == []
+        assert remote.gh.calls() == []
+        assert f"{APPLY} 77" in capsys.readouterr().out
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
+
+    def test_should_save_the_whole_change_encrypted(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, key)]
+        assert main(argv) == 0
+        armor = (tmp_path / "change" / "change.patch.asc").read_text()
+        assert armor.startswith("-----BEGIN PGP MESSAGE-----")
+        assert "workflows" not in armor
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert "+++ b/fixed.txt" in plain
+        assert "+++ b/.github/workflows/ci.yaml" in plain
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert info["held"] == [".github/workflows/ci.yaml"]
+        assert info["branch"] == remote.branches()[0]
+        assert info["pr"] is None
+
+    def test_should_keep_the_change_when_the_push_is_refused(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        hook = remote.origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
         hook.chmod(0o755)
-        git(repo, "remote", "add", "origin", str(origin))
-        github.failures = [200, 422]
-        patch = tmp_path / "change" / "change.patch"
-        argv = [*ci_agent(tmp_path, ".github/workflows/ci.yaml"), "--workflows"]
-        argv += [*self.app_argv(key), "--patch", str(patch)]
+        argv = [*fake_agent(tmp_path), *patch_args(tmp_path, gpg_key[1])]
         with pytest.raises(subprocess.CalledProcessError):
             main(argv)
-        out = capsys.readouterr().out
-        assert f"::warning::{WORKFLOWS_HINT}\n" in out
-        assert f"::error::{WORKFLOWS_HINT}\n" in out
-        assert "+fixed" in patch.read_text()
+        assert remote.branches() == []
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
 
     @pytest.mark.parametrize(
-        ("name", "tier"),
+        ("setup", "script", "tier"),
         [
-            (".github/workflows/ci.yaml", "review/human"),
-            (".github/actions/setup/action.yaml", "review/human"),
-            (".github/scripts/gh.py", "review/human"),
-            (".github/agents/setup.sh", "review/human"),
-            (".github/dependabot.yml", "review/bot"),
-            ("fixed.txt", "review/bot"),
+            (
+                "",
+                "mkdir -p .github/actions/a; echo x > .github/actions/a/action.yaml",
+                HUMAN,
+            ),
+            ("", "mkdir -p .github/scripts; echo x > .github/scripts/gh.py", HUMAN),
+            ("", "mkdir -p .github/agents; echo x > .github/agents/setup.sh", HUMAN),
+            ("", "mkdir -p scripts/agent; echo x > scripts/agent/agent.py", HUMAN),
+            ("", "mkdir -p .github/scripts; echo x > '.github/scripts/café.py'", HUMAN),
+            (".github/scripts/gh.py", "git mv .github/scripts/gh.py gh.py", HUMAN),
+            ("", "echo x > .github/dependabot.yml", "review/bot"),
+            ("", "echo x > fixed.txt", "review/bot"),
         ],
     )
     def test_should_ask_a_person_to_review_a_change_to_ci(
         self,
         repo: Path,
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        blob: FakeBlob,
-        name: str,
+        remote: Remote,
+        setup: str,
+        script: str,
         tier: str,
     ) -> None:
-        origin = tmp_path / "origin.git"
-        git(tmp_path, "init", "--quiet", "--bare", str(origin))
-        git(repo, "remote", "add", "origin", str(origin))
-        gh = FakeGH(tmp_path)
-        gh.serve("pr create", "https://github.com/synnaxlabs/synnax/pull/1")
-        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
-        monkeypatch.setenv("VERCEL_BLOB_API_URL", blob.url)
-        argv = [*ci_agent(tmp_path, name), "--labels", "bug,review/bot"]
+        if setup:
+            (repo / setup).parent.mkdir(parents=True, exist_ok=True)
+            (repo / setup).write_text("a file with enough lines to be a rename\n" * 5)
+            git(repo, "add", "--all")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+        argv = [*change_agent(tmp_path, script), "--labels", "bug,review/bot"]
         assert main(argv) == 0
-        call = gh.calls()[-1]
-        labels = [call[i + 1] for i, arg in enumerate(call) if arg == "--label"]
+        create = remote.gh.calls()[-1]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
         assert labels == ["bug", tier]
-        body = Path(call[call.index("--body-file") + 1]).read_text()
+        body = Path(create[create.index("--body-file") + 1]).read_text()
         assert f"## Review tier\n\n`{tier}`\n" in body
-
-    def test_should_keep_the_change_as_a_patch_when_the_push_is_refused(
-        self, repo: Path, tmp_path: Path
-    ) -> None:
-        origin = tmp_path / "origin.git"
-        git(tmp_path, "init", "--quiet", "--bare", str(origin))
-        hook = origin / "hooks" / "pre-receive"
-        hook.write_text("#!/bin/sh\necho 'refusing to update workflow' >&2\nexit 1\n")
-        hook.chmod(0o755)
-        git(repo, "remote", "add", "origin", str(origin))
-        start = git(repo, "rev-parse", "HEAD")
-        patch = tmp_path / "change" / "change.patch"
-        argv = [*ci_agent(tmp_path, ".github/workflows/ci.yaml")]
-        with pytest.raises(subprocess.CalledProcessError):
-            main([*argv, "--patch", str(patch)])
-        assert git(origin, "branch", "--list") == ""
-        clone = tmp_path / "clone"
-        git(tmp_path, "clone", "--quiet", str(repo), str(clone))
-        git(clone, "checkout", "--quiet", start)
-        git(clone, "apply", str(patch))
-        assert (clone / ".github/workflows/ci.yaml").read_text() == "fixed"

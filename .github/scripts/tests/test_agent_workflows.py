@@ -7,16 +7,21 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from linear_comment import comment
+
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
-PATCH = "${{ runner.temp }}/change/change.patch"
+WRAPPER = Path(__file__).resolve().parents[3] / "scripts" / "agent" / "agent.py"
 
 
 def load(name: str) -> Any:
@@ -45,6 +50,7 @@ def run_agent_step(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[st
         "RESUME": "0",
         "APP_CLIENT_ID": "Iv1.abc",
         "APP_KEY": "key",
+        "PATCH_KEY": "public key",
     }
     script = steps()["Run the agent"]["run"]
     return subprocess.run(
@@ -55,80 +61,88 @@ def run_agent_step(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[st
     )
 
 
-class TestWorkflowsPermission:
-    def test_should_grant_workflows_on_the_task_path_alone(self) -> None:
-        callers = {}
-        for path in WORKFLOWS.glob("*.yaml"):
-            for name, job in (yaml.safe_load(path.read_text())["jobs"] or {}).items():
-                if "workflows" in job.get("with", {}):
-                    callers[path.name, name] = job["uses"]
-        assert callers == {
-            ("agent.task.yaml", "task"): "./.github/workflows/agent.yaml"
-        }
+class TestNoWorkflowsPermission:
+    def test_should_ask_no_token_of_an_agent_for_workflows(self) -> None:
+        for path in WORKFLOWS.glob("agent*.yaml"):
+            text = path.read_text()
+            assert "permission-workflows" not in text, path.name
+            assert "workflows: write" not in text, path.name
+        assert '"workflows"' not in WRAPPER.read_text()
 
-    def test_should_grant_workflows_only_for_a_pr_that_a_person_asked_for(
-        self,
-    ) -> None:
-        grant = load("agent.task.yaml")["jobs"]["task"]["with"]["workflows"]
-        assert "== 'pr'" in grant
-        assert "!endsWith(github.actor, '[bot]')" in grant
-
-    def test_should_grant_no_workflows_by_default(self) -> None:
+    def test_should_take_no_workflows_input(self) -> None:
         inputs = load("agent.yaml")[True]["workflow_call"]["inputs"]
-        assert inputs["workflows"] == {
-            "description": inputs["workflows"]["description"],
-            "type": "boolean",
-            "default": False,
-        }
-
-    def test_should_keep_the_token_of_the_steps_before_the_agent_narrow(self) -> None:
-        mint = steps()["Mint the GitHub App token"]["with"]
-        assert not any(k.startswith("permission-workflows") for k in mint)
-
-    def test_should_pass_the_input_to_the_wrapper(self) -> None:
-        env = steps()["Run the agent"]["env"]
-        assert env["WORKFLOWS"] == "${{ inputs.workflows }}"
-
-    @pytest.mark.parametrize(("workflows", "asks"), [("true", True), ("false", False)])
-    def test_should_ask_the_wrapper_for_workflows_write_only_when_set(
-        self, tmp_path: Path, workflows: str, asks: bool
-    ) -> None:
-        done = run_agent_step(tmp_path, WORKFLOWS=workflows)
-        assert done.returncode == 0, done.stderr
-        args = done.stdout.splitlines()
-        assert ("--workflows" in args) == asks
-        assert args[args.index("--app") + 1] == "Iv1.abc"
-
-    @pytest.mark.parametrize(
-        "env",
-        [{"RECIPIENT": "key", "OUTPUT": "report"}, {"AGENT_HANDOFF": "handoff"}],
-    )
-    def test_should_refuse_workflows_for_a_private_or_handoff_agent(
-        self, tmp_path: Path, env: dict[str, str]
-    ) -> None:
-        done = run_agent_step(tmp_path, WORKFLOWS="true", **env)
-        assert done.returncode == 1
-        assert "workflows takes no recipient and no handoff" in done.stdout
+        assert "workflows" not in inputs
+        assert "workflows" not in load("agent.task.yaml")["jobs"]["task"]["with"]
 
 
-class TestChangePatch:
-    def test_should_have_the_wrapper_save_the_change_before_the_push(
+class TestHeldChange:
+    def test_should_have_the_wrapper_save_the_change_encrypted(
         self, tmp_path: Path
     ) -> None:
-        done = run_agent_step(tmp_path, WORKFLOWS="false")
+        done = run_agent_step(tmp_path)
+        assert done.returncode == 0, done.stderr
         args = done.stdout.splitlines()
-        assert args[args.index("--patch") + 1] == f"{tmp_path}/change/change.patch"
+        assert args[args.index("--patch") + 1] == f"{tmp_path}/change"
+        key = Path(args[args.index("--patch-key") + 1])
+        assert key.read_text() == "public key\n"
 
-    def test_should_save_no_change_of_a_report(self, tmp_path: Path) -> None:
-        done = run_agent_step(tmp_path, WORKFLOWS="false", OUTPUT="report")
+    @pytest.mark.parametrize(
+        "env", [{"OUTPUT": "report"}, {"PATCH_KEY": ""}], ids=["report", "no key"]
+    )
+    def test_should_save_no_change_of_a_report_or_without_a_key(
+        self, tmp_path: Path, env: dict[str, str]
+    ) -> None:
+        done = run_agent_step(tmp_path, **env)
         assert "--patch" not in done.stdout.splitlines()
 
-    def test_should_upload_the_change_when_the_run_fails(self) -> None:
+    def test_should_encrypt_to_the_transcript_key_of_a_public_agent(self) -> None:
+        key = steps()["Run the agent"]["env"]["PATCH_KEY"]
+        assert "vars.AGENT_TRANSCRIPT_PUBLIC_KEY" in key
+        assert "inputs.recipient == ''" in key
+        assert "inputs.handoff == ''" in key
+
+    def test_should_upload_the_change_when_held_or_failed(self) -> None:
         upload = steps()["Upload the change"]
         assert upload["if"] == (
-            "failure() && inputs.handoff == '' && inputs.recipient == ''"
+            "always() && (steps.agent.outputs.held != '' || failure())"
         )
-        assert upload["with"]["path"] == PATCH
-        assert upload["uses"].startswith("actions/upload-artifact@")
+        assert upload["with"]["path"] == "${{ runner.temp }}/change"
+        assert upload["with"]["name"].startswith("agent-change-")
         order = list(steps())
         assert order.index("Upload the change") > order.index("Run the agent")
+
+    def test_should_tell_the_issue_when_no_pr_carries_the_note(self) -> None:
+        workflow = load("agent.yaml")
+        assert workflow[True]["workflow_call"]["outputs"]["held"]["value"] == (
+            "${{ jobs.run.outputs.held }}"
+        )
+        job = load("agent.task.yaml")["jobs"]["tell-linear"]
+        assert "needs.task.outputs.held != ''" in job["if"]
+        assert "needs.task.outputs.pr-url == ''" in job["if"]
+        step = job["steps"][-1]
+        assert step["env"]["BODY"] == "${{ needs.task.outputs.held }}"
+        assert "linear_comment.py" in step["run"]
+
+
+class TestLinearComment:
+    def test_should_post_the_body_on_the_issue(self) -> None:
+        sent: list[dict[str, Any]] = []
+
+        def send(url: str, payload: dict[str, Any], headers: dict[str, str]) -> bytes:
+            sent.append({"payload": payload, "headers": headers})
+            return json.dumps({"data": {"commentCreate": {"success": True}}}).encode()
+
+        @contextmanager
+        def token() -> Iterator[str]:
+            yield "t"
+
+        comment("SY-42", "held", send=send, token=token)
+        [call] = sent
+        assert call["payload"]["variables"] == {
+            "input": {"issueId": "SY-42", "body": "held"}
+        }
+        assert call["headers"] == {"Authorization": "Bearer t"}
+
+    def test_should_refuse_a_key_that_is_not_an_issue(self) -> None:
+        with pytest.raises(ValueError, match="not a Linear issue key"):
+            comment("SY-42 }", "held")

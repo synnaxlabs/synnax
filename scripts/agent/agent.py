@@ -13,8 +13,8 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--workflows]
-    [--resume-minutes N] [--transcript PATH --transcript-key KEY] [--patch PATH]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
+    [--transcript PATH --transcript-key KEY] [--patch DIR --patch-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -66,13 +66,15 @@ Unix seconds, as the `login-broken` step output and exits with REJECTED.
 descriptor to read its private key from. The wrapper mints an installation token at
 start and every 45 minutes while the agent runs, so a run can outlast the hour a token
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
-logins. --workflows adds the workflows write permission to each token, so the push can
-change `.github/workflows/`. It needs --app and --output pr without --pr. When the App's
-installation lacks the permission, the wrapper warns, mints tokens without it, and runs
-the agent: only a push that changes a workflow then fails.
+logins.
 
---patch, for pr and comment, writes the agent's change as a `git apply` patch to PATH
-before the push, so a refused push loses no work.
+No agent pushes a change under HELD_PATHS, since GitHub runs a pushed workflow at once
+with the secrets of the repository. For pr and comment, the wrapper squashes the
+agent's commits into one without those files, pushes it if anything is left, and tells
+the person in a PR comment, the step summary, and the `held` step output how to apply
+the rest with scripts/agent/apply_patch.py. --patch writes the whole change to
+DIR/change.patch.asc, encrypted to the GPG public key file of --patch-key, and the
+branch, PR, and held files to DIR/change.json, before any push.
 
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
 the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
@@ -131,13 +133,6 @@ PERMISSIONS = {
     "issues": "write",
     "pull_requests": "write",
 }
-# The permission that --workflows adds, which a push that changes a workflow needs.
-WORKFLOWS = {"workflows": "write"}
-WORKFLOWS_HINT = (
-    "The GitHub App installation lacks the Workflows permission (read and write), so"
-    " the agent cannot push a change to .github/workflows/. A maintainer must grant it"
-    " in the settings of the App."
-)
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
 MAX_RESUMES = 3
@@ -150,7 +145,12 @@ CI_PATHS = (
     ".github/actions/",
     ".github/scripts/",
     ".github/agents/",
+    "scripts/agent/",
 )
+# GitHub runs a workflow from any pushed branch with the secrets of the repository, so
+# only a person pushes a change here.
+HELD_PATHS = (".github/workflows/",)
+APPLY = "python3 scripts/agent/apply_patch.py"
 # The sandbox confines shell commands only, so the tools that write or reach the network
 # on their own are off.
 UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
@@ -189,11 +189,11 @@ class Options:
     add_dirs: list[Path] = field(default_factory=list)
     app: str | None = None
     app_key_fd: int | None = None
-    workflows: bool = False
     resume_minutes: int | None = None
     transcript: Path | None = None
     transcript_key: Path | None = None
     patch: Path | None = None
+    patch_key: Path | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -224,11 +224,11 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     )
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
-    p.add_argument("--workflows", action="store_true")
-    p.add_argument("--patch", type=Path, help="file for the change, before the push")
     p.add_argument("--resume-minutes", type=int)
     p.add_argument("--transcript", type=Path, help="file for the encrypted output")
     p.add_argument("--transcript-key", type=Path, help="GPG public key file")
+    p.add_argument("--patch", type=Path, help="directory for the held change")
+    p.add_argument("--patch-key", type=Path, help="GPG public key file")
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -256,8 +256,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--transcript takes no --recipient: a private agent keeps no output")
     if a.app is not None and a.recipient is not None:
         p.error("--recipient takes no --app: a private agent gets no token")
-    if a.workflows and (a.app is None or a.output != "pr" or a.pr is not None):
-        p.error("--workflows needs --app and --output pr without --pr")
+    if (a.patch is None) != (a.patch_key is None):
+        p.error("--patch and --patch-key go together")
     if a.patch is not None and a.output == "report":
         p.error("--patch needs --output pr or comment")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
@@ -285,11 +285,11 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         add_dirs=[path.resolve() for path in a.add_dir],
         app=a.app,
         app_key_fd=a.app_key_fd,
-        workflows=a.workflows,
         resume_minutes=a.resume_minutes,
         transcript=a.transcript.resolve() if a.transcript else None,
         transcript_key=a.transcript_key.resolve() if a.transcript_key else None,
         patch=a.patch.resolve() if a.patch else None,
+        patch_key=a.patch_key.resolve() if a.patch_key else None,
     )
 
 
@@ -303,6 +303,21 @@ def tier_labels(labels: list[str], *, files: Iterable[str]) -> list[str]:
     if not any(f.startswith(CI_PATHS) for f in files):
         return labels
     return [*(label for label in labels if not label.startswith("review/")), HUMAN]
+
+
+def held_note(held: list[str], *, run_id: str | None, saved: bool) -> str:
+    """Returns the note that tells a person which workflow files the wrapper held back
+    and how to push them."""
+    files = ", ".join(f"`{f}`" for f in held)
+    note = f"No agent pushes a workflow file, so this run held back {files}."
+    if not saved:
+        return f"{note} The run had no key to save the change, so it is lost."
+    if run_id is None:
+        return f"{note} The encrypted change is in the patch directory of the run."
+    return (
+        f"{note} A maintainer reviews and pushes it from a checkout of the repository"
+        f" with:\n\n```sh\n{APPLY} {run_id}\n```"
+    )
 
 
 def slug(text: str, *, words: int = 6) -> str:
@@ -352,6 +367,8 @@ def instructions(opts: Options, *, out: Path) -> str:
     elif opts.output != "report":
         lines += [
             "Never push, open a PR, or comment on GitHub: the wrapper does that.",
+            "The wrapper pushes no change under `.github/workflows/`: it saves it for a"
+            " maintainer to push.",
             f"Save screenshots worth showing (PNG, JPEG, GIF) to `{out}/images/`.",
         ]
     if opts.pr is not None and opts.output != "report":
@@ -1012,35 +1029,14 @@ class App:
     key: bytes
     repo: str
     api: str = GITHUB_API
-    permissions: dict[str, str] = field(default_factory=lambda: dict(PERMISSIONS))
 
     def mint(self) -> str:
-        """Returns a new installation token for repo alone, with permissions. When
-        GitHub refuses the workflows permission with 422, prints a warning, drops the
-        permission from this and later tokens, and mints again. Raises HTTPError when
-        GitHub rejects the App."""
+        """Returns a new installation token for repo alone, with PERMISSIONS. Raises
+        HTTPError when GitHub rejects the App."""
         jwt = app_jwt(self.client_id, key=self.key, now=int(time.time()))
         installation = self._call(f"/repos/{self.repo}/installation", jwt=jwt)["id"]
+        body = {"repositories": [self.repo.split("/")[1]], "permissions": PERMISSIONS}
         path = f"/app/installations/{installation}/access_tokens"
-        try:
-            return self._mint(path, jwt=jwt)
-        except urllib.error.HTTPError as e:
-            if e.code != 422 or "workflows" not in self.permissions:
-                raise
-        self.permissions = {
-            k: v for k, v in self.permissions.items() if k != "workflows"
-        }
-        print(f"::warning::{WORKFLOWS_HINT}", flush=True)
-        return self._mint(path, jwt=jwt)
-
-    @property
-    def workflows(self) -> bool:
-        """Whether the tokens can change workflows."""
-        return "workflows" in self.permissions
-
-    def _mint(self, path: str, *, jwt: str) -> str:
-        repos = [self.repo.split("/")[1]]
-        body = {"repositories": repos, "permissions": self.permissions}
         return str(self._call(path, jwt=jwt, body=body)["token"])
 
     def _call(self, path: str, *, jwt: str, body: Any = None) -> Any:
@@ -1180,15 +1176,11 @@ def deliver(argv: Sequence[str]) -> int:
     repo = env.get("GITHUB_REPOSITORY", "synnaxlabs/synnax")
     gh_env = git_env = env
     stop_refresh: Callable[[], None] | None = None
-    app: App | None = None
     if opts.app is not None and opts.app_key_fd is not None:
         with open(opts.app_key_fd, "rb") as f:
             key = f.read()
         api = env.get("GITHUB_API_URL", GITHUB_API)
-        permissions = {**PERMISSIONS, **(WORKFLOWS if opts.workflows else {})}
-        app = App(
-            client_id=opts.app, key=key, repo=repo, api=api, permissions=permissions
-        )
+        app = App(client_id=opts.app, key=key, repo=repo, api=api)
         # Apart from out, which the agent knows.
         app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
         token_file = app_dir / "token"
@@ -1296,33 +1288,55 @@ def deliver(argv: Sequence[str]) -> int:
         print(f"An open PR already makes this change: {duplicate}\n\n{message}")
         return 0
 
-    if opts.output != "report":
-        if r.run(["git", "status", "--porcelain"]):
-            r.run(["git", "add", "--all"])
+    if r.run(["git", "status", "--porcelain"]):
+        r.run(["git", "add", "--all"])
+        msg = read(out / "title.txt") or opts.title or default_title(opts.prompt)
+        r.run(["git", "commit", "--quiet", "-m", msg])
+    changed = r.run(["git", "rev-parse", "HEAD"]) != start
+    if not changed and opts.pr is None:
+        print(f"The agent made no changes.\n\n{message}")
+        return 0
+    # Without rename detection, a move out of a path lists the old path too. Git quotes
+    # a path with special characters unless quotePath is off.
+    names = ["git", "-c", "core.quotePath=false", "diff", "--no-renames"]
+    files = r.run([*names, "--name-only", start, "HEAD"]).splitlines()
+    held = [f for f in files if f.startswith(HELD_PATHS)]
+    saved = False
+    if changed and opts.patch is not None and opts.patch_key is not None:
+        diff = ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv"]
+        patch = subprocess.run(
+            [*diff, start, "HEAD"], check=True, capture_output=True, env=r.env
+        ).stdout
+        opts.patch.mkdir(parents=True, exist_ok=True)
+        try:
+            armor = encrypt(patch.decode(), recipient=opts.patch_key)
+        except (UnicodeDecodeError, RuntimeError) as e:
+            print(f"The change was not saved: {e!r}", file=sys.stderr)
+        else:
+            (opts.patch / "change.patch.asc").write_text(armor)
+            info = {"branch": head, "pr": opts.pr, "start": start, "held": held}
+            (opts.patch / "change.json").write_text(json.dumps(info, indent=2) + "\n")
+            saved = True
+    note = held_note(held, run_id=env.get("GITHUB_RUN_ID"), saved=saved) if held else ""
+    if held:
+        # One commit without the held files, since GitHub refuses a push whose commits
+        # change a workflow.
+        r.run(["git", "reset", "--quiet", "--soft", start])
+        r.run(["git", "reset", "--quiet", start, "--", *held])
+        if r.run(["git", "diff", "--cached", "--name-only"]):
             msg = read(out / "title.txt") or opts.title or default_title(opts.prompt)
             r.run(["git", "commit", "--quiet", "-m", msg])
         changed = r.run(["git", "rev-parse", "HEAD"]) != start
+        write_output(env, name="held", value=note)
+        if path := env.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a", encoding="utf-8") as summary:
+                summary.write(note + "\n")
+        print(note, file=sys.stderr)
         if not changed and opts.pr is None:
-            print(f"The agent made no changes.\n\n{message}")
+            print(f"{note}\n\n{message}")
             return 0
-        if changed and opts.patch is not None:
-            diff = ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv"]
-            opts.patch.parent.mkdir(parents=True, exist_ok=True)
-            with opts.patch.open("wb") as patch:
-                subprocess.run(
-                    [*diff, start, "HEAD"], check=True, stdout=patch, env=r.env
-                )
-        if changed:
-            try:
-                r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
-            except subprocess.CalledProcessError:
-                names = r.run(["git", "diff", "--name-only", start, "HEAD"])
-                lacks = app is not None and opts.workflows and not app.workflows
-                if lacks and any(
-                    f.startswith(".github/workflows/") for f in names.splitlines()
-                ):
-                    print(f"::error::{WORKFLOWS_HINT}", flush=True)
-                raise
+    if changed:
+        r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
 
     if opts.dry_run:
         urls = [path.as_uri() for path in images]
@@ -1333,7 +1347,7 @@ def deliver(argv: Sequence[str]) -> int:
     pictures = image_markdown(images, urls)
 
     if opts.pr is not None:
-        body = "\n\n".join(p for p in (message, pictures, footer) if p)
+        body = "\n\n".join(p for p in (message, note, pictures, footer) if p)
         body_file = out / "comment.md"
         body_file.write_text(body + "\n")
         r.run(
@@ -1346,7 +1360,6 @@ def deliver(argv: Sequence[str]) -> int:
         description = read(out / "description.md") or message
         description = "\n\n".join(p for p in (description, pictures, footer) if p)
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
-        files = r.run(["git", "diff", "--name-only", start, "HEAD"]).splitlines()
         labels = list(dict.fromkeys(tier_labels(labels, files=files)))
         issue = read(out / "issue.txt")
         body = render_body(
@@ -1377,6 +1390,11 @@ def deliver(argv: Sequence[str]) -> int:
         url = r.run(cmd, writes=True)
         if opts.dry_run:
             print(f"{title}\n\n{body}", file=sys.stderr)
+        if note:
+            note_file = out / "held.md"
+            note_file.write_text(note + "\n")
+            comment = ["gh", "pr", "comment", url, "--body-file", str(note_file)]
+            r.run(comment, writes=True)
     write_output(env, name="pr-url", value=url)
     print(url)
     return 0
