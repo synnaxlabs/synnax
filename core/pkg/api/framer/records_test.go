@@ -1045,8 +1045,8 @@ var _ = Describe("Change channels", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
 			})).To(Succeed())
-			// The subject also gets the rack status that the Driver writes on each
-			// heartbeat, which can come first.
+			// The subject also gets the status of each rack, which the heartbeat of the
+			// Driver and the rack monitor write at any time, so one can come first.
 			var sent []resource.ID
 			for !slices.Contains(sent, status.ResourceID(st.Key)) {
 				sent = received()
