@@ -226,7 +226,7 @@ var _ = Describe("Old API breaker d", func() {
 				apply(ctx, ch.Key, calculation.NewSetAction(calculation.SetPayload{
 					Path: []string{"operations"},
 					Value: []calculation.Operation{{Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: telem.Second},
+						Window: calculation.Window{Duration: new(telem.Second)},
 					}}},
 				}))
 				Expect(actionsOn(ch.Key, "breaker-d")).To(ContainElement(

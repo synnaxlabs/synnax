@@ -272,7 +272,9 @@ var _ = Describe("Old API breaker a4", func() {
 							Path: []string{"operations"},
 							Value: []calculation.Operation{{
 								Variant: calculation.MinOperation{
-									Window: calculation.Window{Duration: telem.Second},
+									Window: calculation.Window{
+										Duration: new(telem.Second),
+									},
 								},
 							}},
 						}),

@@ -609,7 +609,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expression: "return window_fast + window_slow",
 					Operations: []calculation.Operation{{
 						Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: 4 * telem.Second},
+							Window: calculation.Window{Duration: new(4 * telem.Second)},
 						},
 					}},
 				}))
@@ -644,7 +644,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, prefix+"_in", span(1, 20), seconds)
 				avg := []calculation.Operation{{
 					Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: 4 * telem.Second},
+						Window: calculation.Window{Duration: new(4 * telem.Second)},
 					},
 				}}
 				doubled := calctestutil.Calculation{

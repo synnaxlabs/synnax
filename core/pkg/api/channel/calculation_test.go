@@ -312,7 +312,7 @@ var _ = Describe("Calculation records", func() {
 		Expect(records[0].Expression).To(Equal(ch.Expression))
 		Expect(records[0].Operations).To(Equal([]calculation.Operation{
 			{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: telem.Second},
+				Window: calculation.Window{Duration: new(telem.Second)},
 			}},
 			{Variant: calculation.MaxOperation{
 				Window: calculation.Window{Reset: new(reset.Key())},

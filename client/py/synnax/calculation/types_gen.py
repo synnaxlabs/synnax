@@ -31,14 +31,12 @@ class Window(BaseModel):
     Attributes:
         reset: Is the channel whose samples reset the window. When absent, only the
             duration resets it.
-        duration: Is the interval at which the window resets. Zero resets it on no
-            timer.
+        duration: Is the interval at which the window resets. Absent when no timer
+            resets it.
     """
 
     reset: channel.Key | None = Field(default=None, ge=0, le=4294967295)
-    duration: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807
-    )
+    duration: telem.TimeSpan | None = Field(default=None, gt=0, le=9223372036854775807)
 
 
 class Where(BaseModel):

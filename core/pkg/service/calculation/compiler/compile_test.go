@@ -127,7 +127,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return base2 + 1",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -235,7 +235,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return op_0 * 2",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -499,7 +499,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: "return " + base.Name + " * 2.0",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(Succeed())
 	})
@@ -514,7 +514,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: `return "a"`,
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(MatchError(ContainSubstring(
 			"type mismatch: str is not compatible with numeric in edge from " +
@@ -559,7 +559,7 @@ var _ = Describe("Check", func() {
 })
 
 var _ = Describe("HasDerivative", func() {
-	window := calculation.Window{Duration: telem.Second}
+	window := calculation.Window{Duration: new(telem.Second)}
 	DescribeTable("Should report whether the operations hold a derivative", func(
 		ops []calculation.Operation,
 		expected bool,

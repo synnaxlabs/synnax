@@ -18,16 +18,19 @@ import (
 )
 
 // FromChannelOperations returns the record form of ops, the operations of the channel
-// API. A none operation has no record form, and a reset channel of 0 is absent. It
-// returns an error wrapping validate.ErrValidation, at the position of the operation,
-// for an operation whose type is not valid.
+// API. A none operation has no record form, and a reset channel or a duration of 0 is
+// absent. It returns an error wrapping validate.ErrValidation, at the position of the
+// operation, for an operation whose type is not valid.
 func FromChannelOperations(ops []channel.Operation) ([]Operation, error) {
 	out := make([]Operation, 0, len(ops))
 	for i, op := range ops {
 		if err := op.Validate(); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
-		w := Window{Duration: op.Duration}
+		w := Window{}
+		if op.Duration != 0 {
+			w.Duration = new(op.Duration)
+		}
 		if op.ResetChannel != 0 {
 			w.Reset = new(op.ResetChannel)
 		}
@@ -71,7 +74,10 @@ func ToChannelOperations(ops []Operation) []channel.Operation {
 		default:
 			panic(fmt.Sprintf("operation of unknown type %T", op.Variant))
 		}
-		out[i] = channel.Operation{Type: typ, Duration: w.Duration}
+		out[i] = channel.Operation{Type: typ}
+		if w.Duration != nil {
+			out[i].Duration = *w.Duration
+		}
 		if w.Reset != nil {
 			out[i].ResetChannel = *w.Reset
 		}

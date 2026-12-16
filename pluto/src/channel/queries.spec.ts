@@ -893,7 +893,7 @@ describe("queries", () => {
       const calc = await client.calculations.create({
         name: id.create(),
         expression: `return ${source.name}`,
-        operations: [{ type: "derivative" }, { type: "max", duration: TimeSpan.ZERO }],
+        operations: [{ type: "derivative" }, { type: "max" }],
       });
       const { result } = await renderHookSuspended(
         () => Channel.useCalculatedForm({ query: { key: calc.output } }),
@@ -907,7 +907,7 @@ describe("queries", () => {
         calc.key,
         calculation.set({
           path: ["operations"],
-          value: [{ type: "min", duration: TimeSpan.ZERO }],
+          value: [{ type: "min" }],
         }),
       );
       await waitFor(() => expect(types()).toEqual(["min"]));

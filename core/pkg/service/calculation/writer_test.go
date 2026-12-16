@@ -253,6 +253,30 @@ var _ = Describe("Writer", func() {
 			Expect(create(ctx, &c)).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, out.Key())).To(BeEmpty())
 		})
+
+		DescribeTable("Should fail on a window duration of 0 or less", func(
+			ctx SpecContext,
+			duration telem.TimeSpan,
+		) {
+			out := createVirtual(ctx, "windowed")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return 2",
+				Operations: []calculation.Operation{{
+					Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(duration)},
+					},
+				}},
+			}
+			Expect(create(ctx, &c)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("operations.0.duration")),
+			))
+			Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+		},
+			Entry("zero", telem.TimeSpan(0)),
+			Entry("negative", -telem.Second),
+		)
 	})
 
 	Describe("Apply", func() {
@@ -263,7 +287,7 @@ var _ = Describe("Writer", func() {
 			Expect(create(ctx, &c)).To(Succeed())
 			rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
 			DeferCleanup(channels.Actions().OnChange(rec.Record))
-			window := calculation.Window{Duration: telem.Second}
+			window := calculation.Window{Duration: new(telem.Second)}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).WithDispatchKey("calculation-api").Apply(
 					ctx,
@@ -600,7 +624,7 @@ var _ = Describe("Writer", func() {
 			Entry("of the operations alone", setOperations(
 				func(channel.Key) []calculation.Operation {
 					return []calculation.Operation{{Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: telem.Second},
+						Window: calculation.Window{Duration: new(telem.Second)},
 					}}}
 				},
 			)),
@@ -716,7 +740,7 @@ var _ = Describe("Writer", func() {
 				createVirtual(ctx, "wide")
 				rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
 				DeferCleanup(channels.Actions().OnChange(rec.Record))
-				window := calculation.Window{Duration: telem.Second}
+				window := calculation.Window{Duration: new(telem.Second)}
 				c := calculation.Calculation{
 					Expression: "return wide * 2",
 					Operations: []calculation.Operation{

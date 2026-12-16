@@ -82,6 +82,7 @@ const formOperationZ = z.object({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
   /** The channel whose samples reset the operation, or 0 for none. */
   resetChannel: channel.keyZ,
+  /** The interval at which the operation resets, or zero for no timer. */
   duration: TimeSpan.z,
 });
 
@@ -278,7 +279,11 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return ops.map((op) =>
     op.type === "derivative"
       ? { ...ZERO_OPERATION, type: "derivative" }
-      : { type: op.type, resetChannel: op.reset ?? 0, duration: op.duration },
+      : {
+          type: op.type,
+          resetChannel: op.reset ?? 0,
+          duration: op.duration ?? TimeSpan.ZERO,
+        },
   );
 };
 
@@ -293,8 +298,10 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
       if (op.type === "none") return [];
       if (op.type === "derivative") return [{ type: "derivative" }];
       const { type, duration, resetChannel } = op;
-      if (resetChannel === 0) return [{ type, duration }];
-      return [{ type, duration, reset: resetChannel }];
+      const out: Record<string, unknown> = { type };
+      if (!TimeSpan.z.parse(duration).isZero) out.duration = duration;
+      if (resetChannel !== 0) out.reset = resetChannel;
+      return [out];
     }),
   );
 
