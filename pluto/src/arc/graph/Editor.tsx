@@ -92,7 +92,7 @@ export const Editor = ({
     return valid;
   };
 
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "arc",
     key,
     canDrop: canDropHaulItem,
