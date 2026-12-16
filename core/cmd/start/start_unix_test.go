@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -68,7 +69,7 @@ var _ = Describe("Stop during a start", func() {
 		GinkgoHelper()
 		errs := runCore(ctx, core)
 		// The open returns once the Core reads the named pipe.
-		key := MustSucceed(os.OpenFile(keyFile, os.O_WRONLY, 0))
+		key := MustSucceed(os.OpenFile(filepath.Clean(keyFile), os.O_WRONLY, 0))
 		core.Stop()
 		MustSucceed(
 			key.WriteString(
@@ -97,7 +98,7 @@ var _ = Describe("Stop during a start", func() {
 		Expect(layer.Close(ctx)).To(Succeed())
 		Expect(stopAtKey(ctx, newCore(start.CoreConfig{Version: "0.64.0"}))).
 			To(MatchError(context.Canceled))
-		Expect(os.ReadFile(filepath.Join(data, "VERSION"))).To(BeEquivalentTo("0.63.0"))
+		Expect(fs.ReadFile(os.DirFS(data), "VERSION")).To(BeEquivalentTo("0.63.0"))
 		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
 		Expect(filepath.Join(data, "UPDATE_FAILED")).ToNot(BeAnExistingFile())
 	})
