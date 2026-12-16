@@ -271,7 +271,7 @@ func checkInlineCopy(
 ) {
 	if _, call := node.(parser.IFunctionContext); call {
 		written := strings.TrimSuffix(name.String(), "."+path)
-		ctx.Diagnostics.Add(notCallable(node, variable, written))
+		ctx.Diagnostics.Add(NotCallable(node, variable, written))
 		return
 	}
 	if path == "" {
@@ -306,11 +306,23 @@ func partialStart[T antlr.ParserRuleContext](
 	if err != nil || variable == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	stage, to := variable.Target.StageHolder(tail)
+	return PartialStart(
+		node, strings.TrimSuffix(name.String(), "."+tail), variable.Target, tail,
+	)
+}
+
+// PartialStart returns the diagnostic if tail is inside a stage of body, named use.
+func PartialStart(
+	node antlr.ParserRuleContext,
+	use string,
+	body *symbol.Symbol,
+	tail string,
+) (diagnostics.Diagnostic, bool) {
+	stage, to := body.StageHolder(tail)
 	if stage == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	use, rest := strings.TrimSuffix(name.String(), "."+tail), tail
+	rest := tail
 	if to != "" {
 		use, rest = use+"."+to, strings.TrimPrefix(tail, to+".")
 	}
@@ -321,6 +333,41 @@ func partialStart[T antlr.ParserRuleContext](
 		"sequence steps can be reached at any depth, but a stage must start as a " +
 			"whole. Use " + use,
 	), true
+}
+
+// analyzeMemberStart checks the member path that follows the call fn in a flow.
+func analyzeMemberStart(
+	ctx context.Context[parser.IFlowNodeContext],
+	fn parser.IFunctionContext,
+	path parser.IMemberPathContext,
+) {
+	var (
+		name   = parser.FunctionName(fn)
+		member = parser.MemberPathName(path)
+		body   = UsedBody(ctx, fn)
+	)
+	if body == nil {
+		head, tail := parser.FunctionNameParts(fn)
+		callee, err := ctx.Scope.ResolveCallee(
+			ctx, head, tail, symbol.WithoutUsageTracking,
+		)
+		// Each other callee has an error of its own for the call.
+		if err == nil && callee.Kind == symbol.KindFunction {
+			ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+				path, "'%s' is a function, so no member can follow its call", name,
+			))
+		}
+		return
+	}
+	if body.BodyMember(member) == nil {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			path, "%s '%s' has no stage or sequence '%s'", BodyNoun(body), name, member,
+		))
+		return
+	}
+	if d, ok := PartialStart(path, name+"()", body, member); ok {
+		ctx.Diagnostics.Add(d)
+	}
 }
 
 // reportMemberCall reports a call of a member of a variable of a copy of a body.
@@ -334,12 +381,12 @@ func reportMemberCall[T antlr.ParserRuleContext](
 		return false
 	}
 	written := strings.TrimSuffix(name.String(), "."+member)
-	ctx.Diagnostics.Add(notCallable(node, variable, written))
+	ctx.Diagnostics.Add(NotCallable(node, variable, written))
 	return true
 }
 
-// notCallable returns the diagnostic for a call of name, which names sym.
-func notCallable(
+// NotCallable returns the diagnostic for a call of name, which names sym.
+func NotCallable(
 	node antlr.ParserRuleContext,
 	sym *symbol.Symbol,
 	name string,

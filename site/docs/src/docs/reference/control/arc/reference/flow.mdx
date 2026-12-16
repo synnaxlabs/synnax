@@ -33,7 +33,7 @@ tank_pt -> scale(k=6.895) -> tank_pt_kpa
 | Operator | Passes                      | Example                     |
 | -------- | --------------------------- | --------------------------- |
 | `->`     | Each new value              | `tank_pt -> scale(k=6.895)` |
-| `=>`     | Each new value that is true | `tank_pt > 500 => vent`     |
+| `=>`     | Each new value that is true | `tank_pt > 500 => vent()`   |
 
 A `=>` after a non-boolean value gives the warning
 [W2000](/reference/control/arc/reference/errors#w2000). For when a transition fires, see
@@ -186,6 +186,27 @@ press_cmd => tank_a.press    // Starts the instance at press, or moves it there.
 vent_cmd => tank_a.vent      // Starts the instance at vent, or moves it there.
 ```
 
+A variable can also declare its stage or sequence. That stage or sequence has no name
+and no parameters, and the variable names its one instance.
+
+```arc channels="start_cmd, abort_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="main, abort"
+main := sequence {
+    true -> press_vlv_cmd
+    tank_pt > 300 => next
+    false -> press_vlv_cmd
+}
+
+abort := stage {
+    true -> vent_vlv_cmd
+}
+
+start_cmd => main
+abort_cmd => abort
+```
+
+A stage or sequence after a call starts a new instance at that stage or sequence, such
+as `vent_cmd => pressurize(tank_a_pt, press_a_cmd, vent_a_cmd).vent`.
+
 <Divider.Divider x />
 
 ## Routing tables
@@ -199,15 +220,15 @@ alone is a parse error. Use `->` in front of the table. A `=>` fails with
 
 ```arc channels="tank_pt" bodies="vent, hold"
 tank_pt > 500.0 -> select() -> {
-    true: vent,
-    false: hold
+    true: vent(),
+    false: hold()
 }
 ```
 
 ### Case bodies
 
 Each entry is a [sink](#sinks), a full flow, or an inline stage or sequence.
-`true: vent` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
+`true: vent()` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
 value of the output. A full flow, such as `true: 1 -> vent_vlv_cmd`, starts on its
 output and sends its own value. A function at its head receives the value of the output.
 

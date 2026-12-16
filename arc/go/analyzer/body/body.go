@@ -141,6 +141,11 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsSequenceInput() && sym.Type.Kind != types.KindChan:
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
 			"cannot reassign parameter '%s'", sym.Name))
+	case sym.NamesBodyCopy():
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
+			"cannot assign to '%s', a variable of a %s",
+			sym.Name, flow.BodyNoun(sym.Target),
+		).WithNote("declare a new variable with ':=' to name a different copy"))
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
@@ -218,6 +223,9 @@ func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		// An export or a module has an error for no name that inline does not fix.
 		decl := declarationOf(ctx, item, item.EXPORT() == nil && !ctx.Module)
+		if decl == nil {
+			decl = variableBody(ctx, item.VariableDeclaration())
+		}
 		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
 			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
 		}
@@ -304,6 +312,9 @@ func collectBodies[T antlr.ParserRuleContext](
 ) {
 	for _, item := range parser.BodyItems(body) {
 		decl := declarationOf(ctx, item, true)
+		if decl == nil {
+			decl = variableBody(ctx, item.VariableDeclaration())
+		}
 		if nested := collectDecl(ctx, decl, scope); nested != nil {
 			collectBodies(ctx, decl.Body(), nested)
 		}
@@ -323,6 +334,36 @@ func collectDecl[T antlr.ParserRuleContext](
 		return collectSequenceDecl(ctx.Child(decl), parent)
 	}
 	return nil
+}
+
+// variableBody returns the stage or sequence that v declares, and reports a name on it.
+func variableBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	v parser.IVariableDeclarationContext,
+) parser.Declaration {
+	decl := parser.VariableBody(v)
+	if decl == nil || decl.IDENTIFIER() == nil {
+		return decl
+	}
+	ctx.Diagnostics.Add(namedFlowBody(decl))
+	return nil
+}
+
+// AnalyzeVariableDeclaration analyzes ctx and the stage or sequence that it declares.
+func AnalyzeVariableDeclaration(
+	ctx context.Context[parser.IVariableDeclarationContext],
+) {
+	statement.AnalyzeVariableDeclaration(ctx)
+	decl := parser.VariableBody(ctx.AST)
+	if decl == nil || decl.IDENTIFIER() != nil {
+		return
+	}
+	switch decl := decl.(type) {
+	case parser.IStageDeclarationContext:
+		analyzeStage(ctx.Child(decl))
+	case parser.ISequenceDeclarationContext:
+		AnalyzeSequence(ctx.Child(decl))
+	}
 }
 
 // namedFlowBody returns the diagnostic for decl, with the fix that removes its name.
@@ -564,7 +605,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		if varDecl == nil {
 			sawStep = true
 		} else {
-			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			AnalyzeVariableDeclaration(ctx.Child(varDecl))
 			if sawStep {
 				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
 			}

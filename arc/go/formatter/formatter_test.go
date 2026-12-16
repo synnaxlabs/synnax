@@ -362,6 +362,31 @@ var _ = Describe("Formatter", func() {
 	)
 
 	DescribeTable(
+		"A variable that declares its stage or sequence",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry("a sequence",
+			"main:=sequence{stage one{1->a}}",
+			"main := sequence {\n    stage one {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage",
+			"hold:=stage{1->a}",
+			"hold := stage {\n    1 -> a\n}\n"),
+		Entry("an exported sequence",
+			"export main:=sequence{stage one{1->a}}",
+			"export main := sequence {\n    stage one {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage in a sequence",
+			"sequence main(){w:=stage{1->a}\nstage one{trig=>w}}",
+			"sequence main() {\n    w := stage {\n        1 -> a\n    }\n"+
+				"    stage one {\n        trig => w\n    }\n}\n"),
+	)
+
+	It("Should keep a member on the line of its call", func() {
+		Expect(formatter.Format("trig=>tour() . three")).
+			To(Equal("trig => tour().three\n"))
+	})
+
+	DescribeTable(
 		"Exports",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))

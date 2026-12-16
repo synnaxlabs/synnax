@@ -629,8 +629,8 @@ sensor > 10 => main()`,
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem: "A stage or sequence that is written after `inline` or in a flow " +
-			"has a name.",
+		Problem: "A stage or sequence that is written after `inline`, after `:=`, or " +
+			"in a flow has a name.",
 		Example: `sequence main() {
     stage a {
         sensor -> select() -> {

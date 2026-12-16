@@ -83,6 +83,30 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => main(50.0, valve_a)
 			start => main(80.0, valve_b)
 		`),
+		Entry("a member after a call", `start => main(50.0, valve_a).vent`),
+		Entry("a variable that declares its sequence", `
+			a := sequence {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+			start => a
+			start => a.one
+		`),
+		Entry("a variable that declares its stage", `
+			a := stage {
+				1.0 -> valve_a
+			}
+			start => a
+		`),
+		Entry("a variable in a stage that declares its stage", `
+			stage holder() {
+				a := stage {
+					1.0 -> valve_a
+				}
+				start => a
+			}
+		`),
 		Entry("a top-level constant and a top-level alias", `
 			high := 80.0
 			out := valve_b
@@ -446,6 +470,125 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			"inline m.watch", "m.watch", "monitor", "m"),
 		Entry("an inline copy after a trigger",
 			"start => inline m.watch", "m.watch", "monitor", "m"),
+		Entry("a member after the call of a stage",
+			"start => monitor().watch", "monitor().watch", "monitor", "monitor()"),
+		Entry(
+			"a member of a stage after a call",
+			"start => outer().hold.inner",
+			"outer().hold.inner",
+			"hold",
+			"outer().hold",
+		),
+	)
+
+	DescribeTable("Should report a wrong member after a call",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, `
+				func double(x f64) f64 {
+					return x * 2.0
+				}
+			`+source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+			Expect(d.Message).To(Equal("invalid transition target: " + message))
+		},
+		Entry("a member that the sequence does not have",
+			"start => main(50.0, valve_a).nope",
+			"sequence 'main' has no stage or sequence 'nope'"),
+		Entry("a member of a member that the sequence does not have",
+			"start => main(50.0, valve_a).press.nope",
+			"sequence 'main' has no stage or sequence 'press.nope'"),
+		Entry("a member after the call of a function",
+			"pressure -> double(pressure).value -> valve_a",
+			"'double' is a function, so no member can follow its call"),
+	)
+
+	DescribeTable("Should report a variable that declares a wrong stage or sequence",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry("a name on the sequence", `
+			a := sequence run {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.NamedFlowBody.Code, "a stage or sequence cannot have a name here"),
+		Entry("parentheses on the sequence", `
+			a := sequence() {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: a sequence with a parameter list "+
+				"needs a name"),
+		Entry("parentheses on a stage in a stage", `
+			stage holder() {
+				a := stage() {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: only a top-level stage or "+
+				"sequence can have a parameter list"),
+		Entry("a declaration in a function", `
+			func f() f64 {
+				a := stage {
+					1.0 -> valve_a
+				}
+				return 1.0
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: a function cannot declare a "+
+				"stage or sequence"),
+	)
+
+	DescribeTable("Should report one error for a wrong use of a variable of a copy",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry("a call in an assignment to the variable", `
+			stage holder() {
+				a := main(50.0, valve_a)
+				a = main(60.0, valve_b)
+				start => a
+			}`,
+			codes.AssignmentTarget.Code,
+			"invalid assignment: cannot assign to 'a', a variable of a sequence"),
+		Entry("a name in an assignment to the variable", `
+			stage holder() {
+				a := main(50.0, valve_a)
+				b := main(60.0, valve_b)
+				a = b
+				start => a
+			}`,
+			codes.AssignmentTarget.Code,
+			"invalid assignment: cannot assign to 'a', a variable of a sequence"),
+		Entry("a call of the variable in a declaration at the top level", `
+			a := main(50.0, valve_a)
+			b := a()
+			start => b
+			start => b`,
+			codes.NotCallable.Code,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call of the variable in a declaration in a stage", `
+			stage holder() {
+				a := main(50.0, valve_a)
+				b := a()
+				start => b
+			}`,
+			codes.NotCallable.Code,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
 	)
 
 	DescribeTable(

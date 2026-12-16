@@ -1063,6 +1063,39 @@ export u := m.a
 				Expect(last(out, fnOut2).Unmarshal[int64]()).To(Equal([]int64{11}))
 			})
 
+			It("Should start the body that an exported variable declares", func(
+				ctx SpecContext,
+			) {
+				h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => m.main
+trig2 == 1 => m.main.close
+`, map[string]string{"m": `
+export main := sequence {
+    stage open {
+        1 -> fn_out
+    }
+    stage close {
+        2 -> fn_out
+    }
+}
+`}, resolver, digests...)
+				defer h.Close(ctx)
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{2}))
+			})
+
+			It("Should start a new copy of a body of the module at the stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "trig == 1 => m.fill(fn_out, 1).close")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+			})
+
 			DescribeTable(
 				"Should keep a flow of the module that starts the copy of the body",
 				func(ctx SpecContext, starter string) {

@@ -329,6 +329,9 @@ func bodyUses(
 			use = id
 		}
 	case parser.ILocalVariableContext:
+		if n.Expression() == nil {
+			break
+		}
 		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
 		if callee != nil {
 			visit(callee, n)
@@ -615,7 +618,7 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 		} else if inline := item.InlineBody(); inline != nil {
 			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
-			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			body.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {
 			analyzeTopLevelAssignment(ctx.Child(assign))
 		}

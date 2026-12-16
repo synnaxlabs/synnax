@@ -205,7 +205,7 @@ routingKey
 // stay two items. The guard is a left-edge predicate so prediction sees it.
 flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
-    | function
+    | function memberPath?  // A call, or a new copy that starts at a member
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
@@ -221,6 +221,11 @@ identifier
 function
     : {p.CalleeTouchesParen()}? qualifiedIdentifier inputValues
     | {p.CalleeTouchesParen()}? IDENTIFIER inputValues
+    ;
+
+// The .three of tour().three
+memberPath
+    : (DOT IDENTIFIER)+
     ;
 
 // AUTHORITY is a lexer keyword but also a valid module name
@@ -280,8 +285,14 @@ variableDeclaration
     ;
 
 localVariable
-    : IDENTIFIER DECLARE expression
+    : IDENTIFIER DECLARE (expression | variableBody)
     | IDENTIFIER type DECLARE expression
+    ;
+
+// The sequence { items... } of main := sequence { items... }
+variableBody
+    : sequenceDeclaration
+    | stageDeclaration
     ;
 
 statefulVariable

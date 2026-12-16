@@ -217,6 +217,8 @@ LocalVariable ::= Identifier ':=' Expression
 StatefulVariable ::= Identifier '$=' Expression
                    | Identifier Type '$=' Expression
 
+BodyVariable ::= Identifier ':=' (SequenceDeclaration | StageDeclaration)
+
 Assignment ::= Identifier '=' Expression
 ```
 
@@ -620,10 +622,12 @@ RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 RoutingKey ::= Identifier | 'true' | 'false'
 
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
-           | FunctionInvocation   // func(...), sequence(...), or stage(...)
+           | FunctionInvocation MemberPath?   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
            | InlineBody           // a stage or sequence that runs in place
            | 'next'               // ends its stage
+
+MemberPath ::= ('.' Identifier)+
 
 InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
@@ -894,6 +898,14 @@ names the variable uses that copy:
 - `=> fill_a.close` starts the copy at `close`, or moves it there.
 - `inline fill_a` and `inline fill_a.close` run a new copy in place, with the arguments
   of the variable.
+
+A variable can also declare its sequence or stage, such as `main := sequence { ... }`.
+That sequence or stage has no name and no parameter list, and the variable names its one
+copy. A function cannot declare one.
+
+A member path after a call, such as `=> fill(10, valve_a).close`, starts a new copy at
+that member. Each line has its own copy. The path can name only the steps of a sequence,
+at any depth.
 
 ### Top-level entry points
 

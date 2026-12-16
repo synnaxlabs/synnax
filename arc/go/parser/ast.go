@@ -387,6 +387,18 @@ type Declaration interface {
 	Body() IBodyContext
 }
 
+// VariableBody returns the stage or sequence that the variable declaration v declares.
+func VariableBody(v IVariableDeclarationContext) Declaration {
+	if v == nil || v.LocalVariable() == nil || v.LocalVariable().VariableBody() == nil {
+		return nil
+	}
+	body := v.LocalVariable().VariableBody()
+	if stage := body.StageDeclaration(); stage != nil {
+		return stage
+	}
+	return body.SequenceDeclaration()
+}
+
 // DeclarationOf returns the stage or sequence that node declares, bare or after inline,
 // or nil. inline reports whether inline is in front of it.
 func DeclarationOf(node interface {
@@ -467,6 +479,19 @@ func FunctionNameParts(fn IFunctionContext) (head, tail string) {
 		return QualifiedNameParts(qid)
 	}
 	return fn.IDENTIFIER().GetText(), ""
+}
+
+// MemberPathName returns the dotted path that follows a call, or "" for no path.
+func MemberPathName(path IMemberPathContext) string {
+	if path == nil {
+		return ""
+	}
+	ids := path.AllIDENTIFIER()
+	segments := make([]string, len(ids))
+	for i, id := range ids {
+		segments[i] = id.GetText()
+	}
+	return strings.Join(segments, ".")
 }
 
 // FunctionName extracts the joined name from a function context. For

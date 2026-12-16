@@ -732,6 +732,33 @@ named_seq_var := named_seq(
 named_stage_var := named_stage(value=6, at=pb_named_stage_at)
 pb_start => named_seq_var
 pb_start => named_stage_var
+
+// ──── variables that declare a sequence and a stage ────
+pb_decl_start => decl_seq
+decl_seq := sequence {
+    stage first {
+        1 -> pb_decl_at
+        pb_decl_go => next
+    }
+    stage second {
+        2 -> pb_decl_at
+        pb_decl_back => decl_stage
+    }
+}
+decl_stage := stage {
+    3 -> pb_decl_at
+}
+
+// ──── a line that starts a new copy at a stage of a sequence ────
+sequence part_seq(at chan f32, base f32) {
+    stage first {
+        base + 1 -> at
+    }
+    stage second {
+        base + 2 -> at
+    }
+}
+pb_part_go => part_seq(pb_part_at, 10).second
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -779,6 +806,10 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_own_go": BOOL,
     "pb_own_level": F32,
     "pb_early_go": BOOL,
+    "pb_decl_start": BOOL,
+    "pb_decl_go": BOOL,
+    "pb_decl_back": BOOL,
+    "pb_part_go": BOOL,
     "pb_early_level": F32,
     "pb_chain_go": BOOL,
     "pb_chain_level": F32,
@@ -902,6 +933,8 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_fold_out": F32,
     "pb_named_seq_at": F32,
     "pb_named_stage_at": F32,
+    "pb_decl_at": F32,
+    "pb_part_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -1110,6 +1143,8 @@ class ParameterizedBodies(ArcCase):
         self._verify_two_variables_that_start_each_other()
         self._verify_folder_with_the_name_of_a_variable()
         self._verify_named_arguments_of_a_variable()
+        self._verify_variable_that_declares_its_body()
+        self._verify_start_at_a_stage_after_a_call()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1558,3 +1593,23 @@ class ParameterizedBodies(ArcCase):
         self.log("Each copy must write the value of the argument named value")
         self.wait_for_eq("pb_named_seq_at", 5)
         self.wait_for_eq("pb_named_stage_at", 6)
+
+    def _verify_variable_that_declares_its_body(self) -> None:
+        if self.read_tlm("pb_decl_at") is not None:
+            self.fail("The sequence of decl_seq ran before pb_decl_start")
+        self.log("Writing pb_decl_start=1 to start decl_seq")
+        self.writer.write("pb_decl_start", 1)
+        self.wait_for_eq("pb_decl_at", 1)
+        self.log("Writing pb_decl_go=1 for decl_seq to go to second")
+        self.writer.write("pb_decl_go", 1)
+        self.wait_for_eq("pb_decl_at", 2)
+        self.log("Writing pb_decl_back=1 for decl_seq to exit to decl_stage")
+        self.writer.write("pb_decl_back", 1)
+        self.wait_for_eq("pb_decl_at", 3)
+
+    def _verify_start_at_a_stage_after_a_call(self) -> None:
+        if self.read_tlm("pb_part_at") is not None:
+            self.fail("The copy of part_seq ran before pb_part_go")
+        self.log("Writing pb_part_go=1 to start a copy of part_seq at second")
+        self.writer.write("pb_part_go", 1)
+        self.wait_for_eq("pb_part_at", 12)

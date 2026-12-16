@@ -207,6 +207,9 @@ func analyzeNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		parseFunction(ctx.Child(fn), prevNode)
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
@@ -674,7 +677,7 @@ func resolveFunc[T antlr.ParserRuleContext](
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
-		ctx.Diagnostics.Add(notCallable(ctx.AST, sym, name))
+		ctx.Diagnostics.Add(NotCallable(ctx.AST, sym, name))
 		return nil, name
 	}
 	return sym, name

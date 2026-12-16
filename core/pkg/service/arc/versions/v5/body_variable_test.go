@@ -25,33 +25,32 @@ import (
 
 const (
 	bareText     = "stage hold {\n    1 -> out\n}\ntrig => hold"
-	calledText   = "stage hold() {\n    1 -> out\n}\ntrig => hold()"
+	declaredText = "hold := stage {\n    1 -> out\n}\ntrig => hold"
 	importedText = "import lib\n\ntrig => lib.fill"
-	constantText = "import math\n\nx -> math.nan -> y"
 )
 
-var _ = Describe("BodyParensArc", func() {
+var _ = Describe("BodyVariableArc", func() {
 	It("Should rewrite the raw text of an exported Arc", func() {
-		got := textOf(v5.BodyParensArc(textArc(text.Text{Raw: bareText})).Base())
-		Expect(got.Raw).To(Equal(calledText))
+		got := textOf(v5.BodyVariableArc(textArc(text.Text{Raw: bareText})).Base())
+		Expect(got.Raw).To(Equal(declaredText))
 		Expect(got.Doc.Inserts).To(BeEmpty())
 	})
 
 	It("Should rewrite the document of a stored Arc", func() {
 		stored := text.Text{Doc: text.Create(bareText)}
-		got := textOf(v5.BodyParensArc(textArc(stored)).Base())
+		got := textOf(v5.BodyVariableArc(textArc(stored)).Base())
 		Expect(got.Raw).To(BeEmpty())
-		Expect(got.Materialize().Raw).To(Equal(calledText))
+		Expect(got.Materialize().Raw).To(Equal(declaredText))
 	})
 
 	It("Should keep the document of a stored Arc that needs no change", func() {
-		stored := text.Text{Doc: text.Create(calledText)}
-		got := textOf(v5.BodyParensArc(textArc(stored)).Base())
+		stored := text.Text{Doc: text.Create(declaredText)}
+		got := textOf(v5.BodyVariableArc(textArc(stored)).Base())
 		Expect(got.Doc).To(Equal(stored.Doc))
 	})
 
 	It("Should leave a stage or sequence of an imported module", func() {
-		got := textOf(v5.BodyParensArc(textArc(text.Text{Raw: importedText})).Base())
+		got := textOf(v5.BodyVariableArc(textArc(text.Text{Raw: importedText})).Base())
 		Expect(got.Raw).To(Equal(importedText))
 	})
 
@@ -61,44 +60,19 @@ var _ = Describe("BodyParensArc", func() {
 			Name:   "graph",
 			Source: v5.Source{Variant: v5.GraphSource{Graph: graph.Graph{}}},
 		}}}
-		Expect(v5.BodyParensArc(a)).To(Equal(a))
+		Expect(v5.BodyVariableArc(a)).To(Equal(a))
 	})
 
 	It("Should lex with the config that it is given", func() {
 		cfg := parser.Config{AllowDashedNames: true}
 		a := textArc(text.Text{Raw: "stage vent-hold {\n    1 -> vent-cmd\n}"})
-		Expect(textOf(v5.BodyParensArc(a, cfg).Base()).Raw).
-			To(Equal("stage vent-hold() {\n    1 -> vent-cmd\n}"))
+		Expect(textOf(v5.BodyVariableArc(a, cfg).Base()).Raw).
+			To(Equal("vent-hold := stage {\n    1 -> vent-cmd\n}"))
 	})
 })
 
-var _ = Describe("ModuleBodyParensArc", func() {
-	It("Should rewrite a stage or sequence of an imported module", func() {
-		a := textArc(text.Text{Raw: importedText})
-		got := textOf(v5.ModuleBodyParensArc(a).Base())
-		Expect(got.Raw).To(Equal("import lib\n\ntrig => lib.fill()"))
-	})
-
-	It("Should leave a constant of an imported module", func() {
-		a := textArc(text.Text{Raw: constantText})
-		Expect(textOf(v5.ModuleBodyParensArc(a).Base()).Raw).To(Equal(constantText))
-	})
-
-	It("Should leave a stage or sequence that the text declares", func() {
-		a := textArc(text.Text{Raw: bareText})
-		Expect(textOf(v5.ModuleBodyParensArc(a).Base()).Raw).To(Equal(bareText))
-	})
-
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
-		a := textArc(text.Text{Raw: "import lib\n\ntank-pt > 1 => lib.vent-hold"})
-		Expect(textOf(v5.ModuleBodyParensArc(a, cfg).Base()).Raw).
-			To(Equal("import lib\n\ntank-pt > 1 => lib.vent-hold()"))
-	})
-})
-
-var _ = Describe("NewBodyParensMigration", func() {
-	It("Should put parentheses on the stages and sequences of each stored Arc", func(
+var _ = Describe("NewBodyVariableMigration", func() {
+	It("Should declare a variable for each stage or sequence of a stored Arc", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -107,17 +81,16 @@ var _ = Describe("NewBodyParensMigration", func() {
 			DB: db,
 		}))
 		old := textArc(text.Text{Doc: text.Create(bareText)})
-		current := textArc(text.Text{Doc: text.Create(calledText)})
+		current := textArc(text.Text{Doc: text.Create(declaredText)})
 		imported := textArc(text.Text{Doc: text.Create(importedText)})
-		constant := textArc(text.Text{Doc: text.Create(constantText)})
-		for _, a := range []v5.Arc{old, current, imported, constant} {
+		for _, a := range []v5.Arc{old, current, imported} {
 			Expect(table.NewCreate().Entry(&a).Exec(ctx, db)).To(Succeed())
 		}
 		Expect(table.Close()).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Arc",
-			Migrations: []gorp.Migration{v5.NewBodyParensMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v5.NewBodyVariableMigration(parser.Config{})},
 		})).To(Succeed())
 		stored := func(key v5.Key) string {
 			GinkgoHelper()
@@ -128,11 +101,8 @@ var _ = Describe("NewBodyParensMigration", func() {
 				Exec(ctx, db)).To(Succeed())
 			return textOf(a.Base()).Materialize().Raw
 		}
-		Expect(stored(old.Base().Key)).To(Equal(calledText))
-		Expect(stored(current.Base().Key)).To(Equal(calledText))
-		Expect(
-			stored(imported.Base().Key),
-		).To(Equal("import lib\n\ntrig => lib.fill()"))
-		Expect(stored(constant.Base().Key)).To(Equal(constantText))
+		Expect(stored(old.Base().Key)).To(Equal(declaredText))
+		Expect(stored(current.Base().Key)).To(Equal(declaredText))
+		Expect(stored(imported.Base().Key)).To(Equal(importedText))
 	})
 })

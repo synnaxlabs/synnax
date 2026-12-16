@@ -11317,6 +11317,248 @@ var _ = Describe("Sequence", func() {
 			})
 		})
 
+		Describe("A variable that declares its stage or sequence", func() {
+			const tour = `
+			a := sequence {
+			    stage one {
+			        1 -> out_a
+			        gate == 1 => next
+			    }
+			    stage two {
+			        2 -> out_a
+			    }
+			}`
+
+			It("Should start the sequence", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+			})
+
+			It("Should start the stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				a := stage {
+				    1 -> out_a
+				}
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should start one copy from each line that names it", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, tour+`
+				start_a == 1 => a
+				start_b == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			})
+
+			It("Should go to a stage of the sequence", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => a
+				start_b == 1 => a.two`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+			})
+
+			It("Should use the variable above its declaration", func(ctx SpecContext) {
+				h := open(ctx, `
+				start_a == 1 => a`+tour)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should go between two variables and back", func(ctx SpecContext) {
+				h := open(ctx, `
+				main := sequence {
+				    stage run {
+				        1 -> out_a
+				        gate == 1 => abort
+				    }
+				}
+				abort := sequence {
+				    stage safe {
+				        2 -> out_a
+				        gate == 1 => main
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should start again from its own stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				main := sequence {
+				    stage run {
+				        1 -> out_a
+				        gate == 1 => next
+				    }
+				    stage done {
+				        2 -> out_a
+				        gate == 1 => main
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should declare the variable in a stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				stage main() {
+				    watch := stage {
+				        tank -> out_a
+				    }
+				    gate == 1 => watch
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(5)))
+			})
+		})
+
+		Describe("A member after a call", func() {
+			const tour = `
+			sequence tour() {
+			    stage one {
+			        1 -> out_a
+			    }
+			    stage two {
+			        2 -> out_a
+			    }
+			    stage three {
+			        3 -> out_a
+			    }
+			}`
+
+			It("Should start a new copy of the sequence at the stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, tour+`
+				start_a == 1 => tour().three`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+
+			It("Should bind the arguments of the call", func(ctx SpecContext) {
+				h := open(ctx, fill+`
+				start_b == 1 => fill(10, valve_a).close`)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				series := out.Get(valveA).Series
+				Expect(series).To(HaveLen(1))
+				Expect(series[0].Unmarshal[uint8]()).To(Equal([]uint8{0}))
+			})
+
+			It("Should give each line its own copy", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => tour().two
+				start_b == 1 => tour().three`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			})
+
+			It("Should leave the stage that holds the line", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				sequence main() {
+				    stage wait {
+				        9 -> out_b
+				        start_b == 1 => tour().three
+				    }
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(9)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+				Expect(written(out, outB)).To(BeFalse())
+			})
+
+			It("Should start a stage of a nested sequence", func(ctx SpecContext) {
+				h := open(ctx, `
+				sequence outer() {
+				    stage idle {
+				        1 -> out_a
+				    }
+				    sequence phase {
+				        stage first {
+				            2 -> out_a
+				        }
+				        stage hold {
+				            3 -> out_a
+				        }
+				    }
+				}
+				start_a == 1 => outer().phase.hold`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+
+			It("Should start the member from a routing table", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 -> select() -> {
+				    true: tour().three,
+				    false: tour().two
+				}`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+		})
+
 		Describe("An inline copy of the body that a variable names", func() {
 			const purge = `
 			stage purge() {

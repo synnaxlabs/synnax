@@ -193,6 +193,43 @@ a == 1 => x`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
 		),
+		Entry("a variable that declares its sequence with the name of the variable",
+			`main := sequence {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two variables that declare a stage with the name of each",
+			`x := stage {
+    go == 1 => y
+}
+y := stage {
+    go == 2 => x
+}
+a == 1 => x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{{{"x"}}, {{"x"}, {"y"}}},
+		),
+		Entry("a line that starts at a stage", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main().second`,
+			[]write{{a, 1}},
+			[][][]string{{{"main", "second"}}},
+		),
 		Entry("two variables with the name of each", `sequence main() {
     stage first {
         go == 1 => next

@@ -866,7 +866,7 @@ func (s *Symbol) resolvePath(
 	switch {
 	case memberErr != nil:
 	case variable != nil && tail != "":
-		member = variable.Target.bodyMember(tail)
+		member = variable.Target.BodyMember(tail)
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -972,7 +972,7 @@ func (s *Symbol) PathHint(ctx context.Context, path string) string {
 		resolveOpts{suppressUsage: true},
 	)
 	if err == nil && variable != nil && member != "" &&
-		variable.Target.bodyMember(member) != nil {
+		variable.Target.BodyMember(member) != nil {
 		return fmt.Sprintf(
 			"a variable holds a member at the path. rename the variable %q",
 			strings.TrimSuffix(path, "."+member),
@@ -1066,8 +1066,8 @@ func (s *Symbol) namedBody(name string) *Symbol {
 	)
 }
 
-// bodyMember returns the named stage or sequence at the dotted path under s, or nil.
-func (s *Symbol) bodyMember(path string) *Symbol {
+// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+func (s *Symbol) BodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
 		if s = s.namedBody(segment); s == nil {
 			return nil
@@ -1078,7 +1078,7 @@ func (s *Symbol) bodyMember(path string) *Symbol {
 
 // StageHolder returns the first stage that path goes into under s and the path to it.
 func (s *Symbol) StageHolder(path string) (*Symbol, string) {
-	if path == "" || s.bodyMember(path) == nil {
+	if path == "" || s.BodyMember(path) == nil {
 		return nil, ""
 	}
 	var to []string
