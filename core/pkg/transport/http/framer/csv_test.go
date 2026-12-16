@@ -338,6 +338,43 @@ var _ = Describe("CSV", func() {
 			)))
 		})
 
+		It("Should keep a spreadsheet from reading text as a formula", func(
+			ctx SpecContext,
+		) {
+			json := telem.NewSeriesV(`-1`, `"=x"`, "\t1", `{}`, "\r[]", `-2`)
+			json.DataType = telem.JSONT
+			index, channels := createIndexed(
+				ctx,
+				telem.StringT,
+				telem.JSONT,
+				telem.Int64T,
+			)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+				channels,
+				telem.NewSeriesV("=1+1", "+1", "-1", "@a", "\tx", "a=1"),
+				json,
+				telem.NewSeriesV[int64](-1, -2, -3, -4, -5, -6),
+			)
+			b := MustSucceed(
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
+			)
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s,%s,%s\n"+
+					"1000000000,\"'=1+1\",\"'-1\",-1\n"+
+					"2000000000,\"'+1\",\"\"\"=x\"\"\",-2\n"+
+					"3000000000,\"'-1\",\"'\t1\",-3\n"+
+					"4000000000,\"'@a\",{},-4\n"+
+					"5000000000,\"'\tx\",\"'\r[]\",-5\n"+
+					"6000000000,a=1,\"'-2\",-6\n",
+				channels[0].Name,
+				channels[1].Name,
+				channels[2].Name,
+			)))
+		})
+
 		It("Should quote an empty value to tell it apart from a missing one", func(
 			ctx SpecContext,
 		) {

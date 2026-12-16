@@ -15,6 +15,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -209,8 +210,18 @@ func appendCSVSample(dst []byte, c *column) ([]byte, error) {
 	if len(dst) == start {
 		return append(dst, `""`...), nil
 	}
+	if (c.dataType == telem.StringT || c.dataType == telem.JSONT) &&
+		strings.IndexByte(csvFormulaPrefixes, dst[start]) >= 0 {
+		// A spreadsheet runs text that starts with one of these as a formula. A
+		// leading ' makes it show the text instead.
+		return quoteCSVFieldAlways(slices.Insert(dst, start, '\''), start), nil
+	}
 	return quoteCSVField(dst, start), nil
 }
+
+// csvFormulaPrefixes holds the first characters that make a spreadsheet read a text
+// field as a formula.
+const csvFormulaPrefixes = "=+-@\t\r"
 
 // appendCSVText appends v as a field, quoting it when needed.
 func appendCSVText(dst, v []byte) []byte {
@@ -223,6 +234,11 @@ func quoteCSVField(dst []byte, start int) []byte {
 	if !bytes.ContainsAny(dst[start:], ",\"\n\r") {
 		return dst
 	}
+	return quoteCSVFieldAlways(dst, start)
+}
+
+// quoteCSVFieldAlways quotes the field that starts at dst[start] in place.
+func quoteCSVFieldAlways(dst []byte, start int) []byte {
 	var (
 		end    = len(dst)
 		quotes = bytes.Count(dst[start:], []byte{'"'})
