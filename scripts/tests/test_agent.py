@@ -398,6 +398,28 @@ class TestRenderBody:
         )
         assert f"\n## Performance\n\n{section}\n" in body
 
+    @pytest.mark.parametrize(
+        ("description", "section"),
+        [
+            ("Fixed it.\n\n## Why\n\nIt broke.", "Fixed it.\n\n### Why\n\nIt broke."),
+            ("# Summary\n\nFixed it.", "### Summary\n\nFixed it."),
+            (
+                "## Linear issue\n\n[SY-1](<>)\n\n## Description\n\nFixed it.",
+                "Fixed it.",
+            ),
+            ("## Description\n\nFixed it.", "Fixed it."),
+            ("```sh\n# a comment\n```", "```sh\n# a comment\n```"),
+        ],
+    )
+    def test_should_keep_a_heading_from_ending_the_description_section(
+        self, description: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE, issue="", description=description, performance="p", labels=[]
+        )
+        assert f"\n## Description\n\n{section}\n\n## Performance\n" in body
+        assert body.count("## Linear issue") == 1
+
 
 @pytest.fixture(autouse=True)
 def no_job_log(monkeypatch: pytest.MonkeyPatch) -> None:

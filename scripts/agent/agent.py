@@ -403,19 +403,37 @@ def agent_command(
     return cmd if opts.agent == "claude" else [*cmd, "-"]
 
 
+def lower_headings(text: str) -> str:
+    """Turns each level 1 or 2 heading outside a code block into a level 3 one, since
+    such a heading in the text of a section would end the section."""
+    lines = text.split("\n")
+    fenced = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            lines[i] = re.sub(r"\A#{1,2}(?=\s)", "###", line)
+    return "\n".join(lines)
+
+
 def render_body(
     template: str, *, issue: str, description: str, performance: str, labels: list[str]
 ) -> str:
     body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
-    # A level 1 or 2 heading in the text would end the section.
     performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
-    performance = re.sub(r"^#{1,2}(?=\s)", "###", performance, flags=re.MULTILINE)
-    # The rules check reads the first section with this name.
+    # An agent that copies the template starts its text with these two sections.
     description = re.sub(
-        r"^## Performance\s*$", "### Performance\n", description, flags=re.MULTILINE
+        r"\A#+ Linear issue[ \t]*\n.*?(?=^#+ |\Z)",
+        "",
+        description,
+        flags=re.DOTALL | re.MULTILINE,
     )
+    description = re.sub(r"\A#+ Description[ \t]*(\n\s*|\Z)", "", description)
+    performance = lower_headings(performance)
+    # The rules check reads the first section named Performance.
+    description = lower_headings(description)
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
     # From the last section to the first, so each heading found is the template's, not
     # one in the agent's text.
