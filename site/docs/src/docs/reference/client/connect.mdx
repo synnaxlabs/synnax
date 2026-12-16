@@ -81,7 +81,7 @@ Without `--allow-sys` or `--allow-read`, the client cannot see Synnax Desktop. I
 for a host and names the missing flag. Without `--allow-run` or `--allow-env`, it throws
 an error that names the flag. A browser cannot read the file, so give a host. When there
 is no file, the constructor throws `ValidationError`. When Synnax Desktop is closed,
-`connect` throws `DisconnectedError`, as for any Core that does not answer.
+`connect` throws `Unreachable`, as for any Core that does not answer.
 
   </Fragment>
 
@@ -149,8 +149,11 @@ await client.connect();
 
 The client starts to connect when you create it, but it does not wait. `connect` waits
 for the connection. It throws `AuthError` when the credentials are wrong, and
-`DisconnectedError` when it cannot reach the Core. Without `connect`, the first request
-throws the same errors.
+`Unreachable` when it cannot reach the Core. Without `connect`, the first request throws
+the same errors. While the client knows that it cannot reach the Core, each new request
+throws `DisconnectedError` at once. When you close the client while `connect` waits,
+`connect` throws the error of the last failed attempt, or `DisconnectedError` when none
+failed. Import each error from `@synnaxlabs/client`.
 
   </Fragment>
 
@@ -524,6 +527,12 @@ client with TLS throws `UntrustedCertificate` when the Core uses TLS and the bro
 does not trust its certificate. A Core older than 0.63 does not let the browser see
 that, so the `Unreachable` error then names the mismatch as a possible cause. No extra
 request goes through a `tlsProxy`.
+
+In Node.js, Bun, and Deno, the TypeScript client also throws `UntrustedCertificate` when
+the certificate of the Core expired, is not valid yet, or is for a different host. The
+`problem` of the error is `"issuer"`, `"expired"`, `"not_yet_valid"`, or `"hostname"`. A
+browser does not give the cause, so `problem` is undefined there. A stream in Node.js
+throws `Unreachable` for each of these, because Node.js hides the cause.
 
 <Client.Tabs exclude={["console"]}>
 
