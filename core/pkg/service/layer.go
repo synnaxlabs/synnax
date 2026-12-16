@@ -671,6 +671,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
 		},
+		// The line plot service opens after this one, and syncs every x1 kind as it
+		// opens, so a change before then needs nothing.
+		DataTypeChanged: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			_ telem.DataType,
+		) error {
+			if l.LinePlot == nil {
+				return nil
+			}
+			return l.LinePlot.NewWriter(tx).SyncKinds(ctx, key)
+		},
 	}); !ok(err, l.Channel) {
 		return nil, err
 	}
@@ -1133,6 +1146,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ImEx:            l.ImEx,
 		Color:           l.Color,
 		Ranger:          l.Ranger,
+		Channel:         l.Channel,
 	}); !ok(err, l.LinePlot) {
 		return nil, err
 	}

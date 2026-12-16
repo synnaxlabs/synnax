@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -104,6 +105,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
+	// DataTypeChanged runs in tx after ChangeDataType sets the data type of the channel
+	// with the given key to dt, so the records that depend on the data type change
+	// with it.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -138,6 +145,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
+	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	return c
 }
 

@@ -3306,7 +3306,17 @@ func applyNumberRules(
 			casing.Label(fieldName),
 		)
 	}
-	if rules.Min != nil {
+	// A schema of another type, such as channel.keyZ, can be a union with no .min, so
+	// its lower bound goes through a check.
+	if rules.Min != nil && !strings.HasPrefix(zodType, "z.") &&
+		!strings.HasPrefix(zodType, "zod.") {
+		zodType = fmt.Sprintf(
+			"%s.check(z.gte(%s%s))",
+			zodType,
+			boundLiteral(*rules.Min),
+			suffix,
+		)
+	} else if rules.Min != nil {
 		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
 	}
 	if rules.GT != nil {

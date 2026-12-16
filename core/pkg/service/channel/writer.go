@@ -299,6 +299,9 @@ func (w Writer) ChangeDataType(
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, dataTypeAction(dataType))
+	if f := w.svc.cfg.DataTypeChanged; f != nil {
+		return f(ctx, w.tx, key, dataType)
+	}
 	return nil
 }
 

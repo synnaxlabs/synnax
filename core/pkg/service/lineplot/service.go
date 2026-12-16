@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -64,6 +65,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Ranger *ranger.Service
+	// Channel holds the channels whose data types the x1 kind of each line plot
+	// matches.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -76,6 +82,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Color = override.Nil(c.Color, other.Color)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	return c
 }
 
@@ -86,6 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("color", c.Color)
 	v.NotNil("ranger", c.Ranger)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -133,6 +141,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.NewWriter(tx).SyncKinds(ctx)
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if err = cfg.ImEx.RegisterImportExporter(s); !ok(err, nil) {
 		return nil, err
 	}
@@ -177,6 +190,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 		color:      s.cfg.Color,
 		ranger:     s.cfg.Ranger,
+		channel:    s.cfg.Channel,
 	}
 }
 
