@@ -301,7 +301,7 @@ var _ = Describe("A full log", func() {
 		mem := xfs.NewMem()
 		db := openDBOnFS(ctx, mem, cesium.WithPointerLog())
 		StartRun(db.Run)()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		refused := errors.New("the root does not sync")
 		Expect(cesium.Open(
 			ctx,

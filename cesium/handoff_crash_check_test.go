@@ -125,7 +125,7 @@ func (h *handoffCrash) recovered(ctx SpecContext, img *fault.FS) ([]int64, []int
 		values = append(values, s.Unmarshal[int64]()...)
 	}
 	Expect(stop()).To(Succeed())
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 	return stamps, values
 }
 

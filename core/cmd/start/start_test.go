@@ -56,6 +56,18 @@ var _ = Describe("Core", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
 	})
 
+	It("Should commit an update before it serves clients", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, false)
+		createData(ctx, data)
+		core := newCore(start.CoreConfig{Version: "0.64.0"})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		expectData(ctx, data, "0.64.0")
+	})
+
 	Describe("Stop", func() {
 		It("Should end a Run that starts after it", func(ctx SpecContext) {
 			viper.Set(start.FlagMem, false)

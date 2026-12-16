@@ -77,17 +77,19 @@ class Process:
             bufsize=0,
         )
 
-    def restart(self, binary: Path | None = None) -> None:
+    def restart(self, binary: Path | None = None) -> bool:
         """Stops the Driver as stop does, then starts it again on the same state
         directory, which holds its spool, outbox, and rack key.
 
         :param binary: Runs another Driver binary on the same state, as an update
             does. Defaults to the binary that ran last.
+        :returns: False if the Driver did not exit in time, so this killed it.
         """
-        self._halt()
+        exited = self._halt()
         if binary is not None:
             self._args[0] = str(binary)
         self._launch()
+        return exited
 
     def stop(self) -> None:
         """Asks the Driver to stop its tasks and exit, then kills a Driver that does
@@ -96,10 +98,11 @@ class Process:
         self._log.close()
         shutil.rmtree(self._state, ignore_errors=True)
 
-    def _halt(self) -> None:
+    def _halt(self) -> bool:
+        """Returns False if it killed the Driver."""
         # A restart that failed to launch leaves the halted process behind.
         if self._popen.returncode is not None:
-            return
+            return True
         stdin = self._popen.stdin
         assert stdin is not None
         try:
@@ -113,3 +116,5 @@ class Process:
         except subprocess.TimeoutExpired:
             self._popen.kill()
             self._popen.wait()
+            return False
+        return True

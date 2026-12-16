@@ -41,7 +41,7 @@ var _ = Describe("Check: Close while a removal releases its index", func() {
 			Expect(db.Delete([]cesium.ChannelKey{otherData})).To(Succeed())
 			Eventually(release.held).Should(BeClosed())
 			closed := make(chan error, 1)
-			go func() { closed <- db.Close() }()
+			go func() { closed <- db.Close(ctx) }()
 			// Close can wait for the held removal, and a spec cannot see that wait.
 			Consistently(func() (bool, error) {
 				return disk.Exists(channelKeyToPath(idx))

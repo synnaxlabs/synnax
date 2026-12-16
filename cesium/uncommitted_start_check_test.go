@@ -40,9 +40,9 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 			func(err error) { reports = append(reports, err) },
 		))...)
 		stop := StartRun(db.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		createWithIndex(ctx, db, idx, data, telem.Int64T)

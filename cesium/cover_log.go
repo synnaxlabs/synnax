@@ -192,30 +192,16 @@ func (c *cover) ended() {
 	c.unlinked = make(chan struct{})
 }
 
-// waitAll returns once no unlink is in flight, or with the error of ctx once ctx ends,
-// also when no unlink is in flight.
-func (c *cover) waitAll(ctx context.Context) error {
-	return c.wait(ctx, func() bool { return len(c.unlinking) > 0 })
-}
-
-// wait returns once busy, which runs under the lock of c, reports false, or with the
-// error of ctx.
-func (c *cover) wait(ctx context.Context, busy func() bool) error {
+// waitAll returns once no unlink is in flight.
+func (c *cover) waitAll() {
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		c.Lock()
-		b, unlinked := busy(), c.unlinked
+		busy, unlinked := len(c.unlinking) > 0, c.unlinked
 		c.Unlock()
-		if !b {
-			return nil
+		if !busy {
+			return
 		}
-		select {
-		case <-unlinked:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		<-unlinked
 	}
 }
 

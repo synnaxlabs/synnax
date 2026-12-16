@@ -54,8 +54,8 @@ var _ = Describe("Chunked read failure check", func() {
 			Channels: []cesium.ChannelKey{good, bad},
 			Bounds:   telem.TimeRangeMax,
 		}))
-		Expect(i.SeekFirst()).To(BeTrue())
-		Expect(i.Next(10 * telem.Second)).To(BeTrue())
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 		Expect(i.Value().Get(bad).Series).To(BeEmpty())
 		Expect(i.Value().Get(good).Len()).To(Equal(int64(3)))
 		Expect(logs.FilterMessage("read of a channel failed").All()).To(HaveLen(1))

@@ -282,6 +282,13 @@ describe("unreachable Core", () => {
     expect(err).toHaveProperty("message", "Cannot reach Core at core.example.com:9090");
   });
 
+  test("should put an IPv6 host in brackets", async () => {
+    const err = await failWith(
+      new Unreachable({ url: endpoint.replace({ host: "::1" }) }),
+    );
+    expect(err).toHaveProperty("message", "Cannot reach Core at [::1]:9090");
+  });
+
   test("should keep the hint of an Unreachable error", async () => {
     const err = await failWith(new Unreachable({ url: endpoint, hint: "Check TLS" }));
     expect(err).toHaveProperty(

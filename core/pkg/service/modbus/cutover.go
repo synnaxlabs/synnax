@@ -96,15 +96,16 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 		"v63_modbus_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(gorp.Match[device.Key, device.Device](func(
-					_ gorp.Context,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, legacyMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, legacyMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			overrides, err := taskOverrides(ctx, tx)

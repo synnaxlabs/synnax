@@ -123,7 +123,7 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 		)
 		expectStored(ctx, want)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, opts...)
 		expectStored(ctx, want)
 	}

@@ -108,16 +108,18 @@ func structDefaultFills(
 	if !ok {
 		return nil
 	}
-	form, ok := resolved.Form.(resolution.StructForm)
-	if !ok {
+	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
+	fields := resolution.UnifiedFields(resolved, data.table)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
 	var fills []defaultFillData
 	for _, comp := range val.Fields {
-		f, ok := form.Field(comp.Name)
+		f, ok := lo.Find(fields, func(f resolution.Field) bool {
+			return f.Name == comp.Name
+		})
 		if !ok {
 			continue
 		}
@@ -426,9 +428,12 @@ func structLiteralAssignments(
 	next *int,
 ) ([]string, bool) {
 	var lines []string
+	groups := false
 	if optional {
+		defaulted = typeSetsDefaults(typeRef, data, set.New[string]())
+		groups = typeHasGroups(typeRef, data, set.New[string]())
 		lines = append(lines, selector+" = &"+goType+"{}")
-		defaulted = false
+		lines = append(lines, literalDefaultsSetup(selector, defaulted, groups)...)
 	}
 	if setup, variable, ok := unionLiteral(typeRef, v, data, next); ok {
 		lines = append(lines, setup...)
@@ -449,7 +454,11 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	return append(lines, sub...), true
+	lines = append(lines, sub...)
+	if groups {
+		lines = append(lines, selector+".DefaultGroups()")
+	}
+	return lines, true
 }
 
 // emptyVariantAssignments renders the statements that assign the empty variant that
@@ -543,11 +552,13 @@ func arrayLiteral(
 		}
 		variable := fmt.Sprintf("v%d", *next)
 		*next++
+		defaulted := typeSetsDefaults(elemRef, data, set.New[string]())
+		groups := typeHasGroups(elemRef, data, set.New[string]())
 		lines, ok := literalAssignments(
 			variable,
 			elemRef,
 			false,
-			false,
+			defaulted,
 			elem,
 			data,
 			next,
@@ -556,7 +567,11 @@ func arrayLiteral(
 			return nil, "", false
 		}
 		setup = append(setup, variable+" := "+elemType+"{}")
+		setup = append(setup, literalDefaultsSetup(variable, defaulted, groups)...)
 		setup = append(setup, lines...)
+		if groups {
+			setup = append(setup, variable+".DefaultGroups()")
+		}
 		elems = append(elems, variable)
 	}
 	return setup, fmt.Sprintf(

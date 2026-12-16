@@ -287,7 +287,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{r.data},
 		}))
-		Expect(r.iter.SeekFirst()).To(BeTrue())
+		Expect(r.iter.SeekFirst(ctx)).To(BeTrue())
 		return r
 	}
 
@@ -540,10 +540,10 @@ var _ = Describe("Reads on the pointer log", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		deleteKeys(db, data)
-		Expect(iter.SeekGE(10 * telem.SecondTS)).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(iter.Error()).To(Succeed())
@@ -579,12 +579,12 @@ var _ = Describe("Reads on the pointer log", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		iter.SetBounds((20 * telem.SecondTS).Range(22 * telem.SecondTS))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
-		Expect(iter.SeekLast()).To(BeTrue())
-		Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekLast(ctx)).To(BeTrue())
+		Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
@@ -626,16 +626,16 @@ var _ = Describe("Reads on the pointer log", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		deleteKeys(db, data)
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(db.CreateChannel(ctx, dataCh)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("its delete has not finished")),
 		))
-		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(Succeed())
 		Expect(iter.Close()).To(Succeed())
 		Eventually(db.CreateChannel).
@@ -799,7 +799,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			allocs := testing.AllocsPerRun(100, func() {
 				var i *cesium.Iterator
 				if i, openErr = db.OpenIterator(cfg); openErr == nil {
-					found = i.SeekFirst()
+					found = i.SeekFirst(ctx)
 					cErr = i.Close()
 				}
 			})
@@ -844,7 +844,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		allocs := testing.AllocsPerRun(20, func() {
 			var i *cesium.Iterator
 			if i, openErr = db.OpenIterator(cfg); openErr == nil {
-				found = i.SeekFirst()
+				found = i.SeekFirst(ctx)
 				cErr = i.Close()
 			}
 		})
@@ -890,8 +890,8 @@ var _ = Describe("Reads on the pointer log", func() {
 				Channels: []cesium.ChannelKey{key},
 				Bounds:   telem.TimeRangeMax,
 			}))
-			Expect(i.SeekFirst()).To(BeTrue())
-			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(i.SeekFirst(ctx)).To(BeTrue())
+			Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			return i
 		}
 		closed := seekFirst(a)
@@ -901,8 +901,8 @@ var _ = Describe("Reads on the pointer log", func() {
 		x, y := seekFirst(b), seekFirst(a)
 		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
 		Expect(y.Value().Get(a).Series[0]).To(MatchSeriesDataV[int64](1, 2))
-		Expect(x.SeekFirst()).To(BeTrue())
-		Expect(x.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(x.SeekFirst(ctx)).To(BeTrue())
+		Expect(x.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
 		Expect(x.Close()).To(Succeed())
 		Expect(y.Close()).To(Succeed())
@@ -1016,12 +1016,12 @@ var _ = Describe("Reads on the pointer log", func() {
 			Channels: []cesium.ChannelKey{data},
 			Bounds:   telem.TimeRangeMax,
 		}))
-		Expect(i.SeekFirst()).To(BeTrue())
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		// A step allocates its frame, its series data, its index lookups, and the ends
 		// of its chunks.
 		allocs := testing.AllocsPerRun(100, func() {
-			i.SeekGE(20 * telem.SecondTS)
-			i.Next(3 * telem.Second)
+			i.SeekGE(ctx, 20*telem.SecondTS)
+			i.Next(ctx, 3*telem.Second)
 		})
 		series := i.Value().Get(data).Series
 		Expect(series).To(HaveLen(1))

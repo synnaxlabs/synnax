@@ -152,10 +152,6 @@ const can = (dims: dimensions.Dimensions, backed: boolean): string =>
     extra: ' stroke-opacity="0.5"',
   }) + paintOf(Sketch.STEEL, backed, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
 
-/**
- * cabinet is an electrical cabinet: a sheet steel wall around a mounting plate, filled
- * with the ground, and the hinges of its door on the left.
- */
 // cabinetParts lays out the cabinet outline of a container of the given size: the
 // rectangle of its wall, its mounting plate, and the top of each door hinge.
 const cabinetParts = ({ width, height }: dimensions.Dimensions) => {
@@ -168,6 +164,10 @@ const cabinetParts = ({ width, height }: dimensions.Dimensions) => {
   return { half, w, h, mount, hinges };
 };
 
+/**
+ * cabinet is an electrical cabinet: a sheet steel wall around a mounting plate, filled
+ * with the ground, and the hinges of its door on the left.
+ */
 const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
   const { width, height } = dims;
   const { half, w, h, mount: m, hinges: tops } = cabinetParts(dims);

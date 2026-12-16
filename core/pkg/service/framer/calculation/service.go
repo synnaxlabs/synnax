@@ -308,7 +308,7 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	var changed []channel.Channel
 	for cg := range reader {
 		if cg.Kind != gorp.ChangeDelete {
-			changed = append(changed, cg.Value)
+			changed = append(changed, *cg.Value)
 		}
 	}
 	if len(changed) == 0 {

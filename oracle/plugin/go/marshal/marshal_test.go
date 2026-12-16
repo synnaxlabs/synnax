@@ -731,6 +731,42 @@ var _ = Describe("Go Marshal Plugin", func() {
 			})
 		})
 
+		Context("nested optional fields", func() {
+			It(
+				"Should generate a codec that compiles for an optional inside an optional",
+				func() {
+					source := `
+					@go output "core/pkg/test"
+					@go marshal
+
+					Inner struct<T = int32> {
+						val T
+						opt int32?
+					}
+
+					Outer struct {
+						inner Inner?
+					}
+				`
+					resp := MustGenerate(source, "test", loader, marshalPlugin)
+					Expect(typeCheck(
+						MustContentOf(resp, "codec.gen.go"),
+						`package test
+
+type Inner struct {
+	Val int32
+	Opt *int32
+}
+
+type Outer struct {
+	Inner *Inner
+}
+`,
+					)).To(Succeed())
+				},
+			)
+		})
+
 		Context("map field nil preservation", func() {
 			It("Should generate a codec that compiles for a map of maps", func() {
 				source := `

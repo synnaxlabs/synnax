@@ -155,8 +155,7 @@ const Handles = ({ targets }: { targets: Target[] }): ReactElement => {
     if (domNode == null) return;
     const handleMove = (e: PointerEvent): void => {
       if (e.buttons !== 0 || !(e.target instanceof Element)) return;
-      const grip = e.target.closest("[data-dimension-node]");
-      if (grip != null) return;
+      if (e.target.closest("[data-dimension-node]") != null) return;
       const item =
         e.target.closest(Diagram.BOX_SELECTOR) != null
           ? Diagram.itemUnder(xy.construct(e))

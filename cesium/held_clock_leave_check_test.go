@@ -38,7 +38,9 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 			)
 			BeforeEach(func(ctx SpecContext) {
 				db = openDBOnFS(ctx, openFS())
-				DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+				)
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			})

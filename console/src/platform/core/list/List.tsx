@@ -19,6 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { url } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -54,7 +55,7 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const handleCopyAddress = (key: string): void => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
-    copy(`${core.host}:${core.port}`, "Core address", core.name);
+    copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
 
   const handleRetest = async (key: string): Promise<void> => {

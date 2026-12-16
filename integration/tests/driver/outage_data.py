@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
-
 import numpy as np
 from examples.modbus import ModbusSim
 
@@ -20,6 +18,8 @@ from tests.driver.outage_case import (
     OutageCase,
     at_start,
     check_gap,
+    dropped,
+    eventually,
     gap_bound,
     loss,
     start_loss,
@@ -54,13 +54,6 @@ FRAME_SAMPLES = int(SAMPLE_RATE / STREAM_RATE)
 WARM_UP_SAMPLES = 100
 STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
-
-
-def _dropped(status: sy.task.Status | None) -> int:
-    """Returns the frames that a task status reports as dropped."""
-    if status is None or status.message != "Dropped frames":
-        return 0
-    return sum(int(n) for n in re.findall(r"Dropped (\d+) frame", status.description))
 
 
 def _running(status: sy.task.Status) -> bool:
@@ -162,29 +155,16 @@ class _OutageData(OutageCase):
                 jump = int(steps[jumps[0]]) - 1 if len(jumps) else 0
                 missing[channel] = loss(jump, outage=outage, period=PERIOD)
 
-        last: AssertionError | None = None
-
-        def complete() -> bool | None:
-            nonlocal last
-            try:
-                check()
-            except AssertionError as e:
-                last = e
-                return None
-            return True
-
-        if sy.poll(complete, timeout=DRAIN_TIMEOUT, interval=1) is None:
-            assert last is not None
-            raise last
+        eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")
 
-        arc_dropped = _dropped(
+        arc_dropped = dropped(
             self.core.tasks.retrieve(arc_task.key, include_status=True).status
         )
         # Each dropped frame of the Arc holds a count or a frame of copied samples.
         if arc_dropped > missing[COUNTER] + missing[COPY] // FRAME_SAMPLES:
             self.fail(f"the Arc reports {arc_dropped} dropped frames, over its gap")
-        modbus_dropped = _dropped(
+        modbus_dropped = dropped(
             self.core.tasks.retrieve(modbus.key, include_status=True).status
         )
         if modbus_dropped > missing[MODBUS] // FRAME_SAMPLES:

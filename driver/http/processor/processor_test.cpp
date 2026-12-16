@@ -67,6 +67,20 @@ route(const std::string &path, const x::telem::TimeSpan delay = x::telem::TimeSp
     };
 }
 
+/// @returns a started TLS server with a route at "/r" that answers 200 "ok".
+/// @param client_cert_required whether the server asks for a client certificate.
+std::unique_ptr<testutil::Server> serve_tls(const bool client_cert_required = false) {
+    auto server = std::make_unique<testutil::Server>(testutil::ServerConfig{
+        .routes = {route("/r")},
+        .secure = true,
+        .cert_path = CERT_PATH,
+        .key_path = KEY_PATH,
+        .client_ca_path = client_cert_required ? CERT_PATH : "",
+    });
+    EXPECT_NIL(server->start());
+    return server;
+}
+
 Request make_request(
     const std::string &base_url,
     const std::string &path = "",
@@ -253,14 +267,8 @@ TEST(ProcessorTest, SerialRequestsAfterServerError) {
 
 /// @brief it should refuse a self-signed certificate unless verification is disabled.
 TEST(ProcessorTest, VerificationDisabled) {
-    testutil::Server server({
-        .routes = {route("/r")},
-        .secure = true,
-        .cert_path = CERT_PATH,
-        .key_path = KEY_PATH,
-    });
-    ASSERT_NIL(server.start());
-    auto req = make_request(server.base_url(), "/r");
+    const auto server = serve_tls();
+    auto req = make_request(server->base_url(), "/r");
 
     Processor proc;
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
@@ -272,14 +280,8 @@ TEST(ProcessorTest, VerificationDisabled) {
 /// @brief it should trust a server certificate that chains to the certificate
 /// authority of the request.
 TEST(ProcessorTest, CertificateAuthority) {
-    testutil::Server server({
-        .routes = {route("/r")},
-        .secure = true,
-        .cert_path = CERT_PATH,
-        .key_path = KEY_PATH,
-    });
-    ASSERT_NIL(server.start());
-    auto req = make_request(server.base_url(), "/r");
+    const auto server = serve_tls();
+    auto req = make_request(server->base_url(), "/r");
     req.tls.certificate_authority = read_file(CERT_PATH);
     Processor proc;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
@@ -289,15 +291,8 @@ TEST(ProcessorTest, CertificateAuthority) {
 /// @brief it should present the client certificate of the request to a server that
 /// requires one.
 TEST(ProcessorTest, ClientCertificate) {
-    testutil::Server server({
-        .routes = {route("/r")},
-        .secure = true,
-        .cert_path = CERT_PATH,
-        .key_path = KEY_PATH,
-        .client_ca_path = CERT_PATH,
-    });
-    ASSERT_NIL(server.start());
-    auto req = make_request(server.base_url(), "/r");
+    const auto server = serve_tls(true);
+    auto req = make_request(server->base_url(), "/r");
     req.tls.certificate_authority = read_file(CERT_PATH);
 
     Processor proc;
@@ -311,15 +306,8 @@ TEST(ProcessorTest, ClientCertificate) {
 /// @brief it should read the client private key from the certificate PEM when the
 /// request has no separate key.
 TEST(ProcessorTest, ClientCertificateWithKey) {
-    testutil::Server server({
-        .routes = {route("/r")},
-        .secure = true,
-        .cert_path = CERT_PATH,
-        .key_path = KEY_PATH,
-        .client_ca_path = CERT_PATH,
-    });
-    ASSERT_NIL(server.start());
-    auto req = make_request(server.base_url(), "/r");
+    const auto server = serve_tls(true);
+    auto req = make_request(server->base_url(), "/r");
     req.tls.certificate_authority = read_file(CERT_PATH);
     req.tls.certificate = read_file(CERT_PATH) + read_file(KEY_PATH);
     Processor proc;
