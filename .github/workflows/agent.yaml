@@ -196,6 +196,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The checkout cleans only the superproject. A submodule that an earlier job on
+      # the seat moved or dirtied makes the tree unclean, and the wrapper then refuses
+      # to push. The reset touches only the submodules an earlier job initialized.
+      - name: Reset the submodules
+        run: |
+          git submodule update --force --recursive
+          git submodule foreach --recursive --quiet \
+            'git reset --quiet --hard && git clean -ffdxq'
+
       # The jobs of a seat share its disk, and a job that fills it loses its work. The
       # Go build cache entries used in the last 5 hours stay, since a go command of
       # another job can still read them. A cold Core build takes about 25 GB. The trim
