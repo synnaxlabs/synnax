@@ -221,7 +221,7 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 		if err != nil {
 			return err
 		}
-		if r.entries.Bound() && !r.entries.IsMultiple() && r.entries.changes == 0 {
+		if r.entries.changes == 0 && r.entries.Bound() && !r.entries.IsMultiple() {
 			return errors.Wrapf(
 				query.ErrNotFound,
 				"no %s found matching query",
@@ -416,13 +416,16 @@ func (f *Filter[K, E]) read(
 	if match {
 		match, err = f.matchRaw(encoded, value)
 	}
-	var e E
 	if match && err == nil {
-		e, err = s.decode(s.reader.snap, value)
-	}
-	// A direct sink returns no entry: its read has nothing that can reject one.
-	if match && err == nil && !s.direct {
-		match, err = f.matchEval(ctx, e, encoded, value)
+		if s.direct {
+			// Nothing can reject the entry, so it needs no check after the decode.
+			err = s.reader.snap.Decode(value, s.values.next())
+		} else {
+			var e E
+			if e, err = s.decode(s.reader.snap, value); err == nil {
+				match, err = f.matchEval(ctx, e, encoded, value)
+			}
+		}
 	}
 	if err = errors.Combine(err, closer.Close()); err != nil {
 		return false, false, err
