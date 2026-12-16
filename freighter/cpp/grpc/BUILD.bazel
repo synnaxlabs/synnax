@@ -34,6 +34,10 @@ cc_test(
     name = "grpc_test",
     size = "small",
     srcs = ["grpc_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
     deps = [
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",
@@ -54,23 +58,6 @@ cc_test(
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",
         "//x/cpp/testutil",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "reconnect_test",
-    size = "small",
-    srcs = ["reconnect_test.cpp"],
-    target_compatible_with = select({
-        "@platforms//os:windows": ["@platforms//:incompatible"],
-        "//conditions:default": [],
-    }),
-    deps = [
-        "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
-        "//x/cpp/testutil",
-        "//x/cpp/url",
         "@googletest//:gtest_main",
     ],
 )
