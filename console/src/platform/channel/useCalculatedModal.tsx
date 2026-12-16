@@ -62,6 +62,33 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
+const AUTO_BADGE_CLASS = CSS.BE("calculated", "auto-badge");
+
+// Key 0 has the Core pick the primary input.
+const AUTO_OPTION = (
+  <Flex.Box className={CSS.BE("calculated", "auto")} full="x">
+    <Select.Item<channel.Key>
+      itemKey={0}
+      textValue="Auto"
+      label={
+        <>
+          Auto
+          <Input.AutoBadge className={AUTO_BADGE_CLASS} />
+        </>
+      }
+    >
+      <Icon.Auto />
+      <Text.Text>
+        Auto
+        <Input.AutoBadge className={AUTO_BADGE_CLASS} />
+      </Text.Text>
+      <Select.ItemDescription>
+        Uses the input with the highest sample rate. Best for most needs.
+      </Select.ItemDescription>
+    </Select.Item>
+  </Flex.Box>
+);
+
 interface ExpressionEditorProps
   extends Input.Control<string>, Pick<Code.EditorProps, "resource"> {
   /** stored is true when the form edits a calculation that the Core stores. */
@@ -242,6 +269,22 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
+          <Form.Field
+            path={path.primary}
+            label="Primary input"
+            helpText="Times each output sample. It must be a channel that the expression reads."
+          >
+            {({ value, onChange }) => (
+              <Channel.SelectSingle
+                value={value}
+                onChange={(v: channel.Key | null) => onChange(v ?? 0)}
+                allowNone
+                full="x"
+                icon={<Icon.Auto />}
+                footer={AUTO_OPTION}
+              />
+            )}
+          </Form.Field>
           <DescriptionField />
         </Form.Form>
       </Modal.Body>

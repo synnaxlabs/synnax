@@ -102,6 +102,8 @@ export const calculatedFormSchema = z.object({
       message: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
+  /** The channel whose samples time the output, or 0 for the Core to pick one. */
+  primary: channel.keyZ,
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
@@ -270,6 +272,7 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   description: "",
   expression: "",
   operations: [ZERO_OPERATION],
+  primary: 0,
 };
 
 /** @returns the form's operations, one for each operation of the calculation. */
@@ -313,6 +316,7 @@ const toCalculatedFormValues = (
   description: ch.payload.description ?? "",
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
+  primary: calc.primary ?? 0,
 });
 
 /**
@@ -370,6 +374,14 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
+  // A set to null has the Core pick the primary.
+  if ((stored?.primary ?? 0) !== values.primary)
+    edits.push(
+      calculation.set({
+        path: ["primary"],
+        value: values.primary === 0 ? null : values.primary,
+      }),
+    );
   return edits;
 };
 
@@ -387,6 +399,7 @@ const updateCalculatedForm = async ({
       group: values.group,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
+      primary: values.primary === 0 ? undefined : values.primary,
     });
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);

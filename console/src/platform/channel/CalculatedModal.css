@@ -43,3 +43,13 @@
         }
     }
 }
+
+/* Inset by the list's own padding, so the option lines up with its rows. */
+.console-calculated__auto {
+    padding: 1rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
+}
+
+.console-calculated__auto-badge {
+    margin-left: auto;
+}
