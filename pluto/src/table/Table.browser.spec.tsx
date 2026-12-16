@@ -15,7 +15,7 @@ import { id, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { Table } from "@/table";
@@ -31,18 +31,25 @@ const DRAG_HANDLE = "Drag channel";
 
 const DRAG = { dataTransfer: new DataTransfer() };
 
-const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
+const DragSource = ({ channels }: { channels: channel.Key[] }): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
   return (
     <button
       onDragStart={(event) =>
-        startDrag({ event, items: [Channel.createHaulItem(channelKey)], preview: null })
+        startDrag({ event, items: channels.map(Channel.createHaulItem), preview: null })
       }
       onDragEnd={onDragEnd}
     >
       {DRAG_HANDLE}
     </button>
   );
+};
+
+const UNDO = "Undo";
+
+const UndoButton = (): ReactElement => {
+  const { undo } = Table.useUndo();
+  return <button onClick={() => undo()}>{UNDO}</button>;
 };
 
 const VALUE = table.valueCellConfigZ.parse({ variant: "value" });
@@ -65,96 +72,197 @@ describe("Table", () => {
   });
 
   describe("channel drop", () => {
-    const renderTable = async (editable: boolean) => {
+    const LABELED: table.Row[] = [
+      {
+        key: "r0",
+        size: 40,
+        cells: [
+          { key: "label", config: TEXT },
+          { key: "value", config: VALUE },
+        ],
+      },
+    ];
+
+    interface RenderParams {
+      editable?: boolean;
+      rows?: table.Row[];
+      columns?: number;
+      channelCount?: number;
+    }
+
+    const renderTable = async ({
+      editable = true,
+      rows = LABELED,
+      columns = 2,
+      channelCount = 1,
+    }: RenderParams = {}) => {
       const project = await client.projects.create({ name: `table_${uuid.create()}` });
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const channels = await Promise.all(
+        Array.from({ length: channelCount }, async () => {
+          const ch = await client.channels.create({
+            name: id.create(),
+            dataType: DataType.FLOAT32,
+            virtual: true,
+          });
+          return ch.key;
+        }),
+      );
       const created = await client.tables.create({
         project: project.key,
         name: "drop",
-        rows: [
-          {
-            key: "r0",
-            size: 40,
-            cells: [
-              { key: "label", config: TEXT },
-              { key: "value", config: VALUE },
-            ],
-          },
-        ],
-        columns: [{ size: 100 }, { size: 100 }],
+        rows,
+        columns: Array.from({ length: columns }, () => ({ size: 100 })),
       });
+      const onSelectionChange = vi.fn();
       const Wrapper = wrapper;
       const { container } = await renderThemed(
         <Wrapper>
           <Suspense>
-            <DragSource channelKey={ch.key} />
+            <DragSource channels={channels} />
             <Table.Suspended tableKey={created.key}>
-              <Table.Table editable={editable} visible />
+              <UndoButton />
+              <Table.Table
+                editable={editable}
+                visible
+                onSelectionChange={onSelectionChange}
+              />
             </Table.Suspended>
           </Suspense>
         </Wrapper>,
       );
-      await waitFor(() => expect(container.querySelector("#value")).not.toBeNull());
-      const surface = container.querySelector(".pluto-table-surface");
-      if (surface == null) throw new Error("table surface did not render");
+      const surface = await waitFor(() => {
+        const el = container.querySelector(".pluto-table-surface");
+        if (el == null) throw new Error("table surface did not render");
+        return el;
+      });
       fireEvent.dragStart(screen.getByText(DRAG_HANDLE), DRAG);
       const cell = (cellKey: string): Element => {
         const el = container.querySelector(`#${cellKey}`);
         if (el == null) throw new Error(`cell ${cellKey} did not render`);
         return el;
       };
-      return { key: created.key, channel: ch.key, surface, cell };
+      const configs = async () =>
+        (await client.tables.retrieve(created.key)).rows.map((r) =>
+          r.cells.map((c) => c.config),
+        );
+      const first = rows[0]?.cells[0]?.key;
+      if (first != null) await waitFor(() => cell(first));
+      return { key: created.key, channels, surface, cell, configs, onSelectionChange };
     };
 
+    const BLANK = table.textCellConfigZ.parse({ variant: "text" });
+
     it("should highlight the table during a channel drag and strongly under it", async () => {
-      const { surface } = await renderTable(true);
+      const { surface } = await renderTable();
       expect(dropHighlight(surface)).toBe("light");
       fireEvent.dragEnter(surface, DRAG);
       expect(dropHighlight(surface)).toBe("strong");
     });
 
     it("should not highlight a table that is not editable", async () => {
-      const { surface } = await renderTable(false);
+      const { surface } = await renderTable({ editable: false });
       fireEvent.dragEnter(surface, DRAG);
       expect(dropHighlight(surface)).toBe("none");
     });
 
     it("should bind a value cell to a channel dropped on it", async () => {
-      const { key, channel, cell } = await renderTable(true);
+      const { channels, cell, configs } = await renderTable();
       fireEvent.drop(cell("value"), DRAG);
-      await waitFor(async () => {
-        const { rows } = await client.tables.retrieve(key);
-        expect(rows.map((r) => r.cells.map((c) => c.config))).toEqual([
-          [TEXT, { ...VALUE, channel }],
-        ]);
-      });
+      await waitFor(async () =>
+        expect(await configs()).toEqual([[TEXT, { ...VALUE, channel: channels[0] }]]),
+      );
     });
 
-    it("should add a row bound to a channel dropped outside a value cell", async () => {
-      const { key, channel, surface } = await renderTable(true);
+    it("should add a row bound to a channel dropped outside a cell", async () => {
+      const { key, channels, surface, configs } = await renderTable();
       fireEvent.drop(surface, DRAG);
-      await waitFor(async () => {
-        const { rows } = await client.tables.retrieve(key);
-        expect(rows).toHaveLength(2);
-        expect(rows[1].size).toBe(40);
-        expect(rows[1].cells.map((c) => c.config)).toEqual([
-          table.textCellConfigZ.parse({ variant: "text" }),
-          { ...VALUE, channel },
-        ]);
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, VALUE],
+          [BLANK, { ...VALUE, channel: channels[0] }],
+        ]),
+      );
+      expect((await client.tables.retrieve(key)).rows[1].size).toBe(40);
+    });
+
+    it("should add a row for a channel dropped on a text cell", async () => {
+      const { channels, cell, configs } = await renderTable();
+      fireEvent.drop(cell("label"), DRAG);
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, VALUE],
+          [BLANK, { ...VALUE, channel: channels[0] }],
+        ]),
+      );
+    });
+
+    it("should bind the first of several channels and add a row for each other", async () => {
+      const { channels, cell, configs } = await renderTable({ channelCount: 3 });
+      fireEvent.drop(cell("value"), DRAG);
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, { ...VALUE, channel: channels[0] }],
+          [BLANK, { ...VALUE, channel: channels[1] }],
+          [BLANK, { ...VALUE, channel: channels[2] }],
+        ]),
+      );
+    });
+
+    it("should put the value cell in the first column when the last row has none", async () => {
+      const { channels, surface, configs } = await renderTable({
+        rows: [
+          {
+            key: "r0",
+            size: 40,
+            cells: [
+              { key: "a", config: TEXT },
+              { key: "b", config: TEXT },
+            ],
+          },
+        ],
       });
+      fireEvent.drop(surface, DRAG);
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, TEXT],
+          [{ ...VALUE, channel: channels[0] }, BLANK],
+        ]),
+      );
+    });
+
+    it("should make a one-cell row in an empty table", async () => {
+      const { channels, surface, configs } = await renderTable({
+        rows: [],
+        columns: 0,
+      });
+      fireEvent.drop(surface, DRAG);
+      await waitFor(async () =>
+        expect(await configs()).toEqual([[{ ...VALUE, channel: channels[0] }]]),
+      );
+    });
+
+    it("should select and focus the cells that a drop binds", async () => {
+      const { cell, onSelectionChange } = await renderTable({ channelCount: 2 });
+      fireEvent.drop(cell("value"), DRAG);
+      await waitFor(() => expect(onSelectionChange).toHaveBeenCalledTimes(1));
+      const [selected] = onSelectionChange.mock.calls[0] as [string[]];
+      expect(selected).toHaveLength(2);
+      expect(selected[0]).toBe("value");
+      expect(document.activeElement).toBe(cell("value").closest("table"));
+    });
+
+    it("should undo a drop of several channels in one step", async () => {
+      const { cell, configs } = await renderTable({ channelCount: 2 });
+      fireEvent.drop(cell("value"), DRAG);
+      await waitFor(async () => expect(await configs()).toHaveLength(2));
+      fireEvent.click(screen.getByText(UNDO));
+      await waitFor(async () => expect(await configs()).toEqual([[TEXT, VALUE]]));
     });
 
     it("should not change a table that is not editable", async () => {
-      const { key, cell } = await renderTable(false);
+      const { cell, configs } = await renderTable({ editable: false });
       fireEvent.drop(cell("value"), DRAG);
-      await expectAlways(async () => {
-        const { rows } = await client.tables.retrieve(key);
-        expect(rows.map((r) => r.cells.map((c) => c.config))).toEqual([[TEXT, VALUE]]);
-      });
+      await expectAlways(async () => expect(await configs()).toEqual([[TEXT, VALUE]]));
     });
   });
 });

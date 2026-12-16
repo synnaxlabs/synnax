@@ -231,22 +231,6 @@ export const Table = ({
     onPaste: handlePaste,
   });
 
-  const dropChannels = useDropChannels({ onSelectionChange });
-  const dropProps = Haul.useDropTarget({
-    type: "Table",
-    key,
-    canDrop: (props) => editable && Channel.canDropHaulItem(props),
-    onDrop: ({ items, event }) => {
-      const channels = Channel.filterHaulItems(items);
-      const target = event?.target instanceof Element ? event.target : null;
-      dropChannels(
-        channels.map((c) => c.key),
-        target?.closest(CELL_SELECTOR)?.id,
-      );
-      return channels;
-    },
-  });
-
   const menuProps = Menu.useContextMenu();
   const renderMenu = ({ keys }: Menu.ContextMenuMenuProps) => (
     <ContextMenu.Default
@@ -292,6 +276,28 @@ export const Table = ({
   const rowsRef = useSyncedRef(rows);
   const tableElRef = useRef<HTMLTableElement>(null);
 
+  // An add or a move gives the table the focus and anchors keys on what it selects.
+  const focusSelection = (cells: string[]): void => {
+    tableElRef.current?.focus({ preventScroll: true });
+    lastSelectedRef.current = cells.at(-1) ?? null;
+    onSelectionChange?.(cells);
+  };
+  const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
+  const dropProps = Haul.useDropTarget({
+    type: "Table",
+    key,
+    canDrop: (props) => editable && Channel.canDropHaulItem(props),
+    onDrop: ({ items, event }) => {
+      const channels = Channel.filterHaulItems(items);
+      const target = event?.target instanceof Element ? event.target : null;
+      dropChannels(
+        channels.map((c) => c.key),
+        target?.closest(CELL_SELECTOR)?.id,
+      );
+      return channels;
+    },
+  });
+
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
 
@@ -299,9 +305,7 @@ export const Table = ({
   // keys read before the dispatch name the cells at their new position.
   const finishMove = (cells: string[], actions: table.Action[]): void => {
     if (actions.length > 0) dispatch({ key, actions });
-    tableElRef.current?.focus({ preventScroll: true });
-    lastSelectedRef.current = cells.at(-1) ?? null;
-    onSelectionChange?.(cells);
+    focusSelection(cells);
   };
   const rowMove = Move.use({
     direction: "y",
