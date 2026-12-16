@@ -31,11 +31,13 @@ const csvFlushSize = 64 << 10
 // time order, and the samples of the data channels at that stamp. A data channel's cell
 // holds its sample at the alignment of its index's sample, in the same domain, and is
 // empty when its index or the channel has no sample there. An empty variable-length
-// sample is written as "", so it differs from a missing one. A latest or earliest read
-// holds only the newest or oldest rows. A read of a channel whose index it does not
-// include, or a read under a limit reduction, fails before the first byte. A read that
-// fails after the first byte truncates the body. ctx bounds the iterators the encoder
-// opens.
+// sample is written as "", so it differs from a missing one. A channel name, string, or
+// JSON cell that starts with =, +, -, @, a tab, or a carriage return, and is not only a
+// decimal number, gets a leading ' and quotes, so a spreadsheet does not run it as a
+// formula. A latest or earliest read holds only the newest or oldest rows. A read of a
+// channel whose index it does not include, or a read under a limit reduction, fails
+// before the first byte. A read that fails after the first byte truncates the body. ctx
+// bounds the iterators the encoder opens.
 func NewCSVEncoder(ctx context.Context) xhttp.Encoder { return csvEncoder{ctx: ctx} }
 
 type csvEncoder struct{ ctx context.Context }
@@ -210,11 +212,8 @@ func appendCSVSample(dst []byte, c *column) ([]byte, error) {
 	if len(dst) == start {
 		return append(dst, `""`...), nil
 	}
-	if (c.dataType == telem.StringT || c.dataType == telem.JSONT) &&
-		strings.IndexByte(csvFormulaPrefixes, dst[start]) >= 0 {
-		// A spreadsheet runs text that starts with one of these as a formula. A
-		// leading ' makes it show the text instead.
-		return quoteCSVFieldAlways(slices.Insert(dst, start, '\''), start), nil
+	if c.dataType == telem.StringT || c.dataType == telem.JSONT {
+		return escapeCSVText(dst, start), nil
 	}
 	return quoteCSVField(dst, start), nil
 }
@@ -223,9 +222,64 @@ func appendCSVSample(dst []byte, c *column) ([]byte, error) {
 // field as a formula.
 const csvFormulaPrefixes = "=+-@\t\r"
 
-// appendCSVText appends v as a field, quoting it when needed.
+// appendCSVText appends v as a text field. See escapeCSVText.
 func appendCSVText(dst, v []byte) []byte {
-	return quoteCSVField(append(dst, v...), len(dst))
+	return escapeCSVText(append(dst, v...), len(dst))
+}
+
+// escapeCSVText quotes the text field that starts at dst[start] in place when needed.
+// A field that a spreadsheet would run as a formula gets a leading ' and quotes, so
+// the spreadsheet shows the text. A field that is only a decimal number cannot run, so
+// it does not change.
+func escapeCSVText(dst []byte, start int) []byte {
+	field := dst[start:]
+	if len(field) > 0 && strings.IndexByte(csvFormulaPrefixes, field[0]) >= 0 &&
+		!isCSVNumber(field) {
+		return quoteCSVFieldAlways(slices.Insert(dst, start, '\''), start)
+	}
+	return quoteCSVField(dst, start)
+}
+
+// isCSVNumber returns true when v is a decimal number with an optional sign, fraction,
+// and exponent, such as -12.5 or +1e-3.
+func isCSVNumber(v []byte) bool {
+	v = trimCSVSign(v)
+	whole := skipCSVDigits(v)
+	v = v[whole:]
+	fraction := 0
+	if len(v) > 0 && v[0] == '.' {
+		fraction = skipCSVDigits(v[1:])
+		v = v[1+fraction:]
+	}
+	if whole+fraction == 0 {
+		return false
+	}
+	if len(v) > 0 && (v[0] == 'e' || v[0] == 'E') {
+		v = trimCSVSign(v[1:])
+		exponent := skipCSVDigits(v)
+		if exponent == 0 {
+			return false
+		}
+		v = v[exponent:]
+	}
+	return len(v) == 0
+}
+
+// trimCSVSign returns v without its leading + or -.
+func trimCSVSign(v []byte) []byte {
+	if len(v) > 0 && (v[0] == '+' || v[0] == '-') {
+		return v[1:]
+	}
+	return v
+}
+
+// skipCSVDigits returns the number of decimal digits at the start of v.
+func skipCSVDigits(v []byte) int {
+	i := 0
+	for i < len(v) && v[i] >= '0' && v[i] <= '9' {
+		i++
+	}
+	return i
 }
 
 // quoteCSVField quotes the field that starts at dst[start] in place when it holds a
