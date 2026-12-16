@@ -15,6 +15,7 @@ from alamos import NOOP, Instrumentation
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, imex
 from synnax.exceptions import TooLargeError, _too_large
+from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -114,6 +115,15 @@ class Client:
         self._client.send(
             "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves projects into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the projects into.
+        :raises NotFoundError: If a key or the group does not exist.
+        """
+        group_member.set_group(self._client, "/project/dispatch", keys, group)
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.

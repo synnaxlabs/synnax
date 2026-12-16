@@ -15,6 +15,7 @@ from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import group as group_
 from synnax.exceptions import NotFoundError, ValidationError
+from synnax.group import member as group_member
 from synnax.rack import actions_gen
 from synnax.rack.types_gen import (
     Cursor,
@@ -26,10 +27,8 @@ from synnax.rack.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.transport import send_batch
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
-from x.lists import normalize
 
 
 class _CreateRequest(BaseModel):
@@ -115,16 +114,7 @@ class Client:
         :param keys: The key of the rack to move, or a list of keys.
         :param group: The key of the group to move the racks into.
         """
-        value = None if group is None else str(group)
-        action = actions_gen.set(actions_gen.SetPayload(path=["group"], value=value))
-        send_batch(
-            self._client,
-            "/rack/dispatch",
-            [
-                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
-                for k in normalize(keys)
-            ],
-        )
+        group_member.set_group(self._client, "/rack/dispatch", keys, group)
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Rack: ...
