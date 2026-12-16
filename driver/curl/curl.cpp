@@ -96,6 +96,25 @@ std::string encode_path(const std::string_view path) {
     return encoded;
 }
 
+std::string without_secrets(const std::string &url) {
+    CURLU *u = curl_url();
+    std::string result;
+    if (curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK) {
+        const auto get = [u](const CURLUPart part) {
+            char *value = nullptr;
+            if (curl_url_get(u, part, &value, 0) != CURLUE_OK) return std::string();
+            std::string part_value = value;
+            curl_free(value);
+            return part_value;
+        };
+        result = get(CURLUPART_SCHEME) + "://" + get(CURLUPART_HOST);
+        if (const auto port = get(CURLUPART_PORT); !port.empty()) result += ":" + port;
+        result += get(CURLUPART_PATH);
+    }
+    curl_url_cleanup(u);
+    return result;
+}
+
 std::string header(const std::string &name, const std::string &value) {
     if (value.empty()) return name + ";";
     return name + ": " + value;

@@ -139,6 +139,13 @@ struct Request {
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+
+    /// @returns the method and URL of the request, without the parts of the URL that
+    /// can hold credentials, to name the request in a status.
+    [[nodiscard]] std::string describe() const {
+        return std::string(to_string(this->method)) + " " +
+               curl::without_secrets(this->url);
+    }
 };
 
 /// @brief the most bytes of text that excerpt keeps.

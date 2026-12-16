@@ -82,4 +82,27 @@ TEST(EncodePath, KeepsPathCharacters) {
     EXPECT_EQ(encode_path("/Az09-._~!$&'()*+,;=:@"), "/Az09-._~!$&'()*+,;=:@");
     EXPECT_EQ(encode_path(""), "");
 }
+/// @brief it should keep the scheme, host, port, and path of a URL.
+TEST(WithoutSecrets, KeepsSchemeHostPortAndPath) {
+    EXPECT_EQ(
+        without_secrets("https://example.com:8443/a/b"),
+        "https://example.com:8443/a/b"
+    );
+    EXPECT_EQ(without_secrets("http://[::1]/a"), "http://[::1]/a");
+    EXPECT_EQ(without_secrets("http://example.com"), "http://example.com/");
+}
+
+/// @brief it should drop the user info, query, and fragment, which can hold
+/// credentials.
+TEST(WithoutSecrets, DropsCredentials) {
+    EXPECT_EQ(
+        without_secrets("https://me:hunter2@example.com/a?api_key=hunter2#hunter2"),
+        "https://example.com/a"
+    );
+}
+
+/// @brief it should return an empty string for a URL that curl cannot parse.
+TEST(WithoutSecrets, EmptyForUnparsableURL) {
+    EXPECT_EQ(without_secrets("not a url?api_key=hunter2"), "");
+}
 }
