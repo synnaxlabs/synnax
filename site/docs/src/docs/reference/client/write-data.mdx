@@ -258,8 +258,9 @@ form:
 
 These forms are the same as in the protobuf JSON format. A read gives back the stored
 form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
-back. To get a `bigint` or a number again, parse the sample with a schema, such as
-`z.coerce.bigint()` or `z.coerce.number()`.
+back. To get a `bigint` again, parse the sample with a schema such as
+`z.coerce.bigint()`. Zod number schemas refuse `NaN` and infinite values, so turn those
+strings back with `Number`, such as `z.enum(["NaN", "Infinity"]).transform(Number)`.
 
 ### Errors
 
