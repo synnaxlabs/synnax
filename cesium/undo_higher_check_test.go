@@ -124,7 +124,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		}
 		for _, u := range earlier {
 			convert(u)
-			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
 		}
 		first := undone(fs)
 		convert(last)
@@ -222,7 +222,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		Context(st.name, func() {
 			It("Should take one suffix", func(ctx SpecContext) {
 				fs, backup, first := build(ctx, st.earlier, last)
-				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
 				Expect(suffix(ctx, fs, first)).To(Equal(st.want))
 			})
 
@@ -231,13 +231,13 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				func(ctx SpecContext, at crashAt) {
 					fs, backup, first := build(ctx, st.earlier, last)
 					n, crashed := 0, false
-					Expect(cesium.RestoreMeta(
+					Expect(cesium.RestoreMeta(ctx,
 						higherCrashFS{FS: fs, crash: at(fs), n: &n, crashed: &crashed},
 						backup,
 						"orphans",
 					)).To(MatchError(errHigherCrash))
 					Expect(crashed).To(BeTrue())
-					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
 					Expect(suffix(ctx, fs, first)).To(Equal(st.want))
 				},
 				Entry("at the first rename", firstRename),
@@ -262,7 +262,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				Expect(segments).ToNot(BeEmpty())
 				kept := segments[len(segments)-1]
 				Expect(fs.Rename(kept, kept+st.want)).To(Succeed())
-				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				Expect(cesium.RestoreMeta(ctx, fs, backup, "orphans")).To(Succeed())
 				Expect(suffix(ctx, fs, first)).To(Equal(st.want))
 			})
 		})
