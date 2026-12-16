@@ -686,9 +686,8 @@ var _ = Describe("Streamer", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 
 				// dataA is the primary input, and a live join drops a primary stamp
-				// that
-				// comes before the other input. wB waits for its write, so dataB is
-				// stored before the frame of dataA.
+				// with no dataB sample. wB waits for its write, so dataB is stored
+				// before the frame of dataA.
 				Expect(wB.Write(frame.NewMulti(
 					keysB,
 					[]telem.Series{
