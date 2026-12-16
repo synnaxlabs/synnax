@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, TimeRange, TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
 import {
@@ -68,6 +68,8 @@ export interface SuggestOptions {
   /** The value the input held when editing began. */
   current?: TimeStamp;
   bound?: Bound;
+  /** The zone of a typed date or time of day. Defaults to local. */
+  timeZone?: TimeZone;
 }
 
 const MAX_SUGGESTIONS = 6;
@@ -111,9 +113,26 @@ const expandAbbreviations = (text: string): string =>
 const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Moves `value` to the calendar day of `day`, keeping its time of day. */
-const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
+const onDayOf = (
+  value: TimeStamp,
+  day: TimeStamp,
+  timeZone: TimeZone = "local",
+): TimeStamp => {
   const v = value.date();
   const d = day.date();
+  const sub = new TimeSpan(value.valueOf() % 1000000n);
+  if (timeZone === "UTC") {
+    const ms = Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      v.getUTCHours(),
+      v.getUTCMinutes(),
+      v.getUTCSeconds(),
+      v.getUTCMilliseconds(),
+    );
+    return new TimeStamp(new Date(ms)).add(sub);
+  }
   const moved = new Date(
     d.getFullYear(),
     d.getMonth(),
@@ -123,7 +142,7 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
     v.getSeconds(),
     v.getMilliseconds(),
   );
-  return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
+  return new TimeStamp(moved).add(sub);
 };
 
 const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
@@ -156,7 +175,7 @@ const stamp = (value: TimeStamp, reading: string): Suggestion<TimeStamp> => ({
   reading,
 });
 
-const describeReading = (reading: Reading): string => {
+const describeReading = (reading: Reading, timeZone: TimeZone): string => {
   switch (reading.kind) {
     case "anchor": {
       const name = ANCHOR_NAMES[reading.anchor];
@@ -171,8 +190,8 @@ const describeReading = (reading: Reading): string => {
       return "ISO 8601";
     case "clock":
       return "today";
-    case "local":
-      return "local time";
+    case "date":
+      return timeZone === "UTC" ? "UTC" : "local time";
   }
 };
 
@@ -184,7 +203,7 @@ const describeReading = (reading: Reading): string => {
  */
 export const suggestTimeStamps = (
   text: string,
-  { anchors, language, current, bound }: SuggestOptions,
+  { anchors, language, current, bound, timeZone = "local" }: SuggestOptions,
 ): Suggestion<TimeStamp>[] => {
   const out: Suggestion<TimeStamp>[] = [];
   const trimmed = text.trim();
@@ -193,14 +212,16 @@ export const suggestTimeStamps = (
   const other = bound === "end" ? anchors.start : anchors.end;
   const otherName = bound === "end" ? "the start" : "the end";
 
-  const exact = parseTimeStamp(trimmed, anchors);
-  if (exact.ok) out.push(stamp(exact.value, describeReading(exact)));
+  const exact = parseTimeStamp(trimmed, anchors, timeZone);
+  if (exact.ok) out.push(stamp(exact.value, describeReading(exact, timeZone)));
 
   if (exact.ok && exact.kind === "clock") {
-    if (other != null && !other.isSameDay(now, "local"))
-      out.push(stamp(onDayOf(exact.value, other), `on the day of ${otherName}`));
-    if (current != null && !current.isSameDay(now, "local"))
-      out.push(stamp(onDayOf(exact.value, current), "on the current day"));
+    if (other != null && !other.isSameDay(now, timeZone))
+      out.push(
+        stamp(onDayOf(exact.value, other, timeZone), `on the day of ${otherName}`),
+      );
+    if (current != null && !current.isSameDay(now, timeZone))
+      out.push(stamp(onDayOf(exact.value, current, timeZone), "on the current day"));
   }
 
   const signed = SIGNED_RE.exec(trimmed);
@@ -235,7 +256,10 @@ export const suggestTimeStamps = (
 
   const phrase = expandAbbreviations(trimmed).toLowerCase();
   const doc = language(phrase);
-  const ctx = { today: now.date(), timezone: localZone() };
+  const ctx = {
+    today: now.date(),
+    timezone: timeZone === "UTC" ? "UTC" : localZone(),
+  };
   const dates = doc.dates(ctx).get();
   for (const d of dates) {
     if (d.start == null) continue;

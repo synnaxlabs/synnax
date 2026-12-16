@@ -11,40 +11,64 @@ import { type TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
 
 const DAY_MS = 86_400_000;
 
-const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "long" });
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
+const formatters = (timeZone: "UTC" | undefined) => ({
+  weekday: new Intl.DateTimeFormat(undefined, { weekday: "long", timeZone }),
+  date: new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone,
+  }),
+  yearDate: new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone,
+  }),
 });
-const YEAR_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+const FORMATTERS: Record<TimeZone, ReturnType<typeof formatters>> = {
+  local: formatters(undefined),
+  UTC: formatters("UTC"),
+};
 
-const localMidnight = (date: Date): number =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+const midnight = (date: Date, timeZone: TimeZone): number =>
+  timeZone === "UTC"
+    ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /**
- * The local date of `ts`: `Aug 21`, with the year appended only when it differs from
- * the year of `now`.
+ * The date of `ts` in `timeZone`: `Aug 21`, with the year appended only when it
+ * differs from the year of `now`.
  */
-export const formatDate = (ts: TimeStamp, now: TimeStamp): string =>
-  (ts.localYear === now.localYear ? DATE_FORMAT : YEAR_DATE_FORMAT).format(ts.date());
+export const formatDate = (
+  ts: TimeStamp,
+  now: TimeStamp,
+  timeZone: TimeZone = "local",
+): string => {
+  const sameYear =
+    timeZone === "UTC" ? ts.year === now.year : ts.localYear === now.localYear;
+  const f = FORMATTERS[timeZone];
+  return (sameYear ? f.date : f.yearDate).format(ts.date());
+};
 
 /**
- * Names the local day of `ts` the way a person would relative to `now`: `Today`,
- * `Yesterday`, `Tomorrow`, a weekday within six days, else `Aug 21`, with the year
- * appended only when it differs from the current one.
+ * Names the day of `ts` in `timeZone` the way a person would relative to `now`:
+ * `Today`, `Yesterday`, `Tomorrow`, a weekday within six days, else `Aug 21`, with the
+ * year appended only when it differs from the current one.
  */
-export const describeDay = (ts: TimeStamp, now: TimeStamp): string => {
+export const describeDay = (
+  ts: TimeStamp,
+  now: TimeStamp,
+  timeZone: TimeZone = "local",
+): string => {
   const date = ts.date();
-  const days = Math.round((localMidnight(date) - localMidnight(now.date())) / DAY_MS);
+  const days = Math.round(
+    (midnight(date, timeZone) - midnight(now.date(), timeZone)) / DAY_MS,
+  );
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
   if (days === 1) return "Tomorrow";
-  if (Math.abs(days) <= 6) return WEEKDAY_FORMAT.format(date);
-  return formatDate(ts, now);
+  if (Math.abs(days) <= 6) return FORMATTERS[timeZone].weekday.format(date);
+  return formatDate(ts, now, timeZone);
 };
 
 /** @returns the first midnight in `timeZone` after `now`. */
@@ -59,12 +83,16 @@ export const nextMidnight = (
 };
 
 /**
- * The local time of day: `14:05`, then `:32` when seconds are set, then the fractional
- * groups of `TimeStamp.toPreciseString` when they are set. Digits below `resolution`
- * are dropped first.
+ * The time of day in `timeZone`: `14:05`, then `:32` when seconds are set, then the
+ * fractional groups of `TimeStamp.toPreciseString` when they are set. Digits below
+ * `resolution` are dropped first.
  */
-export const formatTime = (ts: TimeStamp, resolution?: TimeSpan): string => {
+export const formatTime = (
+  ts: TimeStamp,
+  resolution?: TimeSpan,
+  timeZone: TimeZone = "local",
+): string => {
   const shown = resolution == null ? ts : ts.truncate(resolution);
-  const full = shown.toPreciseString("local").slice(11);
+  const full = shown.toPreciseString(timeZone).slice(11);
   return full.endsWith(":00") ? full.slice(0, 5) : full;
 };
