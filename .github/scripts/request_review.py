@@ -11,6 +11,7 @@
 ready.
 
     python3 request_review.py <pr_number> <head_sha>
+    python3 request_review.py --waiting <pulls.json>
 
 Check - Review runs it when the Review gate passes head_sha. The gate holds the tier
 label, the hold label, and the Sedosaur 5/5 of the head. This script holds the other
@@ -19,14 +20,17 @@ check of the head green, no open review thread, and no request for changes from 
 person. It asks REVIEWER only while nobody was ever asked to review the pull request or
 reviewed it, so a push after the request asks nobody again, and a request stays when the
 pull request stops being ready. A pull request that a person opened gets no request,
-since its author asks.
-Environment: GH_TOKEN, GITHUB_REPOSITORY, REVIEWER.
+since its author asks. With --waiting, it prints the number of each pull request in
+<pulls.json> that waits for its first request, one per line; Relay - Sweep writes that
+file.
+Environment: GH_TOKEN, GITHUB_REPOSITORY, and REVIEWER without --waiting.
 """
 
 import json
 import os
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -196,11 +200,41 @@ def request(
     return f"requested {reviewer}"
 
 
+def waiting(api: Api, repo: str, pulls: list[dict[str, Any]]) -> list[int]:
+    """Returns each review/human pull request of the repository that a bot opened, that
+    asks no reviewer, and that no person reviewed. CI of Dependabot cannot start Check -
+    Review, so Relay - Sweep sends these to it whatever their age."""
+    out = []
+    for p in pulls:
+        if (
+            p["isCrossRepository"]
+            or p["authorType"] != "Bot"
+            or HUMAN not in p["labels"]
+            or p["requested"]
+        ):
+            continue
+        reviewers = json.loads(
+            api(
+                f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100",
+                "--jq",
+                "[.[].user.type]",
+            )
+        )
+        if all(kind == "Bot" for kind in reviewers):
+            out.append(p["number"])
+    return out
+
+
 def _write(*args: str) -> str:
     return gh.api(*args, retry=False)
 
 
 def main() -> None:
+    if sys.argv[1] == "--waiting":
+        pulls = json.loads(Path(sys.argv[2]).read_text())
+        repo = os.environ["GITHUB_REPOSITORY"]
+        print("\n".join(str(n) for n in waiting(gh.api, repo, pulls)))
+        return
     reviewer = os.environ.get("REVIEWER", "").strip()
     if not reviewer:
         print("no REVIEWER set")

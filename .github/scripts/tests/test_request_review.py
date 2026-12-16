@@ -9,11 +9,14 @@
 
 import json
 import subprocess
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from request_review import GATE, HUMAN, blockers, engaged, request
+from request_review import GATE, HUMAN, blockers, engaged, request, waiting
 
 REPO = "synnaxlabs/synnax"
 SHA = "abc"
@@ -238,6 +241,70 @@ class TestBlockers:
         assert blockers(pull(state="MERGED", isDraft=True), sha=SHA, checks={}) == [
             "merged"
         ]
+
+
+def listed(number: int, **fields: Any) -> dict[str, Any]:
+    """A pull request as Relay - Sweep lists it: a Dependabot review/human one that
+    asks no reviewer."""
+    base: dict[str, Any] = {
+        "number": number,
+        "isCrossRepository": False,
+        "authorType": "Bot",
+        "labels": [HUMAN],
+        "requested": 0,
+    }
+    return {**base, **fields}
+
+
+class TestWaiting:
+    """Tests the choice of the bot pull requests that Relay - Sweep sends to Check -
+    Review, since CI of Dependabot cannot."""
+
+    def reviews(self, kinds: dict[int, list[str]]) -> Callable[..., str]:
+        def api(path: str, *args: str) -> str:
+            number = int(path.split("/pulls/")[1].split("/")[0])
+            assert path.endswith("/reviews?per_page=100")
+            assert args == ("--jq", "[.[].user.type]")
+            return json.dumps(kinds.get(number, []))
+
+        return api
+
+    def test_sends_a_bot_pull_request_that_waits_for_its_first_request(self) -> None:
+        assert waiting(self.reviews({}), REPO, [listed(7)]) == [7]
+
+    def test_counts_a_bot_review_as_no_review(self) -> None:
+        assert waiting(self.reviews({7: ["Bot"]}), REPO, [listed(7)]) == [7]
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"requested": 1},
+            {"authorType": "User"},
+            {"labels": ["review/bot"]},
+            {"isCrossRepository": True},
+        ],
+    )
+    def test_skips_a_pull_request_that_needs_no_request(
+        self, fields: dict[str, Any]
+    ) -> None:
+        assert waiting(self.reviews({}), REPO, [listed(7, **fields)]) == []
+
+    def test_skips_a_pull_request_that_a_person_reviewed(self) -> None:
+        """Should stop sending a pull request once a person reviewed it, though the
+        review cleared the request."""
+        assert waiting(self.reviews({7: ["Bot", "User"]}), REPO, [listed(7)]) == []
+
+
+class TestSweepWorkflow:
+    """Tests that Relay - Sweep lists the fields that waiting reads."""
+
+    def test_lists_the_fields_and_starts_the_gate(self) -> None:
+        path = Path(__file__).resolve().parents[2] / "workflows" / "relay.sweep.yaml"
+        steps = yaml.safe_load(path.read_text())["jobs"]["sweep"]["steps"]
+        script = "\n".join(s.get("run", "") for s in steps)
+        for field in ("authorType:", "requested:", "isCrossRepository:", "labels:"):
+            assert field in script
+        assert "request_review.py --waiting" in script
 
 
 class TestEngaged:
