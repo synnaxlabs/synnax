@@ -918,8 +918,8 @@ func (rd *renderer) detachBody(ref *walkedRef) string {
 // default in place of dropping an element: the one nearest the leaf, when no array or
 // map sits between them. It returns -1 when there is none.
 func resetAt(steps []refStep) int {
-	for i := len(steps) - 1; i >= 0; i-- {
-		switch st := steps[i]; {
+	for i, st := range slices.Backward(steps) {
+		switch {
 		case st.kind == stepArray || st.kind == stepMap:
 			return -1
 		case st.kind == stepVariant && st.reset != "":
