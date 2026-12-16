@@ -161,9 +161,10 @@ func (p *Provider) declareObserved(
 // configured observable, and adds a pipeline that writes its changes to the channels.
 // Run runs the pipeline. Before Run starts it, the pipeline holds each change in
 // memory, and Run writes them first. The pipeline stops when Run returns or the
-// returned io.Closer closes. When its writer fails, Run stops and returns the error,
-// and the io.Closer does not. Once Run returns or Close is called,
-// PublishFromObservable returns an error.
+// returned io.Closer closes. When its writer fails to open or stops with an error, Run
+// stops and returns the error, and the io.Closer does not. An error response of the
+// writer is only logged. Once Run returns or Close is called, PublishFromObservable
+// returns an error.
 func (p *Provider) PublishFromObservable(
 	ctx context.Context,
 	cfgs ...ObservablePublisherConfig,
@@ -253,8 +254,8 @@ func (p *Provider) runObserved(ctx context.Context) error {
 	}
 }
 
-// runPipeline runs the pipeline of o until ctx ends, o closes, or the writer fails. It
-// returns the error of a failed writer.
+// runPipeline runs the pipeline of o until ctx ends, o closes, or the writer stops. It
+// returns the error of a writer that fails to open or stops with an error.
 func (p *Provider) runPipeline(ctx context.Context, o *observed) error {
 	sCtx, cancel := signal.WithCancel(
 		ctx,
@@ -298,15 +299,14 @@ func (p *Provider) flowPipeline(sCtx signal.Context, o *observed) error {
 	)
 	sCtx.Go(func(context.Context) error {
 		for res := range responses.Outlet() {
-			// The writer returns an error only once its requests end, and these never
-			// end, so the response must stop the pipeline.
-			if res.Err != nil {
-				return res.Err
-			}
-			p.cfg.L.Error("unexpected writer response", zap.Int("seqNum", res.SeqNum))
+			p.cfg.L.Error(
+				"unexpected writer response",
+				zap.Int("seq_num", res.SeqNum),
+				zap.Error(res.Err),
+			)
 		}
 		return nil
-	}, signal.WithKey("responses"), signal.CancelOnFail())
+	}, signal.WithKey("responses"))
 	o.attach(sCtx.Done(), requests.Inlet())
 	return nil
 }
@@ -418,7 +418,7 @@ func (o *observed) abandon() {
 }
 
 // Close stops the pipeline and waits for it. It always returns nil: Run returns the
-// error of a failed writer. A second Close does nothing.
+// error of the writer. A second Close does nothing.
 func (o *observed) Close() error {
 	o.closeOnce.Do(func() {
 		close(o.closed)

@@ -92,8 +92,10 @@ func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
 // Run returns, writes nothing. On Close, Run writes the frames it holds before it
 // returns. When ctx ends first, Run drops them. Run also runs each pipeline of
 // PublishFromObservable, and stops and waits for all of them before it returns. When a
-// writer fails, its own or that of a pipeline, Run stops and returns the error. A
-// second Run, or a Run after Close, returns an error.
+// writer, its own or that of a pipeline, fails to open or stops with an error, Run
+// stops and returns the error. Run only logs an error response of a writer. A second
+// Run, or a
+// Run after Close, returns an error.
 func (p *Provider) Run(ctx context.Context) (err error) {
 	defer p.markReady()
 	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
