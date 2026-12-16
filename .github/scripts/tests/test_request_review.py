@@ -9,6 +9,7 @@
 
 import json
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 import pytest
 import yaml
 
+import gh
+import request_review
 from request_review import (
     GATE,
     HUMAN,
@@ -369,3 +372,67 @@ class TestEngaged:
 
     def test_ignores_a_review_by_a_bot(self) -> None:
         assert not engaged([{"event": "reviewed", "bot": True}])
+
+
+class TestMain:
+    """Tests the command line: its arguments, output, writes, and exit status."""
+
+    def run(self, monkeypatch: pytest.MonkeyPatch, fake: Fake, *argv: str) -> None:
+        def api(*args: str, retry: bool = True) -> str:
+            return fake.api(*args) if retry else fake.write(*args)
+
+        monkeypatch.setattr(gh, "api", api)
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(sys, "argv", ["request_review.py", *argv])
+        request_review.main()
+
+    def test_requests_without_a_retry_and_prints_the_decision(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        fake: Fake,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should send the write without a retry, since a failed write can land."""
+        monkeypatch.setenv("REVIEWER", " someone ")
+        self.run(monkeypatch, fake, "5", SHA)
+        assert fake.writes == [(REVIEWERS, "-X", "POST", "-f", "reviewers[]=someone")]
+        assert capsys.readouterr().out == "#5: requested someone\n"
+
+    def test_requests_nothing_without_a_reviewer(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        fake: Fake,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.delenv("REVIEWER", raising=False)
+        self.run(monkeypatch, fake, "5", SHA)
+        assert fake.writes == []
+        assert capsys.readouterr().out == "no REVIEWER set\n"
+
+    def test_prints_the_waiting_pull_requests(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        pulls = tmp_path / "pulls.json"
+        pulls.write_text(json.dumps([listed(5), listed(6, author="someone")]))
+        self.run(monkeypatch, Fake(), "--waiting", str(pulls))
+        assert capsys.readouterr().out == "5\n"
+
+    def test_exits_with_the_status_of_a_failed_read(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Should keep status 75, so the sweep can tell a GitHub fault."""
+
+        def fault(*args: str, retry: bool = True) -> str:
+            raise subprocess.CalledProcessError(75, ["gh_api.sh", *args])
+
+        pulls = tmp_path / "pulls.json"
+        pulls.write_text(json.dumps([listed(5)]))
+        monkeypatch.setattr(gh, "api", fault)
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(sys, "argv", ["request_review.py", "--waiting", str(pulls)])
+        with pytest.raises(SystemExit) as exit:
+            request_review.main()
+        assert exit.value.code == 75
