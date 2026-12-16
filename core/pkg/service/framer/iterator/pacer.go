@@ -313,18 +313,22 @@ func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 
 // window returns the duration of op's window, or zero when op has none.
 func window(op calculation.Operation) telem.TimeSpan {
+	var w calculation.Window
 	switch v := op.Variant.(type) {
 	case calculation.MinOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.MaxOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.AvgOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.DerivativeOperation:
-		return 0
 	default:
 		panic(fmt.Sprintf("operation of unknown variant %T", op.Variant))
 	}
+	if w.Duration == nil {
+		return 0
+	}
+	return *w.Duration
 }
 
 // addLeads adds to leads the clocks of the primary input of the module at position i,
