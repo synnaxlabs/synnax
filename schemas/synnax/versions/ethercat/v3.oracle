@@ -153,7 +153,7 @@ ReadConfig struct extends task.ReadConfig {
 
 WriteConfig struct extends task.PersistConfig {
     state_rate     telem.Rate = 25Hz {
-        @doc value   """
+        @doc value    """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
         @validate gt  0Hz
