@@ -1077,6 +1077,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				zap.String("username", cfg.RootCredentials.Username),
 			)
 		}
+		if err = warnSharedRootPassword(ctx, cfg.L, l.Password, creds); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if l.Invite, err = invite.OpenService(ctx, invite.ServiceConfig{
 		Instrumentation: cfg.Child("invite"),
@@ -2135,4 +2138,34 @@ func generateRootPassword(
 		return "", err
 	}
 	return pwd, secret.WriteFile(path, pwd)
+}
+
+// sharedRootPassword is the root password that every Core had before it generated one.
+const sharedRootPassword = "seldon"
+
+// warnSharedRootPassword logs a warning when the root password is sharedRootPassword.
+// An empty creds.Password means the stored one.
+func warnSharedRootPassword(
+	ctx context.Context,
+	l *alamos.Logger,
+	passwords *password.Service,
+	creds auth.Credentials,
+) error {
+	if creds.Password != "" && creds.Password != sharedRootPassword {
+		return nil
+	}
+	creds.Password = sharedRootPassword
+	_, err := passwords.Authenticate(ctx, auth.Proof{
+		Variant: auth.PasswordProof{Credentials: creds},
+	})
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		return nil
+	}
+	if err == nil {
+		l.Warn(
+			"the root password is the old shared default. Change it",
+			zap.String("username", creds.Username),
+		)
+	}
+	return err
 }

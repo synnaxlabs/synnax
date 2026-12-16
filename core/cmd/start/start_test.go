@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -93,5 +94,22 @@ var _ = Describe("Core", func() {
 			core.Stop()
 			Expect(core.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 		})
+	})
+})
+
+var _ = Describe("Root password", func() {
+	It("Should write a generated password for the empty password that a service "+
+		"config file holds", func() {
+		data := GinkgoT().TempDir()
+		config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(
+			config,
+			[]byte("username: synnax\npassword: \"\"\n"),
+			xfs.UserRW,
+		)).To(Succeed())
+		session, _, _ := startCore("--config", config, "--data", data)
+		file := filepath.Join(data, "root-password")
+		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
+		Expect(string(session.Out.Contents())).To(ContainSubstring(file))
 	})
 })

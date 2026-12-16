@@ -263,9 +263,12 @@ The Core serves the Synnax Console to your web browser. When the Core starts wit
 license, its log prints the address to open.
 
 1. In a web browser on the same computer, go to `http://localhost:9090`.
-2. Enter the username `synnax` and the password `seldon`. These are the credentials of
-   the root user of a new Core.
+2. Enter the username `synnax` and the password in the `root-password` file of the
+   `synnax-data` folder. The Core made this random password for its root user at the
+   first start. With Docker, run `docker exec synnax cat synnax-data/root-password`.
 3. Click **Log in**.
+4. [Change the root password](/reference/enterprise/users#the-root-user), then delete
+   the `root-password` file.
 
 The Console shows **This Core needs a license**. The Core refuses all other requests
 until you activate a license.
