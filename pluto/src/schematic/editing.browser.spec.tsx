@@ -412,7 +412,8 @@ const boxSelect = async (
   expect(caught).toBe(selected.length > 1);
 };
 
-/** pixels samples the screen colors of the schematic at the points. */
+/** pixels returns the red, green, and blue on screen at each point, in screen
+ * pixels. */
 const pixels = async (points: xy.XY[]): Promise<number[][]> => {
   const el = query(".react-flow");
   const r = el.getBoundingClientRect();
@@ -5432,8 +5433,6 @@ describe("Schematic editing", () => {
       const RED = { type: "fixed" as const, value: [255, 0, 0, 1] as color.RGBA };
       const ZOOM = 3;
 
-      /** pixels returns the red, green, and blue on screen at each point, in screen
-       * pixels. */
       // A pixel on a thin curve can blend the wall and its background at unit zoom.
       const wallColor = (): number[] => {
         const ring = query(`.react-flow__node[data-id="a"] .${CSS.BE("tank", "ring")}`);
