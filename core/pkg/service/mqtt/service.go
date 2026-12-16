@@ -267,21 +267,13 @@ func scanServiceConfig(
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ScanTaskType,
+		Rates:           scanRates,
 		Ladder:          versions.ScanConfigLadder,
 		SetEntryKey:     (*ScanConfig).SetKey,
 		PatchEntry:      (*ScanConfig).Patch,
 		HashEntry:       (*ScanConfig).HashContent,
-		ValidateEntry:   validateScanConfig,
+		ValidateEntry:   (*ScanConfig).Validate,
 	}
-}
-
-func validateScanConfig(cfg *ScanConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	v := validate.New()
-	telem.ValidateRate(v, "rate", cfg.Rate, false)
-	return v.Error()
 }
 
 func edgeServiceConfig(
@@ -299,4 +291,8 @@ func edgeServiceConfig(
 		HashEntry:       (*EdgeConfig).HashContent,
 		ValidateEntry:   (*EdgeConfig).Validate,
 	}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

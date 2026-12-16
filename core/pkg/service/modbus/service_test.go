@@ -603,7 +603,7 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
 		),
 		Entry(
 			"stream rate above 1 GHz",

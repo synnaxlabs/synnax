@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -65,22 +64,13 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-func validateScanConfig(cfg *ScanConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	v := validate.New()
-	telem.ValidateRate(v, "rate", cfg.Rate, false)
-	return v.Error()
-}
-
 // configureScan returns the scan task of t, and whether the factory starts it.
 func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	var cfg ScanConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if err := validateScanConfig(&cfg); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[

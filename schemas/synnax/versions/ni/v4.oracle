@@ -311,14 +311,16 @@ WriteConfig struct extends task.PersistConfig {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt  0Hz
+        @validate max 1000MHz
     }
     execution_rate telem.Rate = 0Hz {
         @doc value    """
             is the rate of the hardware clock that applies commands to the outputs, in
             Hertz. 0 writes each command at once, with no clock.
         """
-        @validate min 0
+        @validate min 0Hz
+        @validate max 1000MHz
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."

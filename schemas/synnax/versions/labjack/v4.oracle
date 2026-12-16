@@ -64,7 +64,8 @@ WriteConfig struct extends task.PersistConfig {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt  0Hz
+        @validate max 1000MHz
     }
     channels   WriteChannel[]      {
         @doc value "are the channels the task drives."
