@@ -465,6 +465,84 @@ var _ = Describe("Claim", func() {
 		})
 	})
 
+	Describe("Idle", func() {
+		idle := func(cfg claim.Config[*int]) claim.Config[*int] {
+			cfg.Idle = true
+			return cfg
+		}
+
+		It("Should hold no time until its first start", func() {
+			c := MustSucceed(s.Open(idle(live(10 * telem.SecondTS))))
+			tr := (15 * telem.SecondTS).Range(25 * telem.SecondTS)
+			MustSucceed(s.Hold(tr))()
+			Expect(s.ResourceAt(tr)).To(BeNil())
+			b := MustSucceed(s.Open(bounded(20 * telem.SecondTS)))
+			Expect(b.Reach(21 * telem.SecondTS)).To(Succeed())
+			Expect(c.MoveStart(22 * telem.SecondTS)).To(Succeed())
+			Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
+			Expect(MustBeOk(s.ResourceAt((23 * telem.SecondTS).SpanRange(1)))).
+				To(BeIdenticalTo(c.Resource()))
+			Expect(b.Reach(23 * telem.SecondTS)).To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should share its region with each claim that is not bounded", func() {
+			first := MustSucceed(s.Open(idle(live(10 * telem.SecondTS))))
+			second := MustSucceed(s.Open(idle(live(20 * telem.SecondTS))))
+			started := MustSucceed(s.Open(live(30 * telem.SecondTS)))
+			late := MustSucceed(s.Open(idle(live(5 * telem.SecondTS))))
+			for _, c := range []*claim.Claim[*int]{second, started, late} {
+				Expect(c.Resource()).To(BeIdenticalTo(first.Resource()))
+			}
+			MustSucceed(s.Hold((10 * telem.SecondTS).Range(30 * telem.SecondTS)))()
+			Expect(s.Hold((30 * telem.SecondTS).SpanRange(1))).Error().
+				To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should open on a hold and wait for it at the first start", func() {
+			release := MustSucceed(
+				s.Hold((10 * telem.SecondTS).Range(20 * telem.SecondTS)),
+			)
+			c := MustSucceed(s.Open(idle(live(15 * telem.SecondTS))))
+			moved := make(chan error, 1)
+			go func() { moved <- c.MoveStart(15 * telem.SecondTS) }()
+			Consistently(moved).ShouldNot(Receive())
+			release()
+			Eventually(moved).Should(Receive(BeNil()))
+			Expect(s.Hold((15 * telem.SecondTS).SpanRange(1))).Error().
+				To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should stay idle when its first start reaches a region", func() {
+			cfg := live(1 * telem.SecondTS)
+			cfg.TimeRange.End = 10 * telem.SecondTS
+			MustSucceed(s.Open(cfg))
+			c := MustSucceed(s.Open(idle(live(20 * telem.SecondTS))))
+			Expect(c.MoveStart(5 * telem.SecondTS)).To(MatchError(claim.ErrHeld))
+			MustSucceed(s.Hold((20 * telem.SecondTS).Range(30 * telem.SecondTS)))()
+			Expect(c.MoveStart(20 * telem.SecondTS)).To(Succeed())
+		})
+
+		It(
+			"Should cover one nanosecond from the first start of a bounded claim",
+			func() {
+				l := MustSucceed(s.Open(live(20 * telem.SecondTS)))
+				b := MustSucceed(s.Open(idle(bounded(30 * telem.SecondTS))))
+				Expect(b.Resource()).ToNot(BeIdenticalTo(l.Resource()))
+				Expect(b.Reach(40 * telem.SecondTS)).To(Succeed())
+				Expect(b.MoveStart(30 * telem.SecondTS)).To(MatchError(claim.ErrHeld))
+				Expect(b.MoveStart(10 * telem.SecondTS)).To(Succeed())
+				MustSucceed(
+					s.Hold((10*telem.SecondTS + 1).Range(11 * telem.SecondTS)),
+				)()
+				Expect(b.Reach(11 * telem.SecondTS)).To(Succeed())
+				Expect(
+					s.Hold((10 * telem.SecondTS).Range(11 * telem.SecondTS)),
+				).Error().
+					To(MatchError(claim.ErrHeld))
+			},
+		)
+	})
+
 	Describe("MoveStart and Reach", func() {
 		It("Should free the time before a moved start", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))

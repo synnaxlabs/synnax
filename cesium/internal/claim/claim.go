@@ -10,7 +10,8 @@
 // Package claim tracks the time ranges that the writers of one channel hold. An open
 // that is not bounded joins the region its time range reaches, and shares the region's
 // resource. A claim holds no authority: every holder may use the resource. A hold keeps
-// every writer off a time range until it releases.
+// every writer off a time range until it releases. An idle claim holds no time until
+// MoveStart gives it a start.
 package claim
 
 import (
@@ -91,10 +92,17 @@ type Config[R any] struct {
 	//
 	// [REQUIRED]
 	Open func() (R, error)
-	// TimeRange is the time range of the claim.
+	// TimeRange is the time range of the claim. For an idle claim, Start does not
+	// apply.
 	//
 	// [REQUIRED]
 	TimeRange telem.TimeRange
+	// Idle makes the claim hold no time until MoveStart gives it a start. An idle claim
+	// opens beside every hold and claim. Unless it is bounded, it joins the region that
+	// ends where TimeRange ends, and later opens with that end join it.
+	//
+	// [OPTIONAL] Defaults to false.
+	Idle bool
 	// Holder names the holder of the claim in a HeldError. The Set stores it and copies
 	// it into HeldError, and never reads, compares, or orders by it.
 	//
@@ -130,6 +138,9 @@ type region[R any] struct {
 	pending   chan struct{}
 	timeRange telem.TimeRange
 	bounded   bool
+	// idle is true until a claim gives the region a start. Until then, the region holds
+	// no time, and only the end of timeRange applies.
+	idle bool
 	// use serializes the holders of the region in Use.
 	use sync.Mutex
 }
@@ -138,6 +149,19 @@ type hold struct {
 	timeRange telem.TimeRange
 	// released closes when the hold releases.
 	released chan struct{}
+}
+
+// reachedBy returns true when an open of cfg meets r. The caller must hold r.set.mu.
+func (r *region[R]) reachedBy(cfg Config[R]) bool {
+	if r.idle || cfg.Idle {
+		return !r.bounded && !cfg.Bounded && r.timeRange.End == cfg.TimeRange.End
+	}
+	return (!r.bounded || cfg.Bounded) && r.timeRange.OverlapsWith(cfg.TimeRange)
+}
+
+// holds returns true when r holds time in tr. The caller must hold r.set.mu.
+func (r *region[R]) holds(tr telem.TimeRange) bool {
+	return !r.idle && r.timeRange.OverlapsWith(tr)
 }
 
 // Open opens a claim on cfg.TimeRange. It joins the region the time range reaches, or
@@ -174,12 +198,12 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h := s.holdAt(cfg.TimeRange); h != nil {
+	if h := s.holdAt(cfg.TimeRange); h != nil && !cfg.Idle {
 		return nil, nil, h.released, nil
 	}
 	var joined *region[R]
 	for _, r := range s.regions {
-		if (r.bounded && !cfg.Bounded) || !r.timeRange.OverlapsWith(cfg.TimeRange) {
+		if !r.reachedBy(cfg) {
 			continue
 		}
 		if r.pending != nil {
@@ -225,6 +249,7 @@ func (s *Set[R]) insertOpening(cfg Config[R]) *region[R] {
 		claims:    set.New[*Claim[R]](),
 		timeRange: cfg.TimeRange,
 		bounded:   cfg.Bounded,
+		idle:      cfg.Idle,
 		pending:   make(chan struct{}),
 	}
 	s.regions = append(s.regions, r)
@@ -244,7 +269,13 @@ func (r *region[R]) wake() {
 // add adds a claim of cfg to r. The caller must hold r.set.mu.
 func (r *region[R]) add(cfg Config[R]) *Claim[R] {
 	c := &Claim[R]{region: r, holder: cfg.Holder}
-	r.timeRange = r.timeRange.Union(cfg.TimeRange)
+	switch {
+	case cfg.Idle:
+	case r.idle:
+		r.timeRange, r.idle = cfg.TimeRange, false
+	default:
+		r.timeRange = r.timeRange.Union(cfg.TimeRange)
+	}
 	r.claims.Add(c)
 	return c
 }
@@ -273,7 +304,7 @@ func (s *Set[R]) hold(
 		return nil, h.released, nil
 	}
 	for _, r := range s.regions {
-		if !r.timeRange.OverlapsWith(tr) {
+		if !r.holds(tr) {
 			continue
 		}
 		if r.pending != nil {
@@ -327,7 +358,7 @@ func (s *Set[R]) resourceAt(
 		wait = h.released
 	}
 	for _, r := range s.regions {
-		if !r.timeRange.OverlapsWith(tr) {
+		if !r.holds(tr) {
 			continue
 		}
 		if r.pending != nil {
@@ -357,29 +388,54 @@ func (c *Claim[R]) Use(f func(R) error) error {
 // MoveStart moves the start of the claim's region to start, which frees any time before
 // it. It returns an error that wraps ErrHeld and validate.ErrValidation when the region
 // would reach another region or a hold. A bounded region only moves back, and a start
-// at or after the end of the region does nothing.
+// at or after the end of the region does nothing. An idle region takes start as its
+// first start, after it waits for each hold that it would reach, so the caller must not
+// hold a lock that the holder needs. A bounded one then covers one nanosecond.
 func (c *Claim[R]) MoveStart(start telem.TimeStamp) error {
+	for {
+		wait, err := c.moveStart(start)
+		if wait == nil {
+			return err
+		}
+		<-wait
+	}
+}
+
+func (c *Claim[R]) moveStart(start telem.TimeStamp) (wait <-chan struct{}, err error) {
 	s := c.region.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := c.region
+	if r.idle {
+		first := start.Range(r.timeRange.End)
+		if r.bounded {
+			first = start.SpanRange(telem.Nanosecond)
+		}
+		if h := s.holdAt(first); h != nil {
+			return h.released, nil
+		}
+		if err = s.resize(r, first); err == nil {
+			r.idle = false
+		}
+		return nil, err
+	}
 	if start.Before(r.timeRange.Start) {
-		return s.resize(r, start.Range(r.timeRange.End))
+		return nil, s.resize(r, start.Range(r.timeRange.End))
 	}
 	if !r.bounded && start.Before(r.timeRange.End) {
 		r.timeRange.Start = start
 	}
-	return nil
+	return nil, nil
 }
 
 // Reach moves the end of the claim's region forward to end. It does nothing when the
-// region already reaches end. It returns an error that wraps ErrHeld and
+// region already reaches end or is idle. It returns an error that wraps ErrHeld and
 // validate.ErrValidation when the region would reach another region or a hold.
 func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 	s := c.region.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !end.After(c.region.timeRange.End) {
+	if c.region.idle || !end.After(c.region.timeRange.End) {
 		return nil
 	}
 	return s.resize(c.region, c.region.timeRange.Start.Range(end))
@@ -394,7 +450,7 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 		if o == r || (o.bounded && !r.bounded) {
 			continue
 		}
-		if o.timeRange.OverlapsWith(grown) {
+		if o.holds(grown) {
 			return heldBy(o, grown, true)
 		}
 	}

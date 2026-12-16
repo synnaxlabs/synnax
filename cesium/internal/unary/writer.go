@@ -47,8 +47,9 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to True
 	EnableAutoCommit *bool
 	// Start marks the start of the writer's claim and, unless Writer.SetDomainStart
-	// sets another, of the domain it writes. A zero Start means the time the writer
-	// opens. A non-zero Start fails the open when stored data holds it.
+	// sets another, of the domain it writes. With a zero Start, the writer claims no
+	// time until it stores its first sample, and the domain starts at the open time. A
+	// non-zero Start fails the open when stored data holds it.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -430,6 +431,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 			Bounded:   *cfg.Bounded,
 			Holder:    cfg.Holder,
 			TimeRange: cfg.claimTimeRange(start),
+			Idle:      cfg.Start.IsZero(),
 			Open: func() (*sharedWriter, error) {
 				a, err := db.leadingAlignment.Next()
 				if err != nil {
