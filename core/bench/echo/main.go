@@ -50,7 +50,9 @@ func main() {
 	insecure := flag.Bool("insecure", false, "serve without TLS")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("alpn h1tls h1")
+		if _, err := fmt.Fprintln(os.Stdout, "alpn h1tls h1"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	ctx, stop := signal.NotifyContext(
@@ -97,7 +99,9 @@ func run(
 	if err != nil {
 		return err
 	}
-	fmt.Println("ready")
+	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
+		return err
+	}
 	<-ctx.Done()
 	return srv.Close()
 }

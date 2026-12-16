@@ -40,9 +40,10 @@ export const isLoopback = (host: string): boolean => {
  * filled in. The code is in the fragment, which a browser never sends to a server.
  */
 export const createInviteLink = (
-  { host, port }: Pick<Address, "host" | "port">,
+  { host, port, insecure }: Address,
   code: string,
-): string => `https://${urlHost(host)}:${port}/${fragment(code)}`;
+): string =>
+  `${insecure ? "http" : "https"}://${urlHost(host)}:${port}/${fragment(code)}`;
 
 const parseInviteFragment = (hash: string): string | undefined => {
   const code = new URLSearchParams(hash.replace(/^#/, "")).get(FRAGMENT_KEY)?.trim();
