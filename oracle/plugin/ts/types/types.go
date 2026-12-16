@@ -3265,7 +3265,8 @@ func applyStringRules(
 }
 
 // regexLiteral renders pattern as a JavaScript regex literal, escaping each slash and
-// line terminator that would end it.
+// line terminator that would end it. The u flag makes it match code points and read
+// \p classes, as Go and Python do.
 func regexLiteral(pattern string) string {
 	var b strings.Builder
 	b.WriteByte('/')
@@ -3284,7 +3285,7 @@ func regexLiteral(pattern string) string {
 			b.WriteRune(r)
 		}
 	}
-	b.WriteByte('/')
+	b.WriteString("/u")
 	return b.String()
 }
 

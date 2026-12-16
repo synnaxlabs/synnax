@@ -21,7 +21,9 @@ class SetUsernamePayload(BaseModel):
     username rule, or that another user holds in any letter case.
     """
 
-    username: str
+    username: str = Field(
+        min_length=1, max_length=64, pattern="^[^\\p{Z}\\p{Cc}\\p{Cf}\\p{Co}]+$"
+    )
 
 
 class SetUsernameAction(BaseModel):

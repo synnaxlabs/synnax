@@ -41,7 +41,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 			resp := MustGenerate(source, "item", loader, p)
 			ExpectContent(resp, "types.gen.ts").
-				ToContain(`.regex(/^[a-z]+$/, "must be lowercase letters")`)
+				ToContain(`.regex(/^[a-z]+$/u, "must be lowercase letters")`)
 		},
 	)
 
@@ -57,7 +57,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`.regex(/^[a-z]+$/)`)
+			ToContain(`.regex(/^[a-z]+$/u)`)
 	})
 
 	It(
@@ -282,27 +282,32 @@ var _ = Describe("Validation Rules", func() {
 		Entry(
 			"optional field",
 			`path string? @validate { pattern "^a/b$" }`,
-			`.regex(/^a\/b$/)`,
+			`.regex(/^a\/b$/u)`,
 		),
 		Entry(
 			"pattern with a message",
 			`path string? @validate { pattern "^[/]a/b$" "must be a path" }`,
-			`.regex(/^[\/]a\/b$/, "must be a path")`,
+			`.regex(/^[\/]a\/b$/u, "must be a path")`,
 		),
 		Entry(
 			"required field",
 			"path string @validate {\n required\n pattern \"^a/b$\"\n}",
-			`.refine((v) => /^a\/b$/.test(v)`,
+			`.refine((v) => /^a\/b$/u.test(v)`,
 		),
 		Entry(
 			"slash that the pattern already escapes",
 			`path string? @validate { pattern "^a\\/b$" }`,
-			`.regex(/^a\/b$/)`,
+			`.regex(/^a\/b$/u)`,
+		),
+		Entry(
+			"Unicode property class",
+			`name string? @validate { pattern "^\\p{L}+$" }`,
+			`.regex(/^\p{L}+$/u)`,
 		),
 		Entry(
 			"line feed and carriage return",
 			`path string? @validate { pattern "^a\nb[\r]$" }`,
-			`.regex(/^a\nb[\r]$/)`,
+			`.regex(/^a\nb[\r]$/u)`,
 		),
 	)
 
@@ -935,7 +940,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/u.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 
@@ -952,7 +957,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/u.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 
@@ -987,7 +992,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
+			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/u.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
 		)
 	})
 
