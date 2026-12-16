@@ -112,6 +112,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// ScanTaskType is the type of the task that tests and browses OPC UA servers.
+const ScanTaskType = "opc_scan"
+
 // danglingServers clears each config reference to a server that did not move into the
 // typed server table, such as a dropped device.
 const danglingServers = "v63_opcua_config_dangling_servers"
@@ -187,7 +190,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_scan",
+			Type:            ScanTaskType,
 			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
