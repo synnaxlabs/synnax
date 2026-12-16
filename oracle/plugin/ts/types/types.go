@@ -3359,19 +3359,7 @@ func applyBoundChecks(
 		zodType = instanceBound(zodType, rules.GT, ">", "greater than")
 		zodType = instanceBound(zodType, rules.Max, "<=", "at most")
 	} else {
-		var checks []string
-		if rules.Min != nil {
-			checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
-		}
-		if rules.GT != nil {
-			checks = append(checks, "z.gt("+boundLiteral(*rules.GT)+")")
-		}
-		if rules.Max != nil {
-			checks = append(checks, "z.lte("+boundLiteral(*rules.Max)+")")
-		}
-		if len(checks) > 0 {
-			zodType = fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
-		}
+		zodType = numberChecks(zodType, rules)
 	}
 	// A TimeSpan schema outputs a TimeSpan, which z.multipleOf cannot divide, so the
 	// step divides its bigint nanoseconds. A fractional number fails before BigInt,
@@ -3386,6 +3374,25 @@ func applyBoundChecks(
 		)
 	}
 	return zodType
+}
+
+// numberChecks appends the min, gt, and max rules of rules as one zod check call, or
+// returns zodType when it has none of them.
+func numberChecks(zodType string, rules *validation.Rules) string {
+	var checks []string
+	if rules.Min != nil {
+		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
+	}
+	if rules.GT != nil {
+		checks = append(checks, "z.gt("+boundLiteral(*rules.GT)+")")
+	}
+	if rules.Max != nil {
+		checks = append(checks, "z.lte("+boundLiteral(*rules.Max)+")")
+	}
+	if len(checks) == 0 {
+		return zodType
+	}
+	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
 }
 
 // instanceBound appends a refine that compares the value of a telem class instance
