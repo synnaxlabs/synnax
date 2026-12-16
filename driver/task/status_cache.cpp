@@ -104,7 +104,9 @@ x::errors::Error StatusCache::resend() {
         if (entry->dropped) continue;
         auto status = entry->status;
         status.time = x::telem::Timestamp::now();
-        if (const auto err = this->write(status); err && !first_err) first_err = err;
+        const auto err = this->write(status);
+        if (!err) entry->cut.clear();
+        if (err && !first_err) first_err = err;
     }
     return first_err;
 }

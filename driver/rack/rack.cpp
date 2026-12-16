@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 
 #include "absl/log/log.h"
@@ -496,7 +497,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         this->task_manager->close();
         {
             std::lock_guard lock{this->mu};
-            this->tasks_stopped = true;
+            this->tasks_stopped = std::chrono::steady_clock::now();
         }
         this->cv.notify_all();
         this->task_manager->send_cut_statuses(closing->statuses);
@@ -545,7 +546,7 @@ void Rack::start(x::args::Parser &args, std::function<void()> on_shutdown) {
         .calls = std::make_shared<freighter::Canceler>(),
         .closing = std::make_shared<freighter::Canceler>(),
     };
-    this->tasks_stopped = false;
+    this->tasks_stopped.reset();
     this->ended = false;
     this->breaker.start();
     this->run_thread = std::thread(
@@ -560,15 +561,30 @@ void Rack::start(x::args::Parser &args, std::function<void()> on_shutdown) {
     );
 }
 
+std::chrono::steady_clock::time_point closing_deadline(
+    const std::chrono::steady_clock::time_point stop,
+    const std::chrono::steady_clock::time_point tasks_stopped
+) {
+    return std::max(
+        stop + CLOSING_TIME.chrono(),
+        tasks_stopped + MIN_CLOSING_TIME.chrono()
+    );
+}
+
 void Rack::end_closing() {
+    const auto stop = std::chrono::steady_clock::now();
     std::unique_lock lock{this->mu};
     const auto has_ended = [this] { return this->ended; };
-    if (this->cv.wait_for(lock, CLOSING_TIME.chrono(), has_ended)) return;
+    if (this->cv.wait_until(lock, stop + CLOSING_TIME.chrono(), has_ended)) return;
     // A load has no tasks to wait for.
-    if (this->task_manager != nullptr && !this->tasks_stopped) {
-        this->cv.wait(lock, [this] { return this->tasks_stopped; });
-        if (this->cv.wait_for(lock, MIN_CLOSING_TIME.chrono(), has_ended)) return;
-    }
+    if (this->task_manager != nullptr)
+        this->cv.wait(lock, [this] {
+            return this->ended || this->tasks_stopped.has_value();
+        });
+    if (this->tasks_stopped.has_value() &&
+        this->cv
+            .wait_until(lock, closing_deadline(stop, *this->tasks_stopped), has_ended))
+        return;
     lock.unlock();
     this->cancelers.closing->cancel();
 }

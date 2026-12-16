@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -227,6 +228,26 @@ x::telem::TimeSpan time_stop(Rack &r) {
     const auto took = x::telem::Timestamp::now() - start;
     testing::Test::RecordProperty("stop_ms", took.milliseconds());
     return took;
+}
+
+/// @brief it should give the closing calls 3 s, and 1 s after the tasks stopped when
+/// that is later.
+TEST(ClosingDeadlineTest, FollowsTheStopOfTheTasks) {
+    using std::chrono::milliseconds;
+    const auto stop = std::chrono::steady_clock::now();
+    EXPECT_EQ(closing_deadline(stop, stop), stop + milliseconds(3000));
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(2000)),
+        stop + milliseconds(3000)
+    );
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(2600)),
+        stop + milliseconds(3600)
+    );
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(9000)),
+        stop + milliseconds(10000)
+    );
 }
 
 /// @brief it should stop within its limit while it connects to a Core that does not

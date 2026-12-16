@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <filesystem>
@@ -297,8 +298,15 @@ struct Cancelers {
 /// @brief how long a stop gives the calls of Cancelers::closing.
 const x::telem::TimeSpan CLOSING_TIME = 3 * x::telem::SECOND;
 /// @brief the least time that a stop gives the calls of Cancelers::closing once the
-/// tasks stopped, for tasks that take CLOSING_TIME or longer to stop.
+/// tasks stopped.
 const x::telem::TimeSpan MIN_CLOSING_TIME = 1 * x::telem::SECOND;
+
+/// @brief returns when a stop that began at stop ends the calls of Cancelers::closing,
+/// given when its tasks stopped.
+std::chrono::steady_clock::time_point closing_deadline(
+    std::chrono::steady_clock::time_point stop,
+    std::chrono::steady_clock::time_point tasks_stopped
+);
 
 /// @brief the configuration information necessary for running the driver. See
 /// resolve for the sources it loads, in increasing order of priority.
@@ -787,8 +795,8 @@ class Rack {
     std::mutex mu;
     /// @brief notified when tasks_stopped or ended changes.
     std::condition_variable cv;
-    /// @brief true once the run stopped its tasks.
-    bool tasks_stopped = false;
+    /// @brief when the run stopped its tasks, or nullopt while they run.
+    std::optional<std::chrono::steady_clock::time_point> tasks_stopped;
     /// @brief true once the run ended.
     bool ended = false;
     /// @brief what ends the Core calls of the run. Set by start.

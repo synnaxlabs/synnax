@@ -486,6 +486,21 @@ TEST_F(RackConfigTest, EnrollKeepsSavedRackWhenKeyDenied) {
     ASSERT_NIL_P(client.racks.retrieve(saved.key));
 }
 
+/// @brief it should create the rack of an enrollment with the canceler that a stop
+/// cancels last, so the cancel of the other calls does not cut it.
+TEST_F(RackConfigTest, EnrollCreatesWithTheClosingCanceler) {
+    Config cfg;
+    cfg.cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    cfg.connection = test_client_config();
+    cfg.connection.canceler = cfg.cancelers.calls;
+    cfg.cancelers.closing->cancel();
+    ASSERT_OCCURRED_AS(cfg.enroll(), x::errors::CANCELLED);
+    ASSERT_EQ(cfg.rack.key, 0);
+}
+
 /// @brief it should keep a saved rack key until the rack is enrolled.
 TEST_F(RackConfigTest, RemoteInfoKeepsUnenrolledRackKey) {
     const RemoteInfo info{.rack_key = 12};
