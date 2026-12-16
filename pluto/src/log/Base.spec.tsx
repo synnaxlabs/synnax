@@ -11,7 +11,7 @@ import { log } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/testutil";
-import { box, color } from "@synnaxlabs/x";
+import { box, color, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -355,6 +355,27 @@ describe("log/Base", () => {
       pushAetherState({ scrolling: true });
       pushAetherState({ scrolling: false });
       expect(onHold.mock.calls).toEqual([[true], [false]]);
+    });
+  });
+
+  describe("useSeek", () => {
+    const TIME = TimeStamp.seconds(42);
+    const SeekButton = (): ReactElement => {
+      const seek = Log.useSeek();
+      return <button onClick={() => seek(TIME)}>Seek</button>;
+    };
+
+    // The worker pauses a live log on a seek.
+    it("should seek the worker to the time", () => {
+      const { seek } = setupAether({ empty: false, scrolling: false });
+      render(
+        <Log.Base>
+          <SeekButton />
+        </Log.Base>,
+        { wrapper: Wrapper },
+      );
+      fireEvent.click(screen.getByText("Seek"));
+      expect(seek).toHaveBeenCalledExactlyOnceWith(TIME.valueOf().toString());
     });
   });
 

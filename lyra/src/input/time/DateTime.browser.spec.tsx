@@ -11,6 +11,7 @@ import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
@@ -51,6 +52,20 @@ describe("Input.DateTime", () => {
     const trigger = container.querySelector(".lyra-time-editor__trigger");
     expect(trigger?.getAttribute("aria-label")).toBe("Start");
     expect(trigger?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("should show its children at rest in place of the value", () => {
+    render(
+      <Input.DateTime value={VALUE} onChange={vi.fn()} aria-label="Go to a time">
+        <Icon.Time />
+      </Input.DateTime>,
+    );
+    const trigger = screen.getByRole("button", { name: "Go to a time" });
+    expect(trigger.textContent).not.toContain("14:05");
+    fireEvent.click(trigger);
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe(
+      "2026-08-23 14:05:00",
+    );
   });
 
   it("should commit a typed instant on Enter", () => {

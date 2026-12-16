@@ -45,6 +45,7 @@ export interface AetherSetup {
   release: Mock;
   selectAll: Mock;
   clearSelection: Mock;
+  seek: Mock;
 }
 
 /**
@@ -65,6 +66,7 @@ export const createAetherSetup =
       release: vi.fn(),
       selectAll: vi.fn(),
       clearSelection: vi.fn(),
+      seek: vi.fn(),
     };
     use.mockReturnValue(["test-key", state, setState, methods]);
     return { setState, state, ...methods };
