@@ -650,8 +650,6 @@ func (b *boot) openService(ctx context.Context) (err error) {
 	return err
 }
 
-// serve serves clients until ctx ends or a component fails. It closes ready once
-// clients can connect.
 // reportRootPassword prints the root password that an in-memory Core generates. It
 // skips the logger, which also writes the log file.
 func (b *boot) reportRootPassword(password string) error {
@@ -666,6 +664,8 @@ func (b *boot) reportRootPassword(password string) error {
 	return err
 }
 
+// serve serves clients until ctx ends or a component fails. It closes ready once
+// clients can connect.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
