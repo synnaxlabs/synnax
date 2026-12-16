@@ -7,5 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Group from "@/schematic/group/group";
 export * as hierarchy from "@/schematic/group/depth";
+export * as Group from "@/schematic/group/group";
