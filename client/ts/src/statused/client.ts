@@ -84,8 +84,8 @@ const strip = <S extends Stored>({
   ...record
 }: S & { status?: unknown }): S => record as S;
 
-/** Where holds the generated filter functions of a resource that sits in groups. */
-export interface Where<R, W, C, O> {
+/** Filters holds the generated filter functions of a resource that sits in groups. */
+export interface Filters<R, W, C, O> {
   cursor: (record: R, order?: O) => C;
   compareCursors: (a: C, b: C, order?: O) => number;
   matches: (lines: typeof group.MEMBER_LINES, record: R, where?: W) => boolean;
@@ -96,12 +96,12 @@ export interface Where<R, W, C, O> {
  * @returns the request functions of {@link Spec} for a resource that sits in groups,
  * which check the group lines of a where against {@link group.MEMBER_LINES}.
  */
-export const grouped = <R, W, C, O>(where: Where<R, W, C, O>) => ({
-  list: { cursor: where.cursor, compare: where.compareCursors },
+export const grouped = <R, W, C, O>(filters: Filters<R, W, C, O>) => ({
+  list: { cursor: filters.cursor, compare: filters.compareCursors },
   matches: (record: R, req: { where?: W }) =>
-    where.matches(group.MEMBER_LINES, record, req.where),
+    filters.matches(group.MEMBER_LINES, record, req.where),
   serverComputed: (req: { where?: W }) =>
-    where.serverComputed(group.MEMBER_LINES, req.where),
+    filters.serverComputed(group.MEMBER_LINES, req.where),
 });
 
 /**
