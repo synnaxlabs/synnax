@@ -408,7 +408,8 @@ func (s *Service) PrimaryMigration() gorp.Migration {
 		"v63_pick_calculation_primaries",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var calcs []Calculation
-			if err := s.table.NewRetrieve().Entries(&calcs).Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(s.table.NewRetrieve(), &calcs).
+				Exec(ctx, tx); err != nil {
 				return err
 			}
 			w := s.NewWriter(tx)

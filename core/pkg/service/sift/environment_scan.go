@@ -80,10 +80,11 @@ func address(e environment.Environment) string {
 func environmentResources(
 	environments *environment.Service,
 	rackKey rack.Key,
-) driver.Resources[environment.Key, environment.Environment, environment.StatusDetails] {
+) driver.Resources[environment.Key, environment.Environment, *environment.Environment, environment.StatusDetails] {
 	return driver.Resources[
 		environment.Key,
 		environment.Environment,
+		*environment.Environment,
 		environment.StatusDetails,
 	]{
 		Observe: environments.Observe(),

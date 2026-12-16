@@ -14,10 +14,12 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from playwright.sync_api import (
     Locator,
     Page,
+    Response,
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
@@ -124,6 +126,8 @@ _SPAN_UNITS = {
     "ns": sy.TimeSpan.NANOSECOND,
 }
 _SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|μs|ns|d|h|s)")
+# The route that applies an import. The Console sends it once for each file.
+_IMPORT_APPLY_PATH = "/impact/import/apply"
 
 
 class LayoutClient:
@@ -215,6 +219,63 @@ class LayoutClient:
         with self.page.expect_file_chooser() as fc_info:
             self.command_palette("Import components")
         fc_info.value.set_files(path)
+
+    def import_dialog(self, filename: str) -> Locator:
+        """The change dialog of the import of the file named ``filename``."""
+        heading = self.page.get_by_role(
+            "heading", name=f"Import {filename}", exact=True
+        )
+        return self.page.get_by_role("dialog").filter(has=heading)
+
+    def import_files(self, path: str | list[str], *, timeout: int = 30000) -> None:
+        """Import ``path`` through the "Import components" palette file chooser, and
+        press Import in the change dialog of each file that opens one.
+
+        The Console imports the files one at a time, and imports a file whose plan
+        touches nothing with no dialog. Each import ends with an apply request, so the
+        helper counts them, and returns once every file applied and no modal is left.
+        A modal that waits for its first plan draws nothing but takes Escape, so a
+        caller that pressed Escape before then would cancel the import. Callers assert
+        the import's outcome on their own surface.
+
+        :param path: Path, or list of paths, of the JSON file(s) to import.
+        :param timeout: Milliseconds to wait for each dialog and for every import.
+        :raises PlaywrightTimeoutError: If an import does not apply in time.
+        """
+        count = 1 if isinstance(path, str) else len(path)
+        applied = 0
+
+        def count_apply(response: Response) -> None:
+            nonlocal applied
+            if response.ok and urlparse(response.url).path.endswith(_IMPORT_APPLY_PATH):
+                applied += 1
+
+        modal = self.page.locator("dialog[open]")
+        button = (
+            self.page.locator(self.MODAL_SELECTOR)
+            .get_by_role("button", name="Import", exact=True, disabled=False)
+            .last
+        )
+        self.page.on("response", count_apply)
+        try:
+            self.choose_import_file(path)
+            deadline = time.monotonic() + timeout / 1000
+            while time.monotonic() < deadline:
+                if applied >= count and modal.count() == 0:
+                    return
+                if button.count() > 0:
+                    pressed = applied
+                    click_past(button)
+                    # The button stays enabled while the import applies.
+                    while applied == pressed and time.monotonic() < deadline:
+                        self.page.wait_for_timeout(100)
+                    continue
+                self.page.wait_for_timeout(100)
+        finally:
+            self.page.remove_listener("response", count_apply)
+        raise PlaywrightTimeoutError(
+            f"the Console applied {applied} of {count} imports within the timeout"
+        )
 
     def search_palette(self, query: str) -> None:
         """Search for a resource via the command palette (without > prefix)."""

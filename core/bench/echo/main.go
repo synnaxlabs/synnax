@@ -55,24 +55,29 @@ func main() {
 		}
 		return
 	}
-	ctx, stop := signal.NotifyContext(
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+	err := run(
 		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
+		interrupted,
+		address.Address(*addr),
+		*certFile,
+		*insecure,
 	)
-	err := run(ctx, address.Address(*addr), *certFile, *insecure)
-	stop()
+	signal.Stop(interrupted)
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 
+// run serves until interrupted receives. The streams end after the server drains.
 func run(
 	ctx context.Context,
+	interrupted <-chan os.Signal,
 	addr address.Address,
 	certFile string,
 	insecure bool,
-) error {
+) (err error) {
 	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
 	if err != nil {
 		return err
@@ -88,6 +93,13 @@ func run(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	bindStreams(router)
+	ctx, endStreams := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- router.Run(ctx) }()
+	defer func() {
+		endStreams()
+		err = errors.Combine(err, <-ran)
+	}()
 	srv, err := server.Serve(server.Config{
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
@@ -102,7 +114,7 @@ func run(
 	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
 		return err
 	}
-	<-ctx.Done()
+	<-interrupted
 	return srv.Close()
 }
 

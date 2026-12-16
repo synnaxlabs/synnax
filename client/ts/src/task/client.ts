@@ -931,6 +931,7 @@ export class Client extends query.Retriever<
 
   /**
    * Sends commands and waits for the reply of each task.
+   * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
    * that runs one of the tasks goes down, or once the connection to the Core drops.
    */
@@ -1170,6 +1171,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
   if (frameClient == null) throw new Error("Task not created");
+  // No reply would ever end the wait, and no timeout would start.
+  if (commands.length === 0) return [];
   const rackOwners = new Set(
     racks
       .filter((r) => primitive.isNonZero(r))
@@ -1203,7 +1206,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     if (acknowledged.size < cmdKeys.length || (!first && !loading)) return;
     timeOutAfter(finalTimeout);
   };
-  let states: Status<StatusData>[] = [];
+  const replies = new Map<string, Status<StatusData>>();
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
@@ -1224,8 +1227,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     // Any reply acknowledges its command. A loading reply is not the final one.
     acknowledge(state.details.cmd, state.variant === "loading");
     if (state.variant === "loading") return;
-    states = [...states.filter((s) => s.key !== state.key), state];
-    if (states.length === cmdKeys.length) resolve(states);
+    replies.set(state.details.cmd, state);
+    if (replies.size === cmdKeys.length) resolve(cmdKeys.map((k) => replies.get(k)!));
   };
   const close = await openStatuses({ onStatus, onError: reject });
   let ended = false;

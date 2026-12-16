@@ -108,7 +108,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift schematics that v0.61 stored to v13", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v11.Key, v11.Schematic]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v11.Key, *v11.Schematic]{
 			DB: db,
 		}))
 		group, project := uuid.New(), uuid.New()
@@ -149,9 +149,9 @@ var _ = Describe("Migration", func() {
 			Group:   &group,
 			Project: &project,
 		}
-		Expect(gorp.NewCreate[v11.Key, v11.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v11.Key, *v11.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{
 			DB: db,
 			Migrations: []gorp.Migration{
 				v12.SnapshotMigration,
@@ -160,9 +160,9 @@ var _ = Describe("Migration", func() {
 			},
 		}))
 		var got v13.Schematic
-		Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-			Where(gorp.MatchKeys[v13.Key, v13.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+			Where(gorp.MatchKeys[v13.Key, *v13.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Feed system"))
 		Expect(got.Group).To(HaveValue(Equal(group)))
 		Expect(got.Project).To(HaveValue(Equal(project)))

@@ -140,6 +140,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_angled_spring_loaded_relief_valve: {
+    padding: { left: 1, right: 1, top: 2, bottom: 1 },
     svg: angledSpringLoadedReliefValve,
     family: "valve",
     handles: [
@@ -171,7 +172,11 @@ const DRAWN: Record<string, Drawn> = {
       ["2", 0.91919, 0.5, "right"],
     ],
   },
-  iso_burst_disc: { svg: burstDisc, handles: [["1", 0.111111, 0.5, "left"]] },
+  iso_burst_disc: {
+    padding: { left: 2, right: 2, top: 2, bottom: 2 },
+    svg: burstDisc,
+    handles: [["1", 0.111111, 0.5, "left"]],
+  },
   iso_butterfly_valve_one: {
     svg: butterflyValveOne,
     family: "valve",
@@ -204,6 +209,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_compressor: { svg: compressor, family: "pump", handles: casing(0.0455) },
   iso_cross_beam_agitator: {
+    padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: crossBeamAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
@@ -280,6 +286,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flat_blade_agitator: {
+    padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: flatBladeAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
@@ -380,6 +387,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_helical_agitator: {
+    padding: { left: 3, right: 3, top: 0, bottom: 0 },
     svg: helicalAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
@@ -441,6 +449,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_paddle_agitator: {
+    padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: paddleAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
@@ -453,6 +462,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_pump: { svg: pump, family: "pump", handles: casing(0.03125) },
   iso_regulator: {
+    padding: { left: 3, right: 0, top: 3, bottom: 6 },
     svg: regulator,
     handles: [
       ["1", 0.034091, 0.6625, "left"],
@@ -577,6 +587,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_vent: {
+    padding: { left: 3, right: 2, top: 1, bottom: 1 },
     svg: vent,
     handles: [
       ["1", 0.227273, 0.5, "left"],

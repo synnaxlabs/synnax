@@ -1805,6 +1805,8 @@ type TankNodeConfig struct {
 	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 	// Side is the edge the axis is drawn along.
 	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	// JacketCoverage is the percent of the vessel height that this jacket covers.
+	JacketCoverage *float64 `json:"jacket_coverage,omitzero" msgpack:"jacket_coverage,omitempty"`
 	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
 	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
@@ -1851,6 +1853,10 @@ func (t TankNodeConfig) Validate() error {
 	}
 	v.GreaterThanEq("staleness_timeout", t.StalenessTimeout, 1000000000)
 	v.LessThanEq("staleness_timeout", t.StalenessTimeout, 9007199254740991)
+	if t.JacketCoverage != nil {
+		v.GreaterThanEq("jacket_coverage", *t.JacketCoverage, 10)
+		v.LessThanEq("jacket_coverage", *t.JacketCoverage, 100)
+	}
 	v.Exec(t.LabeledConfig.Validate)
 	if t.LevelColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.LevelColor.Validate(), "level_color") })
@@ -1876,6 +1882,8 @@ func (t TankNodeConfig) Validate() error {
 // GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig struct {
+	// Assembly is true for a tank grouped with its accessories.
+	Assembly *bool `json:"assembly,omitzero" msgpack:"assembly,omitempty"`
 	// Name is the name of the group. Empty shows the default name.
 	Name string `json:"name" msgpack:"name"`
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
@@ -1900,6 +1908,18 @@ type SymbolNodeConfig struct {
 	LabeledConfig
 	ScaledConfig
 	StalenessConfig
+	// ShaftLength is the reach from the mount to the last impeller at unit scale.
+	ShaftLength *float64 `json:"shaft_length,omitzero" msgpack:"shaft_length,omitempty"`
+	// ImpellerDiameter is the impeller diameter in pixels at unit scale.
+	ImpellerDiameter *float64 `json:"impeller_diameter,omitzero" msgpack:"impeller_diameter,omitempty"`
+	// ImpellerSpacing is the distance between impeller centers at unit scale.
+	ImpellerSpacing *float64 `json:"impeller_spacing,omitzero" msgpack:"impeller_spacing,omitempty"`
+	// ProbeDepth is the probe insertion depth in pixels at unit scale.
+	ProbeDepth *float64 `json:"probe_depth,omitzero" msgpack:"probe_depth,omitempty"`
+	// Turns is the number of turns of an immersion coil.
+	Turns *uint8 `json:"turns,omitzero" msgpack:"turns,omitempty"`
+	// TubeSize is the pipe size of an immersion coil.
+	TubeSize *uint8 `json:"tube_size,omitzero" msgpack:"tube_size,omitempty"`
 	// Spec is the symbol that the node draws.
 	Spec symbol.Ref `json:"spec" msgpack:"spec"`
 	// Ends is how pipes join the symbol's handles. Absent takes the schematic's ends.
@@ -1938,6 +1958,30 @@ func (s SymbolNodeConfig) Validate() error {
 	v := validate.New()
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
+	if s.ShaftLength != nil {
+		v.GreaterThanEq("shaft_length", *s.ShaftLength, 0.1)
+		v.LessThanEq("shaft_length", *s.ShaftLength, 10000)
+	}
+	if s.ImpellerDiameter != nil {
+		v.GreaterThanEq("impeller_diameter", *s.ImpellerDiameter, 0.1)
+		v.LessThanEq("impeller_diameter", *s.ImpellerDiameter, 10000)
+	}
+	if s.ImpellerSpacing != nil {
+		v.GreaterThanEq("impeller_spacing", *s.ImpellerSpacing, 0.1)
+		v.LessThanEq("impeller_spacing", *s.ImpellerSpacing, 10000)
+	}
+	if s.ProbeDepth != nil {
+		v.GreaterThanEq("probe_depth", *s.ProbeDepth, 0.1)
+		v.LessThanEq("probe_depth", *s.ProbeDepth, 10000)
+	}
+	if s.Turns != nil {
+		v.GreaterThanEq("turns", *s.Turns, 1)
+		v.LessThanEq("turns", *s.Turns, 12)
+	}
+	if s.TubeSize != nil {
+		v.GreaterThanEq("tube_size", *s.TubeSize, 1)
+		v.LessThanEq("tube_size", *s.TubeSize, 4)
 	}
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
 	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)

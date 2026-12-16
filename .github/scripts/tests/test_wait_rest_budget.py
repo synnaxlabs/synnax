@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[1] / "wait_rest_budget.sh"
 
 NOW = 1000
@@ -38,12 +40,7 @@ echo {NOW}
 def wait(
     tmp_path: Path, budget: str, max_wait: int = 900
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("gh", GH), ("sleep", SLEEP), ("date", DATE)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": GH, "sleep": SLEEP, "date": DATE})
     budget_file = tmp_path / "budget"
     budget_file.write_text(budget)
     log = tmp_path / "log"

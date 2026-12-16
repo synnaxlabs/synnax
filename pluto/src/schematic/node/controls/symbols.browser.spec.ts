@@ -10,57 +10,18 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
-import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
-import { Node } from "@/schematic/node";
-import { createSynnaxWrapper } from "@/testutil";
-import { symbolNode } from "@/vis/symbolNode/aether";
-
-const NOOP = (): void => {};
-const SynnaxWrapper = createSynnaxWrapper({
-  client: null,
-  additionalRegistry: symbolNode.REGISTRY,
-});
-const MEDIUM = color.construct("#2bc46b");
-
-interface DrawnProps {
-  name: string;
-  values: Map<string, number>;
-}
-
-/** Drawn draws the built-in device with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
-    builtin: true,
-    nodeColor: MEDIUM,
-  });
-  return (
-    <Node.Primitive.Div>
-      <Node.Custom.Drawing spec={spec} builtin paints={paints} />
-    </Node.Primitive.Div>
-  );
-};
-
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <Drawn name={name} values={values} />
-    </SynnaxWrapper>,
-  );
-  return container;
-};
-
-const find = async (container: Element, selector: string): Promise<SVGElement> =>
-  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
-
-const active = (value: number): Map<string, number> => new Map([["active", value]]);
+import {
+  active,
+  asNode,
+  center,
+  draw,
+  find,
+  MEDIUM,
+} from "@/schematic/node/symboltest";
 
 const SHAPES = "path, circle, ellipse, rect, text";
 
@@ -72,44 +33,6 @@ const shown = (el: Element): boolean => {
   const showing = shapes.map((s) => computed(s, "display") !== "none");
   if (new Set(showing).size > 1) throw new Error("expected the shapes to show as one");
   return showing[0];
-};
-
-/** Renders the built-in as a node of a schematic, and returns the node. */
-const asNode = async (name: string): Promise<HTMLElement> => {
-  const SymbolNode = Node.REGISTRY.symbol.Node;
-  const config = Node.createConfig({
-    variant: "symbol",
-    spec: { type: "builtin", name },
-  });
-  const nodeTypes: NodeTypes = {
-    symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
-    ),
-  };
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <div style={{ width: 600, height: 400 }}>
-        <ReactFlowProvider>
-          <ReactFlow
-            className={CSS.B("schematic")}
-            nodes={[
-              { id: "s", type: "symbol", position: { x: 200, y: 150 }, data: {} },
-            ]}
-            nodeTypes={nodeTypes}
-            defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-          />
-        </ReactFlowProvider>
-      </div>
-    </SynnaxWrapper>,
-  );
-  return await vi.waitUntil(() =>
-    container.querySelector<HTMLElement>(".react-flow__node"),
-  );
-};
-
-const center = (el: Element): { x: number; y: number } => {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return { x: left + width / 2, y: top + height / 2 };
 };
 
 describe("Controls", () => {

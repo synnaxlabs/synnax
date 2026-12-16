@@ -16,13 +16,19 @@ import {
   Unreachable,
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
-import { array, errors, runtime, strings, type url } from "@synnaxlabs/x";
+import { array, errors, runtime, strings, url } from "@synnaxlabs/x";
 import * as z from "zod";
 
 export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
 
 /** Raised when a validation error occurs. */
 export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation") {}
+
+/**
+ * Thrown when a request is larger than the Core takes: by the client before it sends
+ * the request, or for an HTTP 413 from the Core or a proxy on the way.
+ */
+export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
@@ -334,6 +340,7 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
@@ -439,10 +446,10 @@ export const createErrorsMiddleware =
       return await next(ctx);
     } catch (err) {
       if (err instanceof Unreachable) {
-        const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+        const message = `Cannot reach Core at ${url.formatAddress(err.url.host, err.url.port)}`;
         err.message = err.hint == null ? message : `${message}. ${err.hint}`;
       }
-      const core = `${address.host}:${address.port}`;
+      const core = url.formatAddress(address.host, address.port);
       // A browser has no insecure or caCert setting to name.
       const browser = !runtime.usesNodeNetwork();
       const trust = caCertUnsupported

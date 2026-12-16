@@ -82,7 +82,7 @@ var _ = Describe("Writer of the index after a stamp with no data", func() {
 					))
 					Expect(mustCommit(ctx, data)).To(Equal(10*s + 1))
 					if handsOver {
-						Expect(data.Close()).To(Succeed())
+						Expect(data.Close(ctx)).To(Succeed())
 					}
 					mustCommit(ctx, clock)
 					if !handsOver {
@@ -96,10 +96,10 @@ var _ = Describe("Writer of the index after a stamp with no data", func() {
 						},
 					))
 					Expect(mustCommit(ctx, both)).To(Equal(20*s + 1))
-					Expect(both.Close()).To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(both.Close(ctx)).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					if !handsOver {
-						Expect(data.Close()).To(Succeed())
+						Expect(data.Close(ctx)).To(Succeed())
 					}
 					Expect(between(ctx, 10, 21)).To(Equal([]int64{1, 2, 3}))
 					Expect(between(ctx, 20, 21)).To(Equal([]int64{3}))

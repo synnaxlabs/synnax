@@ -20,17 +20,17 @@ const tableName = "device"
 // references keeps a device on its rack and in its group, and deletes it with the
 // device that holds it through parent.
 func references(
-	parent *gorp.KeyReference[Key, Device, Key],
-) []gorp.Reference[Key, Device] {
-	return []gorp.Reference[Key, Device]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{
+	parent *gorp.KeyReference[Key, *Device, Key],
+) []gorp.Reference[Key, *Device] {
+	return []gorp.Reference[Key, *Device]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Place,
 			Targets:  func(e *Device) []rack.Key { return []rack.Key{e.Rack} },
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, group.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Restrict,
@@ -44,8 +44,8 @@ func references(
 }
 
 // newParentReference returns the reference from a device to the device that holds it.
-func newParentReference() *gorp.KeyReference[Key, Device, Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, Key]{
+func newParentReference() *gorp.KeyReference[Key, *Device, Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, Key]{
 		Name:     "parent",
 		Table:    tableName,
 		OnDelete: gorp.Cascade,

@@ -45,9 +45,6 @@ type Plugin struct{ Options Options }
 // Options configures the go/query plugin.
 type Options struct {
 	FilenamePattern string
-	// PointerEntries makes each table hold pointer entries, such as
-	// gorp.Table[Key, *Label]. The generated Entry and Entries still take values.
-	PointerEntries bool
 }
 
 // DefaultOptions returns the default plugin options.
@@ -178,7 +175,6 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			req.Resolutions,
 			rt,
 			req.RepoRoot,
-			p.Options.PointerEntries,
 		)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
@@ -315,53 +311,21 @@ type retrieveInfo struct {
 	Sibling *siblingInfo
 }
 
-// entryForm renders the entry type that a table of records of a Go type holds: the
-// type, or a pointer to it.
+// entryForm renders the entry type that a table of records of a Go type holds: a
+// pointer to the type.
 type entryForm struct {
 	// name is the Go type of a record.
-	name    string
-	pointer bool
+	name string
 }
 
 // Entry returns the entry type of the table.
 func (f entryForm) Entry() string { return f.EntryOf(f.name) }
 
-// Param declares the parameter of a function that Gorp passes a pointer to an entry.
-func (f entryForm) Param() string {
-	if f.pointer {
-		return "pe **" + f.name
-	}
-	return "e *" + f.name
-}
-
-// Deref starts the body of a function whose parameter Param declares, so that e points
-// to the record in it. It follows the brace that opens the body on its own line.
-func (f entryForm) Deref() string {
-	if f.pointer {
-		return "\ne := *pe"
-	}
-	return ""
-}
-
-// DerefInline is Deref for a body on the line of its brace. It breaks the body into
-// lines.
-func (f entryForm) DerefInline() string {
-	if f.pointer {
-		return "\ne := *pe\n"
-	}
-	return ""
-}
-
-// Pointer reports whether the table holds pointers.
-func (f entryForm) Pointer() bool { return f.pointer }
+// Param declares the parameter of a function that Gorp passes an entry.
+func (f entryForm) Param() string { return "e *" + f.name }
 
 // EntryOf returns the entry type of a table of records of the Go type name.
-func (f entryForm) EntryOf(name string) string {
-	if f.pointer {
-		return "*" + name
-	}
-	return name
-}
+func (f entryForm) EntryOf(name string) string { return "*" + name }
 
 // siblingInfo is the sibling index that keeps the names of a namespaced record unique
 // among the records and the groups in its group.
@@ -476,10 +440,9 @@ func generateRetrieveFile(
 	table *resolution.Table,
 	rt resourceTypes,
 	repoRoot string,
-	pointer bool,
 ) ([]byte, error) {
 	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, pointer, nil,
+		outputPath, structs, roots, table, rt, repoRoot, nil,
 	)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
@@ -494,7 +457,7 @@ func generateRetrieveFile(
 		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
 	)
 	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, pointer, overrides,
+		outputPath, structs, roots, table, rt, repoRoot, overrides,
 	)
 	if err == nil && len(conflicts) > 0 {
 		return nil, errors.Newf(
@@ -505,8 +468,7 @@ func generateRetrieveFile(
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
-// in aliasOverrides to its alias. Its tables hold pointer entries when pointer is true.
-// It returns the import paths that requested one alias.
+// in aliasOverrides to its alias. It returns the import paths that requested one alias.
 func renderRetrieveFile(
 	outputPath string,
 	structs []resolution.Type,
@@ -514,7 +476,6 @@ func renderRetrieveFile(
 	table *resolution.Table,
 	rt resourceTypes,
 	repoRoot string,
-	pointer bool,
 	aliasOverrides map[string]string,
 ) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
@@ -538,7 +499,7 @@ func renderRetrieveFile(
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
 	infos, refRoots, err := extractInfos(
-		structs, roots, table, rt, r, ctx, imps, aliasOverrides, pointer,
+		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
 	)
 	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
 		return nil, nil, err
@@ -567,7 +528,6 @@ func extractInfos(
 	ctx *resolver.Context,
 	imps *imports.Manager,
 	aliasOverrides map[string]string,
-	pointer bool,
 ) ([]retrieveInfo, []referencesInfo, error) {
 	groups, err := groupdomain.Extract(table)
 	if err != nil {
@@ -575,7 +535,7 @@ func extractInfos(
 	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
-		info, err := extractRetrieveInfo(typ, table, rt, r, ctx, pointer)
+		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -594,7 +554,7 @@ func extractInfos(
 	}
 	var refRoots []referencesInfo
 	for _, typ := range roots {
-		info, err := extractReferencesInfo(typ, table, rt, r, ctx, pointer)
+		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -751,7 +711,6 @@ func extractRetrieveInfo(
 	rt resourceTypes,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
-	pointer bool,
 ) (*retrieveInfo, error) {
 	allFields, ok := resolution.RecordFields(typ, table)
 	if !ok {
@@ -774,7 +733,7 @@ func extractRetrieveInfo(
 	if err != nil {
 		return nil, err
 	}
-	entry := entryForm{name: name + anyArgs, pointer: pointer}
+	entry := entryForm{name: name + anyArgs}
 	if err := c.collect(allFields, keyType, entry); err != nil {
 		return nil, err
 	}
@@ -1446,7 +1405,6 @@ func newIndexes() indexes {
 			"{{$idx.Space}}",
 {{- if $idx.Optional}}
 			func({{$ret.Param}}) ({{$idx.GoType}}, bool) {
-{{- $ret.Deref}}
 				if e.{{$idx.Access}} == nil {
 					var none {{$idx.GoType}}
 					return none, false
@@ -1454,12 +1412,12 @@ func newIndexes() indexes {
 				return *e.{{$idx.Access}}, true
 			},
 {{- else}}
-			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { {{$ret.DerefInline}}return e.{{$idx.Access}}, true },
+			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
 {{- end}}
 {{- else if $idx.Textual}}
-			func({{$ret.Param}}) string { {{$ret.DerefInline}}return compare.TextKey(string(e.{{$idx.Access}})) },
+			func({{$ret.Param}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
-			func({{$ret.Param}}) {{$idx.GoType}} { {{$ret.DerefInline}}return e.{{$idx.Access}} },
+			func({{$ret.Param}}) {{$idx.GoType}} { return e.{{$idx.Access}} },
 {{- end}}
 		),
 {{- end}}
@@ -1479,7 +1437,6 @@ func newIndexes() indexes {
 			Acyclic:  true,
 {{- end}}
 			Targets: func({{$ret.Param}}) []{{$ref.TargetType}} {
-{{- $ret.Deref}}
 {{- if and $ref.IsSlice (not $ref.IsID)}}
 				return e.{{$ref.GoName}}
 {{- else if $ref.IsSlice}}
@@ -1504,7 +1461,6 @@ func newIndexes() indexes {
 			},
 {{- if $ref.IsSlice}}
 			Locate: func({{$ret.Param}}, t {{$ref.TargetType}}) []string {
-{{- $ret.Deref}}
 				for i, v := range e.{{$ref.GoName}} {
 					if {{$ref.TargetOf "v"}} == t {
 						return []string{"{{$ref.FieldName}}", strconv.Itoa(i)}
@@ -1516,20 +1472,18 @@ func newIndexes() indexes {
 {{- if $ref.Detaches}}
 {{- if $ref.IsSlice}}
 			Detach: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-{{- $ret.Deref}}
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
 			},
 {{- else if $ref.Zero}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { {{$ret.DerefInline}}e.{{$ref.GoName}} = {{$ref.Zero}} },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = {{$ref.Zero}} },
 {{- else}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { {{$ret.DerefInline}}e.{{$ref.GoName}} = nil },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
 {{- if and $ref.IsSlice $ref.Drops}}
 			Drop: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-{{- $ret.Deref}}
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
@@ -1541,7 +1495,6 @@ func newIndexes() indexes {
 				{{$ret.Param}},
 				to map[{{$ref.TargetType}}]{{$ref.TargetType}},
 			) error {
-{{- $ret.Deref}}
 				{{$ref.RetargetBody -}}
 				return nil
 			},
@@ -1554,11 +1507,9 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			"search",
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SearchText}}
 			},
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SecondaryText}}
 			},
 		),
@@ -1566,7 +1517,6 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			"search",
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SearchText}}
 			},
 		),
@@ -1575,7 +1525,6 @@ func newIndexes() indexes {
 		sibling: {{.Group}}NewMemberIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			{{.Scope}},
 			func({{$ret.Param}}) {{.Group}}Sibling {
-{{- $ret.Deref}}
 				var s {{.Group}}Sibling
 {{- if .Optional}}
 				if e.{{.Field}} != nil {
@@ -1702,15 +1651,7 @@ type Filter = gorp.BoundFilter[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}]
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *{{$ret.GoName}}) (bool, error)) Filter {
-{{- if $ret.Pointer}}
-	return gorp.MatchBound[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}](
-		func(ctx gorp.Context, r Retrieve, e **{{$ret.GoName}}) (bool, error) {
-			return f(ctx, r, *e)
-		},
-	)
-{{- else}}
 	return gorp.MatchBound[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}](f)
-{{- end}}
 }
 
 // And returns a filter that matches when all provided filters match.
@@ -1801,7 +1742,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
@@ -1813,7 +1753,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return slices.Contains({{.Value}}, v), nil
 		})
 	}
@@ -1827,7 +1766,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(compare.TextKey(string(v))),
 			gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 				return {{.Guard}}{{.Value}} == v, nil
 			}),
 		)
@@ -1835,7 +1773,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
@@ -1856,7 +1793,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
@@ -1865,7 +1801,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 {{- else}}
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}want.Contains({{.Value}}), nil
 		})
 {{- end}}
@@ -1878,7 +1813,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 func {{.HasFunc}}(has bool) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return (e.{{.Access}} != nil) == has, nil
 		})
 	}
@@ -1898,22 +1832,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple {{$ret.Noun | pluralize}} match, the first one is
 // used.
 func (r Retrieve) Entry(e *{{$ret.GoName}}) Retrieve {
-{{- if $ret.Pointer}}
 	r.gorp = gorp.BindValue(r.gorp, e)
-{{- else}}
-	r.gorp = r.gorp.Entry(e)
-{{- end}}
 	return r
 }
 
 // Entries binds the provided slice of {{$ret.Noun | pluralize}} as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]{{$ret.GoName}}) Retrieve {
-{{- if $ret.Pointer}}
 	r.gorp = gorp.BindValues(r.gorp, es)
-{{- else}}
-	r.gorp = r.gorp.Entries(es)
-{{- end}}
 	return r
 }
 
@@ -1978,24 +1904,20 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 			Acyclic:  true,
 {{- end}}
 			Targets: func({{.Param}}) []{{.TargetType}} {
-{{- .Deref}}
 				{{.TargetsBody}}
 			},
 {{- if .LocateBody}}
 			Locate: func({{.Param}}, t {{.TargetType}}) []string {
-{{- .Deref}}
 				{{.LocateBody -}}
 			},
 {{- end}}
 {{- if .DetachBody}}
 			Detach: func({{.Param}}, t {{.TargetType}}) {
-{{- .Deref}}
 				{{.DetachBody -}}
 			},
 {{- end}}
 {{- if .DropBody}}
 			Drop: func({{.Param}}, t {{.TargetType}}) {
-{{- .Deref}}
 				{{.DropBody -}}
 			},
 {{- end}}
@@ -2005,7 +1927,6 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				{{.Param}},
 				to map[{{.TargetType}}]{{.TargetType}},
 			) error {
-{{- .Deref}}
 				{{.RetargetBody -}}
 				return nil
 			},
@@ -2016,7 +1937,6 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				{{.Param}},
 				t {{.TargetType}},
 			) error {
-{{- .Deref}}
 				{{.InlineBody -}}
 			},
 {{- end}}
