@@ -424,7 +424,10 @@ describe("MQTT Edge form", () => {
         draft.key,
         MQTT.Task.EDGE_SCHEMAS,
       );
-      expect(created.config.tags[1].command).toEqual({ type: "none" });
+      expect(created.config.tags[1].command).toEqual({
+        type: "create",
+        name: disabledName,
+      });
       expect(await client.channels.retrieve({ name: [disabledName] })).toEqual([]);
     });
 
