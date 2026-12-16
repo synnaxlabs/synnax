@@ -22,7 +22,8 @@ from github import API, REPO
 from log import Log
 from publisher import OPEN_LEEWAY
 from registry import RunnerRegistry
-from scaler import Scaler
+from scaler import START_GRACE, Scaler
+from test_jobs import Responses, jobs, queued
 
 POOL = "ubuntu-build-bot"
 LABELS = {"self-hosted", POOL}
@@ -54,15 +55,20 @@ def idle_poll() -> dict[str, Any]:
 
 
 def offline_pair_step(
-    s: Scaler, found: dict, queued: dict[str, int] | None = None
+    s: Scaler,
+    found: dict,
+    queued: dict[str, int] | None = None,
+    due: dict[str, int] | None = None,
 ) -> set[str]:
     """Steps s with runners A and B known and offline, on the instances in found, with
-    one queued job unless queued says otherwise."""
+    one queued job unless queued says otherwise, and every queued job due unless due
+    says otherwise."""
     return s.step(
         known={A, B},
         status={A: OFFLINE, B: OFFLINE},
         labels={A: LABELS, B: LABELS},
         queued={POOL: 1} if queued is None else queued,
+        due=due,
         found=found,
         running=set(),
     )
@@ -119,6 +125,23 @@ class TestScaler:
         s = scaler(client)
         found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
         offline_pair_step(s, found)
+        assert started(client) == [A]
+
+    def test_should_start_no_instance_for_a_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        j = jobs(Responses({}), client=client)
+        now = sy.TimeStamp.now()
+        created = (now - START_GRACE + sy.TimeSpan.SECOND).datetime()
+        j.apply([queued(1, labels=sorted(LABELS), created=created.isoformat())])
+        due = j.counts(now=now, waited=START_GRACE)
+        offline_pair_step(s, found, queued=j.counts(), due=due)
+        assert started(client) == []
+        later = now + 2 * sy.TimeSpan.SECOND
+        due = j.counts(now=later, waited=START_GRACE)
+        offline_pair_step(s, found, queued=j.counts(), due=due)
         assert started(client) == [A]
 
     def test_should_count_a_commanded_instance_before_it_moves(
@@ -457,6 +480,14 @@ class TestScaler:
     ) -> None:
         s = scaler(client)
         cycle(s, status={A: IDLE}, **(idle_poll() | {"queued": {POOL: 1}}))
+        assert runner_commands(client) == [True]
+
+    def test_should_keep_idle_runners_for_a_job_inside_the_start_grace(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        poll = idle_poll() | {"queued": {POOL: 1}, "due": {}}
+        cycle(s, status={A: IDLE}, **poll)
         assert runner_commands(client) == [True]
 
     def test_should_keep_runners_with_a_job_in_progress(self, client: Client) -> None:

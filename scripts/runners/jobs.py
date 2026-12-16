@@ -240,12 +240,19 @@ class Jobs:
         active = {r: (job["run_id"], None) for r, job in self.active.items()}
         return {**self.failed, **active}
 
-    def counts(self) -> dict[Pool, int]:
-        """Queued jobs per pool, what the scaler starts instances against."""
+    def counts(
+        self,
+        *,
+        now: sy.TimeStamp | None = None,
+        waited: sy.TimeSpan = sy.TimeSpan(0),
+    ) -> dict[Pool, int]:
+        """Queued jobs per pool that have waited at least waited by now."""
         pools: Counter[Pool] = Counter()
         for job in self.queued.values():
             pool = pool_of(job.labels)
-            if pool is not None:
+            if pool is None:
+                continue
+            if now is None or now.span(job.since) >= waited:
                 pools[pool] += 1
         return dict(pools)
 
