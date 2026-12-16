@@ -885,5 +885,13 @@ var _ = Describe("Upload", func() {
 				).To(MatchError(ContainSubstring("run called twice")))
 			},
 		)
+
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			run := idle(ctx)
+			Expect(run.Close()).To(Succeed())
+			Expect(
+				run.Run(ctx),
+			).To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 })
