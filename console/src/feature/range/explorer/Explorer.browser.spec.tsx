@@ -1230,8 +1230,8 @@ describe("range/explorer/Explorer", () => {
 });
 
 describe("range/explorer/Explorer drag", () => {
-  it("should open a range dropped on the layout as its tab", async () => {
-    const rng = await createRange(uniqueName("drag"));
+  /** Renders the explorer beside the layout and returns the item of the range. */
+  const renderWithLayout = async (rng: ranger.Range): Promise<HTMLElement> => {
     const { wrapper } = await createTabWrapper({
       client,
       tab: { variant: "view", type: Range.Explorer.TAB_TYPE },
@@ -1249,7 +1249,12 @@ describe("range/explorer/Explorer drag", () => {
     );
     await screen.findByText(probeText(Range.Explorer.TAB_TYPE));
     await search(rng.name);
-    fireEvent.dragStart(await findSearchedItem(rng.name, rng.name), {
+    return await findSearchedItem(rng.name, rng.name);
+  };
+
+  it("should open a range dropped on the layout as its tab", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    fireEvent.dragStart(await renderWithLayout(rng), {
       dataTransfer: new DataTransfer(),
     });
     await act(async () => {
@@ -1258,5 +1263,14 @@ describe("range/explorer/Explorer drag", () => {
       });
     });
     expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
+  });
+
+  it("should leave a drag from the color swatch of a row to the swatch", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    const item = await renderWithLayout(rng);
+    fireEvent.dragStart(within(item).getByLabelText("Color"), {
+      dataTransfer: new DataTransfer(),
+    });
+    expect(document.querySelector(".lyra-haul__layer .lyra-icon--range")).toBeNull();
   });
 });
