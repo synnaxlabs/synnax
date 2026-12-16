@@ -426,14 +426,14 @@ var _ = Describe("UniqueIndex", func() {
 			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			corrupt[uint32, *uniqueItem](ctx, db, 1)
 			Expect(itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"})).Error().
-				To(HaveOccurred())
+				To(MatchError(ContainSubstring("failed to decode")))
 		})
 
 		It("Should fail on a transaction that ended", func(ctx SpecContext) {
 			tx := db.OpenTx()
 			Expect(tx.Close()).To(Succeed())
 			Expect(itemIndex.Holder(ctx, tx, uniqueSibling{Name: "pt"})).Error().
-				To(HaveOccurred())
+				To(MatchError(txEnded))
 		})
 
 		Describe("Against storage", func() {
