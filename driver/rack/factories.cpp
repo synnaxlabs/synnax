@@ -98,7 +98,7 @@ void configure_state(const Config &config, FactoryList &factories) {
                     config.keys_alert,
                     config.api_key_alert
                 },
-                std::vector{config.spool_alert},
+                std::vector{config.spool_alert, config.outbox_lost_alert},
                 config.hold
             )
         );
@@ -114,7 +114,7 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .description = MISMATCH_DESCRIPTION,
             },
             std::vector<std::shared_ptr<status::Alert>>{},
-            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector{config.outbox_lost_alert},
             config.hold
         )
     );
