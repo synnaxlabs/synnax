@@ -211,7 +211,7 @@ class Scaler:
             return n
 
         commands: dict[str, bool] = {}
-        demand: list[tuple[Pool, int, int, list[str], list[str]]] = []
+        demand: list[tuple[Pool, int, int, int, list[str], list[str]]] = []
         for pool, waiting in queued.items():
             if not POOLS[pool].scaled:
                 continue
