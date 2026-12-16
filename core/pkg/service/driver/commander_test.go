@@ -344,8 +344,9 @@ var _ = Describe("Commander", func() {
 				last := run(ctx, c, "second")
 				close(release)
 				answer(ctx, last)
-				Expect([]string{<-order, <-order, <-order}).
-					To(Equal([]string{"hold", "first", "second"}))
+				for _, want := range []string{"hold", "first", "second"} {
+					Eventually(order).Should(Receive(Equal(want)))
+				}
 			})
 
 		It("Should start the time limit of a command at its turn",
