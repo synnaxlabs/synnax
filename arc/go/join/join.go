@@ -118,7 +118,6 @@ type Stale struct {
 // than the primary, with more than Limit samples that the join has not passed. It
 // matches validate.ErrValidation.
 type BacklogError struct {
-	// Input is the index of the input.
 	Input int
 	// Limit is the most samples that the join holds for an input.
 	Limit int

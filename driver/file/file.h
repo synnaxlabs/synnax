@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
@@ -25,7 +26,7 @@
 
 namespace driver::file {
 /// @brief the name of the integration.
-const std::string INTEGRATION_NAME = "file";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_FILE;
 /// @brief the name of the task that the integration adds to each rack.
 const std::string TASK_NAME = "File Browser";
 /// @brief the type of the task that the integration adds to each rack.

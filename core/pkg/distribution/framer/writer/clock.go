@@ -126,7 +126,10 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	}
 	if leader == nil {
 		if e.w != nil && !e.member(e.owner) {
-			e.warn(e.w.Close(), "failed to close the writer of a clock with no leader")
+			e.warn(
+				e.w.Close(ctx),
+				"failed to close the writer of a clock with no leader",
+			)
 			e.w, e.owner = nil, nil
 		}
 		return
@@ -190,7 +193,7 @@ func (e *clockEntry) settle(ctx context.Context) {
 func (e *clockEntry) release(ctx context.Context) error {
 	if e.w != nil {
 		e.settle(ctx)
-		err := e.w.Close()
+		err := e.w.Close(ctx)
 		if err != nil {
 			e.loseMarked(nil, err)
 		}
@@ -264,11 +267,11 @@ func (e *clockEntry) handTo(
 	w, err := ts.OpenWriter(ctx, inheriting)
 	if err == nil {
 		if err = ts.Handoff(ctx, old, w); err != nil {
-			err = errors.Join(err, w.Close())
+			err = errors.Join(err, w.Close(ctx))
 			w = nil
 		}
 	}
-	closeErr := old.Close()
+	closeErr := old.Close(ctx)
 	e.w, e.owner = w, leader
 	if err == nil {
 		e.warn(closeErr, "failed to close the writer of a clock after its handoff")
@@ -596,6 +599,8 @@ func (c *clockWriter) takeClock(
 		err = e.syncAll(ctx)
 	case ModeStreamOnly:
 		// An unstored writer claims nothing, so the stored clock stays with its writer.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	if err != nil {
 		return fr, false, err
@@ -604,7 +609,7 @@ func (c *clockWriter) takeClock(
 	if err != nil {
 		// A failed write can keep the claim of the clock, which the next leader needs
 		// at the close of the session.
-		err = errors.Join(err, c.own.Close())
+		err = errors.Join(err, c.own.Close(ctx))
 		c.own = nil
 		return written, skipped, err
 	}
@@ -627,6 +632,8 @@ func (c *clockWriter) takeClock(
 		c.synced = true
 	case ModeStreamOnly:
 		// The unstored writer stays the own writer of the session.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	return written, skipped, nil
 }
@@ -667,7 +674,6 @@ func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
 	return false
 }
 
-// holdsAll reports whether fr holds a series of each of keys.
 func holdsAll(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for _, k := range keys {
 		if !holds(fr, []cesium.ChannelKey{k}) {

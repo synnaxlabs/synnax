@@ -10,7 +10,11 @@
 export { GROUP } from "@/schematic/node/sensors/group";
 export {
   BUILTINS,
+  drawProbe,
+  isProbe,
   LABELED_INSIDE,
   NAMES,
   PARTS,
+  probeDimension,
+  SIZED,
 } from "@/schematic/node/sensors/symbols";

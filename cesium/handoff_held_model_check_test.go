@@ -126,18 +126,18 @@ func (m *handoffModel) handOff(ctx context.Context) {
 		Expect(m.db.Handoff(ctx, m.w, to)).To(beMarked(cesium.ErrHandoffRefused))
 		if m.rng.IntN(2) == 0 {
 			sayf("goes on at %d", last)
-			Expect(to.Close()).To(Succeed())
+			Expect(to.Close(ctx)).To(Succeed())
 			m.next = last
 			return
 		}
 		m.commit(ctx, false, 2)
 	}
 	err := m.db.Handoff(ctx, m.w, to)
-	Expect(m.w.Close()).To(Succeed())
+	Expect(m.w.Close(ctx)).To(Succeed())
 	if m.next < last && err != nil {
 		// A segment that moves must end before the start of the next writer.
 		Expect(err).To(beMarked(cesium.ErrHandoffRefused))
-		Expect(to.Close()).To(Succeed())
+		Expect(to.Close(ctx)).To(Succeed())
 		cfg.Inheriting = false
 		m.w = MustSucceed(m.db.OpenWriter(ctx, cfg))
 		m.reopened++
@@ -238,17 +238,17 @@ var _ = Describe("Check: a writer that goes to other starts with a channel held 
 						m.check(ctx, db)
 					}
 				}
-				Expect(m.w.Close()).To(Succeed())
+				Expect(m.w.Close(ctx)).To(Succeed())
 				sayf(
 					"refused %d, moved %d, reopened %d",
 					m.refused, m.moved, m.reopened,
 				)
 				m.check(ctx, db)
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = open()
 				m.check(ctx, db)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			},
 			entries,
 		)

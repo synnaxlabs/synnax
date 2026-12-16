@@ -164,12 +164,12 @@ stand.trig -> f()
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(ctx, `
-			sequence run {
+			sequence run() {
 				stage valve_cmd {
 					1.0 -> stand.sensors.pt_01
 				}
 			}
-			stand := run
+			stand := run()
 			stand.trig => stand.valve_cmd
 		`)
 		Expect(*diagnostics).To(ContainElement(HaveField(

@@ -217,6 +217,8 @@ LocalVariable ::= Identifier ':=' Expression
 StatefulVariable ::= Identifier '$=' Expression
                    | Identifier Type '$=' Expression
 
+BodyVariable ::= Identifier ':=' (SequenceDeclaration | StageDeclaration)
+
 Assignment ::= Identifier '=' Expression
 ```
 
@@ -332,7 +334,7 @@ import program
 burn_done => program.exit(message="Burn complete")
 pressure > 900 => program.exit(message="Over pressure", variant="error")
 
-sequence main {
+sequence main() {
     stage burn {
         burn_timer => next
     }
@@ -375,7 +377,7 @@ each fails with error E2010: test with `math.is_nan(x)` or `not math.is_nan(x)`.
 ```arc
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }
@@ -621,10 +623,12 @@ RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 RoutingKey ::= Identifier | 'true' | 'false'
 
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
-           | FunctionInvocation   // func(...), sequence(...), or stage(...)
+           | FunctionInvocation MemberPath?   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
            | InlineBody           // a stage or sequence that runs in place
            | 'next'               // ends its stage
+
+MemberPath ::= ('.' Identifier)+
 
 InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
@@ -711,8 +715,8 @@ abort => vent(vent_valve)
 ```
 
 Each call is its own instance with its own state, and instances run at the same time. A
-sequence or stage is called with parentheses if and only if its declaration has a
-parameter list, and the list cannot be empty.
+named top-level sequence or stage has a parameter list in its declaration and
+parentheses in each call. The list can be empty.
 
 - Arguments are all positional or all named. Trailing parameters with defaults may be
   omitted.
@@ -758,7 +762,7 @@ SequenceDeclaration ::= 'sequence' Identifier? Parameters? Body
 
 StageDeclaration ::= 'stage' Identifier? Parameters? Body
 
-Parameters ::= '(' InputList ')'
+Parameters ::= '(' InputList? ')'
 
 Body ::= '{' BodyItem* '}'
 
@@ -770,7 +774,7 @@ BodyItem ::= FlowStatement | Assignment | SingleInvocation
 ### Example
 
 ```arc
-sequence main {
+sequence main() {
     stage pressurize {
         // Reactive flows: run continuously while stage is active
         sensor -> pressure_control(target=500.0)
@@ -801,7 +805,7 @@ The `next` keyword resolves to the next step in definition order. In the last st
 sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-sequence main {
+sequence main() {
     stage step1 {
         true => next
     } // next = step2
@@ -824,9 +828,9 @@ sequence main {
 
 - `=> next` — End this stage and go to the next stage in definition order
 - `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Leave the top-level sequence or stage that holds this stage, and
-  start a copy of the named one
-- `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
+- `=> sequence_name()` — Leave the top-level sequence or stage that holds this stage,
+  and start a copy of the named one
+- `=> inline name()` — Run a copy of a top-level sequence or stage inside this stage
 - `=> name(args)` — Start an instance of a sequence or stage with
   [parameters](#sequence-and-stage-parameters)
 - `=> variable` or `=> variable.stage_name` — Start the copy that a
@@ -880,7 +884,7 @@ again.
 
 ### Named top-level stages and sequences
 
-A flow can name a top-level sequence or stage (e.g., `=> abort`):
+A flow can call a top-level sequence or stage (e.g., `=> abort()`):
 
 1. The line starts a copy of the sequence or stage. Each line has its own copy, with its
    own state.
@@ -903,13 +907,21 @@ names the variable uses that copy:
 - `inline fill_a` and `inline fill_a.close` run a new copy in place, with the arguments
   of the variable.
 
+A variable can also declare its sequence or stage, such as `main := sequence { ... }`.
+That sequence or stage has no name and no parameter list, and the variable names its one
+copy. A function cannot declare one.
+
+A member path after a call, such as `=> fill(10, valve_a).close`, starts a new copy at
+that member. Each line has its own copy. The path can name only the steps of a sequence,
+at any depth.
+
 ### Top-level entry points
 
 Entry points connect external events to sequences:
 
 ```arc
-start_cmd => main // channel triggers sequence
-emergency_stop => abort // multiple entries allowed, each starts its own copy
+start_cmd => main() // channel triggers sequence
+emergency_stop => abort() // multiple entries allowed, each starts its own copy
 ```
 
 With `=>`, the sequence starts when the source produces a truthy value. A `->` in front

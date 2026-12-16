@@ -51,14 +51,14 @@ type binding struct {
 func (b binding) GorpKey() string { return b.Key }
 
 func channelReference[E gorp.Entry[string]](
-	channels func(*E) []*channel.Key,
+	channels func(E) []*channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, channel.Key]{
 		Name:     "channel",
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets: func(e *E) []channel.Key {
+		Targets: func(e E) []channel.Key {
 			held := channels(e)
 			keys := make([]channel.Key, len(held))
 			for i, k := range held {
@@ -69,7 +69,7 @@ func channelReference[E gorp.Entry[string]](
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			e *E,
+			e E,
 			to map[channel.Key]channel.Key,
 		) error {
 			for _, k := range channels(e) {
@@ -88,18 +88,15 @@ var _ = Describe("Move", func() {
 		channels *channel.Service
 		groups   *group.Service
 		svc      *tree.Service
-		panels   *gorp.Table[string, panel]
-		bindings *gorp.Table[string, binding]
+		panels   *gorp.Table[string, *panel]
+		bindings *gorp.Table[string, *binding]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		// The holders have no generated codec, so the store encodes with msgpack.
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups = OpenGroups(ctx, db)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel:   node.Channel,
@@ -111,10 +108,10 @@ var _ = Describe("Move", func() {
 			Group:     groups,
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
 		}))
-		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, panel]{
+		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *panel]{
 			DB:   db,
 			Name: "panel",
-			References: []gorp.Reference[string, panel]{
+			References: []gorp.Reference[string, *panel]{
 				channelReference(func(p *panel) []*channel.Key {
 					keys := make([]*channel.Key, len(p.Channels))
 					for i := range p.Channels {
@@ -124,10 +121,10 @@ var _ = Describe("Move", func() {
 				}),
 			},
 		}))
-		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, binding]{
+		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
 			DB:   db,
 			Name: "binding",
-			References: []gorp.Reference[string, binding]{
+			References: []gorp.Reference[string, *binding]{
 				channelReference(func(b *binding) []*channel.Key {
 					return []*channel.Key{&b.Channel}
 				}),
@@ -219,9 +216,8 @@ var _ = Describe("Move", func() {
 	shown := func(ctx SpecContext, key string) []channel.Key {
 		GinkgoHelper()
 		var p panel
-		Expect(panels.NewRetrieve().
-			Where(gorp.MatchKeys[string, panel](key)).
-			Entry(&p).
+		Expect(gorp.BindValue(panels.NewRetrieve().
+			Where(gorp.MatchKeys[string, *panel](key)), &p).
 			Exec(ctx, db)).To(Succeed())
 		return p.Channels
 	}
@@ -241,8 +237,8 @@ var _ = Describe("Move", func() {
 	}
 	tombstoneExists := func(ctx SpecContext, k channel.Key) bool {
 		GinkgoHelper()
-		return MustSucceed(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, channel.Tombstone](k)).
+		return MustSucceed(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](k)).
 			Exists(ctx, db))
 	}
 	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
@@ -526,9 +522,8 @@ var _ = Describe("Move", func() {
 			Expect(groupOf(ctx, live.Key())).To(Equal(&g.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			var held binding
-			Expect(bindings.NewRetrieve().
-				Where(gorp.MatchKeys[string, binding](b)).
-				Entry(&held).
+			Expect(gorp.BindValue(bindings.NewRetrieve().
+				Where(gorp.MatchKeys[string, *binding](b)), &held).
 				Exec(ctx, db)).To(Succeed())
 			Expect(held.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())

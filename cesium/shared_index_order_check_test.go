@@ -60,7 +60,7 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 				Expect(err).To(MatchError(ContainSubstring(
 					"reaches the claim of another writer from",
 				)))
-				Expect(a.Close()).To(Succeed())
+				Expect(a.Close(ctx)).To(Succeed())
 				return
 			}
 			MustSucceed2(a.Write(ctx, frame(1), nil))
@@ -70,8 +70,8 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 			// that A holds.
 			_, skipped := MustSucceed2(a.Commit(ctx, skipData))
 			Expect(skipped).To(BeTrue())
-			Expect(a.Close()).To(Succeed())
-			Expect(b.Close()).To(Succeed())
+			Expect(a.Close(ctx)).To(Succeed())
+			Expect(b.Close(ctx)).To(Succeed())
 			late := (2 * telem.SecondTS).Range(4 * telem.SecondTS)
 			Expect(stamps(late)).To(Equal(slices.DeleteFunc(
 				stamps(telem.TimeRangeMax),
@@ -81,7 +81,7 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 			if c, err := open(2); err == nil {
 				MustSucceed2(c.Write(ctx, frame(2), nil))
 				MustSucceed2(c.Commit(ctx, nil))
-				Expect(c.Close()).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
 			} else {
 				Expect(err).To(MatchError(ContainSubstring(
 					"there is already data in the writer's time range",

@@ -11,7 +11,6 @@ import type { schematic } from "@synnaxlabs/client";
 
 import type { Names } from "@/schematic/node/builtins";
 import { Part } from "@/schematic/node/common/part";
-import { SYMBOL as ISO_BURST_DISC } from "@/schematic/node/safety/IsoBurstDisc";
 
 /** LINE maps each line part to the kind it draws and its handles. A part keeps the
  * handle keys it had before it was redrawn, so stored pipes stay on their handles. */
@@ -29,14 +28,14 @@ const LINE = {
 export const PARTS = Part.sized(LINE);
 
 /** BUILTINS maps the name of each built-in safety symbol to its spec. */
-export const BUILTINS = {
-  ...Part.specs(LINE),
-  iso_burst_disc: ISO_BURST_DISC,
-} as const satisfies Record<string, schematic.symbol.Spec>;
+export const BUILTINS = Part.specs(LINE) satisfies Record<
+  string,
+  schematic.symbol.Spec
+>;
 
 /** NAMES maps the name of each built-in safety symbol to its names. */
 export const NAMES = {
-  burst_disc: { name: "Standard", label: "Burst disc" },
+  burst_disc: { name: "Burst disc", label: "Burst disc" },
   flame_arrestor: { name: "Standard", label: "Flame arrestor" },
   flame_arrestor_detonation: {
     name: "Detonation-proof",
@@ -54,5 +53,4 @@ export const NAMES = {
     name: "Fire resistant and detonation-proof",
     label: "Flame arrestor (fire resistant and detonation-proof)",
   },
-  iso_burst_disc: { name: "ISO", label: "ISO burst disc" },
 } as const satisfies Record<keyof typeof BUILTINS, Names>;

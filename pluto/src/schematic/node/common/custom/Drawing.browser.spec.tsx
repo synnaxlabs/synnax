@@ -21,6 +21,7 @@ import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
+import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
 const STROKE = color.construct("#cfd1d4");
@@ -91,16 +92,6 @@ const renderBuiltin = async (theme: Theming.ThemeSpec): Promise<Element> => {
   const rect = container.querySelector("rect");
   if (rect == null) throw new Error("built-in symbol not mounted");
   return rect;
-};
-
-// srgb returns a CSS color as the 8-bit sRGB channels that a canvas draws, so that an
-// oklch() and an rgb() value compare.
-const srgb = (css: string): number[] => {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-  if (ctx == null) throw new Error("no 2D canvas context");
-  ctx.fillStyle = css;
-  ctx.fillRect(0, 0, 1, 1);
-  return [...ctx.getImageData(0, 0, 1, 1).data];
 };
 
 describe("Custom theme band", () => {

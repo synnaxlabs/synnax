@@ -294,7 +294,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
-  calculation: null,
+  calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -583,7 +583,7 @@ export default class Synnax extends framer.Client {
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,
-      address: `${host}:${Number(port)}`,
+      address: url.formatAddress(host, Number(port)),
       name: parsedParams.name,
       clockSkewThreshold: new TimeSpan(clockSkewThreshold).abs(),
       requiresStream: parsedParams.cache,
@@ -678,12 +678,16 @@ export default class Synnax extends framer.Client {
       framer: this,
       unary,
       writer: chCreator,
-      statuses: this.statuses,
       cache,
       batch: this.batch,
       groups: this.groups,
     });
-    this.calculations = new calculation.Client({ unary, channels: this.channels });
+    this.calculations = new calculation.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      channels: this.channels,
+    });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
       unary,
@@ -712,6 +716,7 @@ export default class Synnax extends framer.Client {
     this.impact = new impact.Client({
       unary,
       unaryNoRetry: this.transport.unaryNoRetry,
+      file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
     this.racks = new rack.Client({

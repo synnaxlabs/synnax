@@ -111,13 +111,13 @@ func (e *testEntry) DecodeOrc(r *orc.Reader) error {
 // re-encode through Encode.
 type testService struct {
 	db    *gorp.DB
-	table *gorp.Table[string, testEntry]
+	table *gorp.Table[string, *testEntry]
 }
 
 func openTestService(ctx context.Context, db *gorp.DB) *testService {
 	GinkgoHelper()
 	table := MustSucceed(
-		gorp.OpenTable(ctx, gorp.TableConfig[string, testEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[string, *testEntry]{DB: db}),
 	)
 	return &testService{db: db, table: table}
 }
@@ -164,9 +164,8 @@ func (s *testService) Export(
 	id resource.ID,
 ) (imex.Envelope, error) {
 	var e testEntry
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[string, testEntry](id.Key)).
-		Entry(&e).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[string, *testEntry](id.Key)), &e).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
@@ -184,11 +183,10 @@ func (s *testService) Export(
 
 func (s *testService) Retrieve(ctx context.Context, name string) (testEntry, error) {
 	var e testEntry
-	if err := s.table.NewRetrieve().
+	if err := gorp.BindValue(s.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, e *testEntry) (bool, error) {
 			return e.Name == name, nil
-		})).
-		Entry(&e).
+		})), &e).
 		Exec(ctx, s.db); err != nil {
 		return testEntry{}, err
 	}

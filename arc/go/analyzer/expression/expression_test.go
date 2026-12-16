@@ -1061,7 +1061,7 @@ var _ = Describe("Expressions", func() {
 				func helper() {
 					ch = 1.0
 				}
-				sequence main {
+				sequence main() {
 					stage start {
 						tick(duration=1s) => next
 					}

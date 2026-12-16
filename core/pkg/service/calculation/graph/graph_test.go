@@ -52,19 +52,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	creator = calctestutil.Creator{
 		DB:      db,
 		Channel: channelSvc,
@@ -255,10 +244,10 @@ func createStoredCalc(
 	expression string,
 ) channel.Channel {
 	GinkgoHelper()
-	Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+	Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 		Entry(&output).
 		Exec(ctx, db)).To(Succeed())
-	Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+	Expect(gorp.NewCreate[calculation.Key, *calculation.Calculation]().
 		Entry(&calculation.Calculation{
 			Key:        uuid.New(),
 			Output:     output.Key(),
@@ -601,7 +590,7 @@ var _ = Describe("Graph", func() {
 					}))
 					// A shipped Core could store a calculated channel with no type.
 					calc.DataType = ""
-					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+					Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 						Entry(&calc).
 						Exec(ctx, db)).To(Succeed())
 					Expect(retrieveChannelDataType(ctx, calc.Key())).To(BeEmpty())
@@ -1893,12 +1882,12 @@ var _ = Describe("Graph", func() {
 				Expression: "return pc_up_a",
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
-			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
-				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
+			Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](c.Key)).
 				Change(func(
 					_ gorp.Context,
-					c calculation.Calculation,
-				) calculation.Calculation {
+					c *calculation.Calculation,
+				) *calculation.Calculation {
 					c.Primary = nil
 					return c
 				}).
@@ -2504,10 +2493,10 @@ var _ = Describe("Graph", func() {
 				first, second := folder(ctx, "fc_loop_a"), folder(ctx, "fc_loop_b")
 				first.Parent = new(group.ResourceID(second.Key))
 				second.Parent = new(group.ResourceID(first.Key))
-				Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(
+				Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(
 					ctx,
-					first,
-					second,
+					&first,
+					&second,
 				)).To(Succeed())
 				renameFolder(ctx, f.Key, "fc_loop_stand_2")
 				expectStatus(ctx, calc.Key())

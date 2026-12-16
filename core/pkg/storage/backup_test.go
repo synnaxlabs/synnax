@@ -92,7 +92,7 @@ func write(
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 func writeFile(path, data string) {

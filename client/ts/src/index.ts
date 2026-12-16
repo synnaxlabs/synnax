@@ -12,7 +12,7 @@ import type { arc } from "@/arc";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
-export { Channel, Frame, isCalculated } from "@/aliases";
+export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
@@ -56,12 +56,15 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   PlanChangedError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
+  TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,

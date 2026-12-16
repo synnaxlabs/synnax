@@ -231,14 +231,14 @@ var _ = Describe("Paths", func() {
 					AST:  item.SequenceDeclaration(),
 				}
 			}
-			inner := body("inner", "sequence inner {}")
-			inner.AddChild(body("low", "stage low {}"))
-			open := body("open", "stage open {}")
+			inner := body("inner", "sequence inner() {}")
+			inner.AddChild(body("low", "stage low() {}"))
+			open := body("open", "stage open() {}")
 			open.AddChild(inner)
-			fill := body("fill", "sequence fill {}")
+			fill := body("fill", "sequence fill() {}")
 			fill.AddChild(
 				open,
-				body("shared", "stage shared {}"),
+				body("shared", "stage shared() {}"),
 				body("stage_0", "stage {}"),
 				&symbol.Symbol{Name: "count", Kind: symbol.KindVariable},
 			)
@@ -276,6 +276,12 @@ var _ = Describe("Paths", func() {
 				)))
 			},
 		)
+
+		It("Should name the variable in the hint for that name", func(ctx SpecContext) {
+			Expect(root.PathHint(ctx, "a.shared")).To(Equal(
+				`a variable holds a member at the path. rename the variable "a"`,
+			))
+		})
 
 		It("Should resolve a path that names no member as a channel", func(
 			ctx SpecContext,
@@ -629,7 +635,9 @@ var _ = Describe("Paths", func() {
 
 	DescribeTable(
 		"PathHint should say why the root cannot read a dotted name",
-		func(path, hint string) { Expect(root.PathHint(path)).To(Equal(hint)) },
+		func(ctx SpecContext, path, hint string) {
+			Expect(root.PathHint(ctx, path)).To(Equal(hint))
+		},
 		Entry(
 			"a folder that Arc cannot lex",
 			"Stand A.pt",

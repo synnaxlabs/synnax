@@ -20,11 +20,11 @@ import (
 // Flow method, and is therefore not usable directly. It should be embedded in a
 // concrete segment.
 type Delta[I, O Value] struct {
-	UnarySink[I]
+	AbstractUnarySink[I]
 	abstractMultiSource[O]
 }
 
-// DeltaMultiplier reads a value from an of input stream and copies the value to
+// DeltaMultiplier reads a value from an input stream and copies the value to
 // every output stream.
 type DeltaMultiplier[V Value] struct{ Delta[V, V] }
 

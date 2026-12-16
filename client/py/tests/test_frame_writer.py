@@ -68,6 +68,7 @@ def _assert_authority_change(
                 }
             )
         )
+        w1.commit()
 
     try:
         write()

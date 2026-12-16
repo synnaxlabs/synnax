@@ -165,7 +165,7 @@
     "severity": "error",
     "message": "invalid assignment",
     "problem": "An assignment has a target that does not accept it, such as a loop variable, a slice, or a channel in a sequence or a stage.",
-    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}\n\nsequence main {\n    stage run {\n        count += 1\n    }\n}"
+    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}\n\nsequence main() {\n    stage run {\n        count += 1\n    }\n}"
   },
   "E3011": {
     "severity": "error",
@@ -291,13 +291,13 @@
     "severity": "error",
     "message": "empty sequence",
     "problem": "A sequence has no steps.",
-    "example": "sequence main {\n}\n\nsensor > 10 => main"
+    "example": "sequence main() {\n}\n\nsensor > 10 => main()"
   },
   "E5008": {
     "severity": "error",
     "message": "a stage or sequence cannot have a name here",
-    "problem": "A stage or sequence that is written after `inline` or in a flow has a name.",
-    "example": "sequence main {\n    stage a {\n        sensor -> select() -> {\n            true: stage my_stage { 1 -> valve_cmd }\n        }\n    }\n    stage b {\n        1 -> valve_cmd\n    }\n}\n\nsensor > 1 => main"
+    "problem": "A stage or sequence that is written after `inline`, after `:=`, or in a flow has a name.",
+    "example": "sequence main() {\n    stage a {\n        sensor -> select() -> {\n            true: stage my_stage { 1 -> valve_cmd }\n        }\n    }\n    stage b {\n        1 -> valve_cmd\n    }\n}\n\nsensor > 1 => main()"
   },
   "E5009": {
     "severity": "error",
@@ -315,7 +315,7 @@
     "severity": "error",
     "message": "read-only write",
     "problem": "The code writes to a name that is read-only.",
-    "example": "sequence main {\n    stage first {\n        v := sensor * 2.0\n        1.0 -> v\n    }\n}"
+    "example": "sequence main() {\n    stage first {\n        v := sensor * 2.0\n        1.0 -> v\n    }\n}"
   },
   "E5012": {
     "severity": "error",
@@ -350,8 +350,8 @@
   "E5017": {
     "severity": "error",
     "message": "invalid stage or sequence declaration",
-    "problem": "Only a named top-level stage or sequence can have parameters. A parameter list cannot be empty.",
-    "example": "sequence main {\n    stage hold(limit f64) {\n    }\n}"
+    "problem": "A stage or sequence at the top level needs parentheses after its name, such as `sequence main()`. A stage or sequence inside another one, or one with no name, has no parentheses.",
+    "example": "sequence main() {\n    stage hold(limit f64) {\n    }\n}"
   },
   "E5018": {
     "severity": "error",
@@ -363,7 +363,7 @@
     "severity": "error",
     "message": "partial start of a stage",
     "problem": "A line names a member inside a stage. Sequence steps can be reached at any depth, but a stage must start as a whole.",
-    "example": "sequence main {\n    stage hold {\n        sensor -> sensor_avg\n        stage watch {\n            1 -> valve_cmd\n        }\n    }\n}\n\nm := main\nsensor > 10 => m.hold.watch"
+    "example": "sequence main() {\n    stage hold {\n        sensor -> sensor_avg\n        stage watch {\n            1 -> valve_cmd\n        }\n    }\n}\n\nm := main()\nsensor > 10 => m.hold.watch"
   },
   "W2000": {
     "severity": "warning",
@@ -417,12 +417,12 @@
     "severity": "warning",
     "message": "declare variables at the top of a stage or sequence",
     "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
-    "example": "import time\n\nsequence main {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main"
+    "example": "import time\n\nsequence main() {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main()"
   },
   "W5001": {
     "severity": "warning",
     "message": "possible flow loop",
     "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
-    "example": "stage fill {\n    sensor -> sensor_avg\n}\n\nstage drain {\n    sensor_avg -> sensor\n}"
+    "example": "stage fill() {\n    sensor -> sensor_avg\n}\n\nstage drain() {\n    sensor_avg -> sensor\n}"
   }
 }

@@ -69,11 +69,11 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
-  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with the oldest
-  supported TypeScript (pinned in the script) and the repo's TypeScript. It also checks
-  a Node.js consumer with no DOM lib, with the types of the oldest Node.js line in the
-  package's `engines`. With `--window`, it only fails if the pin is out of the two-year
-  window (Nightly runs it).
+  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with each supported
+  TypeScript minor (pinned in the script). It also checks a Node.js consumer with no DOM
+  lib, with the types of the oldest Node.js line in the package's `engines`. With
+  `--window`, it only fails if the pins are not the newest patch of each minor less than
+  two years old (Nightly runs it).
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
   environment per Python. In each, it imports every module, checks that `Synnax()` with
@@ -197,10 +197,10 @@ The GitHub App needs actions write for the rerun. On a spot interruption notice 
 rebalance recommendation in the instance metadata, `agent.py` stops the GitHub runner
 after its job, so no new job starts on the instance.
 
-`seats.py` starts a stopped agent or review seat (`infra/agent-runner`) when a job that
-asks for its labels queues. It finds a seat by its instance tags, because the seat
-runners belong to the organization. A seat stops itself when it is idle. Each seat it
-starts gets a usable Claude login from `logins.py`, the shared pool of subscription
+`seats.py` starts a stopped agent, review, or issue seat (`infra/agent-runner`) when a
+job that asks for its labels queues. It finds a seat by its instance tags, because the
+seat runners belong to the organization. A seat stops itself when it is idle. Each seat
+it starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
 
 The Core on the box stores the scaler log in `runner_scaler_history`, one line per
@@ -223,6 +223,10 @@ the box.
 `agent.py` runs on each runner. From the box, `agent_deploy.py` starts each stopped
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
+
+The agent deploy skips a stopped spot runner that AWS has no capacity to start, and puts
+a warning on the run. That runner updates its agent when it starts, but it keeps its old
+start scripts and services until a later agent deploy reaches it.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

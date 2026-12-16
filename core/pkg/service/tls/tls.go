@@ -35,7 +35,7 @@ func Validate(
 	if err != nil {
 		return err
 	}
-	v := validate.New("TLS")
+	v := validate.New()
 	v.Ternary("client_certificate", !hasKey, "certificate has no private key")
 	return v.Error()
 }

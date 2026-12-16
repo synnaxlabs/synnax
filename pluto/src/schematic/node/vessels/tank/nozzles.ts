@@ -64,15 +64,21 @@ export const add = (
   return { ...kept, [key]: nozzle };
 };
 
-/** Outline is what sets the outline of a tank. */
 type Outline = Pick<
   schematic.TankNodeConfig,
-  "dimensions" | "shape" | "heads" | "borderRadius"
+  "dimensions" | "shape" | "heads" | "borderRadius" | "jacketCoverage"
 >;
 
 /** outlineOf returns the corners of a tank's outer edge. */
-const outlineOf = ({ dimensions, shape, heads, borderRadius }: Outline): Corners =>
+export const outlineOf = ({
+  dimensions,
+  shape,
+  heads,
+  borderRadius,
+  jacketCoverage,
+}: Outline): Corners =>
   corners(dimensions, {
+    jacketCoverage,
     shape,
     heads,
     borderRadius: border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
@@ -179,6 +185,7 @@ export const spot = ({
     null;
   let nearest = reach;
   for (const edge of EDGES) {
+    if (edge === "top" && outline.jacketCoverage != null) continue;
     const [lo, hi] = zone(dims, c, edge);
     const along = clamp(isFlat(edge) ? cursor.x : cursor.y, lo, hi);
     const d = xy.distance(onWall(dims, c, edge, along), cursor);
@@ -247,8 +254,7 @@ const touches = (a: schematic.Action): boolean => {
  * release appends to actions the removal of each nozzle that they leave with no pipe:
  * one whose pipe they take away, or one that they make no longer blind. A tank that
  * they add, as a paste or a duplicate does, keeps only the nozzles that a pipe holds
- * or that are blind. A nozzle stays while a pipe holds it or it is blind, and its
- * removal undoes in one step with the actions.
+ * or that are blind. The removal undoes in one step with the actions.
  */
 export const release = (
   current: schematic.Schematic,

@@ -1044,7 +1044,7 @@ func analyzeFlowNode(
 ) (flowNodeResult, bool) {
 	if id := ctx.AST.Identifier(); id != nil {
 		if body := flow.UsedBody(ctx, id); body != nil {
-			return exitTo(ctx.Child(id), body, kg, shell)
+			return exitTo(ctx.Child(id), body, "", kg, shell)
 		}
 		return analyzeIdentifierByRole(
 			ctx.Child(id),
@@ -1056,7 +1056,8 @@ func analyzeFlowNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		if body := flow.UsedBody(ctx, fn); body != nil {
-			return exitTo(ctx.Child(fn), body, kg, shell)
+			start := parser.MemberPathName(ctx.AST.MemberPath())
+			return exitTo(ctx.Child(fn), body, start, kg, shell)
 		}
 		r, ok := analyzeFunctionNode(ctx.Child(fn), kg, shell, !isFirst)
 		return flowNodeResult{node: r}, ok
@@ -1111,13 +1112,15 @@ func startBody[T antlr.ParserRuleContext](
 func exitTo[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
+	start string,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (flowNodeResult, bool) {
 	r := shell.run
 	if r == nil {
 		return startBody(ctx, kg, shell, func() (ir.Scope, bool) {
-			return lowerUse(ctx, body, kg, shell)
+			scope, ok := lowerUse(ctx, body, kg, shell)
+			return startAt(scope, start), ok
 		})
 	}
 	if !hasSteps(ctx, body) {
@@ -1154,8 +1157,16 @@ func exitTo[T antlr.ParserRuleContext](
 	if !ok {
 		return flowNodeResult{}, false
 	}
-	r.exited = append(r.exited, scope)
+	r.exited = append(r.exited, startAt(scope, start))
 	return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
+}
+
+// startAt returns scope with its start at the member path start, if one is given.
+func startAt(scope ir.Scope, start string) ir.Scope {
+	if start != "" {
+		scope.Start = strings.Split(start, ".")
+	}
+	return scope
 }
 
 // argsID returns text that is equal only for arguments that bind the same things.
@@ -1284,12 +1295,8 @@ func lowerNewCopy[T antlr.ParserRuleContext](
 	}
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+body.QualifiedName(), "")
-	if start == "" {
-		return instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	}
 	scope, ok := instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	scope.Start = strings.Split(start, ".")
-	return scope, ok
+	return startAt(scope, start), ok
 }
 
 // bindDeclared returns what the declaration of variable binds to each parameter.
@@ -1300,7 +1307,7 @@ func bindDeclared[T antlr.ParserRuleContext](
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
 	local, ok := variable.AST.(parser.ILocalVariableContext)
-	if !ok {
+	if !ok || local.Expression() == nil {
 		return nil, true
 	}
 	// The arguments resolve where the declaration is, not where the use is.
@@ -1686,6 +1693,16 @@ func copyKey(kg *keyGenerator, body *symbol.Symbol) string {
 	return kg.generate("$"+body.QualifiedName(), "")
 }
 
+// bodyLabel returns the name that a status shows for a copy of body.
+func bodyLabel(body *symbol.Symbol) string {
+	declared := parser.BodyVariable(body.AST)
+	if declared == nil {
+		return body.QualifiedName()
+	}
+	// A body that a variable declares has no name of its own.
+	return body.Parent.FindChild(declared.IDENTIFIER().GetText()).QualifiedName()
+}
+
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
 // bound. step reports whether the copy is a step of a sequence.
 func instantiate[T antlr.ParserRuleContext](
@@ -1705,7 +1722,7 @@ func instantiate[T antlr.ParserRuleContext](
 	if !ok {
 		return ir.Scope{}, false
 	}
-	scope.Key, scope.Label = key, body.QualifiedName()
+	scope.Key, scope.Label = key, bodyLabel(body)
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
 	for _, param := range body.Type.Inputs {
 		if init := args[body.FindChild(param.Name)].init; init != nil {
@@ -2190,6 +2207,14 @@ func lowerVarDecl(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
+	if parser.VariableBody(ctx.AST) != nil {
+		name := ctx.AST.LocalVariable().IDENTIFIER().GetText()
+		sym, err := ctx.Scope.Resolve(ctx, name)
+		if err != nil || !sym.NamesBodyCopy() {
+			return varEntry{}, true
+		}
+		return lowerBodyCopy(ctx, sym, kg, shell)
+	}
 	var (
 		ident string
 		expr  parser.IExpressionContext

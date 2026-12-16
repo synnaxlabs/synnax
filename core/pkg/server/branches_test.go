@@ -29,7 +29,7 @@ import (
 
 var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 	// branches returns the branches of a Core in the order that it serves them, with a
-	// router that adds one to a unary request and to each message of a stream.
+	// running router that adds one to a unary request and to each message of a stream.
 	branches := func(ctx context.Context) []server.Branch {
 		GinkgoHelper()
 		router := MustSucceed(fhttp.NewRouter(
@@ -53,6 +53,7 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 				}
 			}
 		})
+		StartRun(router.Run)
 		return []server.Branch{
 			&server.GRPCBranch{},
 			&server.SecureHTTPBranch{Router: router},

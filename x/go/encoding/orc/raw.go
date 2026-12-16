@@ -26,8 +26,8 @@ func NewRaw(data []byte) (Raw, error) {
 	return data[len(magic):], nil
 }
 
-// Skip advances past n bytes of fixed-size data. Returns nil if there isn't
-// enough data.
+// Skip advances past n bytes of fixed-size data. Returns nil if there isn't enough
+// data.
 func (r Raw) Skip(n int) Raw {
 	if len(r) < n {
 		return nil
@@ -35,8 +35,8 @@ func (r Raw) Skip(n int) Raw {
 	return r[n:]
 }
 
-// SkipLenPrefixed advances past one length-prefixed field (string, bytes, or
-// nested record).
+// SkipLenPrefixed advances past one length-prefixed field (string, bytes, or nested
+// record).
 func (r Raw) SkipLenPrefixed() Raw {
 	if len(r) < 4 {
 		return nil
@@ -63,8 +63,8 @@ func (r Raw) SkipStrings(n int) Raw {
 	return r
 }
 
-// ReadLenPrefixed reads one length-prefixed field, returning the field value
-// and the remaining Raw. Returns (nil, nil) if the data is too short.
+// ReadLenPrefixed reads one length-prefixed field, returning the field value and the
+// remaining Raw. Returns (nil, nil) if the data is too short.
 func (r Raw) ReadLenPrefixed() (value []byte, rest Raw) {
 	if len(r) < 4 {
 		return nil, nil
@@ -77,8 +77,8 @@ func (r Raw) ReadLenPrefixed() (value []byte, rest Raw) {
 	return r[:fieldLen], r[fieldLen:]
 }
 
-// ReadString reads one length-prefixed string field, returning the string
-// bytes and the remaining Raw.
+// ReadString reads one length-prefixed string field, returning the string bytes and the
+// remaining Raw.
 func (r Raw) ReadString() (value []byte, rest Raw) { return r.ReadLenPrefixed() }
 
 // ReadUint8 reads a 1-byte uint8 field.

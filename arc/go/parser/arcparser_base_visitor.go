@@ -140,6 +140,10 @@ func (v *BaseArcParserVisitor) VisitFunction(ctx *FunctionContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
+func (v *BaseArcParserVisitor) VisitMemberPath(ctx *MemberPathContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *BaseArcParserVisitor) VisitQualifiedIdentifier(ctx *QualifiedIdentifierContext) interface{} {
 	return v.VisitChildren(ctx)
 }
@@ -177,6 +181,10 @@ func (v *BaseArcParserVisitor) VisitVariableDeclaration(ctx *VariableDeclaration
 }
 
 func (v *BaseArcParserVisitor) VisitLocalVariable(ctx *LocalVariableContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitVariableBody(ctx *VariableBodyContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 

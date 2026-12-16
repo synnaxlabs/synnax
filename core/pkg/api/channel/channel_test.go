@@ -823,7 +823,7 @@ var _ = Describe("Service", func() {
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			outsider = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
@@ -935,7 +935,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			// A v0.62 store can hold one name in two folders.
 			kept.Name = name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, kept)).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},

@@ -12,51 +12,24 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json/v2"
 	"strings"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/crdt"
 	. "github.com/synnaxlabs/x/lsp/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
 var _ = Describe("Editor guard checks", func() {
-	// createIn creates a channel named name in the top-level folder named folder, or at
-	// the top level when folder is empty.
-	createIn := func(ctx context.Context, folder, name string) {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-		}
-		if folder != "" {
-			f := MustSucceed(
-				groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel),
-			)
-			ch.Group = &f.Key
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-	}
 	// createBoth creates a channel named name at the top level and one in a new folder
 	// whose path Arc can read, and returns the name of the folder.
 	createBoth := func(ctx context.Context, name string) string {
@@ -138,36 +111,12 @@ var _ = Describe("Editor guard checks", func() {
 			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
 				folder := createBoth(ctx, name)
-				file := MustSucceed(json.Marshal(map[string]any{
-					"version": 4,
-					"type":    "arc",
-					"name":    "paths_" + strings.ToLower(rand.Text()),
-					"source": map[string]any{
-						"mode": "text",
-						"text": map[string]any{
-							"raw": "func f() f32 { return " + folder + "." + name +
-								" + " + name + " }",
-						},
-					},
-				}))
-				var env imex.Envelope
-				Expect(json.Unmarshal(file, &env)).To(Succeed())
-				var id resource.ID
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					id, err = imexSvc.Import(
-						ctx,
-						tx,
-						env,
-						imex.ImportOptions{Parent: testParent},
-					)
-					return err
-				})).To(Succeed())
-				key := MustSucceed(uuid.Parse(id.Key))
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(write(ctx, func(w arc.Writer) error {
-						return w.Delete(ctx, key)
-					})).To(Succeed())
-				})
+				key := importOlderArc(
+					ctx,
+					"arc",
+					"paths_"+strings.ToLower(rand.Text()),
+					"func f() f32 { return "+folder+"."+name+" + "+name+" }",
+				)
 				var a arc.Arc
 				// The compile after the create stores the lists of the stored text.
 				Eventually(func(g Gomega) {
@@ -180,7 +129,12 @@ var _ = Describe("Editor guard checks", func() {
 				edited := "func f() f32 { return " + name + " }"
 				// A save that succeeds stores new lists, so the editor reads the lists
 				// of the stored text first.
-				shown := edit(ctx, refuseFolders, documentURI("automation", id), edited)
+				shown := edit(
+					ctx,
+					refuseFolders,
+					documentURI("automation", arc.ResourceID(key)),
+					edited,
+				)
 				src := textOf(a.Base())
 				doc := crdt.New(9)
 				doc.Load(src.Doc.Inserts, src.Doc.Deletes)
