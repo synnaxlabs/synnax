@@ -7098,7 +7098,7 @@ class ClaimingCore final : public ::driver::pipeline::WriterFactory {
     std::map<std::string, std::vector<x::telem::Timestamp>> live_starts;
 
     /// @returns true when the claim reaches time. Requires mu.
-    bool claimed(const x::telem::Timestamp time) const {
+    [[nodiscard]] bool claimed(const x::telem::Timestamp time) const {
         return !this->holders.empty() && this->claim_start <= time;
     }
 
@@ -7214,6 +7214,7 @@ public:
     std::vector<float> values() {
         std::lock_guard lock(this->mu);
         std::vector<float> values;
+        values.reserve(this->stored.size());
         for (const auto &[_, value]: this->stored)
             values.push_back(value);
         return values;
