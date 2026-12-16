@@ -209,9 +209,12 @@ jobs:
             exit 1
           fi
 
-      # A PR branch can predate the wrapper, so the job runs this revision's copy.
+      # A PR branch can predate the wrapper or the submodule script, so the job runs
+      # this revision's copies.
       - name: Keep the wrapper
-        run: cp -R scripts/agent "$RUNNER_TEMP/agent"
+        run: |
+          cp -R scripts/agent "$RUNNER_TEMP/agent"
+          cp .github/scripts/update_submodules.sh "$RUNNER_TEMP/update_submodules.sh"
 
       # The sandbox and the setup of a task install apt packages. This step comes before
       # the PR checkout, so a PR from before this step also waits.
@@ -287,6 +290,15 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
+
+      # The seats keep the checkout between jobs, and actions/checkout cleans only the
+      # superproject. This puts each submodule that an earlier job set up on the commit
+      # that the head records, so the wrapper finds a clean tree.
+      - name: Reset the submodules
+        run: |
+          "$RUNNER_TEMP/update_submodules.sh" --initialized
+          git submodule foreach --recursive --quiet \
+            'git reset --quiet --hard && git clean -ffdxq'
 
       # The caller's concurrency group holds the job by now, so no other run of the
       # same progress changes it before this run saves its own. The agent can change
