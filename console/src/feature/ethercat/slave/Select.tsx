@@ -15,6 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location, Status, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
@@ -89,7 +90,7 @@ const SelectList = ({
   const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
   const master = firstSlave?.master;
   const client = Synnax.use();
-  const handleError = Status.useErrorHandler();
+  const handleError = LyraStatus.useErrorHandler();
   const { items: hauled } = Haul.useDraggingState();
   const draggedKeys = Haul.filterByType(TYPE, hauled).map(({ key }) => String(key));
   const { data: dragged } = useRetrieveByKeys(master == null ? [] : draggedKeys);
