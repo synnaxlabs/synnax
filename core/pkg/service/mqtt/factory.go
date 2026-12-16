@@ -633,7 +633,10 @@ func (f *Factory) configureWrite(
 		enabled,
 		func(v WriteTargetVariant, _ int) (channel.Key, bool) {
 			target, ok := v.(SparkplugWriteTarget)
-			return target.Channel, ok
+			if !ok {
+				return 0, false
+			}
+			return commandChannel(target)
 		},
 	)
 	sink := &writeSink{
@@ -686,7 +689,23 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			if target.Disabled {
 				continue
 			}
-			keys = append(keys, target.Channel)
+			switch c := target.Command.Variant.(type) {
+			case nil, NoneWriteCommand:
+				continue
+			case ChannelWriteCommand:
+				keys = append(keys, c.Channel)
+			case CreateWriteCommand:
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"target %s: command channel %s does not exist. Create it, "+
+							"then set its key",
+						target.Tag, c.Name,
+					),
+					"targets", strconv.Itoa(i), "command", "name",
+				)
+			default:
+				panic(errors.Newf("mqtt: unknown write command variant %T", c))
+			}
 		case nil:
 			return nil, nil, validate.PathedError(
 				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
@@ -717,18 +736,19 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 			}
 			s.add(built, built.payloads.Channels()...)
 		case SparkplugWriteTarget:
-			ch, ok := channels[target.Channel]
+			key, _ := commandChannel(target)
+			ch, ok := channels[key]
 			if !ok {
 				return errors.Wrapf(
 					validate.ErrValidation,
-					"target %s: channel %d does not exist", target.Tag, target.Channel,
+					"target %s: channel %d does not exist", target.Tag, key,
 				)
 			}
 			built, err := newCommandTarget(target, ch)
 			if err != nil {
 				return err
 			}
-			s.add(built, target.Channel)
+			s.add(built, key)
 		default:
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}

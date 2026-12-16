@@ -113,6 +113,38 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
+class NoneWriteCommand(BaseModel):
+    """Has no command channel. The Console creates one with a default name at configure.
+    The Core sends no command for the target.
+    """
+
+    type: Literal["none"] = "none"
+
+
+class ChannelWriteCommand(BaseModel):
+    """Sends the writes to an existing channel as commands."""
+
+    type: Literal["channel"] = "channel"
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+
+
+class CreateWriteCommand(BaseModel):
+    """Names a command channel that does not exist yet. The Console creates it at
+    configure and stores its key in a channel command. The Core refuses to configure a
+    target that still holds this command.
+    """
+
+    type: Literal["create"] = "create"
+    name: str = Field(min_length=1)
+
+
+# Is the command channel of a Sparkplug B write target.
+WriteCommand = Annotated[
+    NoneWriteCommand | ChannelWriteCommand | CreateWriteCommand,
+    Field(discriminator="type"),
+]
+
+
 class NoneEdgeCommand(BaseModel):
     """Rejects writes to the tag."""
 
@@ -195,8 +227,7 @@ class SparkplugWriteTarget(BaseWriteTarget):
     device: str = ""
     tag: str = ""
     tag_type: SparkplugDataType = "double"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    name: str = ""
+    command: WriteCommand = Field(default_factory=lambda: NoneWriteCommand(type="none"))
 
 
 # Is a single destination of an MQTT write task. The type field selects a plain

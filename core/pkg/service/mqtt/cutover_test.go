@@ -531,7 +531,10 @@ var _ = Describe("DeviceMigration", func() {
 						},
 					}},
 					{Variant: mqtt.SparkplugWriteTarget{
-						Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+						Group: "g", EdgeNode: "n", Tag: "w",
+						Command: mqtt.WriteCommand{
+							Variant: mqtt.ChannelWriteCommand{Channel: cmd.Key()},
+						},
 					}},
 				},
 			}
@@ -656,7 +659,10 @@ var _ = Describe("DeviceMigration", func() {
 		}
 		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {
 			return mqtt.WriteTarget{Variant: mqtt.SparkplugWriteTarget{
-				Group: "g", EdgeNode: "n", Tag: "w", Channel: ch.Key(),
+				Group: "g", EdgeNode: "n", Tag: "w",
+				Command: mqtt.WriteCommand{
+					Variant: mqtt.ChannelWriteCommand{Channel: ch.Key()},
+				},
 			}}
 		}
 

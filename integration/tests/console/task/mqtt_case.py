@@ -85,6 +85,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
                     for b in source.message.bindings
                     if isinstance(b, sy.icd.ChannelWriteBinding)
                 )
+            elif isinstance(source, mqtt.SparkplugWriteTarget):
+                if isinstance(source.command, mqtt.ChannelWriteCommand):
+                    keys.append(source.command.channel)
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]

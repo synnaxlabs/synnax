@@ -413,6 +413,171 @@ func (in InlineWrite) Validate() error {
 	return v.Error()
 }
 
+// WriteCommandType is the "type" value that selects a variant of WriteCommand.
+type WriteCommandType string
+
+const (
+	// NoneWriteCommandType has no command channel. The Console creates one with a
+	// default name at configure. The Core sends no command for the target.
+	NoneWriteCommandType WriteCommandType = "none"
+	// ChannelWriteCommandType sends the writes to an existing channel as commands.
+	ChannelWriteCommandType WriteCommandType = "channel"
+	// CreateWriteCommandType names a command channel that does not exist yet. The
+	// Console creates it at configure and stores its key in a channel command. The Core
+	// refuses to configure a target that still holds this command.
+	CreateWriteCommandType WriteCommandType = "create"
+)
+
+// WriteCommandVariant is implemented by every WriteCommand variant.
+type WriteCommandVariant interface {
+	isWriteCommandVariant()
+}
+
+// NoneWriteCommand has no command channel. The Console creates one with a default name
+// at configure. The Core sends no command for the target.
+type NoneWriteCommand struct {
+}
+
+func (NoneWriteCommand) isWriteCommandVariant() {}
+
+// ChannelWriteCommand sends the writes to an existing channel as commands.
+type ChannelWriteCommand struct {
+	// Channel is the Synnax channel whose writes trigger the command.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+func (ChannelWriteCommand) isWriteCommandVariant() {}
+
+// CreateWriteCommand names a command channel that does not exist yet. The Console
+// creates it at configure and stores its key in a channel command. The Core refuses to
+// configure a target that still holds this command.
+type CreateWriteCommand struct {
+	// Name is the name of the command channel to create.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (CreateWriteCommand) isWriteCommandVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CreateWriteCommand) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("name", c.Name)
+	return v.Error()
+}
+
+// WriteCommand is the command channel of a Sparkplug B write target.
+type WriteCommand struct {
+	Variant WriteCommandVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u WriteCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case NoneWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			NoneWriteCommand
+		}{Type: NoneWriteCommandType, NoneWriteCommand: v})
+	case ChannelWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			ChannelWriteCommand
+		}{Type: ChannelWriteCommandType, ChannelWriteCommand: v})
+	case CreateWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			CreateWriteCommand
+		}{Type: CreateWriteCommandType, CreateWriteCommand: v})
+	default:
+		return errors.Newf("WriteCommand: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *WriteCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type WriteCommandType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case NoneWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			NoneWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NoneWriteCommand
+	case ChannelWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			ChannelWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ChannelWriteCommand
+	case CreateWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			CreateWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CreateWriteCommand
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"WriteCommand: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u WriteCommand) Type() WriteCommandType {
+	switch u.Variant.(type) {
+	case NoneWriteCommand:
+		return NoneWriteCommandType
+	case ChannelWriteCommand:
+		return ChannelWriteCommandType
+	case CreateWriteCommand:
+		return CreateWriteCommandType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u WriteCommand) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case CreateWriteCommand:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
 // WriteTargetType is the "type" value that selects a variant of WriteTarget.
 type WriteTargetType string
 
@@ -475,10 +640,8 @@ type SparkplugWriteTarget struct {
 	Tag string `json:"tag" msgpack:"tag"`
 	// TagType is the Sparkplug B data type the command value is sent as.
 	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
-	// Channel is the Synnax command channel whose writes trigger the command.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	// Command is the Synnax channel whose writes trigger the command.
+	Command WriteCommand `json:"command" msgpack:"command"`
 }
 
 func (SparkplugWriteTarget) isWriteTargetVariant() {}
@@ -486,6 +649,7 @@ func (SparkplugWriteTarget) isWriteTargetVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SparkplugWriteTarget) SetDefaults() {
 	s.TagType = SparkplugDataTypeDouble
+	s.Command.Variant = NoneWriteCommand{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -493,6 +657,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 func (s SparkplugWriteTarget) Validate() error {
 	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
+	v.Exec(func() error { return validate.PathedError(s.Command.Validate(), "command") })
 	return v.Error()
 }
 

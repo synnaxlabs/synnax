@@ -160,13 +160,13 @@ func configWrites(cfg WriteConfig) []broker.Write {
 				}
 			}
 		case SparkplugWriteTarget:
-			if !t.Disabled && t.Channel != 0 {
+			if key, ok := commandChannel(t); !t.Disabled && ok {
 				out = append(out, broker.Write{Variant: broker.SparkplugWrite{
 					Group:    t.Group,
 					EdgeNode: t.EdgeNode,
 					Device:   t.Device,
 					Tag:      t.Tag,
-					Channel:  t.Channel,
+					Channel:  key,
 				}})
 			}
 		}

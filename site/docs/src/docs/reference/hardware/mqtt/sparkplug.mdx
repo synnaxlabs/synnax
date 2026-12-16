@@ -181,7 +181,7 @@ task = sy.mqtt.WriteTask(
             edge_node="Line1",
             device="Pump1",
             tag="setpoint",
-            channel=cmd.key,
+            command=sy.mqtt.ChannelWriteCommand(channel=cmd.key),
             tag_type="double",
         )
     ],
@@ -276,8 +276,13 @@ A tag in a read task has these settings:
 | Data type <small>`data_type`</small> | `float64` | The data type of the channel.          |
 
 In code, a tag to read is `SparkplugReadEntry`, of type `"sparkplug"`. A tag to command
-is `SparkplugWriteTarget`, with the same identity fields, a command `channel`, and
-**Sparkplug B type** (`tag_type`), which is `double` by default.
+is `SparkplugWriteTarget`, with the same identity fields, a `command`, and **Sparkplug B
+type** (`tag_type`), which is `double` by default. A command is `ChannelWriteCommand`,
+which sends the values written to an existing `channel`, or `NoneWriteCommand` (the
+default), which sends nothing. The Console gives a target with no command a new command
+channel at configure. It stores `CreateWriteCommand`, which names the command channel to
+create, until it creates the channel. The Core refuses to configure a target that holds
+it.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
@@ -366,6 +371,21 @@ channel.
 
 Create the command channel, then give the tag a `ChannelEdgeCommand` with its key. Or
 configure the task from the Console.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Target ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Cause>
+
+A target of a write task holds a `CreateWriteCommand`. Only the Console creates its
+channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create the command channel, then give the target a `ChannelWriteCommand` with its key.
+Or configure the task from the Console.
 
 </Problem.Fix>
 </Problem.Item>
