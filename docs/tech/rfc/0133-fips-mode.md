@@ -217,15 +217,21 @@ which does not run in FIPS mode.
 - **Module**: Every Console build turns on the `fips` feature of aws-lc-rs, so both
   modes use the AWS-LC FIPS module. It includes ML-KEM-1024, so `cnsa2` still works. The
   build pins the newest module version that has a NIST certificate.
-- **Webview crypto**: The login challenge (`console/src/platform/core/oidc.ts:28`),
-  token encryption (`token.ts:35`), and random values move to Rust commands in both
-  modes. A Console in a plain browser keeps WebCrypto.
-- **FIPS mode**: The Console turns it on when the system is in FIPS mode or the Core
-  reports FIPS mode (§2.9). Then all Core traffic goes through the TLS proxy, not only
-  `cnsa2` traffic, and analytics are off.
+- **Webview crypto**: The login challenge and its random values
+  (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
+  desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
+  The dev server and a Console in a plain browser keep WebCrypto.
+- **Core traffic**: The desktop Console sends all Core traffic through its TLS proxy in
+  both modes, from the first request, so no Core traffic uses the webview's TLS. The
+  proxy keeps ML-KEM-1024 and AES-256-GCM for `cnsa2` Cores, and uses the module's
+  default groups and suites for the others (`tls_proxy::provider`). Phase 28 measures
+  streaming through the proxy against a direct connection before it merges.
+- **FIPS mode**: When the system is in FIPS mode or a Core reports FIPS mode (§2.9),
+  analytics are off.
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
-  signatures of phase 8 before the plugin's minisign check, which is not relied on.
+  signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
+  minisign check, which is not relied on.
 
 A Console in a plain browser, and the Python and TypeScript clients, use the
 cryptography of the user's browser, Python, or Node, which we do not choose.
@@ -272,7 +278,7 @@ Driver, before it merges.
 | 5     | Bind license keys with a PBKDF2 fingerprint       | `core/pkg/service/license`, `site/portal/src`                                                                                                                                                                                                                                                | -             |
 | 6     | Tell an unset `--fips` from `false`               | `core/cmd/start`, `core/cmd/service`                                                                                                                                                                                                                                                         | -             |
 | 7     | Warn about what FIPS mode will refuse             | `core/cmd/start`, `core/pkg/security`, `core/pkg/service`                                                                                                                                                                                                                                    | 3, 5, 6       |
-| 8     | Sign releases with Ed25519 as well                | `.github/workflows/build.synnax.yaml`, `core/pkg/release`, `docs/tech/rfc/0125-post-quantum-update-signatures.md`                                                                                                                                                                            | -             |
+| 8     | Sign releases with Ed25519 as well                | `.github/workflows/build.synnax.yaml`, `.github/workflows/release.yaml`, `.github/actions/publish-updater-manifest`, `core/pkg/release`, `docs/tech/rfc/0125-hybrid-release-signatures.md`                                                                                                   | -             |
 | 9     | Build the Core with the validated Go module       | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                                  | 1             |
 | 10    | Limit TLS 1.3 suites with a build overlay         | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                             | 9             |
 | 11    | Start the Core in FIPS mode on Linux and macOS    | `core/cmd/start`, `core/cmd/service`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                                                                                                         | 3, 5, 7, 8, 9 |
@@ -291,5 +297,5 @@ Driver, before it merges.
 | 24    | Refuse old hashes and license keys in both modes  | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
 | 25    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
 | 26    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 25            |
-| 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/updater.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
-| 28    | Run the Console in FIPS mode                      | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/app/analytics`                                                                                                                                                                                                | 20, 26, 27    |
+| 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
+| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/session/analytics`                                                                                                                                                                                            | 20, 26, 27    |
