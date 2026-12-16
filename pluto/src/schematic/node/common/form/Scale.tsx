@@ -26,14 +26,24 @@ export const minimumScale = (config: schematic.ElementConfig): number | undefine
 const SCALE_BOUNDS: bounds.Bounds = { lower: 5, upper: 1000 };
 const SCALE_DRAG_SCALE: xy.Crude = { x: 0.75, y: 0.5 };
 
+export const clampScale = (config: schematic.ElementConfig, scale: number): number => {
+  const minimum = minimumScale(config);
+  return minimum == null ? scale : Math.max(minimum, scale);
+};
+
+// The field accepts any scale that at least one selected symbol can take.
 export const scaleBounds = (
   configs: Iterable<schematic.ElementConfig>,
 ): bounds.Bounds => {
+  let lower: number | undefined;
   for (const config of configs) {
+    if (!("scale" in config)) continue;
     const minimum = minimumScale(config);
-    if (minimum != null) return { ...SCALE_BOUNDS, lower: Math.round(minimum * 100) };
+    if (minimum == null) return SCALE_BOUNDS;
+    const percent = Math.round(minimum * 100);
+    lower = Math.min(lower ?? percent, percent);
   }
-  return SCALE_BOUNDS;
+  return lower == null ? SCALE_BOUNDS : { ...SCALE_BOUNDS, lower };
 };
 
 interface ScaleProps extends Form.FieldProps<number> {

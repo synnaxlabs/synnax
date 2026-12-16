@@ -161,8 +161,20 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
-  const scales = selection.values("scale").map((s) => s ?? 1);
-  const scale = MultiEdit.common(scales);
+  const scalable = [...configs].flatMap(([key, base]) =>
+    "scale" in base ? [{ key, base }] : [],
+  );
+  const scale = MultiEdit.common(scalable.map(({ base }) => base.scale));
+  const handleScale = (percent: number): void => {
+    const value = parseFloat((percent / 100).toFixed(2));
+    handleChange(
+      scalable.map(({ key, base }) => ({
+        key,
+        base,
+        next: { ...base, scale: Schematic.Node.Form.clampScale(base, value) },
+      })),
+    );
+  };
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
   const parentOf = Schematic.useParentOf();
@@ -229,10 +241,10 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           <MultiEdit.SelectionColors refs={refs} onChange={selection.setColors} />
         </MultiEdit.ColorsSection>
       )}
-      {scales.length > 0 && (
+      {scalable.length > 0 && (
         <Form.Section
           title="Symbol size"
-          actions={<Reach count={scales.length} total={total} />}
+          actions={<Reach count={scalable.length} total={total} />}
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
@@ -240,7 +252,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
-              onChange={(v) => selection.set("scale", parseFloat((v / 100).toFixed(2)))}
+              onChange={handleScale}
             />
           </Input.Item>
         </Form.Section>

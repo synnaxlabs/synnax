@@ -93,10 +93,9 @@ const writes = (
         !Schematic.takesStyle(target, f)
       )
         continue;
-      if (f === "scale" && source.variant === "symbol") {
-        const minimum = Schematic.Node.Form.minimumScale(target);
-        out.push([f, minimum == null ? source.scale : Math.max(minimum, source.scale)]);
-      } else out.push([f, fieldOf(source, f)]);
+      if (f === "scale" && source.variant === "symbol")
+        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+      else out.push([f, fieldOf(source, f)]);
     }
   // A tank that takes another shape turns or squares its box, as the shape field does.
   if (category === "style" && source.variant === "tank" && target.variant === "tank")

@@ -145,6 +145,12 @@ const createTankConfig = (): Record<string, unknown> => ({
   strokeColor: fixed(RED),
 });
 
+const createCoilConfig = (): schematic.SymbolNodeConfig =>
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name: "immersion_coil" },
+  });
+
 const retrieveConfig = async (
   key: string,
   nodeKey: string,
@@ -910,10 +916,7 @@ describe("Schematic toolbar Properties", () => {
             ? createTankConfig()
             : k === "jacket"
               ? { ...createTankConfig(), jacketCoverage: 60 }
-              : schematic.symbolNodeConfigZ.parse({
-                  variant: "symbol",
-                  spec: { type: "builtin", name: "immersion_coil" },
-                }),
+              : createCoilConfig(),
       });
       await openTab("Style");
       await screen.findByText("Coil");
@@ -967,16 +970,12 @@ describe("Schematic toolbar Properties", () => {
       expect(input.value).toBe("6");
     });
 
-    it.each([["coil"], ["coil", "other"]].map((keys) => [keys]))(
+    it.each([["coil"], ["coil", "other"], ["coil", "tank"]].map((keys) => [keys]))(
       "leaves room for one turn in the scale of %j",
       async (nodeKeys) => {
         const { key, result } = await renderProperties({
           nodeKeys,
-          createConfig: () =>
-            schematic.symbolNodeConfigZ.parse({
-              variant: "symbol",
-              spec: { type: "builtin", name: "immersion_coil" },
-            }),
+          createConfig: (k) => (k === "tank" ? createTankConfig() : createCoilConfig()),
         });
         await openTab("Style");
         await screen.findByText("Scale");
@@ -986,8 +985,44 @@ describe("Schematic toolbar Properties", () => {
         await expect
           .poll(async () => (await retrieveConfig(key, "coil")).scale)
           .toBe(0.28);
+        await waitFor(() => expect(input.value).toBe("28"));
       },
     );
+
+    it("limits only the coil when scaling a mixed selection in one edit", async () => {
+      const nodeKeys = ["coil", "valve", "tank"];
+      const { key, result } = await renderProperties({
+        nodeKeys,
+        createConfig: (k) =>
+          k === "tank"
+            ? createTankConfig()
+            : k === "valve"
+              ? createValveConfig()
+              : createCoilConfig(),
+      });
+      const scales = async () => {
+        const configs = client.schematics.configsOf(
+          await client.schematics.retrieve(key),
+        );
+        return nodeKeys.map((k) => {
+          const config = configs[k];
+          return "scale" in config ? config.scale : undefined;
+        });
+      };
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      fireEvent.change(input, { target: { value: "10" } });
+      fireEvent.blur(input);
+      await expect.poll(scales).toEqual([0.28, 0.1, undefined]);
+      await waitFor(() =>
+        expect([input.value, input.placeholder]).toEqual(["", "Mixed"]),
+      );
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await expect.poll(scales).toEqual([1, 1, undefined]);
+    });
 
     it("scrubs mixed shaft lengths by a shared distance and types an exact length", async () => {
       const { key, result } = await renderProperties({
