@@ -50,6 +50,7 @@ import {
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
@@ -72,7 +73,9 @@ import {
   type CaptureStatusesProps,
   commitTextEdit,
   createConsoleWrapper,
+  getBySelector,
   getIconButton,
+  HaulProvider,
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
@@ -188,6 +191,8 @@ interface RenderToolbarOptions {
   as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
 }
 
 // A client keeps its list answer after the list unmounts and serves it without a fetch,
@@ -196,6 +201,7 @@ const renderToolbar = async ({
   as,
   analytics = Analytics.NOOP,
   onStatuses,
+  layout = false,
 }: RenderToolbarOptions = {}) => {
   if (typeof as !== "object") as = await createTestTasksClient(as ?? "Owner");
   onTestFinished(async () => await as.close());
@@ -210,7 +216,10 @@ const renderToolbar = async ({
     <Analytics.Provider sink={analytics}>
       <Tree.Provider items={{}}>
         <Task.RegistryProvider registry={Task.REGISTRY}>
-          {Task.TOOLBAR.content}
+          <HaulProvider>
+            {Task.TOOLBAR.content}
+            {layout && <ProbeMosaic types={["task"]} />}
+          </HaulProvider>
           <Modals.Stack />
           {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
         </Task.RegistryProvider>
@@ -572,6 +581,16 @@ describe("task/Toolbar", () => {
     // Re-query synchronously: async status/permission resolutions can replace the
     // text node, detaching a match held across an await before the event lands.
     fireEvent.doubleClick(screen.getByText(t.name));
+    expect(await awaitTaskResourceTab(created)).toBe(t.key);
+  });
+
+  it("opens a task dropped on the layout as its tab", async () => {
+    const t = await createTask();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(t.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    fireEvent.dragStart(screen.getByText(t.name), { dataTransfer: new DataTransfer() });
+    fireEvent.drop(leaf, { dataTransfer: new DataTransfer() });
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 

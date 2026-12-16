@@ -33,6 +33,7 @@ import {
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
@@ -48,6 +49,8 @@ import {
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
+  getBySelector,
+  HaulProvider,
   isPlutoDisabled,
   openContextMenu,
   openSubmenu,
@@ -1222,6 +1225,43 @@ describe("range/explorer/Explorer", () => {
       expect(
         item.querySelector(".console-range-item__labels > .console-range-item__tags"),
       ).not.toBeNull();
+    });
+  });
+});
+
+describe("range/explorer/Explorer drag", () => {
+  // The explorer's tab scopes the drop, so the range's tab opens in the explorer's
+  // panel.
+  it("should open a range dropped on the layout as its tab", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    const { wrapper, panelKey } = await createTabWrapper({
+      client,
+      tab: { variant: "view", type: Range.Explorer.TAB_TYPE },
+    });
+    await renderLazy(
+      <HaulProvider>
+        <div
+          style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
+        >
+          <Explorer />
+        </div>
+        <ProbeMosaic types={["range"]} />
+      </HaulProvider>,
+      { wrapper },
+    );
+    await screen.findByText("Create panel");
+    await search(rng.name);
+    fireEvent.dragStart(await findSearchedItem(rng.name, rng.name), {
+      dataTransfer: new DataTransfer(),
+    });
+    fireEvent.drop(getBySelector(document, ".console-mosaic--empty"), {
+      dataTransfer: new DataTransfer(),
+    });
+    await waitFor(async () => {
+      const doc = await client.panels.retrieve(panelKey);
+      expect(
+        panel.findTabByResource(doc.root, ranger.resourceID(rng.key)),
+      ).toBeDefined();
     });
   });
 });
