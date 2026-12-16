@@ -376,7 +376,7 @@ jobs:
       directories: arc/cpp
       lint_inputs_moved: *lint
       macos: *full
-      targets: //arc/cpp/...
+      targets: //arc/cpp/... //vendor/wasmtime:version_test
       test_flags: --spawn_strategy=local --jobs=1
       windows:
         ${{ github.event_name != 'merge_group' && (inputs.full ||
