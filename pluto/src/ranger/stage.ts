@@ -11,7 +11,13 @@ import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Store } from "@synnaxlabs/lyra/store";
-import { type CrudeTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeRange,
+  type CrudeTimeStamp,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 
@@ -27,9 +33,10 @@ export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where =>
 /** @returns the stage `timeRange` is in at `now`. */
 export const getStage = (
   timeRange: CrudeTimeRange,
-  now: TimeStamp = TimeStamp.now(),
+  at: CrudeTimeStamp = TimeStamp.now(),
 ): ranger.Stage => {
   const tr = new TimeRange(timeRange).makeValid();
+  const now = new TimeStamp(at);
   if (now.before(tr.start)) return "to_do";
   if (now.afterEq(tr.end)) return "completed";
   return "in_progress";
@@ -146,11 +153,12 @@ export const STAGE_NAMES: Record<ranger.Stage, string> = {
  * and completed stamps a future end.
  */
 export const moveToStage = (
-  timeRange: TimeRange,
+  timeRange: CrudeTimeRange,
   stage: ranger.Stage,
-  at: TimeStamp = TimeStamp.now(),
+  now: CrudeTimeStamp = TimeStamp.now(),
 ): TimeRange => {
-  let { start, end } = timeRange.makeValid();
+  let { start, end } = new TimeRange(timeRange).makeValid();
+  const at = new TimeStamp(now);
   switch (stage) {
     case "to_do":
       if (end.beforeEq(at)) end = TimeStamp.MAX;

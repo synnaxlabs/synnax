@@ -10,6 +10,7 @@
 import * as z from "zod";
 
 import {
+  type CrudeTimeRange,
   type CrudeTimeSpan,
   numericTimeSpanZ,
   stringTimeRangeZ,
@@ -37,9 +38,9 @@ export const windowZ = z.discriminatedUnion("variant", [dynamicWindowZ, staticWi
 export type Window = DynamicWindow | StaticWindow;
 
 /** @returns a static window over the time range, with exact bounds. */
-export const staticWindow = (timeRange: TimeRange): StaticWindow => ({
+export const staticWindow = (timeRange: CrudeTimeRange): StaticWindow => ({
   variant: "static",
-  timeRange: timeRange.string,
+  timeRange: new TimeRange(timeRange).string,
 });
 
 /** @returns a dynamic window of the span. */

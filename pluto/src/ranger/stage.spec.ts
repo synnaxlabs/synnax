@@ -146,6 +146,37 @@ describe("moveToStage with exact bounds", () => {
   });
 });
 
+describe("crude inputs", () => {
+  const range = { start: 100n, end: 200n };
+
+  it("should read the stage of a range of bigints at a number", () => {
+    expect(Ranger.getStage(range, 150)).toBe("in_progress");
+  });
+
+  it("should move a range of bigints to a stage at a bigint", () => {
+    expect(Ranger.moveToStage(range, "completed", 150n)).toEqual(
+      new TimeRange(100n, 150n),
+    );
+  });
+
+  it("should describe the changes between two ranges of numbers", () => {
+    const start = Number(TimeStamp.now().add(TimeSpan.HOUR).valueOf());
+    const changes = Ranger.describeChanges(
+      { start, end: start + 1000 },
+      { start, end: start + 2000 },
+      "start",
+    );
+    expect(changes).toEqual([
+      {
+        kind: "moved",
+        bound: "end",
+        before: new TimeStamp(start + 1000),
+        after: new TimeStamp(start + 2000),
+      },
+    ]);
+  });
+});
+
 describe("useClock", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: EXACT });

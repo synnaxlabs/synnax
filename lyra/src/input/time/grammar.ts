@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type StringTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeStamp,
+  type StringTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { Text as TelemText } from "@/telem/text";
 
@@ -162,11 +167,14 @@ export const fromString = (value: StringTimeStamp): TimeStamp =>
  * dropped.
  */
 export const formatInstant = (
-  value: TimeStamp,
-  now: TimeStamp,
+  value: CrudeTimeStamp,
+  now: CrudeTimeStamp,
   resolution?: TimeSpan,
-): string =>
-  `${TelemText.describeDay(value, now)} ${TelemText.formatTime(value, resolution)}`;
+): string => {
+  const ts = new TimeStamp(value);
+  const day = TelemText.describeDay(ts, new TimeStamp(now));
+  return `${day} ${TelemText.formatTime(ts, resolution)}`;
+};
 
 /** A unit of the fixed layout, in caret order. */
 export type Unit =
