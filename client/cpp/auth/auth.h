@@ -219,10 +219,10 @@ class Middleware final : public freighter::PassthroughMiddleware {
             if (!held.has_value()) return x::errors::CANCELLED;
         }
         std::unique_lock lock(this->login_mu);
-        const auto free = [&] { return !this->logging_in || cancelled; };
+        const auto idle = [&] { return !this->logging_in || cancelled; };
         if (!deadline.has_value())
-            this->login_cv.wait(lock, free);
-        else if (!this->login_cv.wait_until(lock, *deadline, free))
+            this->login_cv.wait(lock, idle);
+        else if (!this->login_cv.wait_until(lock, *deadline, idle))
             return freighter::TIMEOUT;
         const auto was_cancelled = cancelled;
         const auto skip = !was_cancelled && only_if_needed && this->authenticated;
