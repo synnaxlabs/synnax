@@ -334,9 +334,11 @@ class Forwarder {
 
     /// @brief the most bytes of sent frames that wait for the task thread to reuse.
     static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
-    /// @brief the most bytes of live frames that the forwarder sends before a commit
-    /// confirms that the Core took them.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{4} * 1024 * 1024;
+    /// @brief the most bytes and frames of live frames that the forwarder sends before
+    /// a commit confirms that the Core took them. The confirmed frames then fit in
+    /// spent, so the task thread reuses each of them, as it does without the commit.
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = MAX_SPENT_BYTES;
+    static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -1337,12 +1339,13 @@ class Forwarder {
         return until ? std::min(*until, due) : due;
     }
 
-    /// @brief commits writer once commit_interval passes, commit_frames ops wait, or
-    /// MAX_UNCONFIRMED_BYTES wait since the last commit, so the Core confirms that it
-    /// took the ops that the live writer sent.
+    /// @brief commits writer once commit_interval passes, or commit_frames,
+    /// MAX_UNCONFIRMED_FRAMES ops, or MAX_UNCONFIRMED_BYTES wait since the last commit,
+    /// so the Core confirms that it took the ops that the live writer sent.
     x::errors::Error confirm_due(::driver::pipeline::Writer &writer) {
         if (this->unconfirmed.empty()) return x::errors::NIL;
-        if (this->unconfirmed.size() < this->commit_frames &&
+        if (this->unconfirmed.size() <
+                std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES &&
             std::chrono::steady_clock::now() - this->confirmed_at <
                 this->commit_interval)
