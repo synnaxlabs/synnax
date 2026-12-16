@@ -17,7 +17,7 @@ export const JACKET_GAP = 16;
 
 export const COIL_WIDTH = 125;
 export const COIL_HEIGHT = 128;
-export const COIL_HEIGHT_RATIO = 0.8;
+const COIL_HEIGHT_RATIO = 0.8;
 export const COIL_MIN_SCALE =
   (2 * (Tube.SMALL + Tube.WALL) + Math.max(...Tube.WIDTHS)) / COIL_HEIGHT;
 const COIL_MIN_WIDTH = Math.ceil(COIL_WIDTH * COIL_MIN_SCALE);

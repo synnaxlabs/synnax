@@ -3190,6 +3190,48 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should choose the container at each assembly's final center", async () => {
+      const container: NewNode = {
+        key: "c",
+        position: { x: 210, y: 92 },
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 220, height: 260 },
+          },
+        },
+      };
+      const s = await renderSchematic([...FAR, container], [], [], {
+        snap: BOX,
+        listed: "heat_exchanger_coil",
+      });
+      const addAssembly = async () => {
+        const count = landed(s).length;
+        await s.add();
+        await waitFor(() => expect(landed(s)).toHaveLength(count + 3));
+        const keys = landed(s).slice(count);
+        const { nodes } = await s.stored();
+        return nodes.find(
+          (n) => keys.includes(n.key) && n.config.variant === "group_box",
+        )!;
+      };
+      const first = await addAssembly();
+      expect(first.parent).toBe("c");
+      const second = await addAssembly();
+      expect(box.center(boxOf(second.key)).x).toBeGreaterThan(430);
+      expect(second.parent).toBeUndefined();
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(6));
+      s.redo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(9);
+        expect(nodes.find((n) => n.key === second.key)?.parent).toBeUndefined();
+      });
+    });
+
     it("should land the next symbol right of the last by its width and 24 px", async () => {
       const s = await renderSchematic(FAR, [], [], { snap: BOX });
       const first = await add(s);

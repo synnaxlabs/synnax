@@ -221,6 +221,12 @@ export const DIMENSIONS = {
 };
 export const DIMENSION_KEYS = record.keys(DIMENSIONS);
 
+export const dropUnusedDimensions = (config: schematic.SymbolNodeConfig): void => {
+  const { spec } = config;
+  for (const key of DIMENSION_KEYS)
+    if (spec.type !== "builtin" || !DIMENSIONS[key](spec.name)) delete config[key];
+};
+
 /**
  * changeBuiltin returns the config of a symbol node changed to draw the built-in with
  * the name. The node keeps each binding whose state or command the new symbol has, and
@@ -241,7 +247,7 @@ export const changeBuiltin = (
     next.states,
     next.commands,
   );
-  for (const key of DIMENSION_KEYS) if (!DIMENSIONS[key](name)) delete changed[key];
+  dropUnusedDimensions(changed);
   const old = spec.type === "builtin" ? NAMES.get(spec.name)?.label : undefined;
   const reads = old != null && config.label.label === old;
   const inside = labelInside(name);
