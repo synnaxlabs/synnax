@@ -16,12 +16,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// MaxSamplesPerRead is the most samples a read task reads at once, summed across its
+// maxSamplesPerRead is the most samples a read task reads at once, summed across its
 // channels. The Driver allocates its read buffers from this count.
-const MaxSamplesPerRead = 100_000_000
+const maxSamplesPerRead = 100_000_000
 
 // ValidateReadSize adds an error at sample_rate to v when one read of a task holds more
-// than MaxSamplesPerRead samples. Each of the enabled channels gets sampleRate /
+// than maxSamplesPerRead samples. Each of the enabled channels gets sampleRate /
 // streamRate samples in a read. It adds no error when streamRate is not positive.
 func ValidateReadSize(
 	v *validate.Validator,
@@ -34,8 +34,8 @@ func ValidateReadSize(
 	perChan := math.Floor(float64(sampleRate) / float64(streamRate))
 	v.Ternaryf(
 		"sample_rate",
-		!(perChan*float64(max(channels, 1)) <= MaxSamplesPerRead),
+		!(perChan*float64(max(channels, 1)) <= maxSamplesPerRead),
 		"must be at most %d times the stream rate, divided by the number of channels",
-		MaxSamplesPerRead,
+		maxSamplesPerRead,
 	)
 }
