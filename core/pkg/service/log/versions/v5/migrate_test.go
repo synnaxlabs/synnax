@@ -69,7 +69,7 @@ var _ = Describe("Migrate", func() {
 	It("Should lift logs that v0.61 stored to v5", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Log]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Log]{DB: db}))
 		group, project := uuid.New(), uuid.New()
 		old := v3.Log{
 			Key:  uuid.New(),
@@ -90,9 +90,9 @@ var _ = Describe("Migrate", func() {
 			Group:              &group,
 			Project:            &project,
 		}
-		Expect(gorp.NewCreate[v3.Key, v3.Log]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Log]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Log]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Log]{
 			DB: db,
 			Migrations: []gorp.Migration{
 				v4.RangeMigration,
@@ -101,9 +101,9 @@ var _ = Describe("Migrate", func() {
 			},
 		}))
 		var got v5.Log
-		Expect(gorp.NewRetrieve[v5.Key, v5.Log]().
-			Where(gorp.MatchKeys[v5.Key, v5.Log](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Log]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Log](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
 		Expect(got.TimestampPrecision).To(BeEquivalentTo(3))
 		Expect(got.ChannelNamesHidden).To(BeTrue())
@@ -128,7 +128,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v5.Key, v5.Log]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v5.Key, *v5.Log]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -136,9 +136,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v5.NameMigration},
 		})).To(Succeed())
 		var out v5.Log
-		Expect(gorp.NewRetrieve[v5.Key, v5.Log]().
-			Where(gorp.MatchKeys[v5.Key, v5.Log](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Log]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Log](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

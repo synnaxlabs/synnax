@@ -11,6 +11,8 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -221,7 +223,8 @@ public:
     /// codec unchanged. If the channels do not exist, the codec will return an
     /// x::errors::NOT_FOUND error.
     /// @param canceler ends the channel retrieve from another thread, which then
-    /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
+    /// returns x::errors::CANCELLED. Null leaves the update to
+    /// synnax::Config::canceler.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -474,10 +477,11 @@ struct WriterConfig {
     /// @brief The channels to write to.
     std::vector<channel::Key> channels;
 
-    /// @brief sets where the writer's control region begins. Defaults to the time the
-    /// writer opens on the Core. A writer fails to open when stored data on any of its
-    /// channels holds start. A writer that writes data channels without their index
-    /// needs a start, and it must be a sample of that index.
+    /// @brief sets where the time range that the writer claims begins. The claim keeps
+    /// late data and deletes of other callers out. With no start, the writer claims no
+    /// time until its first write, in every mode. A writer fails to open when stored
+    /// data on any of its channels holds start. A writer that writes data channels
+    /// without their index needs a start, and it must be a sample of that index.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
@@ -652,6 +656,20 @@ private:
         std::optional<grpc::framer::WriterResponse> res;
         /// @brief true once wait() stops reading.
         bool done = false;
+        /// @brief the responses that the Core still owes to a set_authority sent
+        /// without ack. The Core answers every set_authority, so exec and wait() skip
+        /// them.
+        std::size_t unacked = 0;
+
+        /// @brief reports whether res answers a set_authority sent without ack, and
+        /// counts it read. Requires mu.
+        bool skip(const grpc::framer::WriterResponse &res) {
+            if (this->unacked == 0 ||
+                res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
+                return false;
+            this->unacked--;
+            return true;
+        }
         /// @brief true once wait() reads an error response. The Core then refuses
         /// every later write without a response, so write returns the error.
         std::atomic<bool> failed = false;
@@ -715,8 +733,8 @@ public:
     /// writer will be in an invalid state and does not need to be closed. If ok()
     /// is true, The writer must be closed after use to avoid leaking resources.
     /// @param canceler ends the open, and the writer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the writer cannot be
-    /// cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the writer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Writer, x::errors::Error> open_writer(
         const WriterConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -730,8 +748,8 @@ public:
     /// ok() is true, the streamer must be closed after use to avoid leaking
     /// resources.
     /// @param canceler ends the open, and the streamer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the streamer cannot
-    /// be cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the streamer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Streamer, x::errors::Error> open_streamer(
         const StreamerConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -745,8 +763,8 @@ public:
     /// iterator does not need to be closed. If ok() is true, the iterator must be
     /// closed after use to avoid leaking resources.
     /// @param canceler ends the open, and the iterator after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the iterator cannot
-    /// be cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the iterator to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Iterator, x::errors::Error> open_iterator(
         const IteratorConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr

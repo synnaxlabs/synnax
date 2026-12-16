@@ -41,7 +41,7 @@ var _ = Describe("Run", func() {
 		}))
 		state = actions.NewState[uuid.UUID, action](db)
 		setName, actName = nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -116,7 +116,7 @@ var _ = Describe("Run", func() {
 
 	It("Should fail to publish a channel after Run starts", func(ctx SpecContext) {
 		StartRun(sigs.Run)
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			DeleteName: nextName(),

@@ -82,7 +82,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
 	layer = MustOpenContext(svclayer.Open(ctx, dist))
-	// The announcement specs read the channel action channel, which Run writes.
+	StartRun(layer.Channel.Run)
+	// The announcement specs read the channel action channel, which Signals.Run writes.
 	StartRun(layer.Signals.Run)
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
@@ -113,7 +114,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		apiSvc.Replay(),
 	)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.WritePreparedRetrievable(
+	dispatch = bind.WritePrepared(
 		binder,
 		apiSvc.PrepareDispatch,
 		apiSvc.DispatchPrepared,

@@ -102,7 +102,7 @@ const NONE: Shapes = { walls: "", over: "", ground: "" };
 
 /** shapes returns what a pipe of half width a draws for the look. A block draws a
  * square of half side a. */
-export const shapes = (look: Look, a: number): Shapes => {
+const shapes = (look: Look, a: number): Shapes => {
   switch (look) {
     case "olet":
       return {
@@ -173,10 +173,10 @@ export const shapes = (look: Look, a: number): Shapes => {
   }
 };
 
-/** frame returns the SVG transform that draws shapes at the end of points, where first
- * is true for the end at points[0], starting at along the line. It returns null for a
- * line with no length. */
-export const frame = (points: xy.XY[], first: boolean, at: number): string | null => {
+/** frame returns the frame that draws shapes at the end of points, where first is true
+ * for the end at points[0], starting at along the line. It returns null for a line
+ * with no length. */
+const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null => {
   const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
@@ -184,7 +184,71 @@ export const frame = (points: xy.XY[], first: boolean, at: number): string | nul
     if (len === 0) continue;
     const u = xy.scale(xy.sub(points[i], start), 1 / len);
     const o = xy.translate(start, xy.scale(u, at));
-    return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(o.x)} ${n(o.y)})`;
+    return {
+      origin: { x: n(o.x), y: n(o.y) },
+      along: { x: n(u.x), y: n(u.y) },
+      across: { x: n(-u.y), y: n(u.x) },
+    };
   }
   return null;
+};
+
+/** Placed is the shapes of a fitting at the end of its line, in the line's units. */
+interface Placed {
+  walls: Part.Placed;
+  over: Part.Placed;
+  ground: Part.Placed;
+}
+
+/** place returns the shapes of fitting at the end of points that first names, for a
+ * line of half width half. It returns null for a line with no length. */
+const place = (
+  { look, at, half: own }: Fitting,
+  points: xy.XY[],
+  first: boolean,
+  half: number,
+): Placed | null => {
+  const f = frame(points, first, at);
+  if (f == null) return null;
+  const { walls, over, ground } = shapes(look, own ?? half);
+  return {
+    walls: Part.place(walls, f),
+    over: Part.place(over, f),
+    ground: Part.place(ground, f),
+  };
+};
+
+/** Paint is how a path of fittings fills: in the line's color, or in the ground. */
+export type Paint = "color" | "ground";
+
+/**
+ * Painted is what the fittings at the ends of a line draw, in the line's units, in as
+ * few paths as paint the same. walls draw with the line's walls in its color, and over
+ * draws over every line, in paint order.
+ */
+export interface Painted {
+  walls: string[];
+  over: Array<Part.Joined<Paint>>;
+}
+
+/** paint returns what the fittings at the first and last points of a line of half
+ * width half draw. A line with no length draws none. */
+export const paint = (
+  ends: Array<Fitting | undefined>,
+  points: xy.XY[],
+  half: number,
+): Painted => {
+  const walls: Array<Part.Piece<Paint>> = [];
+  const over: Array<Part.Piece<Paint>> = [];
+  ends.forEach((fitting, i) => {
+    if (fitting == null) return;
+    const placed = place(fitting, points, i === 0, half);
+    if (placed == null) return;
+    walls.push({ paint: "color", ...placed.walls });
+    over.push(
+      { paint: "color", ...placed.over },
+      { paint: "ground", ...placed.ground },
+    );
+  });
+  return { walls: Part.join(walls).map(({ d }) => d), over: Part.join(over) };
 };

@@ -28,7 +28,7 @@ var _ = Describe("ServiceConfig", func() {
 	DescribeTable(
 		"Should refuse a config that lacks a dependency",
 		func(ctx SpecContext, drop func(*writer.ServiceConfig), field string) {
-			db := MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+			db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 			cfg := writer.ServiceConfig{
 				TS:                db,
 				Writes:            confluence.NewStream[relay.Response](1),

@@ -48,7 +48,7 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
@@ -76,8 +76,8 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
@@ -92,7 +92,7 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(iter.Close()).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		var (
 			mu     sync.Mutex
@@ -104,9 +104,9 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			failed = append(failed, err)
 		}))
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Eventually(func() []cesium.ChannelKey { return keysOf(re) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))

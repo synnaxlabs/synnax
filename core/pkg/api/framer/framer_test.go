@@ -831,6 +831,20 @@ var _ = Describe("Framer", func() {
 			},
 		)
 
+		It("Should refuse a first request that is not an open command", func(
+			ctx SpecContext,
+		) {
+			client, server := newStreams(ctx)
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: apiframer.WriterCommandWrite,
+			})).To(Succeed())
+			Expect(apiSvc.Write(rootCtx(ctx), server)).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("must be an open command")),
+				))
+		})
+
 		It("Should open a writer on a channel that holds no changes", func(
 			ctx SpecContext,
 		) {
@@ -1671,7 +1685,9 @@ var _ = Describe("Framer", func() {
 			// A Core with name validation off stored a name in NFC outside the rule.
 			stored := index
 			stored.Name = index.Name + "_\u00E9"
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, stored)).
+			Expect(
+				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored),
+			).
 				To(Succeed())
 			name := index.Name + "_e\u0301"
 			keys := channel.Keys{index.Key()}

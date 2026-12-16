@@ -114,7 +114,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.arc")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("status", c.Status)
@@ -303,14 +303,24 @@ type (
 )
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
-// resolver.RetryChanged does. An unbind compiles nothing. It returns query.ErrNotFound
-// when the arc to compile does not exist.
+// resolver.RetryChanged does. An unbind compiles nothing. It returns access.ErrDenied,
+// and compiles nothing, when the subject cannot retrieve the arc. It returns
+// query.ErrNotFound when the arc to compile does not exist.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
 	if req.Rack != nil && *req.Rack == 0 {
 		return arc.Build{}, nil
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.rbac.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{arc.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
 		return s.internal.Build(ctx, req.Key)

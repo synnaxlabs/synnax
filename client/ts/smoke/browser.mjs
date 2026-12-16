@@ -10,7 +10,8 @@
 // Serves the consumer project at argv[2] and loads six pages in Chromium, Firefox, and
 // WebKit: a Vite, an esbuild, a webpack, and a Rollup bundle, importmap.html, which
 // loads the packed files with no bundler, and worker.html, which runs an esbuild bundle
-// in a dedicated web worker.
+// in a dedicated web worker. Each further argument, such as Firefox/127=<path>, names a
+// product in the user agent and a browser binary to load the pages in instead.
 
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -24,7 +25,9 @@ import { rollup } from "rollup";
 import { build } from "vite";
 import webpack from "webpack";
 
-const root = process.argv[2];
+import { addReport, checkPage } from "./binary.mjs";
+
+const [root, ...binaries] = process.argv.slice(2);
 
 // An import map reads no package exports, so it names each module subpath of X.
 const X = "node_modules/@synnaxlabs/x";
@@ -106,53 +109,78 @@ const TYPES = {
   ".js": "text/javascript",
   ".mjs": "text/javascript",
 };
+const env = {
+  SYNNAX_TEST_HOST: process.env.SYNNAX_TEST_HOST,
+  SYNNAX_TEST_PORT: process.env.SYNNAX_TEST_PORT,
+};
+
+const PAGES = [
+  "dist/index.html",
+  "esbuild/index.html",
+  "webpack/index.html",
+  "rollup/index.html",
+  "importmap.html",
+  "worker/index.html",
+];
+let onReport = () => {};
 const server = createServer((req, res) => {
+  if (req.method === "POST") {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      res.writeHead(204).end();
+      onReport(JSON.parse(Buffer.concat(chunks).toString()));
+    });
+    return;
+  }
   const path = join(root, new URL(req.url, "http://localhost").pathname);
   readFile(path).then(
     (body) => {
-      res.writeHead(200, { "Content-Type": TYPES[extname(path)] ?? "text/plain" });
-      res.end(body);
+      const type = TYPES[extname(path)] ?? "text/plain";
+      res.writeHead(200, { "Content-Type": type });
+      const report = binaries.length > 0 && type === "text/html";
+      res.end(report ? addReport(body.toString(), env) : body);
     },
     () => res.writeHead(404).end(),
   );
 });
 await new Promise((resolve) => server.listen(0, "localhost", resolve));
 const origin = `http://localhost:${server.address().port}`;
-const env = {
-  SYNNAX_TEST_HOST: process.env.SYNNAX_TEST_HOST,
-  SYNNAX_TEST_PORT: process.env.SYNNAX_TEST_PORT,
+const checkPlaywright = async (type) => {
+  const browser = await type.launch();
+  try {
+    for (const page of PAGES) {
+      const tab = await browser.newPage();
+      await tab.addInitScript((env) => (globalThis.smokeEnv = env), env);
+      const failed = new Promise((_, reject) => {
+        tab.on("pageerror", reject);
+        tab.on("response", (res) => {
+          if (res.request().resourceType() === "script" && !res.ok())
+            reject(new Error(`${res.status()} ${res.url()}`));
+        });
+      });
+      await tab.goto(`${origin}/${page}`);
+      await Promise.race([tab.waitForFunction(() => globalThis.smoked), failed]);
+      console.log(`${type.name()} ${page}: ok`);
+    }
+  } finally {
+    await browser.close();
+  }
+};
+
+const checkBinary = async (arg) => {
+  const split = arg.indexOf("=");
+  const product = arg.slice(0, split);
+  for (const page of PAGES) {
+    const report = new Promise((resolve) => (onReport = resolve));
+    await checkPage(product, arg.slice(split + 1), `${origin}/${page}`, report);
+    console.log(`${product} ${page}: ok`);
+  }
 };
 
 try {
-  for (const type of [chromium, firefox, webkit]) {
-    const browser = await type.launch();
-    try {
-      const pages = [
-        "dist/index.html",
-        "esbuild/index.html",
-        "webpack/index.html",
-        "rollup/index.html",
-        "importmap.html",
-        "worker/index.html",
-      ];
-      for (const page of pages) {
-        const tab = await browser.newPage();
-        await tab.addInitScript((env) => (globalThis.smokeEnv = env), env);
-        const failed = new Promise((_, reject) => {
-          tab.on("pageerror", reject);
-          tab.on("response", (res) => {
-            if (res.request().resourceType() === "script" && !res.ok())
-              reject(new Error(`${res.status()} ${res.url()}`));
-          });
-        });
-        await tab.goto(`${origin}/${page}`);
-        await Promise.race([tab.waitForFunction(() => globalThis.smoked), failed]);
-        console.log(`${type.name()} ${page}: ok`);
-      }
-    } finally {
-      await browser.close();
-    }
-  }
+  if (binaries.length > 0) for (const binary of binaries) await checkBinary(binary);
+  else for (const type of [chromium, firefox, webkit]) await checkPlaywright(type);
 } finally {
   server.close();
 }

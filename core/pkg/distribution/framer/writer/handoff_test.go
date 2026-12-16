@@ -744,7 +744,7 @@ var _ = Describe("Writes across a handoff", func() {
 				},
 			), nil))
 			MustSucceed2(stored.Commit(ctx, nil))
-			Expect(stored.Close()).To(Succeed())
+			Expect(stored.Close(ctx)).To(Succeed())
 			first := MustSucceed(open(ctx, db, "first", 1, keys))
 			Eventually(
 				ctx,

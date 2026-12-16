@@ -319,7 +319,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						w = MustSucceed(
 							db.OpenWriter(
@@ -333,7 +333,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							w.WriteUnless(ctx, telem.NewSeriesV[int64](17, 18), nil),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						i := MustSucceed(
 							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
@@ -1763,7 +1763,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									nil,
 								))
 								MustSucceed(iw.Commit(ctx))
-								Expect(iw.Close()).To(Succeed())
+								Expect(iw.Close(ctx)).To(Succeed())
 								dw := MustSucceed(db.OpenWriter(
 									ctx,
 									unary.WriterConfig{
@@ -1785,7 +1785,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								))
 								Expect(left).To(BeFalse())
 								Expect(skipped).To(BeFalse())
-								Expect(dw.Close()).To(Succeed())
+								Expect(dw.Close(ctx)).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (4*telem.SecondTS + 1).
@@ -2418,7 +2418,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(
 								unary.Write(
 									ctx,
@@ -2526,7 +2526,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						})
 						// The following regression test is used to assert that upon
 						// reading the second auto-span in a domain that begins with an
@@ -3423,7 +3423,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								)
 								MustSucceed(w.Commit(ctx))
-								Expect(w.Close()).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 								i = MustSucceed(
 									d.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
 								)
@@ -3491,7 +3491,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										),
 									)
 									MustSucceed(w.Commit(ctx))
-									Expect(w.Close()).To(Succeed())
+									Expect(w.Close(ctx)).To(Succeed())
 									release()
 									Eventually(sought).Should(Receive(BeFalse()))
 									Expect(i.Error()).To(Succeed())
@@ -3688,7 +3688,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						),
 					)
 					MustSucceed(indexW.Commit(ctx))
-					Expect(indexW.Close()).To(Succeed())
+					Expect(indexW.Close(ctx)).To(Succeed())
 					Expect(
 						indexFS.List("."),
 					).To(HaveLen(4 /* index, counter, and 2 data files*/))
@@ -3716,7 +3716,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						unaryFS.List("."),
@@ -3819,7 +3819,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					)
 					MustSucceed(indexW.Commit(ctx))
 
-					Expect(indexW.Close()).To(Succeed())
+					Expect(indexW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						indexFS.List("."),
@@ -3854,7 +3854,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					)
 					MustSucceed(unaryW.Commit(ctx))
 
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS1.List("."),
@@ -3877,7 +3877,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS2.List("."),
@@ -4759,7 +4759,7 @@ var _ = Describe("Seek", func() {
 						w.WriteUnless(ctx, telem.NewSeriesV[int64](20, 21), nil),
 					)
 					MustSucceed(w.Commit(ctx))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					Expect(unary.Write(
 						ctx,
 						dataDB,
@@ -4815,7 +4815,7 @@ var _ = Describe("Seek", func() {
 						nil,
 					))
 					MustSucceed(iw.Commit(ctx))
-					Expect(iw.Close()).To(Succeed())
+					Expect(iw.Close(ctx)).To(Succeed())
 					dw := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start: 15 * telem.SecondTS,
 					}))
@@ -4829,7 +4829,7 @@ var _ = Describe("Seek", func() {
 					MustSucceed2(
 						dw.CommitHeldUnless(ctx, 19*telem.SecondTS+1, nil, nil),
 					)
-					Expect(dw.Close()).To(Succeed())
+					Expect(dw.Close(ctx)).To(Succeed())
 				})
 
 				DescribeTable(

@@ -112,12 +112,19 @@ that the server presented, so the Driver knows which side refused.
   certificate. Its failure reply carries the status code name and the side that refused.
   If the Driver refused, the reply also carries the server certificate with its subject,
   thumbprint, and expiry.
-- **Saved device with no pin**: A connection from a task or the health check accepts the
-  first certificate, then only that one for the life of the connection, so an automatic
-  reconnect cannot reach another server. Only the health check writes the certificate to
-  the device, as the scanners write devices (`driver/common/scan_task.h:162`). This is
-  OpenSSH's `accept-new` rule. If a Console save overwrites the pin at that moment, the
-  next health check pins again.
+- **Saved device with no pin**: Only the health check that pins the certificate accepts
+  the first one, through `Pool::acquire_for_pin`, then only that one for the life of the
+  connection, so an automatic reconnect cannot reach another server. It writes the
+  certificate to the device, as the scanners write devices
+  (`driver/common/scan_task.h:162`). This is OpenSSH's `accept-new` rule. If a Console
+  save overwrites the pin at that moment, the next health check pins again. Every other
+  caller, tasks and browse commands included, gets `SERVER_CERTIFICATE_UNPINNED` from
+  `Pool::acquire` without a connection attempt. It is a temporary error, so a task shows
+  a warning that starts "Waiting for the server certificate to be trusted" and retries
+  on its breaker until the pin lands. The refusal does not count on the pool's breaker,
+  so it cannot pause the health check. The Driver certificate renewal probe skips a
+  device with no pin, so the renewal waits for the pin. A rack whose OPC UA scan task is
+  disabled never pins, so its tasks wait until a person trusts the certificate.
 - **`certificate_validation_disabled`**: When true, the Driver accepts any certificate
   and leaves the pin unchanged.
 
@@ -127,7 +134,7 @@ takes effect on the next connection without a new task configuration.
 
 The pool key (`driver/opcua/connection/pool.cpp:21`) adds the file paths, the Driver
 certificate in use, and the validation switch. It leaves out the pin, so the connection
-that trusted the first certificate serves the device after the health check pins it. The
+that the health check opened to pin the certificate serves the device after the pin. The
 pool reuses an idle connection only if its server presented the pinned certificate, and
 leaves other idle connections open for callers that trust them. The circuit breaker
 counts a certificate rejection like any failure, so a task that writes fast cannot open
@@ -185,7 +192,7 @@ Python client's `server_cert` takes PEM contents
 (`client/py/synnax/opcua/types.py:163`).
 
 After the upgrade, the health check pins each secured device within seconds, and its
-tasks keep running.
+tasks start within seconds of the pin.
 
 ### 3.6 Testing
 
@@ -229,8 +236,11 @@ the trust check must ship in one release, or secured devices stop on upgrade.
    The trade is real: a renewed server certificate needs a new Trust.
 5. **Pin on first connect, not fail closed**: Secured devices keep running after the
    upgrade. A marker for pre-upgrade devices only would need the first Core migration of
-   OPC UA properties, so the rule covers every saved device. The trade is real: a device
-   made from code trusts its first server without a check by a person.
+   OPC UA properties, so the rule covers every saved device. Only the health check
+   trusts the first certificate, so the trust comes from one connection that pins it,
+   not from each task that starts before the pin or while a pin save fails. The trade is
+   real: a device made from code trusts its first server without a check by a person,
+   and its tasks wait for the pin.
 6. **A validation switch, as a troubleshooting tool**: Ignition has one, with a caution.
    The warning status keeps a device with the switch on from looking healthy. The trade
    is real: a user can leave it on.

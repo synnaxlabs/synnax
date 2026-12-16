@@ -33,7 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
+	table      *gorp.Table[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -134,7 +134,7 @@ func validateDevice(d Device) error {
 	if err := d.ValidatePorts(); err != nil {
 		return err
 	}
-	v := validate.New("device")
+	v := validate.New()
 	switch p := d.Ports.Variant.(type) {
 	case T4Ports:
 		refuseSharedPins(
@@ -202,12 +202,12 @@ func (w Writer) update(
 	var prev, next Device
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		ChangeErr(func(_ gorp.Context, d Device) (Device, error) {
-			prev = d
-			updated, err := change(d)
+		Where(gorp.MatchKeys[Key, *Device](key)).
+		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
+			prev = *d
+			updated, err := change(*d)
 			if err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				d.Rack.ResourceID(),
@@ -218,14 +218,14 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			if err = refuseModelChange(d.Model, updated.Model); err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = validateDevice(updated); err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -243,7 +243,7 @@ func (w Writer) update(
 }
 
 func refuseModelChange(stored, next Model) error {
-	v := validate.New("device")
+	v := validate.New()
 	v.Ternaryf("model", next != stored, "cannot change from %s to %s", stored, next)
 	return v.Error()
 }
@@ -252,7 +252,7 @@ func refuseModelChange(stored, next Model) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Device](keys...)).
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
 		Exec(ctx, w.tx)
 }
 

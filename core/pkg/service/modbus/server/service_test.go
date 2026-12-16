@@ -46,10 +46,7 @@ var _ = Describe("Service", func() {
 		tx         gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -254,6 +251,7 @@ var _ = Describe("Service", func() {
 
 		holdingRead := func(address uint16, value server.ValueVariant) server.Read {
 			return server.Read{
+				Key: ch[1].String(),
 				Location: server.Location{Variant: server.HoldingRegisterLocation{
 					Address: address,
 					Value:   server.Value{Variant: value},
@@ -382,6 +380,70 @@ var _ = Describe("Service", func() {
 			Expect(got.Name).To(Equal("Mixer"))
 			Expect(got.Reads).To(Equal([]server.Read{read(1, ch[1], ch[2])}))
 			Expect(got.Connection).To(Equal(s.Connection))
+		})
+
+		insert := func(list string, binding any) server.Action {
+			return server.NewInsertAction(server.InsertPayload{
+				Path:  []string{list},
+				Value: binding,
+				After: new(""),
+			})
+		}
+
+		It("Should keep the bindings that separate dispatches insert", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			firstRead, secondRead := read(1, ch[0], ch[1]), read(5, ch[0], ch[2])
+			firstWrite, secondWrite := write(1, ch[3]), write(2, ch[4])
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				insert("reads", firstRead),
+				insert("writes", firstWrite),
+			)).To(Succeed())
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				insert("reads", secondRead),
+				insert("writes", secondWrite),
+			)).To(Succeed())
+			got := retrieve(ctx, s.Key)
+			Expect(got.Reads).To(Equal([]server.Read{firstRead, secondRead}))
+			Expect(got.Writes).To(Equal([]server.Write{firstWrite, secondWrite}))
+		})
+
+		It("Should refuse an insert of a read that another channel holds", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			first := read(1, ch[0], ch[1])
+			Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, insert("reads", read(1, ch[0], ch[2])))).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"repeats the location and index of another read",
+					)),
+				))
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal([]server.Read{first}))
+		})
+
+		It("Should refuse an insert of a write that overlaps another", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			first := holdingWrite(5, whole(telem.NumericDataTypeFloat32), ch[1])
+			second := holdingWrite(6, whole(telem.NumericDataTypeUint16), ch[2])
+			Expect(w.Apply(ctx, s.Key, insert("writes", first))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, insert("writes", second))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("sets an address that another write sets")),
+			))
+			Expect(retrieve(ctx, s.Key).Writes).To(Equal([]server.Write{first}))
 		})
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {

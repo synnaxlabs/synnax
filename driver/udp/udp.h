@@ -15,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/udp/socket/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -28,7 +29,7 @@
 
 namespace driver::udp {
 /// @brief INTEGRATION_NAME is the name of the UDP integration.
-const std::string INTEGRATION_NAME = "udp";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_UDP;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a UDP
 /// device.

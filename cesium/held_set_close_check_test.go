@@ -65,7 +65,9 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							reports = append(reports, err)
 						},
 					))
-					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+					DeferCleanup(
+						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+					)
 				})
 				DescribeTable(
 					"Should store at Close the samples that a held commit asked for and "+
@@ -159,8 +161,8 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 								Fail("unknown step " + step)
 							}
 						}
-						Expect(dw.Close()).To(Succeed())
-						Expect(iw.Close()).To(Succeed())
+						Expect(dw.Close(ctx)).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						mu.Lock()
 						Expect(reports).To(HaveLen(reportCount), "the reports")
 						mu.Unlock()

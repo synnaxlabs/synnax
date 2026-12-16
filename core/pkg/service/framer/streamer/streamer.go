@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -75,7 +76,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("streamer.config")
+	v := validate.New()
 	v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0)
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
@@ -150,7 +151,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 }
 
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("streamer")
+	v := validate.New()
 	v.NotNil("calculation", cfg.Calculation)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("framer", cfg.Framer)
@@ -233,7 +234,7 @@ func (s *Service) newCalculationUpdaterTransform(
 	}
 	ut.Transform = ut.transform
 	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
-		return nil, err
+		return nil, errors.Join(err, ut.calcManager.Close())
 	}
 	return ut, nil
 }
