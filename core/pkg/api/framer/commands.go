@@ -90,23 +90,9 @@ func (s *Service) checkCommands(
 	subject resource.ID,
 	fr Frame,
 ) error {
-	var cmds []task.Command
-	for key, sr := range fr.Entries() {
-		if key != s.commandChannel {
-			continue
-		}
-		for sample := range sr.Samples() {
-			var cmd task.Command
-			if err := json.Unmarshal(sample, &cmd); err != nil {
-				return errors.Wrapf(validate.ErrValidation, "invalid command: %s", err)
-			}
-			if anyFromArgs(cmd) {
-				cmds = append(cmds, cmd)
-			}
-		}
-	}
-	if len(cmds) == 0 {
-		return nil
+	cmds, err := s.argsCommands(fr)
+	if err != nil || len(cmds) == 0 {
+		return err
 	}
 	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
@@ -138,6 +124,32 @@ func (s *Service) checkCommands(
 		}
 		return nil
 	})
+}
+
+// argsCommands returns the commands in fr that may connect to a target in their
+// arguments. A sample on the command channel that is not a command is a validation
+// error.
+func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
+	var cmds []task.Command
+	for key, sr := range fr.Entries() {
+		if key != s.commandChannel {
+			continue
+		}
+		for sample := range sr.Samples() {
+			var cmd task.Command
+			if err := json.Unmarshal(sample, &cmd); err != nil {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"invalid command: %s",
+					err,
+				)
+			}
+			if anyFromArgs(cmd) {
+				cmds = append(cmds, cmd)
+			}
+		}
+	}
+	return cmds, nil
 }
 
 // allowedActions returns the checks of the update and create access of the subject.
