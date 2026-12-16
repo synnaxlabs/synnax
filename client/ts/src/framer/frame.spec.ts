@@ -398,6 +398,16 @@ describe("framer.Frame", () => {
       const f = new framer.Frame({ a: s1, b: s2 });
       expect(f.digest).toEqual({ a: [s1.digest], b: [s2.digest] });
     });
+
+    it.each(["constructor", "__proto__"])(
+      "should return digest information about a channel named %s",
+      (name) => {
+        const s = seriesOf([1, 2, 3], [40, 50000]);
+        const { digest } = new framer.Frame([name], [s]);
+        expect(Object.keys(digest)).toEqual([name]);
+        expect(digest[name]).toEqual([s.digest]);
+      },
+    );
   });
 
   describe("forEachUnique", () => {
