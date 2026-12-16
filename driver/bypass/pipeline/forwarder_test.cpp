@@ -7080,6 +7080,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheOutageCapWhileItSkipsHeldFrames) {
 /// @brief a Core that refuses a synnax::framer::PersistOnly writer in the claim of the
 /// live writers as held. As in the Core, live writers share one claim. An open moves
 /// its start back, and the first frame that any of them writes moves it to that frame.
+/// A writer with no start claims from the time of the open, on the clock of the Core.
 class ClaimingCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::map<std::int64_t, float> stored;
@@ -7150,10 +7151,14 @@ class ClaimingCore final : public ::driver::pipeline::WriterFactory {
     };
 
 public:
+    /// @brief how far the clock of the Core is behind the clock of the Driver.
+    x::telem::TimeSpan behind = x::telem::TimeSpan(0);
     /// @brief the opens that failed as unreachable.
     std::atomic<int> failed_opens = 0;
     /// @brief the opens and commits refused as held.
     std::atomic<int> refusals = 0;
+    /// @brief the next opens of a live writer with a start that fail as an overlap.
+    std::atomic<int> overlaps = 0;
     /// @brief runs in each open of a live writer, with the name of its subject.
     std::function<void(const std::string &)> on_live_open;
 
@@ -7182,13 +7187,19 @@ public:
             ++this->refusals;
             return {nullptr, x::errors::Error(x::errors::HELD, "held")};
         }
+        if (!bounded) this->live_starts[name].push_back(config.start);
+        if (!bounded && config.start != x::telem::Timestamp(0) && this->overlaps > 0) {
+            --this->overlaps;
+            return {nullptr, x::errors::Error(x::errors::OVERLAP, "overlap")};
+        }
         auto writer = std::make_unique<Writer>(*this, name, bounded);
         if (bounded) return {std::move(writer), x::errors::NIL};
-        this->claim_start = this->holders.empty()
-                              ? config.start
-                              : std::min(this->claim_start, config.start);
+        const auto start = config.start == x::telem::Timestamp(0)
+                             ? x::telem::Timestamp::now() - this->behind
+                             : config.start;
+        this->claim_start = this->holders.empty() ? start
+                                                  : std::min(this->claim_start, start);
         this->holders.insert(writer.get());
-        this->live_starts[name].push_back(config.start);
         lock.unlock();
         if (this->on_live_open) this->on_live_open(name);
         return {std::move(writer), x::errors::NIL};
@@ -7203,7 +7214,8 @@ public:
         return values;
     }
 
-    /// @returns the start of each live writer of name that opened, in order.
+    /// @returns the start of each open of a live writer of name that reached the Core,
+    /// in order.
     std::vector<x::telem::Timestamp> starts(const std::string &name) {
         std::lock_guard lock(this->mu);
         return this->live_starts[name];
@@ -7243,10 +7255,9 @@ protected:
         );
     }
 
-    /// @brief spools the values 1 to 3 of high and 4 to 6 of low, each with a mark. A
-    /// retry spools what is left of them before it opens a writer. With no other retry
-    /// before an hour, a refusal of the Core stays.
-    void hand_off() {
+    /// @brief opens both forwarders with no Core, and spools the values 4 to 6 of low
+    /// with a mark. With no other retry before an hour, a refusal of the Core stays.
+    void spool_low() {
         this->core->set_lost("high", true);
         this->core->set_lost("low", true);
         this->high = this->open("high", x::telem::HOUR);
@@ -7264,6 +7275,12 @@ protected:
             WAIT,
             POLL
         );
+    }
+
+    /// @brief spools the values 1 to 3 of high and 4 to 6 of low, each with a mark. A
+    /// retry spools what is left of them before it opens a writer.
+    void hand_off() {
+        ASSERT_NO_FATAL_FAILURE(this->spool_low());
         for (int i = 1; i <= 3; i++)
             ASSERT_NIL(this->high->write(this->sample(i)));
         ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -7422,5 +7439,88 @@ TEST_F(ForwarderHandOffTest, OpensAfterTheFramesOfTheDrainerOnItsChannels) {
         ASSERT_NIL(this->high->close());
         this->spool->order().remove_segment(segment);
     }
+}
+
+/// @brief it should store both outages when the clock of the Core is behind, with no
+/// live frame to move the claim.
+TEST_F(ForwarderHandOffTest, StoresBothOutagesWhenTheCoreClockIsBehind) {
+    this->core->behind = x::telem::MINUTE;
+    this->hand_off();
+    this->reach_core();
+    ASSERT_TRUE(this->high->retry());
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->core->refusals > 0 || this->core->values().size() == 3,
+        WAIT,
+        POLL
+    );
+    ASSERT_EQ(this->core->refusals, 0);
+    ASSERT_TRUE(this->low->retry());
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->core->refusals > 0 || this->core->values().size() == 6,
+        WAIT,
+        POLL
+    );
+    ASSERT_EQ(this->core->refusals, 0);
+    ASSERT_EQ(this->core->values(), (std::vector<float>{1, 2, 3, 4, 5, 6}));
+    this->expect_no_drops();
+}
+
+/// @brief it should store the outage of another forwarder while it has no outage and no
+/// live frame, when the clock of the Core is behind.
+TEST_F(ForwarderHandOffTest, StoresTheOutageOfAnotherWhileItHasNone) {
+    this->core->behind = x::telem::MINUTE;
+    this->spool_low();
+    this->reach_core();
+    ASSERT_TRUE(this->high->retry());
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(this->core->starts("high").size(), 1, WAIT, POLL);
+    ASSERT_TRUE(this->low->retry());
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->core->refusals > 0 || this->core->values().size() == 3,
+        WAIT,
+        POLL
+    );
+    ASSERT_EQ(this->core->refusals, 0);
+    ASSERT_EQ(this->core->values(), (std::vector<float>{4, 5, 6}));
+    this->expect_no_drops();
+}
+
+/// @brief it should store the outage of another forwarder after an open that failed as
+/// an overlap, when the clock of the Core is behind.
+TEST_F(ForwarderHandOffTest, StoresTheOutageOfAnotherAfterAnOverlap) {
+    this->core->behind = x::telem::MINUTE;
+    this->hand_off();
+    this->core->overlaps = 1;
+    this->reach_core();
+    ASSERT_TRUE(this->high->retry());
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(this->core->starts("high").size(), 2, WAIT, POLL);
+    ASSERT_TRUE(this->low->retry());
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->core->refusals > 0 || this->core->values().size() == 6,
+        WAIT,
+        POLL
+    );
+    ASSERT_EQ(this->core->refusals, 0);
+    this->expect_no_drops();
+}
+
+/// @brief it should open with no start after two overlaps, which the Core never refuses
+/// as an overlap.
+TEST_F(ForwarderHandOffTest, OpensWithNoStartAfterTwoOverlaps) {
+    this->spool_low();
+    this->core->overlaps = 10;
+    this->reach_core();
+    ASSERT_TRUE(this->high->retry());
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(this->core->starts("high").size(), 3, WAIT, POLL);
+    const auto starts = this->core->starts("high");
+    ASSERT_GT(starts[0], this->time(6));
+    ASSERT_GT(starts[1], this->time(6));
+    ASSERT_EQ(starts[2], x::telem::Timestamp(0));
+    ASSERT_NIL(this->high->write(this->sample(7)));
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(this->core->values().size(), 1, WAIT, POLL);
+    this->core->overlaps = 0;
+    ASSERT_TRUE(this->low->retry());
+    ASSERT_NIL(this->high->close());
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(this->core->values().size(), 4, WAIT, POLL);
+    this->expect_no_drops();
 }
 }
