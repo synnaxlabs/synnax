@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { status } from "@synnaxlabs/client";
+import type { label, status } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { List } from "@synnaxlabs/lyra/list";
@@ -16,10 +16,18 @@ import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { createTestLabel } from "@/platform/label/testutil";
 import { Status } from "@/platform/status";
 import { Session } from "@/session";
 import {
@@ -27,16 +35,21 @@ import {
   commitTextEdit,
   countEditableText,
   createConsoleWrapper,
+  pickOption,
 } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const createStatus = async (message = "a status message"): Promise<status.Status> =>
+const createStatus = async (
+  message = "a status message",
+  labels: label.Key[] = [],
+): Promise<status.Status> =>
   await client.statuses.set({
     name: uniqueName("status"),
     message,
     variant: "warning",
+    labels,
   });
 
 const item = Component.renderProp(Status.List.Item);
@@ -137,5 +150,43 @@ describe("Status.List.Item", () => {
     await screen.findByText(stat.name);
     await act(async () => {});
     expect(countEditableText(List.itemNameID(stat.key))).toBe(0);
+  });
+
+  describe("labels", () => {
+    it("should add a label from the picker", async () => {
+      const lbl = await createTestLabel(client);
+      const stat = await createStatus();
+      const { wrapper } = await createConsoleWrapper({ client });
+      render(<Fixture status={stat} />, { wrapper });
+      fireEvent.click(await screen.findByRole("button", { name: "Labels" }));
+      await pickOption(lbl.name, "Search labels...");
+      await waitFor(async () =>
+        expect((await client.statuses.retrieve(stat.key)).labels).toEqual([lbl.key]),
+      );
+    });
+
+    it("should remove a label from its tag", async () => {
+      const lbl = await createTestLabel(client);
+      const stat = await createStatus("a status message", [lbl.key]);
+      const { wrapper } = await createConsoleWrapper({ client });
+      render(<Fixture status={stat} />, { wrapper });
+      const labels = await screen.findByRole("button", { name: "Labels" });
+      fireEvent.click(await within(labels).findByLabelText(`Remove ${lbl.name}`));
+      await waitFor(async () =>
+        expect((await client.statuses.retrieve(stat.key)).labels).toEqual([]),
+      );
+    });
+
+    it("should show the labels with no picker for a viewer", async () => {
+      const lbl = await createTestLabel(client);
+      const stat = await createStatus("a status message", [lbl.key]);
+      const { wrapper } = await createConsoleWrapper({
+        client: await roles.get("Viewer"),
+      });
+      render(<Fixture status={stat} />, { wrapper });
+      await screen.findByText(lbl.name);
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Labels" })).toBeNull();
+    });
   });
 });
