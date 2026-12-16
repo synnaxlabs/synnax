@@ -118,8 +118,8 @@ var _ = Describe("Root password", func() {
 		core := newCore()
 		errs := runCore(ctx, core)
 		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-		Expect(MustSucceed(os.ReadFile(filepath.Join(data, "root-password")))).
-			To(HaveLen(26))
+		file := filepath.Clean(filepath.Join(data, "root-password"))
+		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})

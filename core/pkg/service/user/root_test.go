@@ -167,19 +167,19 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should keep the stored password when none is given", func(ctx SpecContext) {
-		before := provision(ctx, "alpha", "p1")
-		hash := storedHash(ctx, "alpha")
+		before := provision(ctx, "beta", "p1")
+		hash := storedHash(ctx, "beta")
 		after, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha"},
+			auth.Credentials{Username: "beta"},
 			owner,
 		))
 		Expect(changed).To(BeFalse())
 		Expect(after.Key).To(Equal(before.Key))
-		Expect(storedHash(ctx, "alpha")).To(Equal(hash))
-		MustSucceed(logIn(ctx, "alpha", "p1"))
+		Expect(storedHash(ctx, "beta")).To(Equal(hash))
+		MustSucceed(logIn(ctx, "beta", "p1"))
 	})
 	It("Should reject no password when the username holds none", func(
 		ctx SpecContext,

@@ -36,7 +36,7 @@ var _ = Describe("WriteFile", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "root-password")
 		Expect(os.WriteFile(path, []byte("old"), 0o644)).To(Succeed())
 		Expect(secret.WriteFile(path, "new")).To(Succeed())
-		Expect(MustSucceed(os.ReadFile(path))).To(Equal([]byte("new")))
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(Equal([]byte("new")))
 		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
 	})
 })
