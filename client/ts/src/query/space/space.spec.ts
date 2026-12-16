@@ -3444,4 +3444,70 @@ describe("failed refetch", () => {
     await vi.advanceTimersByTimeAsync(retryWaits);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+
+  describe("report", () => {
+    // A trigger that does not cover the answer, so a failed refetch is reported.
+    const setupReported = async () => {
+      const onError = vi.fn();
+      const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => ["a"]);
+      const table = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
+      table.set([rec("a", 1), rec("b", 2)]);
+      const answers = new space.Space<SearchQ, Rec[], string, Rec>(
+        {
+          name: "things",
+          table,
+          fetch,
+          compose: (records) => records,
+          serverFields: ["searchTerm"],
+          triggers: [{ attach: () => () => {}, version: () => 0, covers: () => false }],
+        },
+        { teardownGrace: TimeSpan.seconds(5), onError },
+      );
+      answers.onChange(q, vi.fn());
+      await answers.retrieve(q);
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      fetch.mockRejectedValue(new Error("internal"));
+      return { table, fetch, onError };
+    };
+
+    it("should report once, only after the last retry fails", async () => {
+      const { table, fetch, onError } = await setupReported();
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 1).milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(onError).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(4).milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(5);
+      expect(onError).toHaveBeenCalledOnce();
+    });
+
+    it("should count the refetch that a change deferred as the next retry", async () => {
+      const { table, fetch, onError } = await setupReported();
+      const held = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await held.promise);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.set("z", rec("z", 10));
+      held.reject(new Error("internal"));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should keep the retry count when changes land during the retries", async () => {
+      const { table, onError } = await setupReported();
+      for (let i = 0; i < 5; i++) {
+        table.set("z", rec("z", 10 + i));
+        await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(500).milliseconds);
+      }
+      expect(onError).toHaveBeenCalledOnce();
+    });
+  });
 });

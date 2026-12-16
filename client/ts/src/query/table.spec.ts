@@ -2984,6 +2984,25 @@ describe("refetch", () => {
       expect(table.has("k1")).toBe(false);
     });
 
+    it("should not retry when the table resets during the first fetch", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const failed = Promise.withResolvers<Doc[]>();
+      const fetch = vi.fn(async (): Promise<Doc[]> => [doc("b")]);
+      fetch.mockImplementationOnce(async () => await failed.promise);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      expect(fetch).toHaveBeenCalledOnce();
+      table.reset();
+      failed.reject(new Error("internal"));
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(table.has("k1")).toBe(false);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it("should keep a stream write that lands during a retry", async () => {
       useFakeTimers();
       let land: (docs: Doc[]) => void = () => {};

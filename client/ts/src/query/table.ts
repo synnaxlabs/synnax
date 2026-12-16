@@ -9,7 +9,6 @@
 
 import {
   array,
-  breaker,
   type CrudeTimeSpan,
   deep,
   destructor,
@@ -17,6 +16,7 @@ import {
   map,
   record,
   scheduler,
+  sleep,
   state,
   TimeSpan,
   TimeStamp,
@@ -32,6 +32,7 @@ import {
 import { Deleted } from "@/query/deleted";
 import type { LookupIndex } from "@/query/indexes";
 import { isOffline } from "@/query/offline";
+import { Retries } from "@/query/retry";
 import type { Listener } from "@/query/streamer";
 
 /**
@@ -268,13 +269,6 @@ export const fetchSurvivors = async <Key extends record.Key, Value extends state
 };
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
-
-/** Paces the retries of a background refetch that failed with the Core reachable. */
-export const REFETCH_RETRY = {
-  baseInterval: TimeSpan.seconds(1),
-  maxRetries: 3,
-  scale: 2,
-} as const satisfies breaker.Config;
 
 const closedError = (cause?: unknown): DisconnectedError => {
   const err = new DisconnectedError("The client is closed.");
@@ -1246,7 +1240,10 @@ export class Table<
   private refetchKeys(
     keys: Key[],
     reconcile: boolean,
-    retries?: breaker.Breaker,
+    retries: { count: Retries; resetSeq: number } = {
+      count: new Retries(),
+      resetSeq: this.resetSeq,
+    },
   ): void {
     const { fetchBatcher } = this;
     if (fetchBatcher == null || keys.length === 0) return;
@@ -1255,18 +1252,19 @@ export class Table<
       return await fetchBatcher.enqueue(keys);
     };
     const reconciles = this.reconciles;
+    // A reset discards the keys, and a closed table fetches nothing.
+    const discarded = () => this.closed || this.resetSeq !== retries.resetSeq;
     this.refresh(keys, fetch, { changed: true, reconcile })
       .then(() => {
         if (this.reconciles !== reconciles) this.refetchKeys(keys, true);
       })
       .catch(async (exc: unknown) => {
         // The reconcile after the next reconnect fetches them.
-        if (isOffline(exc)) return;
-        const resetSeq = this.resetSeq;
-        retries ??= new breaker.Breaker(REFETCH_RETRY);
-        if (await retries.wait()) {
-          // A reset discards the keys, and a closed table fetches nothing.
-          if (this.closed || this.resetSeq !== resetSeq) return;
+        if (isOffline(exc) || discarded()) return;
+        const wait = retries.count.fail();
+        if (wait != null) {
+          await sleep.sleep(wait);
+          if (discarded()) return;
           return this.refetchKeys(keys, reconcile, retries);
         }
         this.onError(new InternalError("cacheRefresh", { cause: exc }));

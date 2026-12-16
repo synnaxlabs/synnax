@@ -34,7 +34,8 @@ import {
   type Live,
   type Trigger,
 } from "@/query/query";
-import { isChange, REFETCH_RETRY, type Table } from "@/query/table";
+import { Retries } from "@/query/retry";
+import { isChange, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
 /**
@@ -229,8 +230,10 @@ interface Query<
    *  the reconnect, so the query refetches on settle, even when the fetch failed. */
   reconnected?: boolean;
   refetchTimer?: ReturnType<typeof setTimeout>;
-  /** The retry that the refetch timer runs, or 0 when it runs no retry. */
-  refetchRetry?: number;
+  /** Set while the refetch timer runs a retry, not a change. */
+  retrying?: boolean;
+  /** Counts the background fetches that failed since one last succeeded. */
+  retries: Retries;
   /** When the last subscriber left; the sweep tears the query down once this
    *  outlives the grace window. Cleared on resubscribe. */
   idleSince?: TimeStamp;
@@ -481,6 +484,7 @@ export class Space<
       }
       query.refetchOnSettle = false;
       query.refetchRechecks = undefined;
+      query.retries.reset();
       query.state = { variant: "unfetched" };
       query.generation++;
       query.handlers.forEach((handler) => {
@@ -580,6 +584,7 @@ export class Space<
       state: { variant: "unfetched" },
       handlers: new Set(),
       generation: 0,
+      retries: new Retries(),
     }));
   }
 
@@ -813,22 +818,35 @@ export class Space<
    */
   private fetchUncovered(query: Query<P, K, D, V>): void {
     if (query.state.variant === "loading") return;
-    this.fetch(query).catch((exc: unknown) => {
-      const key = this.config.keyOf?.(query.params);
-      const deleted = key != null && this.config.table.status(key) === "tombstoned";
-      if (!(deleted && NotFoundError.matches(exc))) this.report(exc);
-    });
+    this.fetch(query).then(
+      () => query.retries.reset(),
+      (exc: unknown) => {
+        const key = this.config.keyOf?.(query.params);
+        const deleted = key != null && this.config.table.status(key) === "tombstoned";
+        if (deleted && NotFoundError.matches(exc)) return;
+        const wait = NotFoundError.matches(exc)
+          ? undefined
+          : this.retryWait(query, exc);
+        if (wait == null) return this.report(exc);
+        query.retrying = true;
+        query.refetchTimer = setTimeout(() => {
+          query.refetchTimer = undefined;
+          this.fetchUncovered(query);
+        }, wait.milliseconds);
+      },
+    );
   }
 
   /**
    * Never rejects. A NotFound answers that nothing matches; any other failure keeps the
    * previous answer, stale, and is retried with growing delay.
    */
-  private async refetch(query: Query<P, K, D, V>, retry = 0): Promise<void> {
+  private async refetch(query: Query<P, K, D, V>): Promise<void> {
     if (query.refetchTimer != null) {
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.retrying = false;
     // An idle answer has no subscriber to refresh, so it waits for the next one.
     if (query.handlers.size === 0) {
       this.markStale(query);
@@ -863,7 +881,7 @@ export class Space<
       // confirm it is not grounds for taking it away, but reads stop trusting it.
       if (query.state.variant === "ready") {
         this.markStale(query);
-        if (this.retryRefetch(query, reason, retry)) return;
+        if (this.retryRefetch(query, reason)) return;
         if (
           reportsFailedRefetch(this.hooks, {
             subscribed: query.handlers.size > 0,
@@ -884,6 +902,7 @@ export class Space<
       await this.refetch(query);
       return;
     }
+    query.retries.reset();
     this.confirm(
       query,
       this.deletedWhileFetched(keys)
@@ -899,28 +918,32 @@ export class Space<
   }
 
   /**
-   * Schedules the next retry of a refetch that failed with the Core reachable. Returns
-   * false when a change deferred a refetch, or when the retries ran out.
+   * Counts a refetch that failed with the Core reachable and schedules its retry, or
+   * the refetch that a change deferred. A change during the retries keeps the count,
+   * so a failure that lasts is reported. Returns false when the retries ran out.
    */
-  private retryRefetch(query: Query<P, K, D, V>, reason: unknown, retry: number) {
-    if (
-      this.closed ||
-      query.teardown == null ||
-      query.refetchOnSettle === true ||
-      isOffline(reason) ||
-      retry >= REFETCH_RETRY.maxRetries
-    )
-      return false;
-    const { baseInterval, scale } = REFETCH_RETRY;
-    query.refetchRetry = retry + 1;
-    query.refetchTimer = setTimeout(
-      () => {
-        query.refetchTimer = undefined;
-        void this.refetch(query, retry + 1);
-      },
-      baseInterval.mult(scale ** retry).milliseconds,
-    );
+  private retryRefetch(query: Query<P, K, D, V>, reason: unknown): boolean {
+    const wait = this.retryWait(query, reason);
+    if (wait == null) return false;
+    if (query.refetchOnSettle === true) {
+      this.refetchDeferred(query);
+      return true;
+    }
+    query.retrying = true;
+    query.refetchTimer = setTimeout(() => {
+      query.refetchTimer = undefined;
+      void this.refetch(query);
+    }, wait.milliseconds);
     return true;
+  }
+
+  /**
+   * Counts a background fetch that failed with the Core reachable and returns the wait
+   * before its retry, or undefined when it is not retried.
+   */
+  private retryWait(query: Query<P, K, D, V>, reason: unknown): TimeSpan | undefined {
+    if (this.closed || query.teardown == null || isOffline(reason)) return undefined;
+    return query.retries.fail();
   }
 
   /** Schedules the refetch that a change during the ended refetch deferred. */
@@ -983,10 +1006,10 @@ export class Space<
     // A set timer stays, so a steady stream of changes cannot hold the refetch off. A
     // change refetches after the debounce, not after the wait of a retry.
     if (query.refetchTimer != null) {
-      if (query.refetchRetry === 0) return;
+      if (query.retrying !== true) return;
       clearTimeout(query.refetchTimer);
     }
-    query.refetchRetry = 0;
+    query.retrying = false;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
       void this.refetch(query);
