@@ -105,6 +105,12 @@ export const resizeLabel = (value: ResizeValue): string => {
   return `${value.label} · ${Math.round(value.value)}${value.unit === "%" ? "%" : " px"}`;
 };
 
+export const ReadoutText = ({ label }: { label: string }): ReactElement => (
+  <Text.Text level="small" variant="numeric" color={11}>
+    {label}
+  </Text.Text>
+);
+
 export const Readout = ({
   anchor,
   label,
@@ -113,9 +119,7 @@ export const Readout = ({
   label: string;
 }): ReactElement => (
   <Tooltip.Frame anchor={anchor}>
-    <Text.Text level="small" variant="numeric" color={11}>
-      {label}
-    </Text.Text>
+    <ReadoutText label={label} />
   </Tooltip.Frame>
 );
 

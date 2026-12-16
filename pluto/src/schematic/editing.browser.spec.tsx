@@ -3797,10 +3797,16 @@ describe("Schematic editing", () => {
       const zoom = new DOMMatrix(await zoomOut(body("a"), 20)).a;
       await step("pointermove", body("a"), 0);
       const from = center(grip("shaftLength"));
-      expect(grip("shaftLength").getAttribute("title")).toBe("Shaft length · 63 px");
+      const handle = grip("shaftLength");
+      expect(handle.getAttribute("title")).toBeNull();
+      fireEvent.pointerOver(handle, { pointerType: "mouse" });
+      await waitFor(() =>
+        expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 63 px"),
+      );
       await step("pointerdown", from, 1);
       const to = { x: from.x + 10.2 * zoom, y: from.y };
       await glide(from, to, 1);
+      expect(grip("shaftLength")).toBe(handle);
       expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 73 px");
       await step("pointerup", to, 0);
       const shaft = async () => (await s.stored()).nodes[0].config;

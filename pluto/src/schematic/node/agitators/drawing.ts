@@ -62,14 +62,9 @@ const CASING = "pluto-agitator__casing";
 /** ROTOR marks a mixer's rotor, lit while it runs. */
 const ROTOR = "pluto-agitator__rotor";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+const { round: n, polyline, part } = Sketch;
 const rad = (d: number): number => (d * Math.PI) / 180;
 const TAU = 2 * Math.PI;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
 const union = (a: Sketch.Box, b: Sketch.Box): Sketch.Box => ({
   x0: Math.min(a.x0, b.x0),
@@ -868,12 +863,6 @@ const RUNNING: schematic.symbol.Condition = {
   state: ACTIVE,
   values: [1],
 };
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
 
 /**
  * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its

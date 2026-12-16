@@ -18,7 +18,7 @@ import {
 } from "@/schematic/node/agitators/drawing";
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** Kept is a kind, the width and height of the box it keeps in the units of built-in
  * drawings, and where its handle sits in the box, as a share of its size. */
@@ -57,8 +57,7 @@ const NEW = {
   side_entry_agitator: ["side", 87, 87, 0.02, 0.5],
 } as const satisfies Record<string, Kept>;
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
+const { px } = Sketch;
 
 /** boxOf returns the box that an agitator or a mixer of kind keeps, in pixels. */
 const boxOf = ([, width, height, x, y]: Kept): Box => ({

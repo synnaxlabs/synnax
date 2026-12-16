@@ -12,6 +12,7 @@ import { box, direction, location, xy } from "@synnaxlabs/x";
 
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { depthOf } from "@/schematic/group/depth";
 import { Node } from "@/schematic/node";
 import { Diagram } from "@/vis/diagram";
 
@@ -100,12 +101,6 @@ const lineActions = (
       schematic.addEdge({ edge: { ...e, source, target } }),
     ];
   });
-};
-
-const depthOf = (key: string, parentOf: Map<string, string>): number => {
-  let depth = 0;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
-  return depth;
 };
 
 interface PositionParams {

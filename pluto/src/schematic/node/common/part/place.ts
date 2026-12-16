@@ -9,6 +9,7 @@
 
 import { box, type xy } from "@synnaxlabs/x";
 
+import { touches } from "@/schematic/geometry";
 import { diagram } from "@/vis/diagram/aether";
 
 /**
@@ -207,12 +208,6 @@ export interface Joined<P> {
   paint: P;
   d: string;
 }
-
-const touches = (a: box.Box, b: box.Box): boolean =>
-  box.left(a) <= box.right(b) &&
-  box.left(b) <= box.right(a) &&
-  box.top(a) <= box.bottom(b) &&
-  box.top(b) <= box.bottom(a);
 
 /**
  * join joins pieces, given in paint order, into as few paths as paint the same as the
