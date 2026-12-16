@@ -199,7 +199,8 @@ class Middleware final : public freighter::PassthroughMiddleware {
     }
 
     /// Logs in. When only_if_needed is set, it first waits for a login in flight and
-    /// does not log in again if that login opened a session.
+    /// does not log in again if that login opened a session. The wait ends at the
+    /// deadline with freighter::TIMEOUT.
     x::errors::Error log_in(
         const std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler,
@@ -218,7 +219,11 @@ class Middleware final : public freighter::PassthroughMiddleware {
             if (!held.has_value()) return x::errors::CANCELLED;
         }
         std::unique_lock lock(this->login_mu);
-        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
+        const auto free = [&] { return !this->logging_in || cancelled; };
+        if (!deadline.has_value())
+            this->login_cv.wait(lock, free);
+        else if (!this->login_cv.wait_until(lock, *deadline, free))
+            return freighter::TIMEOUT;
         const auto was_cancelled = cancelled;
         const auto skip = !was_cancelled && only_if_needed && this->authenticated;
         if (!was_cancelled && !skip) this->logging_in = true;
@@ -256,7 +261,9 @@ public:
 
     /// @brief opens a session with the proof provided when constructing the Synnax
     /// client, or the token of the last rotation.
-    /// @param deadline the time at which the login gives up. Unset means no limit.
+    /// @param deadline the time at which the login gives up with freighter::TIMEOUT,
+    /// also while it waits for the login of another thread. Unset means the
+    /// transport's own timeout.
     /// @param canceler ends the login from another thread, which then returns
     /// x::errors::CANCELLED. Null means the login cannot be cancelled.
     x::errors::Error authenticate(

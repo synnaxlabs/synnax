@@ -11,14 +11,21 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <string>
 
 #include "gtest/gtest.h"
+#include <grpcpp/security/server_credentials.h>
+#include <grpcpp/server.h>
+#include <grpcpp/server_builder.h>
 
 #include "client/cpp/auth/auth.h"
+#include "freighter/cpp/freighter.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
 
 namespace synnax::auth {
@@ -161,6 +168,64 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
     ASSERT_OCCURRED_AS(second.get(), x::errors::CANCELLED);
     held->released.set_value();
     ASSERT_NIL(first.get());
+}
+
+/// @brief it should end the wait of a login on the login of another thread at its
+/// deadline.
+TEST(TestAuth, LoginTimesOutWhileOtherLoginRuns) {
+    auto create = std::make_unique<HeldCreateClient>();
+    auto *held = create.get();
+    auto entered = held->entered.get_future();
+    const auto mw = middleware_with(std::move(create));
+    auto first = std::async(std::launch::async, [&] { return mw->authenticate(); });
+    entered.wait();
+    const auto deadline = std::chrono::system_clock::now() +
+                          std::chrono::milliseconds(50);
+    ASSERT_OCCURRED_AS(mw->authenticate(deadline), freighter::TIMEOUT);
+    held->released.set_value();
+    ASSERT_NIL(first.get());
+}
+
+namespace {
+/// @brief a Core that answers no login until release.
+class UnresponsiveLogin final : public grpc::auth::AuthSessionCreateService::Service {
+public:
+    std::promise<void> released;
+    std::shared_future<void> release = released.get_future().share();
+
+    ::grpc::Status Exec(
+        ::grpc::ServerContext *,
+        const grpc::auth::SessionCreateRequest *,
+        grpc::auth::SessionCreateResponse *
+    ) override {
+        this->release.wait();
+        return ::grpc::Status::OK;
+    }
+};
+}
+
+/// @brief it should return at its deadline a login to a Core that does not answer.
+TEST(TestAuth, LoginToUnresponsiveCoreTimesOut) {
+    UnresponsiveLogin service;
+    int port = 0;
+    ::grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", ::grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(&service);
+    const auto server = builder.BuildAndStart();
+    const auto mw = middleware_with(
+        std::make_unique<freighter::grpc::UnaryClient<
+            grpc::auth::SessionCreateRequest,
+            grpc::auth::SessionCreateResponse,
+            grpc::auth::AuthSessionCreateService>>(
+            std::make_shared<freighter::grpc::Pool>(),
+            "127.0.0.1:" + std::to_string(port)
+        )
+    );
+    const auto deadline = std::chrono::system_clock::now() +
+                          std::chrono::milliseconds(100);
+    ASSERT_OCCURRED_AS(mw->authenticate(deadline), freighter::TIMEOUT);
+    service.released.set_value();
+    server->Shutdown();
 }
 
 /// @brief it should open one session for requests that start while a login runs.
