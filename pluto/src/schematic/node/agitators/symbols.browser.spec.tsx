@@ -10,6 +10,7 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
+import type { schematic } from "@synnaxlabs/client";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
@@ -64,11 +65,15 @@ const find = async (container: Element, selector: string): Promise<SVGElement> =
 const active = (value: number): Map<string, number> => new Map([["active", value]]);
 
 /** Renders the built-in as a node of a schematic, and returns the node. */
-const asNode = async (name: string): Promise<HTMLElement> => {
+const asNode = async (
+  name: string,
+  fields: Partial<schematic.SymbolNodeConfig> = {},
+): Promise<HTMLElement> => {
   const SymbolNode = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
+    ...fields,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
@@ -168,6 +173,52 @@ describe("Agitators", () => {
     ];
     return new DOMRect(left, top, right - left, bottom - top);
   };
+
+  it.each(["left", "bottom"] as const)(
+    "should change the shaft and impeller independently while facing %s",
+    async (orientation) => {
+      const fields = {
+        shaftLength: 60,
+        impellerDiameter: 40,
+        orientation,
+        mirrored: true,
+      };
+      const original = await asNode("anchor_agitator", fields);
+      const longer = await asNode("anchor_agitator", { ...fields, shaftLength: 90 });
+      const wider = await asNode("anchor_agitator", {
+        ...fields,
+        impellerDiameter: 65,
+      });
+      const measure = async (node: HTMLElement) => {
+        const box = (await frameOf(node)).getBoundingClientRect();
+        const impeller = impellerOf(node);
+        const local = (el: Element) => {
+          const point = center(el);
+          return { x: point.x - box.left, y: point.y - box.top };
+        };
+        return {
+          along:
+            orientation === "left" ? impeller.top - box.top : impeller.left - box.left,
+          across: orientation === "left" ? impeller.width : impeller.height,
+          mount: local(handleOf(node, "4")),
+          flange: local(await find(node, ".pluto--solid")),
+        };
+      };
+      const [base, extended, broad] = await Promise.all(
+        [original, longer, wider].map(measure),
+      );
+      expect(Math.abs(extended.along - base.along)).toBeCloseTo(30, 0);
+      expect(extended.across).toBeCloseTo(base.across, 0);
+      expect(broad.across).toBeGreaterThan(base.across + 15);
+      expect(broad.along).toBeCloseTo(base.along, 0);
+      for (const { mount, flange } of [extended, broad]) {
+        expect(flange.x).toBeCloseTo(base.flange.x, 0);
+        expect(flange.y).toBeCloseTo(base.flange.y, 0);
+        expect(mount.x).toBeCloseTo(base.mount.x, 0);
+        expect(mount.y).toBeCloseTo(base.mount.y, 0);
+      }
+    },
+  );
 
   describe.each([
     ["agitator", 70.4, 68.8, 0.5, 0.01],

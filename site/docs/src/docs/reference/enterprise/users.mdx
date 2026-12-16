@@ -174,10 +174,39 @@ user. To change a username, call `client.users.change_username(key, username)` i
 or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
 `client.users.delete` with their keys.
 
-To set a password in TypeScript, call
-`client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
-`currentPassword` to set your own. To create an API key, call
-`client.auth.api_keys.create(name, subject)` in Python or
+Set the password of another user, or your own with your current password:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.auth.passwords.set("new-secret", subject=sy.user.resource_id(user.key))
+client.auth.passwords.set("my-new-secret", current_password="my-secret")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.auth.passwords.set({
+  subject: user.resourceID(jane.key),
+  password: "new-secret",
+});
+await client.auth.passwords.set({
+  password: "my-new-secret",
+  currentPassword: "my-secret",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When you set your own password, the client goes on in a new session.
+
+To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or

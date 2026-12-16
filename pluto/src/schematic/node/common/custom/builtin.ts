@@ -219,6 +219,19 @@ export type Tubes = ReadonlyMap<string, number>;
 export const widest = (tubes?: Tubes): number | undefined =>
   tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
 
+/** Dimension describes one adjustable length in the unturned frame at unit scale. */
+export interface Dimension {
+  key: "shaftLength" | "impellerDiameter" | "impellerSpacing" | "probeDepth";
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  at: { x: number; y: number };
+  axis: "x" | "y";
+  /** Length added by moving the grip one pixel along its axis. */
+  multiplier: number;
+}
+
 /**
  * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
  * before, so the positions schematics stored keep their meaning. Most draw for the
@@ -230,7 +243,12 @@ export interface Sized {
    * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
    * at scale.
    */
-  draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
+  draw: (
+    tubes?: Tubes,
+    scale?: number,
+    config?: schematic.SymbolNodeConfig,
+  ) => schematic.symbol.Spec;
+  dimensions?: (config: schematic.SymbolNodeConfig) => Dimension[];
 }
 
 // Selection padding belongs to the built-in. Keep it non-enumerable so copying the

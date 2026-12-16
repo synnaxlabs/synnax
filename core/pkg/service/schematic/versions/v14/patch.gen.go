@@ -1915,6 +1915,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.Side, c.Next(), func(def *TankNodeConfig) {
 			tnc.Side = def.Side
 		})
+	case "jacket_coverage":
+		return patch.OptionalValue(&tnc.JacketCoverage, c.Next())
 	case "ends":
 		return patch.OptionalValue(&tnc.Ends, c.Next())
 	default:
@@ -1925,6 +1927,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "assembly":
+		return patch.OptionalValue(&gbnc.Assembly, c.Next())
 	case "name":
 		return patch.Value(&gbnc.Name, c.Next())
 	case "wall":
@@ -1964,6 +1968,18 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.StalenessConfig.StalenessTimeout, c.Next(), func(def *SymbolNodeConfig) {
 			snc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
 		})
+	case "shaft_length":
+		return patch.OptionalValue(&snc.ShaftLength, c.Next())
+	case "impeller_diameter":
+		return patch.OptionalValue(&snc.ImpellerDiameter, c.Next())
+	case "impeller_spacing":
+		return patch.OptionalValue(&snc.ImpellerSpacing, c.Next())
+	case "probe_depth":
+		return patch.OptionalValue(&snc.ProbeDepth, c.Next())
+	case "turns":
+		return patch.OptionalValue(&snc.Turns, c.Next())
+	case "tube_size":
+		return patch.OptionalValue(&snc.TubeSize, c.Next())
 	case "spec":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&snc.Spec, c)

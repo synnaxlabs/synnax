@@ -42,6 +42,21 @@ describe("Nozzle.opening", () => {
     expect(Math.min(...ys)).toBe(-FILLET);
   });
 
+  it.each(["top", "bottom", "left", "right"] as const)(
+    "should wind the %s opening with the tank so overlapping fills remain solid",
+    (side) => {
+      const { covers } = Nozzle.opening(Nozzle.frame(AT, side), TUBE, 2);
+      for (const { d } of covers) {
+        const vertices = points(d);
+        const area = vertices.reduce((sum, a, i) => {
+          const b = vertices[(i + 1) % vertices.length];
+          return sum + a.x * b.y - b.x * a.y;
+        }, 0);
+        expect(area).toBeGreaterThan(0);
+      }
+    },
+  );
+
   it("should turn with the side the pipe leaves from", () => {
     const { fillets } = Nozzle.opening(Nozzle.frame({ x: 0, y: 50 }, "left"), TUBE, 2);
     expect(fillets).toBe("M-5,45.75Q0,45.75 0,40.75M-5,54.25Q0,54.25 0,59.25");

@@ -264,7 +264,7 @@ func Builtins() []Builtin {
 		"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
 		"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
 		"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
-		"heat_exchanger_ambient_vaporizer",
+		"heat_exchanger_ambient_vaporizer", "immersion_coil",
 		"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
 		"flame_arrestor_explosion", "flame_arrestor_fire_res",
 		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",

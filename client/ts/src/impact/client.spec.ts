@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +18,7 @@ import {
   AccessDeniedError,
   NotFoundError,
   PlanChangedError,
+  TooLargeError,
   ValidationError,
 } from "@/index";
 import { lineplot } from "@/lineplot";
@@ -351,13 +353,12 @@ describe("impact", () => {
   });
 
   describe("import", () => {
-    const logFile = (...keys: channel.Key[]): string =>
-      JSON.stringify({
-        version: 2,
-        type: "log",
-        name: id.create(),
-        channels: keys.map((key) => ({ channel: key })),
-      });
+    const logText = (keys: channel.Key[], padding: string = ""): string =>
+      `{${padding}"version":2,"type":"log","name":"${id.create()}","channels":${JSON.stringify(
+        keys.map((key) => ({ channel: key })),
+      )}}`;
+    const logFile = (...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(logText(keys));
 
     it("should plan the raw keys of a file and import it with the plan's picks", async () => {
       const kept = await createChannel();
@@ -393,6 +394,119 @@ describe("impact", () => {
       expect(applied.records).toHaveLength(1);
       const imported = await client.logs.retrieve({ key: applied.records[0].key });
       expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it("should send a Blob file again for each request", async () => {
+      const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(
+        new Blob([logText([kept.key])], { type: "application/json" }),
+        { filename: "Pressures.json", parent: project.resourceID(proj.key) },
+      );
+      const plan = await client.impact.plan(change);
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+      const applied = await client.impact.apply(change, { token: plan.token });
+      expect(applied.records).toHaveLength(1);
+    });
+
+    it("should plan and import a file whose text, escaped as a JSON string, is larger than a request takes", async () => {
+      const kept = await createChannel();
+      // Each newline escapes to two characters, so the text of the file escaped as a
+      // JSON string is about 7.8 MB, and the file is 3.9 MB.
+      const file = new TextEncoder().encode(
+        logText([kept.key], "\n".repeat(3_900_000)),
+      );
+      expect(file.byteLength).toBeLessThan(4 * 1024 * 1024);
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(file, {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+      });
+      const plan = await client.impact.plan(change);
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+      const applied = await client.impact.apply(change, { token: plan.token });
+      expect(applied.records).toHaveLength(1);
+    });
+
+    // sized returns the text of a log of keys padded to size bytes.
+    const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(logText(keys, " ".repeat(size - logText(keys).length)));
+
+    it("should plan a file of the most bytes that an import takes", async () => {
+      const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const file = sized(REQUEST_SIZE_LIMIT, kept.key);
+      expect(file.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      const plan = await client.impact.plan(
+        impact.importFile(file, {
+          filename: "Pressures.json",
+          parent: project.resourceID(proj.key),
+        }),
+      );
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+    });
+
+    it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
+      const file = sized(REQUEST_SIZE_LIMIT + 1);
+      const change = impact.importFile(file, { filename: "Pressures.json" });
+      for (const send of [
+        async () => await client.impact.plan(change),
+        async () => await client.impact.apply(change),
+      ]) {
+        const err = await send().then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(TooLargeError);
+        expect(err).toHaveProperty(
+          "message",
+          "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        );
+        // The cause of an HTTP 413 would have no size.
+        expect(err).toHaveProperty(
+          "cause",
+          expect.objectContaining({ size: 4_194_305, limit: 4_194_304 }),
+        );
+        expect((err as TooLargeError).cause).toBeInstanceOf(RequestTooLarge);
+      }
+    });
+
+    it("should plan an import with the most picks that an import takes", async () => {
+      const kept = await createChannel();
+      const picks: impact.Pick[] = Array.from(
+        { length: impact.MAX_IMPORT_PICKS },
+        (_, i) => ({ record: channel.resourceID(4_294_967_295 - i), effect: "drop" }),
+      );
+      const plan = await client.impact.plan(
+        impact.importFile(logFile(kept.key), { filename: "Pressures.json" }),
+        { picks },
+      );
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+    });
+
+    it("should refuse an import with more picks than an import takes, before it sends the file", async () => {
+      const change = impact.importFile(logFile(), { filename: "Pressures.json" });
+      const picks: impact.Pick[] = Array.from(
+        { length: impact.MAX_IMPORT_PICKS + 1 },
+        (_, i) => ({ record: channel.resourceID(i + 1), effect: "drop" }),
+      );
+      for (const send of [
+        () => client.impact.plan(change, { picks }),
+        () => client.impact.apply(change, { picks }),
+      ])
+        await expect(send()).rejects.toThrow(
+          new ValidationError(
+            "an import takes at most 2,000 picks, and this one has 2,001",
+          ),
+        );
     });
 
     it("should refuse an import with no filename", async () => {

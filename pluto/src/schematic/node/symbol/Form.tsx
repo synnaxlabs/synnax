@@ -19,7 +19,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, notation } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
@@ -31,6 +31,7 @@ import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
+import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
@@ -592,16 +593,25 @@ const ValveSection = ({ pair }: ValveSectionProps): ReactElement => {
   );
 };
 
-const StyleForm = (): ReactElement => {
-  const ref = Base.useFieldValue(path.spec);
+const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement => {
+  const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
+  const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
+  const ref = config.spec;
   const fixed = ref.type === "builtin" && fixedEnds(ref.name);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
       {pair != null && <ValveSection pair={pair} />}
+      <DimensionFields
+        configs={new Map([[nodeKey, config]])}
+        onChange={([{ base, next }]) => {
+          if (base.variant === "symbol" && next.variant === "symbol")
+            Base.setChanged(ctx, path, base, next);
+        }}
+      />
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
-        <NodeForm.ScaleField path={path.scale} />
+        <NodeForm.ScaleField path={path.scale} config={config} />
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}
           label="Motion"
@@ -619,7 +629,7 @@ const StyleForm = (): ReactElement => {
  * channel of each command, its clicks, and its style. The Telemetry tab shows only for
  * a symbol with a state, and the Control tab only for one with a click or a command.
  */
-export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
+export const Form = ({ tab, onTabChange, nodeKey }: FormProps): ReactElement => {
   const { spec } = useSymbol();
   const ref = Base.useFieldValue(path.spec);
   const inside = ref.type === "builtin" && labelInside(ref.name);
@@ -642,7 +652,7 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
         </Tabs.Content>
       )}
       <Tabs.Content itemKey="style">
-        <StyleForm />
+        <StyleForm nodeKey={nodeKey} />
       </Tabs.Content>
       <Tabs.Content itemKey="label">
         <NodeForm.LabelSections showOuterCenter={inside} />

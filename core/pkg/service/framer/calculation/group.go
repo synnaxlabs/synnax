@@ -105,7 +105,7 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		SendOpenAck: new(true),
 	})
 	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close())
+		return nil, errors.Join(err, cfg.calculators.Close(ctx))
 	}
 
 	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
@@ -115,7 +115,7 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		Aligned:        new(true),
 	})
 	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close())
+		return nil, errors.Join(err, cfg.calculators.Close(ctx))
 	}
 
 	streamerRequests := confluence.NewStream[framer.StreamerRequest](10)
