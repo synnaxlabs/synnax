@@ -137,6 +137,10 @@ type PlanOptions struct {
 	// Picks maps the record of an entry to the pick for it. An entry with no pick takes
 	// its default.
 	Picks map[resource.ID]Effect
+	// Allowed reports whether the caller can retrieve a record. A plan of a change to
+	// the channel tree counts in Plan.Kept only the records that it accepts. Nil
+	// accepts each record.
+	Allowed func(resource.ID) bool
 }
 
 // Plan returns every record that the delete of records touches with the picks of opts,
@@ -190,6 +194,8 @@ type ApplyOptions struct {
 	Token string
 	// Picks are the picks of PlanOptions.Picks.
 	Picks map[resource.ID]Effect
+	// Allowed is PlanOptions.Allowed.
+	Allowed func(resource.ID) bool
 }
 
 // listed reports whether Apply with o returns or checks the entries of its plan. Only

@@ -453,13 +453,13 @@ func (s *Service) planOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, pass)
+		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, pass, allowed)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.PlanOptions{Picks: picks}
+	opts := impact.PlanOptions{Picks: picks, Allowed: allowed}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
@@ -577,13 +577,13 @@ func (s *Service) applyOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, pass, req.Token)
+		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, pass, allowed, req.Token)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.ApplyOptions{Token: req.Token, Picks: picks}
+	opts := impact.ApplyOptions{Token: req.Token, Picks: picks, Allowed: allowed}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)
