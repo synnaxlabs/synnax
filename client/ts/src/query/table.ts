@@ -9,6 +9,7 @@
 
 import {
   array,
+  breaker,
   type CrudeTimeSpan,
   deep,
   destructor,
@@ -267,6 +268,13 @@ export const fetchSurvivors = async <Key extends record.Key, Value extends state
 };
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
+
+/** Paces the retries of a background refetch that failed while the Core was reachable. */
+const REFETCH_RETRY: breaker.Config = {
+  baseInterval: TimeSpan.seconds(1),
+  maxRetries: 3,
+  scale: 2,
+};
 
 const closedError = (cause?: unknown): DisconnectedError => {
   const err = new DisconnectedError("The client is closed.");
@@ -1226,7 +1234,8 @@ export class Table<
 
   /**
    * Fetches the keys again in the background, as {@link reconcile} does for every key.
-   * Reports a failure other than a lost connection to the table's error sink.
+   * Retries a failure other than a lost connection with growing delay, and reports it
+   * to the table's error sink when the retries run out.
    */
   refetch(keys: Key[]): void {
     this.refetchKeys(keys, false);
@@ -1234,7 +1243,11 @@ export class Table<
 
   // With reconcile, the fetch is the repair of keys whose last fetch spanned a
   // reconcile, so it reports skips as a reconcile does.
-  private refetchKeys(keys: Key[], reconcile: boolean): void {
+  private refetchKeys(
+    keys: Key[],
+    reconcile: boolean,
+    retries?: breaker.Breaker,
+  ): void {
     const { fetchBatcher } = this;
     if (fetchBatcher == null || keys.length === 0) return;
     const fetch = async (keys: Key[]) => {
@@ -1246,9 +1259,16 @@ export class Table<
       .then(() => {
         if (this.reconciles !== reconciles) this.refetchKeys(keys, true);
       })
-      .catch((exc: unknown) => {
+      .catch(async (exc: unknown) => {
         // The reconcile after the next reconnect fetches them.
         if (isOffline(exc)) return;
+        const resetSeq = this.resetSeq;
+        retries ??= new breaker.Breaker(REFETCH_RETRY);
+        if (await retries.wait()) {
+          // A reset discards the keys, and a closed table fetches nothing.
+          if (this.closed || this.resetSeq !== resetSeq) return;
+          return this.refetchKeys(keys, reconcile, retries);
+        }
         this.onError(new InternalError("cacheRefresh", { cause: exc }));
       });
   }
