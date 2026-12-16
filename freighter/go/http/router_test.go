@@ -346,14 +346,17 @@ var _ = Describe("Router", func() {
 				))
 				MustSucceed(conn.Write(body))
 			}
-			receive := func(conn net.Conn) *http.Response {
+			var (
+				conn   net.Conn
+				reader *bufio.Reader
+			)
+			receive := func() *http.Response {
 				GinkgoHelper()
-				res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
+				res := MustSucceed(http.ReadResponse(reader, nil))
 				MustSucceed(io.Copy(io.Discard, res.Body))
 				Expect(res.Body.Close()).To(Succeed())
 				return res
 			}
-			var conn net.Conn
 			BeforeEach(func(ctx SpecContext) {
 				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
 					Errors:           errorCodec(),
@@ -379,12 +382,13 @@ var _ = Describe("Router", func() {
 				})
 				addr := serveRouter(router)
 				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr.String()))
+				reader = bufio.NewReader(conn)
 			})
 
 			const size = 6 << 20
 			declared := fmt.Sprintf("Content-Length: %d\r\n", size)
 			const isJSON = "Content-Type: application/json\r\n"
-			DescribeTable("should take the whole body and keep the connection open",
+			DescribeTable("should take the whole body",
 				func(headers string, chunked bool, status int) {
 					body := make([]byte, size)
 					if chunked {
@@ -399,7 +403,11 @@ var _ = Describe("Router", func() {
 						)
 					}
 					send(conn, headers, body)
-					res := receive(conn)
+					res := receive()
+					if strings.Contains(headers, "Expect:") {
+						Expect(res.StatusCode).To(Equal(http.StatusContinue))
+						res = receive()
+					}
 					Expect(res.StatusCode).To(Equal(status))
 					if chunked {
 						// net/http closes the connection of a body that passes its
@@ -408,7 +416,7 @@ var _ = Describe("Router", func() {
 					}
 					Expect(res.Close).To(BeFalse())
 					send(conn, isJSON+"Content-Length: 8\r\n", []byte(`{"id":1}`))
-					Expect(receive(conn).StatusCode).To(Equal(http.StatusOK))
+					Expect(receive().StatusCode).To(Equal(http.StatusOK))
 				},
 				Entry(
 					"for a declared length past the limit",
@@ -417,6 +425,12 @@ var _ = Describe("Router", func() {
 				Entry(
 					"for an unknown length past the limit",
 					isJSON+"Transfer-Encoding: chunked\r\n",
+					true,
+					http.StatusRequestEntityTooLarge,
+				),
+				Entry(
+					"for an unknown length past the limit after a 100 Continue",
+					isJSON+"Expect: 100-continue\r\nTransfer-Encoding: chunked\r\n",
 					true,
 					http.StatusRequestEntityTooLarge,
 				),
@@ -441,7 +455,7 @@ var _ = Describe("Router", func() {
 			DescribeTable("should answer without the body",
 				func(headers string) {
 					send(conn, isJSON+headers, nil)
-					res := receive(conn)
+					res := receive()
 					Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
 					Expect(res.Close).To(BeTrue())
 				},
