@@ -66,9 +66,11 @@ System FIPS mode is `/proc/sys/crypto/fips_enabled` on Linux and
 `FIPSAlgorithmPolicy\Enabled` in the Windows registry. The Core, and a Driver that runs
 alone, follow this table. The embedded Driver gets the mode from the Core.
 
-In a config file, `false` counts as not set. `synnax service install` writes every
-default to the file (`core/cmd/service/config.go`), so installed Cores hold a
-`fips: false` that nobody chose. The install stops writing it.
+A `false` from a flag, an environment variable, or a config file counts as set.
+`synnax service install` writes every default to the file
+(`core/cmd/service/config.go`), so it writes `fips: true` when the system is in FIPS
+mode. A Core installed before that holds a `fips: false` that nobody chose, so the
+warning release names that line (§2.9).
 
 Go reads its FIPS setting before `main`, so the Core starts itself again with
 `fips140=on` in `GODEBUG`. It does this before it opens logs, the data folder, or a
@@ -207,7 +209,8 @@ setup that the Core runs in §2.7 need that review.
 
 The release before FIPS mode warns at start when `--fips` is set or the system is in
 FIPS mode. It names the users, license key, certificates, and devices that the next
-release will refuse, and logs each client that offers only X25519.
+release will refuse, and a `fips: false` in the config file. It also logs each client
+that offers only X25519.
 
 ## 3 Scope
 
@@ -232,7 +235,7 @@ measures the cost on the real Driver, before it merges.
 | 7     | Warn about what FIPS mode will refuse            | `core/cmd/start`, `core/pkg/security`, `core/pkg/service`                                                                                                                                                                                                                                    | 3, 5, 6    |
 | 8     | Build the Core with the validated Go module      | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                                  | 1          |
 | 9     | Limit TLS 1.3 suites with a build overlay        | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                             | 8          |
-| 10    | Start the Core in FIPS mode on Linux and macOS   | `core/cmd/start`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                                                                                                                             | 3, 5, 7, 8 |
+| 10    | Start the Core in FIPS mode on Linux and macOS   | `core/cmd/start`, `core/cmd/service`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                                                                                                         | 3, 5, 7, 8 |
 | 11    | Start the Core in FIPS mode on Windows           | `core/cmd/start`, `core/cmd/start_windows.go`, `core/cmd/service`                                                                                                                                                                                                                            | 10         |
 | 12    | Run the crypto specs in FIPS mode                | `.github/workflows/test.go.yaml`, `core/pkg/security`, `core/pkg/server`, `.golangci.yaml`                                                                                                                                                                                                   | 9, 10      |
 | 13    | Move the Driver to OpenSSL                       | `MODULE.bazel`, `.bazelrc`, `patches`, `vendor/open62541`, `x/cpp/x509`, `freighter/cpp`                                                                                                                                                                                                     | -          |
