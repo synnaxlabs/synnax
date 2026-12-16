@@ -136,7 +136,10 @@ var _ = Describe("Timed read", func() {
 			})
 
 			DescribeTable("Should give the stamps of each series of a timed channel "+
-				"as a read of its clock gives them", func(ctx SpecContext, reduction telem.Reduction) {
+				"as a read of its clock gives them", func(
+				ctx SpecContext,
+				reduction telem.Reduction,
+			) {
 				expectStamps(
 					readSpan(ctx, db, cesium.IteratorConfig{
 						Channels:  []cesium.ChannelKey{timedData},
@@ -235,7 +238,8 @@ var _ = Describe("Timed read", func() {
 								To(Equal(data[i].AlignmentBounds()))
 							stamps = append(
 								stamps,
-								time[i].Unmarshal[telem.TimeStamp]()...)
+								time[i].Unmarshal[telem.TimeStamp]()...,
+							)
 						}
 					}
 					Expect(iter.Close()).To(Succeed())

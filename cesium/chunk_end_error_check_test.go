@@ -159,11 +159,15 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		),
 		Entry(
 			"on SeekLE",
-			func(ctx context.Context, i *cesium.Iterator) { i.SeekLE(ctx, 12*telem.SecondTS) },
+			func(ctx context.Context, i *cesium.Iterator) {
+				i.SeekLE(ctx, 12*telem.SecondTS)
+			},
 		),
 		Entry(
 			"on SeekGE",
-			func(ctx context.Context, i *cesium.Iterator) { i.SeekGE(ctx, 12*telem.SecondTS) },
+			func(ctx context.Context, i *cesium.Iterator) {
+				i.SeekGE(ctx, 12*telem.SecondTS)
+			},
 		),
 		Entry("on SetBounds", func(_ context.Context, i *cesium.Iterator) {
 			i.SetBounds(telem.TimeRangeMax)

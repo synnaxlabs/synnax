@@ -446,7 +446,12 @@ var _ = Describe("Iterator Behavior", func() {
 
 				DescribeTable(
 					"should align an auto-span read with the samples it returns",
-					func(ctx SpecContext, start telem.TimeStamp, expected []int64, alignment uint32) {
+					func(
+						ctx SpecContext,
+						start telem.TimeStamp,
+						expected []int64,
+						alignment uint32,
+					) {
 						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 							Bounds:        start.Range(telem.TimeStampMax),
 							Channels:      []cesium.ChannelKey{dataKey},
@@ -1092,7 +1097,11 @@ var _ = Describe("Iterator Behavior", func() {
 				DescribeTable(
 					"Should send a fixed span as one response per chunk of at most "+
 						"the chunk size, summed over the channels, in time order",
-					func(ctx SpecContext, seek func(*cesium.Iterator, context.Context) bool, prev bool) {
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator, context.Context) bool,
+						prev bool,
+					) {
 						pdb := openAB(ctx, cesium.WithChunkSize(8))
 						Expect(chunks(
 							ctx,
@@ -1192,7 +1201,11 @@ var _ = Describe("Iterator Behavior", func() {
 				DescribeTable(
 					"Should split a strided fixed span into chunks that keep the samples "+
 						"of one read",
-					func(ctx SpecContext, seek func(*cesium.Iterator, context.Context) bool, prev bool) {
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator, context.Context) bool,
+						prev bool,
+					) {
 						read := func(opts ...cesium.Option) [][]int64 {
 							GinkgoHelper()
 							pdb := openAB(ctx, opts...)
@@ -1231,7 +1244,11 @@ var _ = Describe("Iterator Behavior", func() {
 
 				DescribeTable(
 					"Should end each chunk after a run of equal timestamps",
-					func(ctx SpecContext, seek func(*cesium.Iterator, context.Context) bool, prev bool) {
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator, context.Context) bool,
+						prev bool,
+					) {
 						pdb := open(ctx, cesium.WithChunkSize(2))
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
 						Expect(pdb.CreateChannel(
@@ -1286,7 +1303,11 @@ var _ = Describe("Iterator Behavior", func() {
 				DescribeTable(
 					"Should keep reading a channel after a chunk that holds none of "+
 						"its samples",
-					func(ctx SpecContext, seek func(*cesium.Iterator, context.Context) bool, prev bool) {
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator, context.Context) bool,
+						prev bool,
+					) {
 						pdb := openAB(ctx, cesium.WithChunkSize(4))
 						cfg := cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,

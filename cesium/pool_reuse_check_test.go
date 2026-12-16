@@ -147,15 +147,16 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	spans := [][2]int{{0, 1000}, {45, 60}, {98, 103}, {150, 151}, {120, 300}}
 
 	It("Should read only the samples of each key in its bounds, and none of a key "+
-		"with no samples, when each read follows a read of another key", func(ctx SpecContext) {
-		for _, sp := range spans {
-			for k := range data {
-				Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
-					To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
-				Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+		"with no samples, when each read follows a read of another key",
+		func(ctx SpecContext) {
+			for _, sp := range spans {
+				for k := range data {
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
+						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
+					Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+				}
 			}
-		}
-	})
+		})
 
 	It("Should read only the samples of each key in its bounds while reads of "+
 		"other keys run at once", func(ctx SpecContext) {
