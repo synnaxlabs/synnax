@@ -245,7 +245,7 @@ describe("Device.Select", () => {
         <Device.Select
           icon={DEVICE_ICON}
           onConfigure={onConfigure}
-          source={{ List, retrieve }}
+          source={{ type: "modbus_server", List, retrieve }}
         />
         <SetDevice />
         <RackProbe />

@@ -38,7 +38,7 @@ const DragSource = ({ items }: DragSourceProps): ReactElement => {
   return (
     <button
       draggable
-      onDragStart={(event) => startDrag({ event, items })}
+      onDragStart={(event) => startDrag({ event, items, preview: DRAG_HANDLE })}
       onDragEnd={onDragEnd}
     >
       {DRAG_HANDLE}
