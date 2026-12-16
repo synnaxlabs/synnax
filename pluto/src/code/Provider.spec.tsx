@@ -278,7 +278,7 @@ describe("Code", () => {
       });
 
       it("should give a kept range to a taker 5 seconds later", async () => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         const { Provider, useReveals } = await loadProvider();
         const { result } = renderHook(() => useReveals(), { wrapper: Provider });
         result.current.defer(MODULE, RANGE);
@@ -287,7 +287,7 @@ describe("Code", () => {
       });
 
       it("should drop a kept range that is more than 5 seconds old", async () => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         const { Provider, useReveals } = await loadProvider();
         const { result } = renderHook(() => useReveals(), { wrapper: Provider });
         result.current.defer(MODULE, RANGE);
