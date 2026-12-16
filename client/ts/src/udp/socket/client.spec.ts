@@ -270,6 +270,30 @@ describe("UDP socket", async () => {
       expect(retrieved.remote).toEqual({ host: "10.0.0.2", port: 6001 });
     });
 
+    it("should set and clear the remote endpoint in both sessions", async () => {
+      const s = await create();
+      await other.udp.sockets.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.udp.sockets.watch(s.key);
+      const remote = other.udp.sockets.watch(s.key);
+      const setRemote = async (
+        value: udp.socket.Socket["remote"] | null,
+      ): Promise<void> => {
+        await client.udp.sockets.dispatch(
+          s.key,
+          udp.socket.set({ path: ["remote"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).remote).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).remote)
+          .toEqual(expected);
+      };
+      await setRemote(undefined);
+      await setRemote(s.remote);
+      await setRemote(null);
+    });
+
     it("should remove the remote endpoint", async () => {
       const s = await create();
       await client.udp.sockets.dispatch(

@@ -86,6 +86,36 @@ var _ = Describe("Runner", func() {
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
 
+	Describe("EndRun", func() {
+		It("Should leave the ctx of a stopped run live", func(ctx SpecContext) {
+			var (
+				running = make(chan struct{})
+				end     = make(chan struct{})
+				ended   = make(chan error, 1)
+			)
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return func(ctx context.Context) error {
+						close(running)
+						<-end
+						ended <- ctx.Err()
+						return nil
+					}, nil
+				},
+				EndRun: func() { close(end) },
+			}))
+			StartRun(r.Run)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Eventually(running).Should(BeClosed())
+			Expect(r.Stop(ctx)).To(Succeed())
+			Expect(ended).To(Receive(BeNil()))
+		})
+	})
+
 	Describe("Fault guard", func() {
 		var exits *ExitRecorder
 		BeforeEach(func() { exits = &ExitRecorder{} })

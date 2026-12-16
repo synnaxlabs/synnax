@@ -118,9 +118,9 @@ type benchResult struct {
 }
 
 // benchProfile records one scenario's CPU and allocation profiles when
-// KAFKA_BENCH_PPROF names a directory. The allocation profile holds exact counts, so
-// compare it to its base with pprof -base, or the setup shows up in it. Exact counts
-// slow the task, so the timings of a profiled run are not comparable.
+// KAFKA_BENCH_PPROF names a directory. Run Ginkgo with --memprofilerate=1 for exact
+// allocation counts, and compare the profile to its base with pprof -base, or the setup
+// shows up in it. Exact counts slow the task, so the timings are not comparable.
 type benchProfile struct {
 	root *os.Root
 	name string
@@ -136,9 +136,6 @@ func startBenchProfile(name string) *benchProfile {
 	root := MustSucceed(os.OpenRoot(dir))
 	DeferCleanup(root.Close)
 	p := &benchProfile{root: root, name: name}
-	rate := runtime.MemProfileRate
-	DeferCleanup(func() { runtime.MemProfileRate = rate })
-	runtime.MemProfileRate = 1
 	p.writeAllocs("allocs.base")
 	p.cpu = MustSucceed(root.Create(name + ".cpu.pprof"))
 	Expect(pprof.StartCPUProfile(p.cpu)).To(Succeed())
