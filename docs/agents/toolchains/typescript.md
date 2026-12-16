@@ -42,6 +42,9 @@ pre-fill them: type the values.
   spread props.
 - `no-floating-promises`: await or `void` every promise. Unused vars must be
   underscore-prefixed.
+- An exported function takes the crude form of a value, such as `CrudeTimeRange`, and
+  returns the specific form, such as `TimeRange`. Keep the specific form on a hot path
+  only when a measurement shows the cost.
 
 ## Namespaces & imports
 

@@ -203,7 +203,8 @@ export class DataType
    * int64.
    * @throws when no type holds both, such as text against numbers.
    */
-  widen(other: DataType): DataType {
+  widen(crude: CrudeDataType): DataType {
+    const other = new DataType(crude);
     if (this.equals(other)) return this;
     const pair = [this, other];
     if (pair.every((dt) => dt.isInt64Like)) return DataType.INT64;

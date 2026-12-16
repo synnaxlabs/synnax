@@ -41,6 +41,10 @@ describe("DataType", () => {
         else expect(da.widen(db).toString()).toEqual(widened);
       }),
     );
+    it("should widen a crude data type", () => {
+      expect(DataType.INT8.widen("float32")).toEqual(DataType.FLOAT32);
+      expect(DataType.INT8.widen(new Int16Array())).toEqual(DataType.INT16);
+    });
   });
 
   describe("code", () => {
