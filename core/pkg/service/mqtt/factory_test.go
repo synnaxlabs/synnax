@@ -233,8 +233,7 @@ var _ = Describe("Factory", func() {
 			},
 		)
 
-		// startPrimary starts a read task on a broker that Synnax is the primary host
-		// of,
+		// startPrimary starts a read task on a broker with Synnax as its primary host,
 		// and waits for the online STATE.
 		startPrimary := func(ctx context.Context) driver.Task {
 			GinkgoHelper()
