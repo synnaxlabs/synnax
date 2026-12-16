@@ -830,6 +830,53 @@ describe("group", () => {
       ]);
     });
 
+    it("should keep vessel walls together while a focused accessory moves alone", () => {
+      const nodes = [
+        group("outer"),
+        node("assembly", 5, 5, "outer", { ...groupConfig(), assembly: true }),
+        node(
+          "tank",
+          21,
+          21,
+          "assembly",
+          schematic.nodeConfigZ.parse({ variant: "tank" }),
+        ),
+        node(
+          "jacket",
+          5,
+          5,
+          "assembly",
+          schematic.nodeConfigZ.parse({
+            variant: "tank",
+            jacketCoverage: 75,
+          }),
+        ),
+        node(
+          "drive",
+          30,
+          30,
+          "assembly",
+          schematic.nodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "agitator" },
+          }),
+        ),
+      ];
+      const drag = (key: string, focus: string | null) =>
+        Group.retargetMoves({
+          changes: [move(key, 40, 40)],
+          nodes,
+          parentOf: Group.buildParentOf(nodes),
+          selected: new Set([key]),
+          focus,
+        });
+      expect(drag("drive", null)).toEqual([move("outer", 10, 10)]);
+      expect(drag("drive", "outer")).toEqual([move("assembly", 15, 15)]);
+      expect(drag("drive", "assembly")).toEqual([move("drive", 40, 40)]);
+      expect(drag("tank", "assembly")).toEqual([move("assembly", 24, 24)]);
+      expect(drag("jacket", "assembly")).toEqual([move("assembly", 40, 40)]);
+    });
+
     it("should move a member alone inside its focus", () => {
       expect(retarget([move("s6", 7, 8)], ["s6"], "inner1")).toEqual([
         move("s6", 7, 8),

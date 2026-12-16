@@ -321,6 +321,8 @@ export interface DiagramProps
   onDelete?: (keys: SelectionKeys) => void;
   /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
   snap?: snap.State;
+  /** A junction lets partner snapping follow a straight connection through it. */
+  isJunction?: (key: string) => boolean;
   onSnapChange?: (state: snap.State) => void;
 }
 
@@ -438,6 +440,7 @@ export const create = ({
     onNodeDragStart,
     onNodeMouseLeave,
     snap: snapState,
+    isJunction,
     onSnapChange = NOOP,
     children,
     ...rest
@@ -548,7 +551,7 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const snapping = useSnap({ state: snapState, nodes, edges });
+    const snapping = useSnap({ state: snapState, nodes, edges, isJunction });
 
     const handleNodeDragStart: typeof onNodeDragStart = (e, node, dragged) => {
       snapping.onDragStart(e, node);

@@ -67,7 +67,7 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
  */
 export const PARTS: ReadonlyMap<
   string,
-  (tube: number, scale?: number) => schematic.symbol.Spec
+  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
 > = new Map(
   Object.entries({
     ...Cryogenics.PARTS,
@@ -88,6 +88,7 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
     ...Agitators.SIZED,
     ...Controls.SIZED,
+    ...Cryogenics.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
@@ -108,14 +109,15 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
  * its ends: a line part draws its own, an agitator draws the flange it stands on, an
- * olet or block tee draws a body in their place, and a plate exchanger flanges its
- * own ports.
+ * olet or block tee draws a body in their place, and some drawings flange their own
+ * ports.
  */
 export const fixedEnds = (name: string): boolean =>
   PARTS.has(name) ||
   Object.hasOwn(Sensors.SIZED, name) ||
   Agitators.MOUNTED.has(name) ||
   Vessels.TEE_BODIES.has(name) ||
+  Cryogenics.FIXED_ENDS.has(name) ||
   Exchangers.FIXED_ENDS.has(name);
 
 /**

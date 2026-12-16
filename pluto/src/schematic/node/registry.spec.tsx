@@ -102,6 +102,10 @@ describe("Schematic.Node.takesEnds", () => {
     "agitator",
     "side_entry_agitator",
     "heat_exchanger_plate",
+    "vacuum_chamber",
+    "vacuum_gauge",
+    "residual_gas_analyzer",
+    "leak_detector",
   ])("should take no ends on %s, which draws its own", (name) =>
     expect(Node.takesEnds(createBuiltin(name))).toBe(false),
   );

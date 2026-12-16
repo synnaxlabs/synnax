@@ -17,6 +17,7 @@ import {
   drawOnLine,
   type FixedKindName,
   type LineKindName,
+  sized,
 } from "@/schematic/node/cryogenics/drawing";
 
 /** ON_LINE maps the name of each vacuum or cryogenic part that sits on a pipe to the
@@ -28,42 +29,56 @@ const ON_LINE = {
 /** FIXED maps the name of each other vacuum or cryogenic part to the kind it draws and
  * what it shows. */
 const FIXED = {
+  cold_head: ["coldHead", "machine"],
+  temperature_stage: ["stage", "power"],
+  heat_switch: ["heatSwitch", "power"],
+  superconducting_magnet: ["magnet", "report"],
+  dewar: ["dewar", "still"],
+} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+
+const FITTED = {
+  radiation_shield: ["shield", "still"],
+  leak_detector: ["leakDetector", "machine"],
   vacuum_chamber: ["chamber", "still"],
   vacuum_gauge: ["gauge", "reading"],
   cryopump: ["cryopump", "machine"],
   ion_pump: ["ionPump", "machine"],
   cold_trap: ["coldTrap", "still"],
   residual_gas_analyzer: ["rga", "power"],
-  leak_detector: ["leakDetector", "machine"],
-  cold_head: ["coldHead", "machine"],
-  temperature_stage: ["stage", "power"],
-  heat_switch: ["heatSwitch", "power"],
   dilution_unit: ["dilution", "power"],
-  superconducting_magnet: ["magnet", "report"],
-  radiation_shield: ["shield", "still"],
-  dewar: ["dewar", "still"],
   phase_separator: ["separator", "still"],
 } as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+
+export const SIZED = record.map(FITTED, ([kind, behavior]) => sized(kind, behavior));
+
+/** FIXED_ENDS lists symbols that draw both flange faces at every port. */
+export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
+  "vacuum_chamber",
+  "vacuum_gauge",
+  "residual_gas_analyzer",
+  "leak_detector",
+]);
 
 /** PARTS maps the name of each vacuum or cryogenic part that sits on a pipe to the
  * function that draws it for a pipe of a given outer width. */
 export const PARTS: Record<
   keyof typeof ON_LINE,
-  (tube: number) => schematic.symbol.Spec
+  (tube: number, scale?: number) => schematic.symbol.Spec
 > = record.map(
   ON_LINE,
   ([kind, behavior]) =>
-    (tube: number) =>
-      drawOnLine(kind, behavior, tube),
+    (tube: number, scale?: number) =>
+      drawOnLine(kind, behavior, tube, scale),
 );
 
 /** BUILTINS maps the name of each built-in vacuum or cryogenic part to its spec, a
  * part on a line drawn for a pipe of the default width. */
 export const BUILTINS: Record<
-  keyof typeof ON_LINE | keyof typeof FIXED,
+  keyof typeof ON_LINE | keyof typeof FIXED | keyof typeof FITTED,
   schematic.symbol.Spec
 > = {
   ...record.map(ON_LINE, ([kind, behavior]) => drawOnLine(kind, behavior)),
+  ...record.map(SIZED, (symbol) => symbol.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
 };
 
