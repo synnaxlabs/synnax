@@ -21,6 +21,7 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
+from synnax.auth.apikey.client import _MethodsResponse
 from synnax.auth.client import (
     _APIKeyRotateResponse,
     _SessionCreateRequest,
@@ -599,6 +600,16 @@ class TestAPIKeys:
             )
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
+
+    def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
+        """Should return None when the Core sets no lifetime limit."""
+        assert fresh_client.auth.api_keys.retrieve_max_lifetime() is None
+
+    def test_retrieve_max_lifetime(self) -> None:
+        """Should return the lifetime limit that the Core sets."""
+        res = _MethodsResponse(api_key_max_lifetime=sy.TimeSpan.DAY)
+        keys = sy.auth.apikey.Client(MockUnaryClient(responses=[res]))
+        assert keys.retrieve_max_lifetime() == sy.TimeSpan.DAY
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
         """Should give the key a new secret, and keep the session and the lifetime."""

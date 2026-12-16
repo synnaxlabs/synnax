@@ -15,6 +15,7 @@ from freighter import Empty, UnaryClient
 from synnax import group
 from synnax.schematic.symbol import actions_gen
 from synnax.schematic.symbol.types_gen import (
+    Builtin,
     Key,
     RetrieveRequest,
     RetrieveResponse,
@@ -37,6 +38,10 @@ class _CreateResponse(BaseModel):
 
 class _DeleteGroupRequest(BaseModel):
     key: group.Key
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    builtins: list[Builtin] = []
 
 
 class Client:
@@ -194,3 +199,11 @@ class Client:
         self._client.send(
             "/schematic/symbol/group/delete", _DeleteGroupRequest(key=key), Empty
         )
+
+    def retrieve_builtins(self) -> list[Builtin]:
+        """Retrieves the symbols that the Core ships, with their states and commands.
+        Pluto holds their drawings.
+        """
+        return self._client.send(
+            "/schematic/symbol/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).builtins
