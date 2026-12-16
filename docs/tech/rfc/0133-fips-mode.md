@@ -68,9 +68,14 @@ alone, follow this table. The embedded Driver gets the mode from the Core.
 
 A `false` from a flag, an environment variable, or a config file counts as set.
 `synnax service install` writes every default to the file
-(`core/cmd/service/config.go`), so it writes `fips: true` when the system is in FIPS
-mode. A Core installed before that holds a `fips: false` that nobody chose, so the
-warning release names that line (§2.9).
+(`core/cmd/service/config.go`), so it changes:
+
+- **Install**: It writes `fips` only when the operator gives the flag, or as `true` when
+  the system is in FIPS mode. Otherwise the line stays out, so FIPS mode that the system
+  turns on later still applies.
+- **Older installs**: Their files hold a `fips: false` that nobody chose, and a new
+  install keeps an existing file. The warning release (§2.9) and the refusal both name
+  the file and tell the operator to delete the line.
 
 Go reads its FIPS setting before `main`, so the Core starts itself again with
 `fips140=on` in `GODEBUG`. It does this before it opens logs, the data folder, or a
