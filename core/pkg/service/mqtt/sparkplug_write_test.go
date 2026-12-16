@@ -48,7 +48,7 @@ func tagTarget(
 		"device":    dev,
 		"tag":       tag,
 		"tag_type":  tagType,
-		"channel":   ch.Key(),
+		"command":   map[string]any{"type": "channel", "channel": ch.Key()},
 	}
 }
 
@@ -391,12 +391,41 @@ var _ = Describe("Sparkplug B write targets", func() {
 			target := tagTarget(
 				"plant", "line1", "", "speed", "double", channel.Channel{},
 			)
-			target["channel"] = 999999
+			target["command"] = map[string]any{"type": "channel", "channel": 999999}
 			expectRejected(
 				ctx, writeConfig(dev, target),
 				"target speed: channel 999999 does not exist",
 			)
 		})
+
+		It("Should reject a command channel that is named but not created",
+			func(ctx SpecContext) {
+				target := tagTarget(
+					"plant", "line1", "", "speed", "double", channel.Channel{},
+				)
+				target["command"] = map[string]any{
+					"type": "create",
+					"name": "speed_cmd",
+				}
+				expectRejected(
+					ctx, writeConfig(dev, target),
+					"target speed: command channel speed_cmd does not exist. "+
+						"Create it, then set its key",
+				)
+			},
+		)
+
+		It("Should send no command for a target with no command channel",
+			func(ctx SpecContext) {
+				target := tagTarget(
+					"plant", "line1", "", "speed", "double", channel.Channel{},
+				)
+				target["command"] = map[string]any{"type": "none"}
+				expectRejected(
+					ctx, writeConfig(dev, target), "the task has no enabled targets",
+				)
+			},
+		)
 
 		It("Should reject a Sparkplug B data type it does not know",
 			func(ctx SpecContext) {

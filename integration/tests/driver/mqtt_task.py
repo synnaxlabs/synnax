@@ -267,7 +267,8 @@ class MQTTWriteTaskCase(MQTTBrokerCase, WriteTaskCase[mqtt.WriteTask]):
         keys: list[int] = []
         for t in task.config.targets:
             if isinstance(t, mqtt.SparkplugWriteTarget):
-                keys.append(t.channel)
+                if isinstance(t.command, mqtt.ChannelWriteCommand):
+                    keys.append(t.command.channel)
             else:
                 keys.extend(
                     b.channel

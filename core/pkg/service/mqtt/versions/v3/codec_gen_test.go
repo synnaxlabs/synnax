@@ -234,6 +234,22 @@ var _ = Describe("Codec", func() {
 			}}),
 		)
 	})
+	Describe("WriteCommand", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.WriteCommand) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.WriteCommand
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("none variant", v3.WriteCommand{Variant: v3.NoneWriteCommand{}}),
+			Entry("channel variant", v3.WriteCommand{Variant: v3.ChannelWriteCommand{Channel: channel.Key(2)}}),
+			Entry("create variant", v3.WriteCommand{Variant: v3.CreateWriteCommand{Name: "test_1"}}),
+		)
+	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.WriteConfig) {
@@ -326,8 +342,7 @@ var _ = Describe("Codec", func() {
 				Device:          "test_3",
 				Tag:             "test_4",
 				TagType:         v3.SparkplugDataType("int8"),
-				Channel:         channel.Key(7),
-				Name:            "test_7",
+				Command:         v3.WriteCommand{Variant: v3.NoneWriteCommand{}},
 			}}),
 		)
 	})
@@ -481,6 +496,23 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v3.ReadEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeWriteCommand(b *testing.B) {
+	seed := v3.WriteCommand{Variant: v3.NoneWriteCommand{}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.WriteCommand
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -898,6 +930,53 @@ func FuzzDecodeReadEntry(f *testing.F) {
 	})
 }
 
+func FuzzDecodeWriteCommand(f *testing.F) {
+	{
+		seed := v3.WriteCommand{Variant: v3.NoneWriteCommand{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.WriteCommand{Variant: v3.ChannelWriteCommand{Channel: channel.Key(2)}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.WriteCommand{Variant: v3.CreateWriteCommand{Name: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.WriteCommand
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.WriteCommand
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeWriteConfig(f *testing.F) {
 	{
 		seed := v3.WriteConfig{
@@ -1015,8 +1094,7 @@ func FuzzDecodeWriteTarget(f *testing.F) {
 			Device:          "test_3",
 			Tag:             "test_4",
 			TagType:         v3.SparkplugDataType("int8"),
-			Channel:         channel.Key(7),
-			Name:            "test_7",
+			Command:         v3.WriteCommand{Variant: v3.NoneWriteCommand{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
