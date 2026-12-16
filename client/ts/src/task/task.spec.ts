@@ -1570,6 +1570,34 @@ describe("Task", async () => {
       );
     });
 
+    it("should return the reply of each command in a batch to one task", async () => {
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
+        name: `batch-${id.create()}`,
+        config: {},
+        type: "pagerduty_alert",
+      });
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const timers = createManualTimer();
+      const wait = client.tasks.executeCommandSync({
+        commands: [
+          { task: t.key, type: "scan" },
+          { task: t.key, type: "tare" },
+        ],
+        timeout: TimeSpan.minutes(1),
+        timer: timers.start,
+        statusDataZ: z.unknown(),
+      });
+      const fr = await streamer.read();
+      const [scan, tare] = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+      await setReply(t, tare, "success", "Tared");
+      await setReply(t, scan, "success", "Scanned");
+      // Expires the wait for the final statuses, which both replies have ended.
+      (await timers.started(1)).expire();
+      expect(await wait).toMatchObject([{ message: "Scanned" }, { message: "Tared" }]);
+    });
+
     it("should restart the wait for the final status on each loading reply", async () => {
       const r = await createRunningRack(client);
       const t = await r.createTask({
