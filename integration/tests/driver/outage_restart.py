@@ -51,9 +51,11 @@ class _OutageRestart(CounterCase):
         hold(SPOOLED, reason="the outage data that the Driver takes before its restart")
         assert self._driver is not None
         self._stopping = sy.Timestamp.now()
-        self._driver.restart()
+        stopped = self._driver.restart()
         self._restarted = sy.Timestamp.now()
         self.log(f"The Driver restarted in {self._restarted - self._stopping}")
+        if not stopped:
+            self.fail("The Driver did not stop in time")
         hold(WITHOUT_CORE, reason="a task could start without the Core")
 
     def run(self) -> None:
