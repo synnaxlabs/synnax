@@ -322,7 +322,8 @@ jobs:
             --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId')
           for id in $ids; do
             if [ "$id" = "$GITHUB_RUN_ID" ]; then continue; fi
-            step=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+            step=$(.github/scripts/gh_api.sh --paginate \
+              "repos/$GH_REPO/actions/runs/$id/jobs" \
               --jq '.jobs[] | select(.name == "Notify Slack") | .steps[] |
                 select(.name == "Post the failure to Slack" and
                 .conclusion == "success")')
