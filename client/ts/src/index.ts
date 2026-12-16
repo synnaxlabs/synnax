@@ -64,6 +64,7 @@ export {
   RepeatedUsernameError,
   RouteError,
   SessionEndedError,
+  TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,

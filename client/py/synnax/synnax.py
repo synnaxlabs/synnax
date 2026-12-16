@@ -491,7 +491,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def impact(self) -> impact_.Client:
-        return impact_.Client(self._transport.unary)
+        return impact_.Client(self._transport.unary, self._transport.file_transport)
 
     @_Lazy
     def license(self) -> license_.Client:

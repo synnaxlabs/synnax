@@ -25,11 +25,14 @@ import {
   fakeFileEntry,
 } from "@/platform/fs/testutil";
 import { Import } from "@/platform/import";
+import { confirmImport } from "@/platform/import/testutil";
+import { Modals } from "@/platform/modals";
 import {
   createPanelWrapper,
   createServerPanel,
   primePanel,
 } from "@/platform/panel/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import { CaptureStatuses } from "@/testutil";
 
@@ -37,6 +40,7 @@ const client = createTestClient();
 
 // A legacy Console log state: version-stamped, no type, no name. The Core recognizes it
 // by its frozen channels-array marker and names the log after the file it arrived in.
+// It names its channels by key, so its import shows the change dialog.
 const LEGACY_LOG_STATE = {
   version: "0.0.0",
   channels: [1, 2, 3],
@@ -72,10 +76,15 @@ const renderFileDrop = async ({
 }: RenderParams = {}) => {
   const { wrapper: Console, store } = await createPanelWrapper({ client, panelKey });
   if (panelKey != null) await primePanel(Console, panelKey);
+  // The Console draws its modals under the tree provider of its root, which the change
+  // dialog reads.
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      {children}
-      {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+      <Tree.Provider items={{}}>
+        {children}
+        <Modals.Stack />
+        {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+      </Tree.Provider>
     </Console>
   );
   return {
@@ -85,7 +94,7 @@ const renderFileDrop = async ({
 };
 
 describe("Import.useFileDrop", () => {
-  it("streams a dropped JSON file to the Core and opens the resource it created", async () => {
+  it("imports a dropped JSON file through the change dialog and opens the resource it created", async () => {
     const { result, store } = await renderFileDrop({ panelKey: undefined });
     act(() =>
       result.current({
@@ -96,6 +105,7 @@ describe("Import.useFileDrop", () => {
         ]),
       }),
     );
+    await confirmImport("Dropped Log.json");
     const panelKey = await waitFor(() => {
       const selected = Session.Panel.selectSelected(store.getState());
       if (selected == null) throw new Error("no panel created for the drop");
@@ -187,6 +197,7 @@ describe("Import.useFileDrop", () => {
         ]),
       }),
     );
+    await confirmImport("Survivor.json");
     await waitFor(() =>
       expect(statuses).toContainEqual(
         expect.objectContaining({ name: "notes.txt", message: "Failed to import" }),
@@ -232,6 +243,7 @@ describe("Import.useFileDrop", () => {
       expect(Session.Project.selectSelected(store.getState())).toBe(switched.key),
     );
     releaseFile();
+    await confirmImport("Pinned.json");
     const children = await waitFor(async () => {
       const logs = await client.logs.retrieve({ projects: [open] });
       const pinned = logs.filter((l) => l.name === "Pinned");
@@ -277,6 +289,8 @@ describe("Import.useFileDrop", () => {
         ]),
       }),
     );
+    await confirmImport("First.json");
+    await confirmImport("Second.json");
     await waitFor(async () => {
       const { root } = await client.panels.retrieve(existing.key);
       if (root.variant !== "split") throw new Error("root did not split");
