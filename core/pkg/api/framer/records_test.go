@@ -1045,8 +1045,13 @@ var _ = Describe("Change channels", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
 			})).To(Succeed())
-			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
-		})
+			// The subject also gets the rack status that the Driver writes on each
+			// heartbeat, which can come first.
+			var sent []resource.ID
+			for !slices.Contains(sent, status.ResourceID(st.Key)) {
+				sent = received()
+			}
+		}, SpecTimeout(30*time.Second))
 
 		It("Should send a missed marker to a stream that lags past the checks of its "+
 			"changes, and keep the stream open", func(ctx SpecContext) {
