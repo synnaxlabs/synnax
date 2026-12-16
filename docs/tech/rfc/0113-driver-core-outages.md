@@ -107,8 +107,9 @@ do not reach Core streamers. A Core error on either writer closes both.
   run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default. The live writer commits once `commit_interval` (1 s) passes after a send,
-  or once 1,024 frames or 512 KB wait since its last commit, so the task thread reuses
-  each frame that the Core confirmed.
+  or once 1,024 frames or 16 MB wait since its last commit, so the task thread reuses
+  each frame that the Core confirmed, and a commit, which stops sends for a round trip,
+  comes at most once per 16 MB of large frames.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client

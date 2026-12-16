@@ -901,7 +901,7 @@ TEST(ForwarderTest, GivesBackSentFramesBeforeTheCommitInterval) {
                  x::telem::Series(std::vector<float>(40000, 1.0f))
              );
          },
-         8},
+         128},
     };
     for (const auto &[make, frames]: cases) {
         const auto server = factory();
