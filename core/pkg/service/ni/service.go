@@ -13,7 +13,9 @@ package ni
 
 import (
 	"context"
+	"reflect"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -161,7 +164,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
-				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
+				config.ValidateReadSize(
+					v, c.SampleRate, c.StreamRate, lo.CountBy(c.Channels, aiEnabled),
+				)
 				return v.Error()
 			},
 		},
@@ -211,7 +216,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
-				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch CIChannel) bool { return !ch.Base().Disabled },
+					),
+				)
 				return v.Error()
 			},
 		},
@@ -239,7 +252,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
-				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch DIChannel) bool { return !ch.Disabled },
+					),
+				)
 				return v.Error()
 			},
 		},
@@ -302,4 +323,20 @@ func (s *Service) Stores() []config.Store {
 		s.DigitalWrite,
 		s.Scanner,
 	}
+}
+
+// aiEnabled returns false when ch is disabled. Every analog input variant has a
+// Disabled
+// field, but the built-in temperature variant does not embed BaseAIChannel, so no
+// generated accessor reaches it.
+func aiEnabled(ch AIChannel) bool {
+	v := reflect.ValueOf(ch.Variant)
+	if v.Kind() != reflect.Struct {
+		return true
+	}
+	disabled := v.FieldByName("Disabled")
+	if !disabled.IsValid() {
+		panic(errors.Newf("analog input variant %T has no Disabled field", ch.Variant))
+	}
+	return !disabled.Bool()
 }

@@ -15,6 +15,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -163,7 +164,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
-				config.ValidateReadSize(v, c.SampleRate, c.StreamRate, len(c.Channels))
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch ReadChannel) bool { return !ch.Base().Disabled },
+					),
+				)
 				for i, ch := range c.Channels {
 					v.Exec(func() error {
 						return validate.PathedError(

@@ -623,6 +623,23 @@ var _ = Describe("Service", func() {
 		)))
 	})
 
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabledType string) {
+			cfg := msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					map[string]any{"type": "ai_voltage", "port": 0},
+					map[string]any{"type": disabledType, "port": 1, "disabled": true},
+				},
+			}
+			Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().ToNot(HaveOccurred())
+		},
+		Entry("a variant with a base", "ai_voltage"),
+		Entry("the built-in temperature variant", "ai_temp_builtin"),
+	)
+
 	DescribeTable("Should reject a write config whose state rate is not positive",
 		func(ctx SpecContext, rate float64) {
 			for _, store := range []config.Store{svc.AnalogWrite, svc.DigitalWrite} {

@@ -21,8 +21,8 @@ import (
 const MaxSamplesPerRead = 100_000_000
 
 // ValidateReadSize adds an error at sample_rate to v when one read of a task holds more
-// than MaxSamplesPerRead samples. Each of the channels gets sampleRate / streamRate
-// samples in a read. It adds no error when streamRate is not positive.
+// than MaxSamplesPerRead samples. Each of the enabled channels gets sampleRate /
+// streamRate samples in a read. It adds no error when streamRate is not positive.
 func ValidateReadSize(
 	v *validate.Validator,
 	sampleRate, streamRate telem.Rate,
