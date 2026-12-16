@@ -76,22 +76,76 @@ TEST(ClibClient, testReturnsNonEmptyVersion) {
     EXPECT_GT(std::strlen(version), 0u);
 }
 
+/// @brief it should return the interface version of the header.
+TEST(ClibClient, ReturnsInterfaceVersionOfHeader) {
+    EXPECT_EQ(synnax_interface_version(), SYNNAX_INTERFACE_VERSION);
+}
+
+/// @brief it should safely ignore a free of null options.
+TEST(ClibOptions, FreeOnNullIsSafe) {
+    synnax_options_free(nullptr);
+}
+
+/// @brief it should reject a setter call on null options.
+TEST(ClibOptions, SetOnNullOptionsReturnsValidationError) {
+    SynnaxError err;
+    const int32_t code = synnax_options_set_host(nullptr, "localhost", &err);
+    EXPECT_EQ(code, SYNNAX_CODE_INTERNAL);
+    EXPECT_EQ(err.code, code);
+    EXPECT_STREQ(err.type, "sy.validation");
+}
+
+/// @brief it should reject a port outside 1 to 65535.
+TEST(ClibOptions, SetPortOutOfRangeReturnsValidationError) {
+    const auto options = new_options();
+    for (const int32_t port: {0, -1, 65536}) {
+        SynnaxError err;
+        EXPECT_EQ(
+            synnax_options_set_port(options.get(), port, &err),
+            SYNNAX_CODE_INTERNAL
+        );
+        EXPECT_STREQ(err.type, "sy.validation");
+    }
+    SynnaxError err;
+    EXPECT_EQ(synnax_options_set_port(options.get(), 65535, &err), OK);
+    EXPECT_EQ(err.code, OK);
+}
+
+/// @brief it should reject an empty host.
+TEST(ClibOptions, SetEmptyHostReturnsValidationError) {
+    const auto options = new_options();
+    SynnaxError err;
+    EXPECT_EQ(synnax_options_set_host(options.get(), "", &err), SYNNAX_CODE_INTERNAL);
+    EXPECT_STREQ(err.type, "sy.validation");
+}
+
+/// @brief it should reject a clock skew threshold of zero or less.
+TEST(ClibOptions, SetNonPositiveClockSkewThresholdReturnsValidationError) {
+    const auto options = new_options();
+    for (const int64_t threshold: {int64_t{0}, int64_t{-1}}) {
+        SynnaxError err;
+        EXPECT_EQ(
+            synnax_options_set_clock_skew_threshold(options.get(), threshold, &err),
+            SYNNAX_CODE_INTERNAL
+        );
+        EXPECT_STREQ(err.type, "sy.validation");
+    }
+}
+
+/// @brief it should reject a client open with null options.
+TEST(ClibClient, OpenWithNullOptionsReturnsValidationError) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    const int32_t code = synnax_client_open(nullptr, &client, &err);
+    EXPECT_EQ(code, SYNNAX_CODE_INTERNAL);
+    EXPECT_EQ(client, nullptr);
+    EXPECT_STREQ(err.type, "sy.validation");
+}
+
 /// @brief it should reject a client open with a null out_client pointer.
 TEST(ClibClient, testOpenWithNullOutClientReturnsValidationError) {
     SynnaxError err;
-    const int32_t code = synnax_client_open(
-        "localhost",
-        9090,
-        "synnax",
-        "seldon",
-        nullptr,
-        0,
-        nullptr,
-        0,
-        0,
-        nullptr,
-        &err
-    );
+    const int32_t code = synnax_client_open(new_options().get(), nullptr, &err);
     EXPECT_NE(code, OK);
     EXPECT_EQ(err.code, code);
     EXPECT_STREQ(err.type, "sy.validation");
@@ -99,22 +153,7 @@ TEST(ClibClient, testOpenWithNullOutClientReturnsValidationError) {
 
 /// @brief it should tolerate a null error pointer on a failing client open.
 TEST(ClibClient, testOpenWithNullErrorDoesNotCrash) {
-    EXPECT_NE(
-        synnax_client_open(
-            "localhost",
-            9090,
-            "synnax",
-            "seldon",
-            nullptr,
-            1,
-            nullptr,
-            0,
-            0,
-            nullptr,
-            nullptr
-        ),
-        OK
-    );
+    EXPECT_NE(synnax_client_open(new_options().get(), nullptr, nullptr), OK);
 }
 
 /// @brief it should safely ignore a close on a null client.
@@ -126,22 +165,24 @@ TEST(ClibClient, testCloseClientOnNullIsSafe) {
 TEST(ClibClient, testConnectsToLocalCluster) {
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const auto cfg = test_client_config();
-    const int32_t code = synnax_client_open(
-        cfg.host.c_str(),
-        cfg.port,
-        "synnax",
-        "seldon",
-        nullptr,
-        0,
-        nullptr,
-        0,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(new_test_options().get(), &client, &err);
     ASSERT_EQ(code, OK) << err.message;
     ASSERT_NE(client, nullptr);
+    synnax_client_close(client);
+}
+
+/// @brief it should copy each string, so the caller may free its buffer at once.
+TEST(ClibClient, OpensAfterCallerFreesStrings) {
+    const auto options = new_test_options();
+    auto password = std::make_unique<std::string>("seldon");
+    ASSERT_EQ(
+        synnax_options_set_password(options.get(), password->c_str(), nullptr),
+        OK
+    );
+    password.reset();
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    ASSERT_EQ(synnax_client_open(options.get(), &client, &err), OK) << err.message;
     synnax_client_close(client);
 }
 
@@ -149,22 +190,16 @@ TEST(ClibClient, testConnectsToLocalCluster) {
 TEST(ClibClient, ConnectsWithAPIKey) {
     auto admin = new_test_client();
     const auto created = ASSERT_NIL_P(admin.api_keys.create("clib"));
+    const auto options = new_test_options();
+    ASSERT_EQ(synnax_options_set_username(options.get(), nullptr, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_password(options.get(), nullptr, nullptr), OK);
+    ASSERT_EQ(
+        synnax_options_set_api_key(options.get(), created.token.c_str(), nullptr),
+        OK
+    );
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const auto cfg = test_client_config();
-    const int32_t code = synnax_client_open(
-        cfg.host.c_str(),
-        cfg.port,
-        nullptr,
-        nullptr,
-        created.token.c_str(),
-        0,
-        nullptr,
-        0,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
     ASSERT_EQ(code, OK) << err.message;
     ASSERT_NE(client, nullptr);
     synnax_client_close(client);
@@ -173,21 +208,11 @@ TEST(ClibClient, ConnectsWithAPIKey) {
 
 /// @brief it should reject an API key given alongside a username and password.
 TEST(ClibClient, OpenWithAPIKeyAndPasswordReturnsValidationError) {
+    const auto options = new_test_options();
+    ASSERT_EQ(synnax_options_set_api_key(options.get(), "syk_key", nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const int32_t code = synnax_client_open(
-        "localhost",
-        9090,
-        "synnax",
-        "seldon",
-        "syk_key",
-        0,
-        nullptr,
-        0,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
     EXPECT_NE(code, OK);
     EXPECT_EQ(client, nullptr);
     EXPECT_STREQ(err.type, "sy.validation");
@@ -196,92 +221,54 @@ TEST(ClibClient, OpenWithAPIKeyAndPasswordReturnsValidationError) {
 /// @brief it should report a connection error and leave out_client null (without
 /// leaking) when the target cluster is unreachable.
 TEST(ClibClient, testOpenAgainstUnreachableClusterReturnsError) {
+    const auto options = new_options();
+    ASSERT_EQ(synnax_options_set_port(options.get(), 59999, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_max_retries(options.get(), 1, nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const int32_t code = synnax_client_open(
-        "localhost",
-        59999,
-        "synnax",
-        "seldon",
-        nullptr,
-        0,
-        nullptr,
-        1,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
     EXPECT_NE(code, OK);
     EXPECT_EQ(client, nullptr);
 }
 
 /// @brief it should fail with the login error when the password is wrong.
 TEST(ClibClient, OpenWithWrongPasswordReturnsLoginError) {
+    const auto options = new_test_options();
+    ASSERT_EQ(synnax_options_set_password(options.get(), "wrong", nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const auto cfg = test_client_config();
-    const int32_t code = synnax_client_open(
-        cfg.host.c_str(),
-        cfg.port,
-        "synnax",
-        "wrong",
-        nullptr,
-        0,
-        nullptr,
-        0,
-        0,
-        &client,
-        &err
-    );
-    EXPECT_NE(code, OK);
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
+    EXPECT_EQ(code, SYNNAX_CODE_ERROR);
     EXPECT_EQ(err.code, code);
     EXPECT_EQ(client, nullptr);
     EXPECT_EQ(err.type, auth::ERR_INVALID_CREDENTIALS.type());
     EXPECT_STRNE(err.message, "");
-    synnax_client_close(client);
 }
 
 /// @brief it should fail with a login error when the API key is wrong.
 TEST(ClibClient, OpenWithWrongAPIKeyReturnsLoginError) {
+    const auto options = new_test_options();
+    ASSERT_EQ(synnax_options_set_username(options.get(), nullptr, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_password(options.get(), nullptr, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_api_key(options.get(), "syk_wrong", nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const auto cfg = test_client_config();
-    const int32_t code = synnax_client_open(
-        cfg.host.c_str(),
-        cfg.port,
-        nullptr,
-        nullptr,
-        "syk_wrong",
-        0,
-        nullptr,
-        0,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
     EXPECT_NE(code, OK);
     EXPECT_EQ(client, nullptr);
     EXPECT_EQ(err.type, auth::ERR_INVALID_CREDENTIALS.type());
-    synnax_client_close(client);
 }
 
-/// @brief it should reject a CA certificate given with secure=0.
+/// @brief it should reject a CA certificate given without TLS.
 TEST(ClibClient, OpenWithCACertAndNoTLSReturnsValidationError) {
+    const auto options = new_options();
+    ASSERT_EQ(
+        synnax_options_set_ca_cert(options.get(), "/etc/synnax/ca.pem", nullptr),
+        OK
+    );
     SynnaxError err;
     SynnaxClient *client = nullptr;
-    const int32_t code = synnax_client_open(
-        "localhost",
-        9090,
-        "synnax",
-        "seldon",
-        nullptr,
-        0,
-        "/etc/synnax/ca.pem",
-        0,
-        0,
-        &client,
-        &err
-    );
+    const int32_t code = synnax_client_open(options.get(), &client, &err);
     EXPECT_NE(code, OK);
     EXPECT_EQ(client, nullptr);
     EXPECT_EQ(err.type, x::errors::VALIDATION.type());
@@ -358,19 +345,12 @@ protected:
 
     /// @brief opens a client with TLS and the given CA certificate.
     int32_t open(const char *ca_cert, SynnaxClient **client, SynnaxError *err) const {
-        return synnax_client_open(
-            "127.0.0.1",
-            static_cast<uint16_t>(this->port),
-            "synnax",
-            "seldon",
-            nullptr,
-            1,
-            ca_cert,
-            0,
-            0,
-            client,
-            err
-        );
+        const auto options = new_test_options();
+        EXPECT_EQ(synnax_options_set_host(options.get(), "127.0.0.1", nullptr), OK);
+        EXPECT_EQ(synnax_options_set_port(options.get(), this->port, nullptr), OK);
+        EXPECT_EQ(synnax_options_set_secure(options.get(), 1, nullptr), OK);
+        EXPECT_EQ(synnax_options_set_ca_cert(options.get(), ca_cert, nullptr), OK);
+        return synnax_client_open(options.get(), client, err);
     }
 };
 }

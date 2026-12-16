@@ -23,9 +23,9 @@
 
 namespace synnax::clib {
 
-inline constexpr int32_t CODE_OK = 0;
-inline constexpr int32_t CODE_ERROR = 1; // failure reported by the client
-inline constexpr int32_t CODE_INTERNAL = 2; // bad argument or caught C++ exception
+inline constexpr int32_t CODE_OK = SYNNAX_CODE_OK;
+inline constexpr int32_t CODE_ERROR = SYNNAX_CODE_ERROR;
+inline constexpr int32_t CODE_INTERNAL = SYNNAX_CODE_INTERNAL;
 
 /// @brief copies src into the fixed dst buffer, always null-terminating.
 inline void copy_str(char *dst, const size_t dst_size, const std::string &src) {

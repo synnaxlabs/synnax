@@ -30,23 +30,52 @@ extern "C" {
 // SynnaxError is a 644-byte struct (i32 code, char type[128], char message[512]);
 // error- returning functions take a uint8_t* (Array Data Pointer) to it: allocate
 // U8[644].
+typedef void *SynnaxOptions;
 typedef void *SynnaxClient;
 typedef void *SynnaxWriter;
 typedef void *SynnaxError;
 
-SYNNAX_EXPORT int32_t synnax_client_open(
-    const char *host,
-    uint16_t port,
-    const char *username,
-    const char *password,
-    const char *api_key,
-    int32_t secure,
-    const char *ca_cert,
+SYNNAX_EXPORT uint32_t synnax_interface_version(void);
+
+SYNNAX_EXPORT SynnaxOptions synnax_options_new(void);
+
+SYNNAX_EXPORT void synnax_options_free(SynnaxOptions options);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_host(SynnaxOptions options, const char *host, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_port(SynnaxOptions options, int32_t port, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_username(SynnaxOptions options, const char *username, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_password(SynnaxOptions options, const char *password, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_api_key(SynnaxOptions options, const char *api_key, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_secure(SynnaxOptions options, int32_t secure, uint8_t *err);
+
+SYNNAX_EXPORT int32_t
+synnax_options_set_ca_cert(SynnaxOptions options, const char *ca_cert, uint8_t *err);
+
+SYNNAX_EXPORT int32_t synnax_options_set_max_retries(
+    SynnaxOptions options,
     uint32_t max_retries,
-    int64_t clock_skew_threshold,
-    SynnaxClient *out_client,
     uint8_t *err
 );
+
+SYNNAX_EXPORT int32_t synnax_options_set_clock_skew_threshold(
+    SynnaxOptions options,
+    int64_t clock_skew_threshold,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t
+synnax_client_open(SynnaxOptions options, SynnaxClient *out_client, uint8_t *err);
 
 SYNNAX_EXPORT void synnax_client_close(SynnaxClient client);
 
