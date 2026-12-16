@@ -19,7 +19,7 @@ import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Label as PLabel, Status } from "@synnaxlabs/pluto";
-import type { MouseEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Button } from "@/platform/button";
 import { CSS } from "@/platform/css";
@@ -27,8 +27,6 @@ import { Label } from "@/platform/label";
 import { Session } from "@/session";
 
 const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
-
-const stopPropagation = (e: MouseEvent) => e.stopPropagation();
 
 interface LabelsProps {
   statusKey: status.Key;
@@ -56,13 +54,8 @@ const Labels = ({ statusKey, value, preview }: LabelsProps): ReactElement | null
       added: next.filter((key) => !value.includes(key)),
       removed: value.filter((key) => !next.includes(key)),
     });
-  // A click on the picker neither selects nor opens the status.
   return (
-    <span
-      className={CSS.BE("status", "list-item-labels")}
-      onClick={stopPropagation}
-      onDoubleClick={stopPropagation}
-    >
+    <span className={CSS.BE("status", "list-item-labels")}>
       <Label.SelectMultiple
         value={value}
         onChange={handleChange}

@@ -54,7 +54,12 @@ const createStatus = async (
 
 const item = Component.renderProp(Status.List.Item);
 
-const Fixture = ({ status: stat }: { status: status.Status }): ReactElement => {
+interface FixtureProps {
+  status: status.Status;
+  onSelect?: (keys: status.Key[]) => void;
+}
+
+const Fixture = ({ status: stat, onSelect = vi.fn() }: FixtureProps): ReactElement => {
   const { data, getItem } = List.useStaticData<status.Key, status.Status>({
     data: [stat],
   });
@@ -64,7 +69,7 @@ const Fixture = ({ status: stat }: { status: status.Status }): ReactElement => {
       data={data}
       getItem={getItem}
       value={[]}
-      onChange={vi.fn()}
+      onChange={onSelect}
     >
       <List.Scroll>
         <List.Items>{item}</List.Items>
@@ -163,6 +168,20 @@ describe("Status.List.Item", () => {
       await waitFor(async () =>
         expect((await client.statuses.retrieve(stat.key)).labels).toEqual([lbl.key]),
       );
+    });
+
+    it("should leave the status unselected after a ctrl-click on its labels", async () => {
+      const stat = await createStatus();
+      const onSelect = vi.fn();
+      const { wrapper } = await createConsoleWrapper({ client });
+      render(<Fixture status={stat} onSelect={onSelect} />, { wrapper });
+      const labels = await screen.findByRole("button", { name: "Labels" });
+      // A ctrl-click on the status selects it, so the labels must stop their click.
+      fireEvent.click(screen.getByText(stat.name), { ctrlKey: true });
+      await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+      fireEvent.click(labels, { ctrlKey: true });
+      await act(async () => {});
+      expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
     it("should remove a label from its tag", async () => {
