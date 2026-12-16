@@ -60,13 +60,8 @@ CLASSIFIER_PATHS = (
     "scripts/surface_py_state.py",
 )
 MARKER = "<!-- review-classifier -->"
-# The label that starts Agent - Issue on an issue, and the branches that agent makes.
-ISSUE_LABEL = "agent/start"
+# issue_deliver.py opens the pull requests of Agent - Issue from these branches.
 ISSUE_BRANCH = "agent/issue-"
-# The line that names its issue. The body of a Dependabot pull request holds other
-# numbers, from the release notes of other repositories.
-ISSUE_LINE = re.compile(r"^(?:Fixes|Refs) #(\d{1,9})\s*$", re.MULTILINE)
-MAX_REFERENCES = 20
 NO_TIER = "none"
 SURFACES = {
     "oracle": "Oracle schemas",
@@ -145,31 +140,9 @@ def read_surfaces(root: Path) -> list[Surface]:
     return out
 
 
-def from_issue(repo: str, pull: dict[str, Any]) -> bool:
-    """Returns whether an agent that the agent/start label started opened the pull
-    request: its branch has that agent's prefix, or its body names such an issue."""
-    if pull["user"]["type"] != "Bot":
-        return False
-    if pull["head"]["ref"].startswith(ISSUE_BRANCH):
-        return True
-    numbers = dict.fromkeys(ISSUE_LINE.findall(pull["body"] or ""))
-    for number in list(numbers)[:MAX_REFERENCES]:
-        try:
-            issue = json.loads(gh("api", f"repos/{repo}/issues/{number}"))
-        except subprocess.CalledProcessError as e:
-            if "HTTP 404" in e.stderr or "HTTP 410" in e.stderr:
-                continue
-            raise
-        if any(label["name"] == ISSUE_LABEL for label in issue["labels"]):
-            return True
-    return False
-
-
-def trust_reasons(
-    pull: dict[str, Any], *, files: list[dict[str, Any]], issue: bool = False
-) -> list[str]:
+def trust_reasons(pull: dict[str, Any], *, files: list[dict[str, Any]]) -> list[str]:
     reasons = []
-    if issue:
+    if pull["head"]["ref"].startswith(ISSUE_BRANCH):
         reasons.append("An agent wrote it from the text of a public issue.")
     if pull["head"]["repo"]["full_name"] != pull["base"]["repo"]["full_name"]:
         reasons.append("The pull request comes from a fork.")
@@ -378,7 +351,7 @@ def main() -> None:
         ".[] | {filename}",
     )
     comment = find_comment(repo, number=number, app=os.environ["APP"])
-    reasons = trust_reasons(pull, files=files, issue=from_issue(repo, pull))
+    reasons = trust_reasons(pull, files=files)
     surfaces = read_surfaces(root)
     # A push during the reads leaves the reports stale: check the head before writing.
     pull = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))

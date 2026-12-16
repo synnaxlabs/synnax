@@ -88,7 +88,7 @@ func (a *AnalogReadChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadChannel) Validate() error {
-	v := validate.New("AnalogReadChannel")
+	v := validate.New()
 	v.GreaterThan("range", a.Range, 0)
 	v.Finite("range", a.Range)
 	if a.NegChan != nil {
@@ -148,7 +148,7 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThermocoupleReadChannel) Validate() error {
-	v := validate.New("ThermocoupleReadChannel")
+	v := validate.New()
 	v.Ternaryf("thermocouple_type", !t.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", t.ThermocoupleType)
 	v.Ternaryf("units", !t.Units.IsValid(), "invalid units: %v", t.Units)
 	if t.NegChan != nil {
@@ -265,7 +265,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AnalogReadChannel:
@@ -374,7 +374,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	if r.DeviceScanBacklogWarnOnCount != nil {
 		v.GreaterThanEq("device_scan_backlog_warn_on_count", *r.DeviceScanBacklogWarnOnCount, 1)
 	}
@@ -426,7 +426,7 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })

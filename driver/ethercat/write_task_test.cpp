@@ -469,7 +469,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
         {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
     );
     engine::Config engine_cfg;
-    engine_cfg.slave_configs = [this] {
+    engine_cfg.slave_configs = [] {
         return std::pair{
             std::vector{engine::SavedSlave{
                 .identity =

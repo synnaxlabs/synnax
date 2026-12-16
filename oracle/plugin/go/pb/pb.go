@@ -523,6 +523,14 @@ type unionTranslatorData struct {
 	Variants []unionVariantTranslatorData
 }
 
+// BasesHaveError reports whether the translators of a base return an error.
+func (u unionTranslatorData) BasesHaveError() bool {
+	return lo.SomeBy(
+		u.Bases,
+		func(b unionBaseTranslatorData) bool { return b.HasError },
+	)
+}
+
 // unionBaseTranslatorData holds data for one extends base of a union translator.
 type unionBaseTranslatorData struct {
 	// GoEmbed is the embedded base field on the Go variant struct (e.g. "TabBase").
@@ -533,6 +541,8 @@ type unionBaseTranslatorData struct {
 	// ToPB and FromPB are the base struct's translator functions.
 	ToPB   string
 	FromPB string
+	// HasError is true when ToPB and FromPB return an error.
+	HasError bool
 }
 
 type unionVariantTranslatorData struct {
@@ -552,6 +562,8 @@ type unionVariantTranslatorData struct {
 	// PayloadToPB and PayloadFromPB are the payload struct's translator functions.
 	PayloadToPB   string
 	PayloadFromPB string
+	// PayloadHasError is true when PayloadToPB and PayloadFromPB return an error.
+	PayloadHasError bool
 }
 
 // processUnionForTranslation builds the translator view for a discriminated union: a
@@ -592,6 +604,7 @@ func (p *Plugin) processUnionForTranslation(
 			PBGoName: protocGoName(base.Name),
 			ToPB:     prefix + baseName + "ToPB",
 			FromPB:   prefix + baseName + "FromPB",
+			HasError: !isHand(target, data.table),
 		})
 	}
 	for _, v := range form.Variants {
@@ -637,6 +650,7 @@ func (p *Plugin) unionVariant(
 		memberName := casing.VariantTypeName(goName, v.Name)
 		vt.PayloadToPB = memberName + "ToPB"
 		vt.PayloadFromPB = memberName + "FromPB"
+		vt.PayloadHasError = true
 		return vt
 	}
 	payload, _ := v.Type.Resolve(data.table)
@@ -644,6 +658,7 @@ func (p *Plugin) unionVariant(
 	vt.PayloadGoField = naming.GetGoName(payload)
 	vt.PayloadToPB = prefix + payloadName + "ToPB"
 	vt.PayloadFromPB = prefix + payloadName + "FromPB"
+	vt.PayloadHasError = !isHand(target, data.table)
 	return vt
 }
 
@@ -1083,27 +1098,34 @@ func (p *Plugin) buildMapElementConversion(
 	case resolution.UnionForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolveUnionTranslatorName(resolved, data)
-		return translatedMapElementConversion(keyType, goValType, prefix+name)
+		return translatedMapElementConversion(keyType, goValType, prefix+name, true)
 	case resolution.StructForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolvePBTranslatorInfo(resolved, data)
-		return translatedMapElementConversion(keyType, goValType, prefix+name)
+		return translatedMapElementConversion(
+			keyType,
+			goValType,
+			prefix+name,
+			!isHand(resolved, data.table),
+		)
 	}
 	return nil
 }
 
 // translatedMapElementConversion returns the per-value conversion data of a Map field
-// whose values of Go type goValType convert through the pb translator named translator.
+// whose values of Go type goValType convert through the pb translator named translator,
+// which returns an error when hasError is true.
 func translatedMapElementConversion(
 	keyType, goValType, translator string,
+	hasError bool,
 ) *mapValueConversionData {
 	return &mapValueConversionData{
 		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
 		PBMapType:         fmt.Sprintf("map[%s]*%s", keyType, translator),
 		ForwardValueExpr:  translator + "ToPB(v)",
 		BackwardValueExpr: translator + "FromPB(v)",
-		ForwardHasError:   true,
-		BackwardHasError:  true,
+		ForwardHasError:   hasError,
+		BackwardHasError:  hasError,
 	}
 }
 
@@ -1427,6 +1449,7 @@ func (p *Plugin) processDelegationTranslator(
 			underlyingPBName,
 		),
 		UnderlyingTranslatorPrefix: underlyingPBAlias + ".",
+		HasError:                   !isHand(actualStruct, data.table),
 	}
 }
 
@@ -1732,7 +1755,14 @@ func (p *Plugin) generateStructConversion(
 		translatorStructName,
 		pbField,
 	)
-	return forward, backward, "", true
+	return forward, backward, "", !isHand(actualStruct, data.table)
+}
+
+// isHand reports whether s converts through hand-written pb translators, which return
+// no error.
+func isHand(s resolution.Type, table *resolution.Table) bool {
+	pbStruct, _ := findStructWithPB(s, table)
+	return pbStruct != nil && omit.IsHand(*pbStruct, "pb")
 }
 
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].
@@ -2079,6 +2109,10 @@ func (p *Plugin) elementArrayConversion(
 			return f, b, false, false
 		}
 	}
+	if dealiased && isHand(elem, data.table) {
+		f, b := p.handArrayConversion(elem, elemRef, data, goField, pbField)
+		return f, b, false, false
+	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
 			elem,
@@ -2159,6 +2193,28 @@ func castArrayConversion(
 		fmt.Sprintf(
 			"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
 			pbField, cast.pbType, cast.goType, cast.goType,
+		)
+}
+
+// handArrayConversion returns the element-by-element conversion of an array of elem,
+// whose hand-written pb translators return no error.
+func (p *Plugin) handArrayConversion(
+	elem resolution.Type,
+	elemRef resolution.TypeRef,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	goType := p.resolveGoTypeLiteral(elemRef, data)
+	prefix, name := p.resolvePBTranslatorInfo(elem, data)
+	pbType := "*" + prefix + name
+	return fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s%sToPB(v) })",
+			goField, goType, pbType, prefix, name,
+		),
+		fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s%sFromPB(v) })",
+			pbField, pbType, goType, prefix, name,
 		)
 }
 
@@ -2433,7 +2489,7 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	if !ok {
 		return "", "", false
 	}
-	if _, isStruct := innerElemResolved.Form.(resolution.StructForm); !isStruct {
+	if !isStructForm(innerElemResolved) || isHand(innerElemResolved, data.table) {
 		return "", "", false
 	}
 
@@ -2916,6 +2972,8 @@ type delegationTranslatorData struct {
 	UnderlyingPBType           string
 	UnderlyingTranslatorPrefix string
 	TypeParams                 []typeParamData
+	// HasError is true when the underlying translators return an error.
+	HasError bool
 }
 
 // mayHaveDefaults reports whether the Go type of t can have schema defaults: a field
