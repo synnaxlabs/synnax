@@ -59,14 +59,20 @@ connection**, or **Remove**.
 ## Log in
 
 1. In the **Cores** list, click the Core.
-2. Enter your **Username** and **Password**.
-3. Click **Log in**.
+2. Enter your **Username** and **Password**, then click **Log in**. When the Core has an
+   [OpenID Connect provider](/reference/enterprise/cli-reference#openid-connect-providers),
+   you can click **Log in with** _provider_ instead, and log in through the provider.
 
 The root user of a new Core is `synnax` with the password `seldon`, unless the Core
 started with other
 [`--username` and `--password`](/reference/enterprise/cli-reference#start) values. Other
-users get their credentials from the person who
+users get their credentials or an invite from the person who
 [registered them](/reference/enterprise/users).
+
+To use an invite, click **I have an invite code** and enter the code. An invite link
+opens the browser Console with the code filled in. Then choose a username and password
+and click **Redeem invite**, or click **Log in with** _provider_ to log in through the
+provider. An invite works one time.
 
 The Console uses your password once to log in and does not store it. It keeps the
 session in the operating system keychain, so it connects again without the password
@@ -87,10 +93,10 @@ Core, click <Icon.Arrow.Left /> at the top left.
    `http://synnax.example.com:9090`. For a Core with TLS, use `https://`.
 2. Enter your **Username** and **Password**, then click **Log in**.
 
-The browser Console keeps its session in a cookie. Browsers send this cookie to every
-port on the host, so give a Core that serves the browser Console a hostname it does not
-share with untrusted services. Another web page cannot show the browser Console in a
-frame.
+The browser Console logs in through a provider only over HTTPS. The browser Console
+keeps its session in a cookie. Browsers send this cookie to every port on the host, so
+give a Core that serves the browser Console a hostname it does not share with untrusted
+services. Another web page cannot show the browser Console in a frame.
 
 The browser Console connects to the Core that serves it. For a Core with a self-signed
 certificate, the browser warns about the certificate until you
