@@ -677,7 +677,7 @@ const renderSchematic = async (
       // agitator draws only its mount.
       const nozzles = variant === "tank" ? Object.keys(n.config.nozzles ?? {}) : [];
       const { spec } = n.config as { spec?: schematic.symbol.Ref };
-      const mounted = spec?.type === "builtin" && Object.hasOwn(BOXES, spec.name);
+      const mounted = spec?.type === "builtin" && Schematic.Node.mounted(spec.name);
       if (variant === Schematic.Node.GroupBox.VARIANT || variant === "line")
         query(`.react-flow__node[data-id="${n.key}"]`);
       else
@@ -3616,6 +3616,43 @@ describe("Schematic editing", () => {
         expect(await diameters()).toEqual([40, 40, 40, undefined]),
       );
     });
+
+    it.each([
+      ["paddle_agitator", "impellerHeight", 26, 0, 10, 46],
+      ["differential_pressure_transmitter", "portSpacing", 72, 10, 0, 92],
+      ["pressure_transmitter", "mountingHeight", 40, 0, -12, 52],
+      ["vent_stack", "stackHeight", 160, 0, -20, 180],
+      ["immersion_coil", "coilDepth", 90, 0, -6, 78],
+      ["immersion_coil", "coilSpan", 70, 9, 0, 88],
+    ] as const)(
+      "drags the %s %s grip and restores its value with undo",
+      async (name, field, value, x, y, expected) => {
+        const a: NewNode = {
+          key: "a",
+          position: { x: 300, y: 180 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name },
+            orientation: "left",
+            [field]: value,
+          },
+        };
+        const s = await renderSchematic([a], [], ["a"]);
+        await step("pointermove", body("a"), 0);
+        const from = center(grip(field));
+        await glide(body("a"), from, 0);
+        expect(document.elementFromPoint(from.x, from.y)).toBe(grip(field));
+        await drag(from, xy.translate(from, { x, y }));
+        const stored = async () => (await s.stored()).nodes[0].config;
+        await waitFor(async () =>
+          expect(await stored()).toMatchObject({ [field]: expected }),
+        );
+        s.undo();
+        await waitFor(async () =>
+          expect(await stored()).toEqual(expect.objectContaining({ [field]: value })),
+        );
+      },
+    );
 
     it("keeps the grip reachable when the shaft extends outside the saved frame", async () => {
       const a = mixer("a", 100, 1);

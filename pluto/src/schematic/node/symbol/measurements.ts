@@ -34,6 +34,19 @@ export interface Measurement {
   unit?: "px" | "%";
 }
 
+const SECTIONS: Record<DimensionKey, string> = {
+  shaftLength: "Agitator",
+  impellerDiameter: "Agitator",
+  impellerSpacing: "Agitator",
+  impellerHeight: "Agitator",
+  mountingHeight: "Sensor",
+  portSpacing: "Sensor",
+  probeDepth: "Probe",
+  stackHeight: "Stack",
+  coilDepth: "Coil",
+  coilSpan: "Coil",
+};
+
 export const measurementsOf = (
   configs: ReadonlyMap<string, schematic.ElementConfig>,
   tubesOf: (node: string) => ReadonlyMap<string, number>,
@@ -79,7 +92,6 @@ export const measurementsOf = (
           limits: { lower: 1, upper: maxTubeSize },
         },
       );
-      continue;
     }
     const scale = Primitive.resolveScale(config.scale);
     for (const grip of dimensionsOf(config, tubesOf(key))) {
@@ -91,7 +103,7 @@ export const measurementsOf = (
         label,
         scale,
         field: grip.key,
-        section: grip.key === "probeDepth" ? "Probe" : "Agitator",
+        section: SECTIONS[grip.key],
         value: value * scale,
         limits: { lower: min * scale, upper: max * scale },
         unit: "px",

@@ -25,7 +25,12 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { changeBuiltin, fixedEnds, labelInside } from "@/schematic/node/builtins";
+import {
+  changeBuiltin,
+  fixedEnds,
+  labelInside,
+  scalable,
+} from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
@@ -611,7 +616,7 @@ const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement =
       />
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
-        <NodeForm.ScaleField path={path.scale} config={config} />
+        {scalable(config) && <NodeForm.ScaleField path={path.scale} config={config} />}
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}
           label="Motion"

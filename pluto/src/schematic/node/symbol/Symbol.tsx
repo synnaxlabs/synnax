@@ -15,7 +15,7 @@ import { type ReactElement, type RefCallback, useState } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { labelInside } from "@/schematic/node/builtins";
+import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
@@ -315,7 +315,7 @@ export const Node = ({
           : (placed.frame.height * minimum) / size
       }
       allowCenter={inside}
-      {...scaleResize}
+      {...(scalable(config) ? scaleResize : {})}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Control.State

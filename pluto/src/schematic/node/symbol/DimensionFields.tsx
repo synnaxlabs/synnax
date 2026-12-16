@@ -42,11 +42,11 @@ const helpOf = (targets: Measurement[]): string | undefined => {
     const same = targets.every((t) => t.limits.upper === upper);
     const label = same ? `Maximum ${upper}` : `Maximum ${upper} for all coils`;
     if (field === "turns")
-      return upper === 12 ? label : `${label} at the current scale and tube size.`;
+      return upper === 12 ? label : `${label} at the current coil depth and tube size.`;
     if (upper === 4) return label;
     return targets.some((t) => t.fitted?.turns === 1)
-      ? `${label}. Increase scale for a larger tube.`
-      : `${label}. Reduce turns or increase scale.`;
+      ? `${label}. Increase coil depth or scale for a larger tube.`
+      : `${label}. Reduce turns or increase coil depth or scale.`;
   }
   const max = targets.find((t) => t.value >= t.limits.upper);
   if (max != null) {

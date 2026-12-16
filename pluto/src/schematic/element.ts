@@ -13,7 +13,7 @@ import type { color } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
-import { DIMENSION_KEYS, DIMENSIONS } from "@/schematic/node/builtins";
+import { DIMENSION_KEYS, DIMENSIONS, scalable } from "@/schematic/node/builtins";
 import type { Properties } from "@/vis/properties";
 
 export const elementConfigZ = schematic.elementConfigZ;
@@ -81,6 +81,7 @@ export interface TabFields {
 
 /** The schema is shared across symbols. Paste only fields the drawing uses. */
 export const takesStyle = (config: ElementConfig, field: ConfigField): boolean => {
+  if (field === "scale" && config.variant === "symbol") return scalable(config);
   if (field === "jacketCoverage")
     return config.variant === "tank" && config.jacketCoverage != null;
   if (config.variant === "tank" && config.jacketCoverage != null)

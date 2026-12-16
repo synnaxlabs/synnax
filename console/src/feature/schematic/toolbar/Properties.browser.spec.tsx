@@ -989,6 +989,30 @@ describe("Schematic toolbar Properties", () => {
       },
     );
 
+    it("excludes pipe fittings from both scale limits and edits", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["coil", "vent"],
+        createConfig: (k) =>
+          k === "coil"
+            ? createCoilConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "vent" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("100");
+      fireEvent.change(input, { target: { value: "5" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "coil")).scale)
+        .toBe(0.28);
+      expect((await retrieveConfig(key, "vent")).scale).toBe(2);
+    });
+
     it("limits only the coil when scaling a mixed selection in one edit", async () => {
       const nodeKeys = ["coil", "valve", "tank"];
       const { key, result } = await renderProperties({

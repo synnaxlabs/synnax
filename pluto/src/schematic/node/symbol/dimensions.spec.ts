@@ -135,7 +135,41 @@ describe("Schematic.Node.dimensionsOf", () => {
     }
   });
 
-  it.each(["rotary_mixer", "pressure_transmitter", "gate_valve", "unknown"])(
+  it.each(["vent_stack", "flare_stack"])(
+    "changes the height of %s above the inlet without moving it",
+    (name) => {
+      const tubes = new Map([["1", 20]]);
+      const original = createConfig(name);
+      const position = (height: number) => {
+        const config = { ...original, stackHeight: height };
+        const [grip] = Node.dimensionsOf(config, tubes);
+        expect(grip).toMatchObject({
+          key: "stackHeight",
+          value: height,
+          multiplier: -1,
+        });
+        const { spec, frame } = resolveBuiltin(name, tubes, 1, config);
+        const { inset } = Node.Custom.placeInFrame({ spec: spec!, frame, scale: 1 })!;
+        const size = Region.measure(spec!.drawing.markup)!;
+        const inlet = spec!.handles[0].position;
+        expect(inset.top + size.height * inlet.y).toBeCloseTo(grip.at.y + height);
+        expect(resolveBuiltin(name, tubes, 1, config).spec).toBe(spec);
+        return {
+          base: inset.top + size.height,
+          tip: inset.top,
+          x: inset.left + size.width * inlet.x,
+        };
+      };
+      const a = position(80);
+      const b = position(230);
+      expect(a.x).toBeCloseTo(b.x);
+      expect(a.base).toBeCloseTo(b.base);
+      expect(a.tip - b.tip).toBeCloseTo(150);
+      expect(Node.dimensionsOf(original)[0].value).toBe(266);
+    },
+  );
+
+  it.each(["rotary_mixer", "instrument_bubble", "gate_valve", "unknown"])(
     "should omit mount dimensions for %s",
     (name) => {
       expect(Node.dimensionsOf(createConfig(name))).toEqual([]);
