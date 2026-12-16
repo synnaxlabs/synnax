@@ -1855,11 +1855,11 @@ var _ = Describe("@ref", func() {
 			`).
 					ToContain(
 						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
-							"\t\t\t\tfor i2 := range e.Tags {\n"+
-							"\t\t\t\t\tswitch v3 := e.Tags[i2].Command.Variant.(type) {\n"+
-							"\t\t\t\t\tcase ChannelCommand:\n"+
-							"\t\t\t\t\t\tif v3.Channel == t {\n"+
-							"\t\t\t\t\t\t\te.Tags[i2].Command.Variant = NoneCommand{}\n",
+							"\t\t\t\tfor i3 := range e.Tags {\n"+
+							"switch v4 := e.Tags[i3].Command.Variant.(type) {\n"+
+							"case ChannelCommand:\n"+
+							"if v4.Channel == t {\n"+
+							"e.Tags[i3].Command.Variant = NoneCommand{}\n",
 						"Drop: func(e *ReadConfig, t channel.Key) {\n"+
 							"\t\t\t\te.Tags = slices.DeleteFunc(",
 					)
