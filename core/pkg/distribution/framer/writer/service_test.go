@@ -112,21 +112,30 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		)
 
 		It(
-			"Should name the nanosecond at the time of a refused persist only open "+
-				"with no start",
+			"Should name the live writer that refuses a persist only writer with no "+
+				"start",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				Expect(db.OpenWriter(ctx, storageConfig{
+				holds := MatchError(ContainSubstring(
+					"(1ns) because writer " + live.String() + " holds it",
+				))
+				w, err := db.OpenWriter(ctx, storageConfig{
 					ControlSubject: backfill,
 					Channels:       keys,
 					Mode:           writer.ModePersistOnly,
-				})).Error().To(SatisfyAll(
-					MatchError(control.ErrUnauthorized),
-					MatchError(ContainSubstring(
-						"(1ns) because writer "+live.String()+" holds it",
-					)),
-					ofChannel(idx),
-				))
+				})
+				if pointerLog {
+					Expect(err).To(SatisfyAll(
+						MatchError(control.ErrUnauthorized), holds, ofChannel(idx),
+					))
+				} else {
+					Expect(err).ToNot(HaveOccurred())
+					refused := SatisfyAll(
+						MatchError(validate.ErrValidation), holds, ofChannel(idx),
+					)
+					Expect(w.Write(ctx, frame(20, 21))).Error().To(refused)
+					Expect(w.Close()).To(refused)
+				}
 				Expect(l.Close()).To(Succeed())
 			},
 		)
