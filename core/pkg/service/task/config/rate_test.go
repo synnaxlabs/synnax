@@ -18,24 +18,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Rates", func() {
-	It("Should lower a stored rate above 1 GHz and keep a valid one", func(
-		ctx SpecContext,
-	) {
-		rateDB := DeferClose(gorp.Wrap(memkv.New()))
+	var rateDB *gorp.DB
+	BeforeEach(func() {
+		rateDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(rateDB.Run)
-		high := &kafka.ScanConfig{}
-		high.Key, high.Rate = uuid.New(), 10*telem.MaxRate
-		valid := &kafka.ScanConfig{}
-		valid.Key, valid.Rate = uuid.New(), 5
-		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ScanConfig](rateDB).
-			Set(ctx, high, valid)).To(Succeed())
-		svc := MustOpen(config.OpenService(
+	})
+	openService := func(
+		ctx SpecContext,
+	) *config.Service[kafka.ScanConfig, *kafka.ScanConfig] {
+		GinkgoHelper()
+		return MustOpen(config.OpenService(
 			ctx,
 			config.ServiceConfig[kafka.ScanConfig, *kafka.ScanConfig]{
 				DB:          rateDB,
@@ -49,7 +48,18 @@ var _ = Describe("Rates", func() {
 				},
 			},
 		))
-		Expect(svc).ToNot(BeNil())
+	}
+
+	It("Should lower a stored rate above 1 GHz and keep a valid one", func(
+		ctx SpecContext,
+	) {
+		high := &kafka.ScanConfig{}
+		high.Key, high.Rate = uuid.New(), 10*telem.MaxRate
+		valid := &kafka.ScanConfig{}
+		valid.Key, valid.Rate = uuid.New(), 5
+		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ScanConfig](rateDB).
+			Set(ctx, high, valid)).To(Succeed())
+		openService(ctx)
 		var stored []*kafka.ScanConfig
 		Expect(gorp.NewRetrieve[uuid.UUID, *kafka.ScanConfig]().
 			Entries(&stored).
@@ -62,5 +72,16 @@ var _ = Describe("Rates", func() {
 			high.Key:  telem.MaxRate,
 			valid.Key: 5,
 		}))
+	})
+
+	It("Should lower an imported rate above 1 GHz", func(ctx SpecContext) {
+		svc := openService(ctx)
+		decoded := MustSucceed(svc.Decode(
+			ctx,
+			svc.Version(),
+			msgpack.EncodedJSON{"rate": 1e10},
+		))
+		out := MustSucceed(decoded.Normalize(ctx, rateDB))
+		Expect(out["rate"]).To(BeNumerically("==", 1e9))
 	})
 })

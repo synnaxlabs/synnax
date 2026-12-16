@@ -257,7 +257,8 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
 	// Rates returns the rate fields of an entry that the schema bounds at
-	// telem.MaxRate. Opening the service lowers each stored rate above the bound to it.
+	// telem.MaxRate. Opening the service and Normalize lower each rate above the bound
+	// to it.
 	//
 	// [OPTIONAL] - nil when the entry has no such rate.
 	Rates func(E) []*telem.Rate
@@ -714,6 +715,9 @@ func (s *Service[T, E]) Decode(
 	) (msgpack.EncodedJSON, error) {
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 			return nil, err
+		}
+		if s.cfg.Rates != nil {
+			boundRates(s.cfg.Rates(e))
 		}
 		if s.cfg.ReconcileEntry != nil {
 			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
