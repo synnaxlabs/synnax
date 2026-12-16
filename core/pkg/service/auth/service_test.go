@@ -444,6 +444,7 @@ var _ = Describe("Service", func() {
 				}),
 				Entry("when the API key rotates", func(context.Context) auth.Proof {
 					race = func(ctx context.Context) {
+						clock.Advance(time.Minute)
 						inTx(ctx, func(tx gorp.Tx) error {
 							_, _, err := keys.NewWriter(tx).Rotate(ctx, key, keyToken)
 							return err
