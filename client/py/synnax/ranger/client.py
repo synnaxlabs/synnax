@@ -46,6 +46,7 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeSpan,
     CrudeTimestamp,
     DataType,
     MultiSeries,
@@ -652,7 +653,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -674,7 +675,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -696,7 +697,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -722,7 +723,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -796,6 +797,8 @@ class Client:
             beside a limit or a cursor.
         """
         single = returns_one(fields, one, limit=limit, after=after)
+        if fields.get("recent") is not None:
+            fields["recent"] = TimeSpan(fields["recent"])
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=list(keys)),
             name=None if names is None else filter.String(in_=list(names)),
