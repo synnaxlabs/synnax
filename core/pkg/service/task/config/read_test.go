@@ -24,7 +24,7 @@ var _ = Describe("ValidateReadSize", func() {
 			v := validate.New()
 			config.ValidateReadSize(v, sampleRate, streamRate, channels)
 			if valid {
-				Expect(v.Error()).ToNot(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			} else {
 				Expect(v.Error()).To(MatchError(ContainSubstring(
 					"sample_rate: must be at most 100000000 times the stream rate",
