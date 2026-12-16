@@ -125,9 +125,20 @@ class _StalledClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        self.responses.append(_make_response(node_time=Timestamp.now() - self.skew))
-        time.sleep(self.delay.seconds)
-        return super().send(target, req, res_t, params=params)
+        node_time = Timestamp(0)
+
+        def finalizer(ctx: Context) -> Context:
+            nonlocal node_time
+            node_time = Timestamp.now() - self.skew
+            time.sleep(self.delay.seconds)
+            return ctx
+
+        self._mw.exec(
+            Context(protocol="mock", target=target, role="client"), finalizer=finalizer
+        )
+        res = _make_response(node_time=node_time)
+        assert isinstance(res, res_t)
+        return res
 
 
 # Puts the skew of a check in doubt by 100 ms, twice _SKEW_THRESHOLD.
