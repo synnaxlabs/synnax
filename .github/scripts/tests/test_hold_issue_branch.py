@@ -161,6 +161,7 @@ class TestWorkflow:
         scripts = steps[hold - 1]
         assert scripts["with"]["ref"] == "${{ github.event.repository.default_branch }}"
         assert scripts["with"]["sparse-checkout"] == ".github/scripts"
+        assert scripts["with"]["repository"] == "${{ github.repository }}"
         path = scripts["with"]["path"]
         assert scripts.get("if") == ONLY_ISSUE_BRANCHES
         run = steps[hold]["run"].split()
