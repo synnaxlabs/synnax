@@ -256,6 +256,12 @@ class TestTimestamp:
         rng = ts1.span_range(ts2)
         assert rng.span == 2 * sy.TimeSpan.MICROSECOND
 
+    def test_span_range_crude_span(self) -> None:
+        """Should accept the span as an integer number of nanoseconds"""
+        rng = sy.Timestamp(1000).span_range(2000)
+        assert isinstance(rng, sy.TimeRange)
+        assert rng.span == 2 * sy.TimeSpan.MICROSECOND
+
     def test_range(self) -> None:
         """Should return a rng of timestamps between two timestamps"""
         ts1 = sy.Timestamp(1000)
@@ -835,6 +841,18 @@ class TestRate:
             == 5 * sy.TimeSpan.SECOND
         )
 
+    def test_byte_size_crude_density(self) -> None:
+        """Should accept the density as an integer"""
+        size = sy.Rate(1.0).byte_size(5 * sy.TimeSpan.SECOND, density=8)
+        assert isinstance(size, sy.Size)
+        assert size == 40
+
+    def test_byte_span_crude_size_and_density(self) -> None:
+        """Should accept the size and the density as integers"""
+        span = sy.Rate(1.0).size_span(40, density=8)
+        assert isinstance(span, sy.TimeSpan)
+        assert span == 5 * sy.TimeSpan.SECOND
+
     def test_span_exact(self) -> None:
         """Should compute the span without truncating the period first"""
         assert sy.Rate(3).span(3_000_000_000) == 10**9 * sy.TimeSpan.SECOND
@@ -1230,6 +1248,13 @@ class TestAlignment:
         assert result.domain_index == 5
         assert result.sample_index == 15
 
+    def test_add_crude(self) -> None:
+        """Should add an alignment given as a tuple"""
+        result = sy.Alignment(2, 5).add((3, 10))
+        assert isinstance(result, sy.Alignment)
+        assert result.domain_index == 5
+        assert result.sample_index == 15
+
     def test_str(self) -> None:
         """Should return the string representation of the alignment"""
         align = sy.Alignment(5, 7)
@@ -1555,6 +1580,11 @@ class TestDataTypeCode:
         for code in (0, 17, 255):
             assert sy.data_type_of(code) is None
 
+    def test_code_of_crude(self) -> None:
+        """Should take the code of a data type given as a string or a NumPy type"""
+        assert sy.code_of("float64") == sy.code_of(sy.DataType.FLOAT64)
+        assert sy.code_of(np.int32) == sy.code_of(sy.DataType.INT32)
+
 
 _WIDEN_PATH = pathlib.Path(__file__).parents[2] / "testdata" / "telem" / "widen.json"
 """The widening vectors that the TypeScript implementation shares."""
@@ -1581,3 +1611,8 @@ class TestDataTypeWiden:
                 a.widen(b)
         else:
             assert a.widen(b) == case["widened"]
+
+    def test_widen_crude(self) -> None:
+        """Should widen against a data type given as a string or a NumPy type"""
+        assert sy.DataType.INT64.widen("float64") == sy.DataType.FLOAT64
+        assert sy.DataType.BOOLEAN.widen(np.int32) == sy.DataType.INT32

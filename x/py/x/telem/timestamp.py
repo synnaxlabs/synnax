@@ -237,11 +237,11 @@ class Timestamp(int):
         """
         return int(self) <= _stamp_operand(ts)
 
-    def span_range(self, span: telem.TimeSpan) -> telem.TimeRange:
+    def span_range(self, span: telem.CrudeTimeSpan) -> telem.TimeRange:
         """:returns: A TimeRange that spans the given TimeSpan
         :param span: The TimeSpan.
         """
-        return telem.TimeRange(self, self + span).make_valid()
+        return telem.TimeRange(self, self + telem.TimeSpan(span)).make_valid()
 
     def range(self, ts: CrudeTimestamp) -> telem.TimeRange:
         """:returns: A new TimeRange spanning the Timestamp and provided Timestamp. This

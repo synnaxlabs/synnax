@@ -418,6 +418,12 @@ class TestSeries:
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
 
+    def test_astype_crude(self) -> None:
+        """Should convert to a data type given as a string or a NumPy type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert s.astype("float64").data_type == telem.DataType.FLOAT64
+        assert s.astype(np.int32).data_type == telem.DataType.INT32
+
     def test_clock_defaults_to_zero(self) -> None:
         """Should give a series no clock unless one is set"""
         assert telem.Series([1, 2], data_type=telem.DataType.INT8).clock == 0
