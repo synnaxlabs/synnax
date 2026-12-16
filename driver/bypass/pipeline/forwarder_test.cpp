@@ -4757,6 +4757,7 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
     }
     const auto server = std::make_shared<GatedFactory>();
     server->allow(1000);
+    const auto opened = x::telem::Timestamp::now();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -4773,7 +4774,11 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
     ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), std::vector<float>{100});
-    ASSERT_EQ(server->starts(), std::vector{x::telem::Timestamp(0)});
+    // At the open, the segment still counts as the frames of another task.
+    const auto starts = server->starts();
+    ASSERT_EQ(starts.size(), 1);
+    ASSERT_GE(starts[0], opened);
+    ASSERT_LE(starts[0], x::telem::Timestamp::now());
     ASSERT_EQ(server->persisted_starts(), std::vector{stamp(100)});
     ASSERT_TRUE(this->spool->segments().empty());
 }
