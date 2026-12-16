@@ -1371,6 +1371,10 @@ var _ = Describe("Service", func() {
 		},
 		Entry("zero", 0.0, "rate: must be greater than 0"),
 		Entry("negative", -1.0, "rate: must be greater than 0"),
-		Entry("too high for a nonzero period", 1e12, "is too high"),
+		Entry(
+			"above 1 GHz",
+			1e12,
+			"rate: must be less than or equal to 1e+09",
+		),
 	)
 })

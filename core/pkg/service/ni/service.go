@@ -30,6 +30,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -160,7 +161,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				telem.ValidateRate(v, "stream_rate", c.StreamRate, false)
 				return v.Error()
 			},
 		},
@@ -209,7 +210,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				telem.ValidateRate(v, "stream_rate", c.StreamRate, false)
 				return v.Error()
 			},
 		},
@@ -236,7 +237,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				telem.ValidateRate(v, "stream_rate", c.StreamRate, false)
 				return v.Error()
 			},
 		},

@@ -605,6 +605,12 @@ var _ = Describe("Service", func() {
 			-1.0,
 			"stream_rate: must be greater than 0",
 		),
+		Entry(
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
+		),
 	)
 
 	// The Console saves each field edit, so a draft can hold a stream rate above its

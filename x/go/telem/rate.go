@@ -9,11 +9,44 @@
 
 package telem
 
-import "github.com/synnaxlabs/x/telem/versions"
+import (
+	"github.com/synnaxlabs/x/telem/versions"
+	"github.com/synnaxlabs/x/validate"
+)
 
 const (
 	// Kilohertz is a data rate of 1 kHz.
 	Kilohertz Rate = versions.Kilohertz
 	// Megahertz is a data rate of 1 MHz.
 	Megahertz Rate = versions.Megahertz
+	// MaxRate is the highest rate whose period is at least 1 ns. A higher rate rounds
+	// its period down to zero.
+	MaxRate = 1000 * Megahertz
 )
+
+// ValidateRate attaches an error for field to v when rate is above MaxRate, is
+// negative, has a period longer than TimeSpanMax, or is zero when zeroAllowed is
+// false. It returns true when it attaches an error.
+func ValidateRate(
+	v *validate.Validator,
+	field string,
+	rate Rate,
+	zeroAllowed bool,
+) bool {
+	if zeroAllowed {
+		if v.GreaterThanEq(field, rate, 0) || rate == 0 {
+			return rate != 0
+		}
+	} else if v.GreaterThan(field, rate, 0) {
+		return true
+	}
+	if v.LessThanEq(field, rate, MaxRate) {
+		return true
+	}
+	return v.Ternaryf(
+		field,
+		float64(Second)/float64(rate) > float64(TimeSpanMax),
+		"must have a period of at most %s",
+		TimeSpanMax,
+	)
+}

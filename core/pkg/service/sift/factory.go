@@ -608,7 +608,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	v := validate.New()
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
+	telem.ValidateRate(v, "rate", cfg.Rate, false)
 	return v.Error()
 }
 

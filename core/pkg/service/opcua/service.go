@@ -32,6 +32,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -215,7 +216,7 @@ func validateReadConfig(c *ReadConfig) error {
 	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
-		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		telem.ValidateRate(v, "stream_rate", c.StreamRate, false)
 	}
 	return v.Error()
 }

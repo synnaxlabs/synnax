@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -68,12 +69,9 @@ func validateScanConfig(cfg *ScanConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if cfg.Rate.Period() <= 0 {
-		return validate.PathedError(
-			validate.Errorf("the scan rate %v is too high", cfg.Rate), "rate",
-		)
-	}
-	return nil
+	v := validate.New()
+	telem.ValidateRate(v, "rate", cfg.Rate, false)
+	return v.Error()
 }
 
 // configureScan returns the scan task of t, and whether the factory starts it.

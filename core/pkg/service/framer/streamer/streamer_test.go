@@ -144,14 +144,14 @@ var _ = Describe("Streamer", Ordered, func() {
 			Entry("zero disables throttling", telem.Rate(0), ""),
 			Entry("a rate with a 1ns period is accepted", telem.Rate(1e9), ""),
 			Entry(
-				"a rate with a period below 1ns is rejected",
+				"a rate above 1 GHz is rejected",
 				telem.Rate(2e9),
-				"throttle_rate: must have a period of at least 1ns",
+				"throttle_rate: must be less than or equal to 1e+09",
 			),
 			Entry(
 				"a rate with a zero period is rejected",
 				telem.Rate(1e10),
-				"throttle_rate: must have a period of at least 1ns",
+				"throttle_rate: must be less than or equal to 1e+09",
 			),
 			Entry(
 				"a rate with a period above the largest time span is rejected",

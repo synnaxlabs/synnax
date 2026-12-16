@@ -51,7 +51,7 @@ func validateRegisterValueAt(v *validate.Validator, i int, r RegisterValue, read
 func validateReadConfig(c *ReadConfig) error {
 	v := validate.New()
 	v.Exec(c.Validate)
-	v.GreaterThan("stream_rate", c.StreamRate, 0)
+	telem.ValidateRate(v, "stream_rate", c.StreamRate, false)
 	for i, ch := range c.Channels {
 		switch variant := ch.Variant.(type) {
 		case HoldingRegisterReadChannel:
