@@ -1,0 +1,150 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package framer
+
+import (
+	"context"
+	"encoding/json/v2"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// probe is a scan task type whose commands can connect to a target that the command
+// arguments give, not a stored record.
+type probe struct {
+	// target is the type of the stored records that the task connects to.
+	target resource.Type
+	// fromArgs returns whether cmd connects to a target that its arguments give.
+	fromArgs func(cmd task.Command) bool
+}
+
+// probes maps each scan task type to its probe.
+var probes = map[string]probe{
+	"kafka_scan": {
+		target:   resource.TypeKafkaCluster,
+		fromArgs: isType("test_connection"),
+	},
+	"modbus_scan": {
+		target:   resource.TypeModbusServer,
+		fromArgs: isType("test_connection"),
+	},
+	"opc_scan": {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
+}
+
+func isType(t string) func(task.Command) bool {
+	return func(cmd task.Command) bool { return cmd.Type == t }
+}
+
+// anyFromArgs returns whether cmd connects to a target in its arguments for any probe.
+func anyFromArgs(cmd task.Command) bool {
+	for _, p := range probes {
+		if p.fromArgs(cmd) {
+			return true
+		}
+	}
+	return false
+}
+
+// opcuaFromArgs returns whether an OPC UA scan command connects to the server in its
+// arguments. A browse or a read uses the stored server named by "device" when it has
+// one.
+func opcuaFromArgs(cmd task.Command) bool {
+	switch cmd.Type {
+	case "test_connection", "get_endpoints":
+		return true
+	case "browse", "browse_variables", "read_node":
+		device, _ := cmd.Args["device"].(string)
+		return device == ""
+	}
+	return false
+}
+
+// checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
+// connects to a target in its arguments, and the subject may neither update the task
+// nor create records of the target type. Such a command whose task does not exist
+// needs update access on the task. A sample on the command channel that is not a
+// command is a validation error.
+func (s *Service) checkCommands(
+	ctx context.Context,
+	subject resource.ID,
+	fr Frame,
+) error {
+	var cmds []task.Command
+	for key, sr := range fr.Entries() {
+		if key != s.commandChannel {
+			continue
+		}
+		for sample := range sr.Samples() {
+			var cmd task.Command
+			if err := json.Unmarshal(sample, &cmd); err != nil {
+				return errors.Wrapf(validate.ErrValidation, "invalid command: %s", err)
+			}
+			if anyFromArgs(cmd) {
+				cmds = append(cmds, cmd)
+			}
+		}
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var allowed map[access.Action]func(resource.ID) bool
+		for _, cmd := range cmds {
+			var t task.Task
+			err := s.task.NewRetrieve().
+				Where(task.MatchKeys(cmd.Task)).
+				Entry(&t).
+				Exec(ctx, snap)
+			if err != nil && !errors.Is(err, query.ErrNotFound) {
+				return err
+			}
+			found := err == nil
+			p, ok := probes[t.Type]
+			if found && (!ok || !p.fromArgs(cmd)) {
+				continue
+			}
+			if allowed == nil {
+				if allowed, err = s.allowedActions(ctx, snap, subject); err != nil {
+					return err
+				}
+			}
+			id := task.ResourceID(cmd.Task)
+			if allowed[access.ActionUpdate](id) ||
+				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
+				continue
+			}
+			return access.Denied(subject, access.ActionUpdate, id)
+		}
+		return nil
+	})
+}
+
+// allowedActions returns the checks of the update and create access of the subject.
+func (s *Service) allowedActions(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+) (map[access.Action]func(resource.ID) bool, error) {
+	policies, err := s.access.NewEnforcer(snap).Policies(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	return map[access.Action]func(resource.ID) bool{
+		access.ActionUpdate: rbac.Allows(subject, policies, access.ActionUpdate),
+		access.ActionCreate: rbac.Allows(subject, policies, access.ActionCreate),
+	}, nil
+}
