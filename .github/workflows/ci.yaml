@@ -201,6 +201,18 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # holds a branch of Agent - Issue before any of its code runs. The agent cannot
+      # change .github/scripts/, so this runs the script of main.
+      - name: Hold an issue agent's head until a maintainer approves it
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: .github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" "$HEAD_REF"
+
       # Each checkout diffs against its first parent: the base of a pull request, or the
       # group ahead of a merge group. The queue merges a group only after every group
       # ahead passes, so a group tests only its own pull request.
