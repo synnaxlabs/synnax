@@ -365,6 +365,38 @@ class TestRenderBody:
             TEMPLATE, issue="", description="d", performance="p", labels=[]
         )
 
+    def test_should_keep_the_performance_text_out_of_the_description(self) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description="d\n\n## Performance\n\nSee below.",
+            performance="Costs nothing.",
+            labels=["review/bot"],
+        )
+        assert "\n### Performance\n\nSee below.\n" in body
+        assert body.endswith(
+            "\n## Performance\n\nCosts nothing.\n\n## Review tier\n\n`review/bot`\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("performance", "section"),
+        [
+            ("## Performance\n\nCosts nothing.", "Costs nothing."),
+            (
+                "# Cost\n\nNone.\n\n## Memory\n\nNone.",
+                "### Cost\n\nNone.\n\n### Memory",
+            ),
+            ("### Cost\n\nNone.", "### Cost\n\nNone."),
+        ],
+    )
+    def test_should_keep_a_heading_from_ending_the_performance_section(
+        self, performance: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE, issue="", description="d", performance=performance, labels=[]
+        )
+        assert f"\n## Performance\n\n{section}\n" in body
+
 
 @pytest.fixture(autouse=True)
 def no_job_log(monkeypatch: pytest.MonkeyPatch) -> None:

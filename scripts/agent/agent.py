@@ -409,10 +409,19 @@ def render_body(
     body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
-    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
-    body = body.replace("## Performance\n", f"## Performance\n\n{performance}\n", 1)
+    # A level 1 or 2 heading in the text would end the section.
+    performance = re.sub(r"\A#+ Performance\s*", "", performance)
+    performance = re.sub(r"^#{1,2}(?=\s)", "###", performance, flags=re.MULTILINE)
+    # The rules check reads the first section with this name.
+    description = re.sub(
+        r"^## Performance\s*$", "### Performance\n", description, flags=re.MULTILINE
+    )
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
+    # From the last section to the first, so each heading found is the template's, not
+    # one in the agent's text.
     body = body.replace("## Review tier\n", f"## Review tier\n\n{tiers}\n", 1)
+    body = body.replace("## Performance\n", f"## Performance\n\n{performance}\n", 1)
+    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
