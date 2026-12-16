@@ -58,6 +58,10 @@ const CONNECTED = "Connected";
 const CONNECTING = "Connecting";
 const RECONNECTING = "Reconnecting";
 const UNREACHABLE = "Cannot reach Core";
+const BUSY = "Core is busy";
+const BUSY_DESCRIPTION =
+  "The Core is checking too many passwords at the same time. The client keeps " +
+  "trying, and it connects when the Core has a free slot.";
 const INCOMPATIBLE = "Core version not supported";
 const AUTH_FAILED = "Failed to authenticate";
 const STREAM_DENIED = "No live updates";
@@ -267,12 +271,9 @@ const reduceCheckFailure = (
     return reduceAuthFailure(prev, error);
   const escalating = prev.variant === "loading";
   if (escalating && attempt >= config.escalateAfter)
-    return enterError(
-      prev,
-      UNREACHABLE,
-      { reason: "unreachable", error },
-      error.message,
-    );
+    return BusyError.matches(error)
+      ? enterError(prev, BUSY, { reason: "unreachable", error }, BUSY_DESCRIPTION)
+      : enterError(prev, UNREACHABLE, { reason: "unreachable", error }, error.message);
   // an unlicensed or incompatible Core that stops answering is unreachable
   if (
     prev.variant === "success" ||

@@ -826,6 +826,8 @@ describe("connection", () => {
         config,
       );
       expect(reasonOf(parked)).toEqual("unreachable");
+      expect(parked.message).toEqual("Core is busy");
+      expect(parked.description).toContain("too many passwords");
     });
 
     it("should store the session key on auth success", () => {
