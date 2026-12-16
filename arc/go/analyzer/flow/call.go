@@ -306,13 +306,13 @@ func partialStart[T antlr.ParserRuleContext](
 	if err != nil || variable == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	return PartialStart(
+	return partialStartIn(
 		node, strings.TrimSuffix(name.String(), "."+tail), variable.Target, tail,
 	)
 }
 
-// PartialStart returns the diagnostic if tail is inside a stage of body, named use.
-func PartialStart(
+// partialStartIn returns the diagnostic if tail is inside a stage of body, named use.
+func partialStartIn(
 	node antlr.ParserRuleContext,
 	use string,
 	body *symbol.Symbol,
@@ -365,7 +365,7 @@ func analyzeMemberStart(
 		))
 		return
 	}
-	if d, ok := PartialStart(path, name+"()", body, member); ok {
+	if d, ok := partialStartIn(path, name+"()", body, member); ok {
 		ctx.Diagnostics.Add(d)
 	}
 }

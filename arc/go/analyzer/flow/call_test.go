@@ -170,6 +170,14 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				low: true => main(20.0, valve_b)
 			}
 		`),
+		Entry("an inline copy of the stage that a variable of the holder declares", `
+			stage outer() {
+				w := stage {
+					1.0 -> valve_a
+				}
+				inline w
+			}
+		`),
 		Entry("an inline call as a step of a sequence", `
 			sequence outer() {
 				inline main(50.0, valve_a)
@@ -547,6 +555,50 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		`, codes.BodyDeclaration.Code,
 			"invalid stage or sequence declaration: a function cannot declare a "+
 				"stage or sequence"),
+	)
+
+	DescribeTable("Should check a member after a call in a routing table entry",
+		func(bCtx SpecContext, entry string, code any, message string) {
+			ctx := analyze(bCtx, `
+				func double(x f64) f64 {
+					return x * 2.0
+				}
+				func pick() {value f64} (yes bool, no bool) {
+					yes = value > 1.0
+					no = value < 1.0
+				}
+				stage monitor() {
+					stage watch {
+						1.0 -> valve_a
+					}
+				}
+				pressure -> pick() -> {
+					yes: `+entry+`,
+					no: main(20.0, valve_b)
+				}
+			`)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry(
+			"a member that the sequence does not have",
+			"main(80.0, valve_a).nope",
+			codes.TransitionTarget.Code,
+			"invalid transition target: sequence 'main' has no stage or sequence 'nope'",
+		),
+		Entry(
+			"a member inside a stage",
+			"monitor().watch",
+			codes.PartialStart.Code,
+			"partial start of a stage: 'monitor().watch' is inside the stage 'monitor'",
+		),
+		Entry("a member after a call of a function",
+			"double(1.0).value",
+			codes.TransitionTarget.Code,
+			"invalid transition target: 'double' is a function, so no member can "+
+				"follow its call"),
 	)
 
 	DescribeTable("Should report one error for a wrong use of a variable of a copy",

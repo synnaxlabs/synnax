@@ -1184,6 +1184,9 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		if analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}

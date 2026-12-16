@@ -387,6 +387,19 @@ type Declaration interface {
 	Body() IBodyContext
 }
 
+// BodyVariable returns the variable that declares the stage or sequence decl, or nil.
+func BodyVariable(decl antlr.ParserRuleContext) ILocalVariableContext {
+	if decl == nil {
+		return nil
+	}
+	value, ok := decl.GetParent().(IVariableBodyContext)
+	if !ok {
+		return nil
+	}
+	local, _ := value.GetParent().(ILocalVariableContext)
+	return local
+}
+
 // VariableBody returns the stage or sequence that the variable declaration v declares.
 func VariableBody(v IVariableDeclarationContext) Declaration {
 	if v == nil || v.LocalVariable() == nil || v.LocalVariable().VariableBody() == nil {

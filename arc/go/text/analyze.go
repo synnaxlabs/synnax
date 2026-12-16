@@ -1414,15 +1414,12 @@ func copyKey(kg *keyGenerator, body *symbol.Symbol) string {
 
 // bodyLabel returns the name that a status shows for a copy of body.
 func bodyLabel(body *symbol.Symbol) string {
-	value, ok := body.AST.GetParent().(parser.IVariableBodyContext)
-	if !ok {
+	declared := parser.BodyVariable(body.AST)
+	if declared == nil {
 		return body.QualifiedName()
 	}
 	// A body that a variable declares has no name of its own.
-	if declared, ok := value.GetParent().(parser.ILocalVariableContext); ok {
-		return body.Parent.FindChild(declared.IDENTIFIER().GetText()).QualifiedName()
-	}
-	return body.QualifiedName()
+	return body.Parent.FindChild(declared.IDENTIFIER().GetText()).QualifiedName()
 }
 
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args

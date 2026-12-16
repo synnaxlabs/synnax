@@ -2070,6 +2070,29 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				}
 			}
 		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a sequence that a variable declares", `
+			main := sequence {
+				stage run {
+					inline main
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("two stages that variables declare and that hold each other", `
+			one := stage {
+				inline two
+			}
+			two := stage {
+				inline one
+			}
+		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
+		Entry("a stage that a variable declares in a stage", `
+			stage holder() {
+				w := stage {
+					inline w
+				}
+				ch > 0 => w
+			}
+		`, `^circular function call: stage 'w' cannot hold an inline copy of itself$`),
 		Entry("a variable that names a copy of the sequence", `
 			sequence main() {
 				a := main()
