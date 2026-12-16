@@ -32,6 +32,7 @@ import type { EditorExtension } from "@/code/language";
 import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
+import { useDropChannels } from "@/code/useDropChannels";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
@@ -59,6 +60,8 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   showFoldingControls: "mouseover",
   hover: { above: false },
   autoClosingQuotes: "always",
+  // Channels drop through Haul, which inserts their names, not the drag's raw text.
+  dropIntoEditor: { enabled: false },
 };
 
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
@@ -526,6 +529,7 @@ const EditorInternal = ({
     autoFocus,
   });
   useImperativeHandle(ref, () => handle, [handle]);
+  const dropProps = useDropChannels(editorRef);
 
   const createMenuAction = (key: string) => () => {
     const editor = editorRef.current;
@@ -608,6 +612,7 @@ const EditorInternal = ({
       grow
       background={background}
       {...rest}
+      {...dropProps}
       className={CSS.cls(className, CSS.B("editor"))}
     >
       <Shortcut.Area active={hasFocus}>
