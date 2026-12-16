@@ -208,7 +208,8 @@ var _ = Describe("Writer", func() {
 		"Should refuse a value cell outside its display bounds",
 		func(ctx SpecContext, edit func(*table.ValueCellConfig), msg string) {
 			cfg := valueCfg("")
-			v := cfg.Variant.(table.ValueCellConfig)
+			v, ok := cfg.Variant.(table.ValueCellConfig)
+			v = MustBeOk(v, ok)
 			edit(&v)
 			cfg.Variant = v
 			t := table.Table{
