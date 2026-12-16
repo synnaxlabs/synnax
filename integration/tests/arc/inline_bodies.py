@@ -428,7 +428,7 @@ class Use:
     def line(self) -> str:
         """The line of the holder that runs an inline copy of the body."""
         text = {
-            "named": self.body,
+            "named": f"{self.body}()",
             "call": f"matrix_mark_{self.kind}({self.channel})",
             "anonymous": f"{self.kind} {_marks(self.kind, self.channel)}",
         }[self.form]
@@ -453,7 +453,7 @@ def _matrix_source() -> str:
         "sequence matrix_mark_sequence(out chan u8) " + _marks("sequence", "out"),
     ]
     parts += [
-        f"{use.kind} {use.body} {_marks(use.kind, use.channel)}"
+        f"{use.kind} {use.body}() {_marks(use.kind, use.channel)}"
         for use in MATRIX
         if use.form == "named"
     ]
