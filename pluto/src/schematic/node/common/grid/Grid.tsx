@@ -16,8 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { dimensions, location } from "@synnaxlabs/x";
 import {
@@ -47,6 +46,7 @@ import { createPortal } from "react-dom";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import type { Custom } from "@/schematic/node/common/custom";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 type DraggableElement = ReactElement<{
@@ -105,12 +105,6 @@ export const resizeLabel = (value: ResizeValue): string => {
   return `${value.label} · ${Math.round(value.value)}${value.unit === "%" ? "%" : " px"}`;
 };
 
-export const ReadoutText = ({ label }: { label: string }): ReactElement => (
-  <Text.Text level="small" variant="numeric" color={11}>
-    {label}
-  </Text.Text>
-);
-
 export const Readout = ({
   anchor,
   label,
@@ -118,9 +112,9 @@ export const Readout = ({
   anchor: HTMLElement;
   label: string;
 }): ReactElement => (
-  <Tooltip.Frame anchor={anchor}>
-    <ReadoutText label={label} />
-  </Tooltip.Frame>
+  <LyraTooltip.Frame anchor={anchor}>
+    <Tooltip.ReadoutText label={label} />
+  </LyraTooltip.Frame>
 );
 
 export interface GridProps extends PropsWithChildren<{}> {

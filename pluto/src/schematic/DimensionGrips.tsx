@@ -11,7 +11,7 @@ import "@/schematic/DimensionGrips.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { box, direction, xy } from "@synnaxlabs/x";
 import {
   Position,
@@ -37,6 +37,7 @@ import {
   usePinned,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 interface Target extends Measurement {
@@ -120,8 +121,8 @@ const Grip = ({
   const { x, y } = node.internals.positionAbsolute;
   const label = Grid.resizeLabel(target);
   return (
-    <Tooltip.Dialog hide={dragging}>
-      <Grid.ReadoutText label={label} />
+    <LyraTooltip.Dialog hide={dragging}>
+      <Tooltip.ReadoutText label={label} />
       <div
         className={CSS.cls(
           CSS.B("dimension-grip"),
@@ -146,7 +147,7 @@ const Grip = ({
       >
         {dragging && <Grid.Readout anchor={anchor} label={label} />}
       </div>
-    </Tooltip.Dialog>
+    </LyraTooltip.Dialog>
   );
 };
 

@@ -10,15 +10,15 @@
 import { box } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { touches } from "@/schematic/geometry";
+import { geometry } from "@/schematic/geometry";
 
 describe("touches", () => {
   const canvas = box.construct(0, 0, 100, 100);
   it("includes touching edges and lines with zero width", () => {
-    expect(touches(canvas, box.construct(100, 10, 120, 20))).toBe(true);
-    expect(touches(box.construct(5, 0, 5, 80), canvas)).toBe(true);
+    expect(geometry.touches(canvas, box.construct(100, 10, 120, 20))).toBe(true);
+    expect(geometry.touches(box.construct(5, 0, 5, 80), canvas)).toBe(true);
   });
   it("keeps a fractional gap", () => {
-    expect(touches(canvas, box.construct(100.01, 0, 110, 10))).toBe(false);
+    expect(geometry.touches(canvas, box.construct(100.01, 0, 110, 10))).toBe(false);
   });
 });

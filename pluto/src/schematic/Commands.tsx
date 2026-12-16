@@ -14,7 +14,7 @@ import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type ReactElement, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
-import { touches } from "@/schematic/geometry";
+import { geometry } from "@/schematic/geometry";
 import { Diagram } from "@/vis/diagram";
 
 export interface CommandsProps extends Diagram.CommandsProps {
@@ -66,7 +66,7 @@ export const Commands = ({
     const canvas = box.construct(domNode);
     const selection = boundsOf(menuKeys);
     const at =
-      selection != null && touches(selection, canvas)
+      selection != null && geometry.touches(selection, canvas)
         ? box.intersection(selection, canvas)
         : canvas;
     onOpenMenu(menuKeys, box.center(at));

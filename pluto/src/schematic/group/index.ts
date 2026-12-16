@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * as Group from "@/schematic/group/group";
+export * as hierarchy from "@/schematic/group/depth";

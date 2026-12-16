@@ -9,7 +9,7 @@
 
 import { box, type xy } from "@synnaxlabs/x";
 
-import { touches } from "@/schematic/geometry";
+import { geometry } from "@/schematic/geometry";
 import { diagram } from "@/vis/diagram/aether";
 
 /**
@@ -223,7 +223,7 @@ export const join = <P>(pieces: Array<Piece<P>>): Array<Joined<P>> => {
     let into: (typeof paths)[number] | null = null;
     for (let i = paths.length - 1; i >= 0; i--) {
       const path = paths[i];
-      if (path.boxes.some((other) => touches(other, b))) break;
+      if (path.boxes.some((other) => geometry.touches(other, b))) break;
       if (path.paint === paint) {
         into = path;
         break;
