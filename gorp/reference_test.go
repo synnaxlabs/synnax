@@ -916,8 +916,8 @@ var _ = Describe("Reference", func() {
 		It(
 			"Should count the holders of a commit that applies while it reads",
 			func(ctx SpecContext) {
-				store := &failingCommitDB{DB: memkv.New()}
-				slow := DeferClose(wrapMsgpack(store))
+				store := &commitHook{}
+				slow := DeferClose(wrapMsgpack(store.open()))
 				StartRun(slow.Run)
 				rackTable := MustOpen(gorp.OpenTable(
 					ctx,

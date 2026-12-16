@@ -12,13 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a casing. */
-const WALL = 1.5;
-/** PIPE is the outer width of the pipe an agitator draws for when none holds it. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** FACE is the thickness of one ring of a flange pair, a third of the pair. */
 const FACE = Part.FLANGE / 3;
 /**
@@ -816,13 +814,13 @@ const frameOf = (
 export const sized = (kind: KindName, box: Box): Custom.Sized => {
   const { width, height } = box.dimensions;
   const room: Room = { width, depth: height * (1 - box.at.y) };
-  const base = sketchOf(kind, PIPE / 2, room);
+  const base = sketchOf(kind, Tube.DEFAULT_WIDTH / 2, room);
   const frame = frameOf(kind, base, round(base), box);
   const drawn = new Map<number, schematic.symbol.Spec>();
   return {
     frame,
     draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? PIPE;
+      const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
       const half = n(tube / (2 * scale));
       let spec = drawn.get(half);
       if (spec == null) {

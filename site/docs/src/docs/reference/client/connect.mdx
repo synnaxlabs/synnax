@@ -779,8 +779,47 @@ import { Synnax } from "@synnaxlabs/client";
 
 ## Use the client in worker processes
 
-A Python client cannot go to a worker process: it raises an error when `multiprocessing`
-pickles it. Create a client in each worker instead:
+You can pass a Python client to a worker process. The worker gets a new client with the
+same options, which logs in on its first use:
+
+```python
+import multiprocessing
+
+import synnax as sy
+
+
+def print_latest(client: sy.Synnax, name: str) -> None:
+    try:
+        print(client.read_latest(name, n=10))
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    client = sy.Synnax()
+    ctx = multiprocessing.get_context("spawn")
+    process = ctx.Process(target=print_latest, args=(client, "temp_1"))
+    process.start()
+    process.join()
+```
+
+Close the client in the worker, as `print_latest` does. This does not close the client
+of the parent. A client that you do not close leaves its session on the Core until the
+session idles out.
+
+- The worker connects to the same Core with the same credentials, also when they came
+  from environment variables, `sy login`, or Synnax Desktop.
+- **The pickled client holds the password or API key as plain text.** Do not save it, or
+  send it to another computer.
+- When the worker cannot connect, its first use of the client raises the error, such as
+  `sy.Unreachable` or `sy.AuthError`.
+- A client with an `instrumentation` argument cannot go to a worker. Create it there.
+- Only the client itself can go to a worker. Records from the client, such as channels,
+  ranges, and tasks, and open writers and streamers cannot. Pass the key or name, and
+  retrieve or open it there.
+
+Each task that takes a client as an argument logs in again. For many tasks, create one
+client in each worker instead:
 
 ```python
 import multiprocessing
