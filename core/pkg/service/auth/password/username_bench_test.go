@@ -25,6 +25,7 @@ import (
 )
 
 func closeOnCleanup(b *testing.B, c io.Closer) {
+	b.Helper()
 	b.Cleanup(func() {
 		if err := c.Close(); err != nil {
 			b.Error(err)
