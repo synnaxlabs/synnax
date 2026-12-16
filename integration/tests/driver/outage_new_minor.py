@@ -121,8 +121,9 @@ class _OutageNewMinor(CounterCase):
             if version not in rack.status.description:
                 self.fail(f"The rack status does not name {version}: {rack.status}")
         hold(BESIDE, reason="the Driver runs beside the Core that it cannot work with")
+        # The spool holds the counts of the outage, so a drain of it shows from the cut.
         times, _ = self.read_counts(
-            COUNTER, sy.TimeRange(outage.end, sy.Timestamp.now())
+            COUNTER, sy.TimeRange(outage.cut, sy.Timestamp.now())
         )
         if len(times) > 0:
             self.fail(f"The old Driver sent {len(times)} counts to the new Core")

@@ -69,8 +69,12 @@ def gap_bound(fault: Fault) -> sy.TimeSpan:
 
 @dataclass(frozen=True)
 class Outage:
+    """One outage. start comes just before the fault and cut just after it, so no sample
+    that the Driver takes after cut reaches the Core before end."""
+
     fault: Fault
     start: sy.Timestamp
+    cut: sy.Timestamp
     end: sy.Timestamp
 
 
@@ -266,6 +270,7 @@ class OutageCase(TestCase):
             self._core.kill()
         else:
             self._proxy.stall()
+        cut = sy.Timestamp.now()
         if during is not None:
             hold(gap_bound(self.fault), reason="until the Driver finds the fault")
             during()
@@ -284,7 +289,7 @@ class OutageCase(TestCase):
             self.core, _running, key=self.rack.key, since=end, timeout=_START_TIMEOUT
         )
         self.log("The Driver reconnected")
-        return Outage(fault=self.fault, start=start, end=end)
+        return Outage(fault=self.fault, start=start, cut=cut, end=end)
 
     def teardown(self) -> None:
         try:
