@@ -466,9 +466,9 @@ TEST(ClibWriter, testOpensEachWriterAsNewSubject) {
     synnax_client_close(client);
 }
 
-/// @brief it should keep auto commit off by default, so a writer that closes without a
-/// commit stores nothing.
-TEST(ClibWriter, testAutoCommitIsOffByDefault) {
+/// @brief it should store nothing when auto commit is off and the writer closes
+/// without a commit, so a later writer can open at the same start.
+TEST(ClibWriter, testAutoCommitOffStoresNothingWithoutCommit) {
     auto cpp_client = new_test_client();
     auto [time, data] = create_indexed_pair(cpp_client);
     SynnaxError err;
@@ -476,6 +476,7 @@ TEST(ClibWriter, testAutoCommitIsOffByDefault) {
     ASSERT_NE(client, nullptr) << err.message;
     const int64_t start = x::telem::Timestamp::now().nanoseconds();
     const auto options = new_test_writer_options(start, {time.key, data.key});
+    ASSERT_EQ(synnax_writer_options_set_auto_commit(options.get(), 0, nullptr), OK);
     for (int i = 0; i < 2; i++) {
         SynnaxWriter *writer = nullptr;
         ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
@@ -487,9 +488,10 @@ TEST(ClibWriter, testAutoCommitIsOffByDefault) {
     synnax_client_close(client);
 }
 
-/// @brief it should commit each write when auto commit is on, with an auto index
-/// persist interval of -1, so a later writer cannot open at the same start.
-TEST(ClibWriter, testAutoCommitStoresEachWrite) {
+/// @brief it should keep auto commit on by default, as the C++ writer does, so a
+/// writer that closes without a commit stores its writes and a later writer cannot
+/// open at the same start.
+TEST(ClibWriter, testAutoCommitIsOnByDefault) {
     auto cpp_client = new_test_client();
     auto [time, data] = create_indexed_pair(cpp_client);
     SynnaxError err;
@@ -497,7 +499,30 @@ TEST(ClibWriter, testAutoCommitStoresEachWrite) {
     ASSERT_NE(client, nullptr) << err.message;
     const int64_t start = x::telem::Timestamp::now().nanoseconds();
     const auto options = new_test_writer_options(start, {time.key, data.key});
-    ASSERT_EQ(synnax_writer_options_set_auto_commit(options.get(), 1, nullptr), OK);
+    SynnaxWriter *writer = nullptr;
+    ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
+        << err.message;
+    ASSERT_EQ(write_sample(writer, time.key, data.key, start, &err), OK) << err.message;
+    ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+    SynnaxWriter *overlap = nullptr;
+    EXPECT_EQ(
+        synnax_writer_open(client, options.get(), &overlap, &err),
+        SYNNAX_CODE_ERROR
+    );
+    EXPECT_EQ(overlap, nullptr);
+    synnax_client_close(client);
+}
+
+/// @brief it should send an auto index persist interval of -1 to the Core, which
+/// then makes every auto commit durable.
+TEST(ClibWriter, testAutoIndexPersistIntervalOfMinusOneReachesCore) {
+    auto cpp_client = new_test_client();
+    auto [time, data] = create_indexed_pair(cpp_client);
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    const int64_t start = x::telem::Timestamp::now().nanoseconds();
+    const auto options = new_test_writer_options(start, {time.key, data.key});
     ASSERT_EQ(
         synnax_writer_options_set_auto_index_persist_interval(
             options.get(),

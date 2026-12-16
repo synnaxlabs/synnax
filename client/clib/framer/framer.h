@@ -37,7 +37,7 @@ typedef enum {
 
 /// @brief allocates options for synnax_writer_open with every option at its default:
 /// no channels, no start, absolute authority on every channel, an empty subject name,
-/// SYNNAX_WRITER_MODE_DEFAULT, auto commit off, and an auto index persist interval of
+/// SYNNAX_WRITER_MODE_DEFAULT, auto commit on, and an auto index persist interval of
 /// 1 s.
 /// @returns the options, or NULL when the allocation fails. Free them with
 /// synnax_writer_options_free.
@@ -105,7 +105,7 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_err_on_unauthorized(
     SynnaxError *err
 );
 
-/// @brief sets whether the writer commits each write: 0 waits for
+/// @brief sets whether the writer commits each write, on by default: 0 waits for
 /// synnax_writer_commit, and any other value commits each write.
 SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_commit(
     SynnaxWriterOptions *options,

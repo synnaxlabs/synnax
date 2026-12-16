@@ -33,8 +33,6 @@ synnax::framer::WriterMode mode_from_int(const int32_t m) {
 
 struct SynnaxWriterOptions {
     synnax::framer::WriterConfig config;
-
-    SynnaxWriterOptions() { config.enable_auto_commit = false; }
 };
 
 struct SynnaxWriter {
