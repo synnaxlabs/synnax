@@ -624,7 +624,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				return db, func() {
 					GinkgoHelper()
 					stop()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				}
 			}
 			db, closeDB := open()

@@ -218,6 +218,26 @@ class TestSeverableProxy:
         finally:
             proxy.close()
 
+    def test_should_replace_bytes_from_the_target(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        """Should change the replies of the target, but not the requests, until keep."""
+        proxy.replace(b"0.2.0", b"0.1.0")
+        with socket.create_connection(("127.0.0.1", proxy.port)) as s:
+            s.sendall(b"v0.2.0")
+            assert s.recv(64) == b"v0.1.0"
+            assert target.received == [b"v0.2.0"]
+            proxy.keep()
+            s.sendall(b"v0.2.0")
+            assert s.recv(64) == b"v0.2.0"
+
+    def test_should_refuse_to_replace_with_another_length(
+        self, proxy: SeverableProxy
+    ) -> None:
+        """Should raise when the new bytes would break the framing."""
+        with pytest.raises(ValueError, match="differ in length"):
+            proxy.replace(b"0.2.0", b"0.10.0")
+
 
 def _external_host() -> str | None:
     """Returns an IPv4 address of the host off loopback, or None."""
@@ -240,23 +260,3 @@ def _expect_silent(conn: socket.socket) -> None:
     with pytest.raises(TimeoutError):
         conn.recv(1024)
     conn.settimeout(5)
-
-    def test_should_replace_bytes_from_the_target(
-        self, proxy: SeverableProxy, target: Target
-    ) -> None:
-        """Should change the replies of the target, but not the requests, until keep."""
-        proxy.replace(b"0.2.0", b"0.1.0")
-        with socket.create_connection(("127.0.0.1", proxy.port)) as s:
-            s.sendall(b"v0.2.0")
-            assert s.recv(64) == b"v0.1.0"
-            assert target.received == [b"v0.2.0"]
-            proxy.keep()
-            s.sendall(b"v0.2.0")
-            assert s.recv(64) == b"v0.2.0"
-
-    def test_should_refuse_to_replace_with_another_length(
-        self, proxy: SeverableProxy
-    ) -> None:
-        """Should raise when the new bytes would break the framing."""
-        with pytest.raises(ValueError, match="differ in length"):
-            proxy.replace(b"0.2.0", b"0.10.0")

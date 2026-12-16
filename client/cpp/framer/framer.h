@@ -223,7 +223,8 @@ public:
     /// codec unchanged. If the channels do not exist, the codec will return an
     /// x::errors::NOT_FOUND error.
     /// @param canceler ends the channel retrieve from another thread, which then
-    /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
+    /// returns x::errors::CANCELLED. Null leaves the update to
+    /// synnax::Config::canceler.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -731,8 +732,8 @@ public:
     /// writer will be in an invalid state and does not need to be closed. If ok()
     /// is true, The writer must be closed after use to avoid leaking resources.
     /// @param canceler ends the open, and the writer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the writer cannot be
-    /// cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the writer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Writer, x::errors::Error> open_writer(
         const WriterConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -746,8 +747,8 @@ public:
     /// ok() is true, the streamer must be closed after use to avoid leaking
     /// resources.
     /// @param canceler ends the open, and the streamer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the streamer cannot
-    /// be cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the streamer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Streamer, x::errors::Error> open_streamer(
         const StreamerConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -761,8 +762,8 @@ public:
     /// iterator does not need to be closed. If ok() is true, the iterator must be
     /// closed after use to avoid leaking resources.
     /// @param canceler ends the open, and the iterator after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the iterator cannot
-    /// be cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the iterator to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Iterator, x::errors::Error> open_iterator(
         const IteratorConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr

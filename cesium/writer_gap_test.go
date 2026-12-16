@@ -394,7 +394,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			mustWrite(ctx, a, indexed(y, 4))
 			closeWriters(ctx, a, b)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = mustOpenDBOnFS(ctx, fsys)
 			Expect(values(ctx, y, telem.TimeRangeMax)).To(Equal([]int64{1}))
 			Expect(between(ctx, y, 1, 2)).To(Equal([]int64{1}))

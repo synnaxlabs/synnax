@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "green_run.sh"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "green_run"
@@ -113,11 +114,7 @@ class GitHub:
         self.faults.append({"match": match, "error": error, "count": count})
 
     def run(self, sha: str) -> Result:
-        bin_dir = self.tmp_path / "bin"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(GH)
-        gh.chmod(0o755)
+        bin_dir = write_stubs(self.tmp_path / "bin", {"gh": GH})
         state = self.tmp_path / "state.json"
         state.write_text(
             json.dumps(

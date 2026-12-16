@@ -130,7 +130,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			work(db)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 
 	It("Should put the Restart in the live log when the next log cannot be made", func(
@@ -287,7 +287,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			stop := StartRun(db.Run)
 			defer func() {
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}()
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Len()).To(Equal(int64(syncs)))

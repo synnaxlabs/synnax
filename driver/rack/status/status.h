@@ -223,6 +223,8 @@ public:
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
             if (const auto err = this->hold.client->statuses.set(status); err) {
+                // The Driver stops, and the stop of this task comes next.
+                if (err.matches(x::errors::CANCELLED)) continue;
                 LOG(ERROR) << "[rack_status] error updating status: " << err;
                 // Task status writes also fail while the Core is out of reach.
                 resend_pending = true;

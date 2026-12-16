@@ -178,7 +178,9 @@ void Drainer::run() {
         }
         if (!err)
             failures = 0;
-        else if (!this->canceler->is_cancelled()) {
+        else if (
+            !this->canceler->is_cancelled() && !err.matches(x::errors::CANCELLED)
+        ) {
             failures++;
             LOG(WARNING) << "[spool.drainer] retry " << failures << " in "
                          << this->cfg.retry.interval(failures).seconds()

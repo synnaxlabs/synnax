@@ -372,6 +372,8 @@ type Layer struct {
 	// PagerDuty owns the stored configuration records of the pagerduty_alert task
 	// type.
 	PagerDuty *pdruntime.Service
+	// mqttFactory runs the connections of the MQTT tasks.
+	mqttFactory *mqtt.Factory
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
@@ -424,6 +426,10 @@ type Layer struct {
 	// Signals propagates changes to distribution and service layer data structures
 	// through free channels in Synnax.
 	Signals *signals.Provider
+	// siftFactory runs the Sift uploads, which outlive the tasks that claim them.
+	siftFactory *sift.Factory
+	// History publishes the history changes of the channels stored on the Core.
+	History *history.Publisher
 	// closer is for properly shutting down the service layer.
 	closer io.MultiCloser
 	// guard orders Run against Close.
@@ -452,15 +458,18 @@ func (l *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Channel.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
+	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.OIDC.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
+	g.Go(func() error { return l.mqttFactory.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
+	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	return g.Wait()
 }
 
@@ -741,11 +750,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	if closer, err := history.Publish(ctx, history.Config{
-		Instrumentation: cfg.Child("framer_history"),
-		Framer:          cfg.Distribution.Framer,
-		Signals:         l.Signals,
-	}); !ok(err, closer) {
+	if l.History, err = history.NewPublisher(ctx, history.Config{
+		Framer:  cfg.Distribution.Framer,
+		Signals: l.Signals,
+	}); !ok(err, l.History) {
 		return nil, err
 	}
 	if closer, err := l.Signals.PublishJSON(
@@ -1628,7 +1636,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
-	mqttFactory, err := mqtt.OpenFactory(mqtt.FactoryConfig{
+	if l.mqttFactory, err = mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
 		Brokers:         l.MQTT.Brokers,
@@ -1638,11 +1646,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Status:          l.Status,
 		ICD:             l.ICD,
-	})
-	if !ok(err, mqttFactory) {
+	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	siftFactory, err := sift.OpenFactory(sift.FactoryConfig{
+	if l.siftFactory, err = sift.OpenFactory(sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -1654,8 +1661,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Label:           l.Label,
 		Task:            l.Task,
-	})
-	if !ok(err, siftFactory) {
+	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
@@ -1680,8 +1686,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			arcFactory,
 			pdFactory,
 			kafkaFactory,
-			mqttFactory,
-			siftFactory,
+			l.mqttFactory,
+			l.siftFactory,
 			fileFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,

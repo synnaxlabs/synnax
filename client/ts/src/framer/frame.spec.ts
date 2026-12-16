@@ -391,6 +391,23 @@ describe("framer.Frame", () => {
       expect(digest[12][1]).toEqual(s2.digest);
       expect(digest[13][0]).toEqual(s3.digest);
     });
+
+    it("should return digest information about a frame keyed by name", () => {
+      const s1 = seriesOf([1, 2, 3], [40, 50000]);
+      const s2 = seriesOf([4, 5, 6], [500, 50001]);
+      const f = new framer.Frame({ a: s1, b: s2 });
+      expect(f.digest).toEqual({ a: [s1.digest], b: [s2.digest] });
+    });
+
+    it.each(["constructor", "__proto__"])(
+      "should return digest information about a channel named %s",
+      (name) => {
+        const s = seriesOf([1, 2, 3], [40, 50000]);
+        const { digest } = new framer.Frame([name], [s]);
+        expect(Object.keys(digest)).toEqual([name]);
+        expect(digest[name]).toEqual([s.digest]);
+      },
+    );
   });
 
   describe("forEachUnique", () => {

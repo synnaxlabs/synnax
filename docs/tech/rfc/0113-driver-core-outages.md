@@ -350,11 +350,12 @@ restart, a Core kill, and a proxy stall. Only the outage length is a `hold`.
 
 - **`cores.Process`**: Adds `kill`, `stop`, and `start(binary)`. Tests set
   `persisted=True`, and `stop` and `kill` keep the data directory.
-- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory, and
-  takes the `outage` settings.
+- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory and
+  returns false if it had to kill the Driver. Takes the `outage` settings.
 - **`SeverableProxy`**: Adds a bind address, `stall`, and `resume`. A stall holds old
   and new connections, forwards no byte, and passes no close. `resume` sends held
-  chunks.
+  chunks. `replace` changes bytes in the replies of the Core, such as its version, until
+  `keep`.
 
 Per §3.3, an outage may leave one gap at its start, ending when the Driver finds the
 fault (about 30 s for a stall). The reported loss is at most the gap. No other gap or

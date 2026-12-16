@@ -437,6 +437,16 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The reporter writes through the service and storage layers, so it stops before
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
+	if err = b.commitUpdate(); err != nil {
+		return err
+	}
+	router, err := b.openAPI(runCtx)
+	if err != nil || runCtx.Err() != nil {
+		return err
+	}
+	// The server opens after the router runs, and the closer drains it before the
+	// lifetimes stop, so the streams end after the server drains.
+	b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	return b.serve(runCtx, c.ready)
 }
 
@@ -631,15 +641,9 @@ func (b *boot) openService(ctx context.Context) (err error) {
 	return err
 }
 
-// serve commits the update of the data, then serves clients until ctx ends or a
-// component fails. It closes ready once clients can connect.
+// serve serves clients until ctx ends or a component fails. It closes ready once
+// clients can connect.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
-	if err := b.commitUpdate(); err != nil {
-		return err
-	}
-	if err := b.openAPI(ctx); err != nil || ctx.Err() != nil {
-		return err
-	}
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
 	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
@@ -681,8 +685,9 @@ func (b *boot) commitUpdate() error {
 	return nil
 }
 
-// openAPI opens the API and its transports, and sets the branches of the server.
-func (b *boot) openAPI(ctx context.Context) error {
+// openAPI opens the API and its transports, sets the branches of the server, and
+// returns the router of the HTTP branch.
+func (b *boot) openAPI(ctx context.Context) (*http.Router, error) {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
 		Instrumentation: b.cfg.Child("api"),
@@ -692,7 +697,7 @@ func (b *boot) openAPI(ctx context.Context) error {
 		RootUsername:    b.cfg.rootCredentials.Username,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// ctx ends when shutdown starts, before the server drains in-flight requests.
@@ -703,7 +708,7 @@ func (b *boot) openAPI(ctx context.Context) error {
 		StreamPartSize:      b.cfg.streamPartSize,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	transportLayer, err := transport.NewLayer(transport.LayerConfig{
 		Instrumentation: b.cfg.Child("transport"),
@@ -711,19 +716,19 @@ func (b *boot) openAPI(ctx context.Context) error {
 		Router:          r,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	embeddedConsole, err := console.New(console.Config{Insecure: b.cfg.insecure})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
 		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
 		server.NewHTTPRedirectBranch(),
 	}
-	return nil
+	return r, nil
 }
 
 func (b *boot) listen() error {

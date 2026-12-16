@@ -109,7 +109,7 @@ var _ = Describe("Meta backup", func() {
 				db := openDBOnFS(ctx, fs)
 				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(entryNames(fs, "2")).To(ContainElement(Not(Equal("meta.json"))))
 
 				Expect(cesium.MetaFiles(fs)).To(ConsistOf("1/meta.json", "2/meta.json"))
@@ -121,7 +121,7 @@ var _ = Describe("Meta backup", func() {
 			func(ctx SpecContext) {
 				db := openDBOnFS(ctx, fs)
 				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				deleted := MustSucceed(fs.Sub("4-DELETE-123"))
 				Expect(MustSucceed(deleted.Open("meta.json", os.O_CREATE)).Close()).
 					To(Succeed())
@@ -140,7 +140,7 @@ var _ = Describe("Meta backup", func() {
 				db := openDBOnFS(ctx, fs)
 				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 
 				db = openDBOnFS(ctx, fs)
@@ -153,7 +153,7 @@ var _ = Describe("Meta backup", func() {
 					metaDataCh.Key,
 					metaAddedCh.Key,
 				)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				changed := metaDataCh
 				changed.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
 				Expect(xfs.WriteFile(
@@ -186,7 +186,7 @@ var _ = Describe("Meta backup", func() {
 			func(ctx SpecContext) {
 				db := openDBOnFS(ctx, fs)
 				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
@@ -201,14 +201,14 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
 				Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				db = openDBOnFS(ctx, fs)
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(3))
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			},
 		)
 
@@ -219,7 +219,7 @@ var _ = Describe("Meta backup", func() {
 				db := openDBOnFS(ctx, fs)
 				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
 				writeSamples(ctx, db, 1, metaIndexCh.Key)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(fs, backup)
 				db = openDBOnFS(ctx, fs)
 				i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -227,9 +227,9 @@ var _ = Describe("Meta backup", func() {
 					Channels: []cesium.ChannelKey{metaIndexCh.Key},
 				}))
 				Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
-				Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+				Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 				Expect(i.Close()).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				Expect(MustSucceed(fs.Stat("delete-intents")).Size()).To(BeZero())
@@ -240,7 +240,7 @@ var _ = Describe("Meta backup", func() {
 						db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key),
 					)
 					Expect(frame.Len()).To(BeZero())
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				}
 			},
 		)
@@ -253,12 +253,12 @@ var _ = Describe("Meta backup", func() {
 				data := MustSucceed(disk.Sub("db"))
 				db := openDBOnFS(ctx, data)
 				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				backUpMeta(data, backup)
 				db = openDBOnFS(ctx, data)
 				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
 				Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(data.Exists(channelKeyToPath(metaDataCh.Key))).To(BeFalse())
 				disk.Writeback()
 
@@ -280,11 +280,11 @@ var _ = Describe("Meta backup", func() {
 			data := MustSucceed(base.Sub("db"))
 			db := openDBOnFS(ctx, data)
 			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			backUpMeta(data, backup)
 			db = openDBOnFS(ctx, data)
 			Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			base.Writeback()
 			dir := channelKeyToPath(metaAddedCh.Key)
 			// Fail the first sync, then the second, and so on, until RestoreMeta
@@ -360,7 +360,7 @@ var _ = Describe("Meta backup", func() {
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			return logFiles(fs)
 		}
 		// undone returns the names that an undo gives files of the database whose
@@ -379,7 +379,7 @@ var _ = Describe("Meta backup", func() {
 			db := openDBOnFS(ctx, fs)
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 			Expect(frame.Len()).To(BeEquivalentTo(3))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		// expectUndone expects no file of the pointer log layout in fs, and each file
 		// of want.
@@ -603,7 +603,7 @@ var _ = Describe("Meta backup", func() {
 						Eventually(func() []string { return entryNames(fs, dir) }).
 							Should(ConsistOf(want))
 					}
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				}
 				drop(open())
 				db := open()
@@ -626,14 +626,14 @@ var _ = Describe("Meta backup", func() {
 			db := openDBOnFS(ctx, fs)
 			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key})).
 				To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			// A file in place of the directory of key 5 fails its create.
 			Expect(MustSucceed(fs.Open("5", os.O_CREATE)).Close()).To(Succeed())
 			blocked := cesium.Channel{Key: 5, IsIndex: true, DataType: telem.TimestampT}
 			db = openDBOnFS(ctx, fs)
 			Expect(db.CreateChannel(ctx, blocked, metaIndexCh, metaDataCh)).
 				To(MatchError(syscall.ENOTDIR))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			expectUndone(fs, files)
 		})
 
@@ -648,15 +648,15 @@ var _ = Describe("Meta backup", func() {
 				Channels: []cesium.ChannelKey{metaDataCh.Key},
 			}))
 			Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
-			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 			Expect(i.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, files)
 			db = openDBOnFS(ctx, fs)
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 			Expect(frame.Len()).To(BeZero())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 
 		It("Should take the next identity up when the files of an earlier undo have "+
@@ -737,7 +737,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.Delete(keys)).To(Succeed())
 				Eventually(channelFiles).Should(BeEmpty())
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				expectKept()
 
 				db = open()
@@ -748,7 +748,7 @@ var _ = Describe("Meta backup", func() {
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(3))
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				expectKept()
 				mu.Lock()
 				defer mu.Unlock()
@@ -804,7 +804,7 @@ var _ = Describe("Meta backup", func() {
 				)))
 				Expect(db.CreateChannel(ctx, metaDataCh)).To(Succeed())
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			},
 		)
 
@@ -959,11 +959,11 @@ var _ = Describe("Meta backup", func() {
 		DescribeTable("Should tell whether the database has a channel",
 			func(ctx SpecContext, opts ...cesium.Option) {
 				db := openDBOnFS(ctx, fs, opts...)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(cesium.HoldsChannels(fs)).To(BeFalse())
 				db = openDBOnFS(ctx, fs, opts...)
 				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(cesium.HoldsChannels(fs)).To(BeTrue())
 			},
 			Entry("in the old layout"),
@@ -988,14 +988,14 @@ var _ = Describe("Meta backup", func() {
 				Channels: []cesium.ChannelKey{metaIndexCh.Key},
 			}))
 			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
-			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 			Expect(i.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(cesium.ClearDeletes(fs)).To(Succeed())
 			db = openDBOnFS(ctx, fs)
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key))
 			Expect(frame.Len()).To(BeEquivalentTo(3))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 
 		It("Should write no file in a database with no deletes", func() {

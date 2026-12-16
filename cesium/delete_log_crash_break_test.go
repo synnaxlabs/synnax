@@ -43,7 +43,7 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	stop := StartRun(db.Run)
 	return db, func() {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 }
 

@@ -1272,7 +1272,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
@@ -1323,7 +1323,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
@@ -1489,8 +1489,8 @@ var _ = Describe("Writer", func() {
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchKeys(ch.Key())).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(i.SeekFirst()).To(BeTrue())
-					Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
 					Expect(i.Close()).To(Succeed())
 				},
