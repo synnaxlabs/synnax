@@ -38,6 +38,32 @@ const ring = (props: Parameters<typeof Tank.Primitive>[0]): string => {
 };
 
 describe("Tank.Primitive", () => {
+  it("should leave the tank clear inside the jacket at the specified coverage", () => {
+    const tank = renderTank({
+      dimensions: { width: 132, height: 166 },
+      jacketCoverage: 75,
+      borderRadius: border.constructRadius(0),
+      fillColor: "#808080",
+    });
+    const path = tank.querySelector(".pluto-tank__body")?.getAttribute("d");
+    expect(path).toContain("M0,0H16V150H116V0H132");
+    const wall = tank.querySelector(".pluto-tank__ring")?.getAttribute("d");
+    expect(wall).toContain("M1.5,1.5H17.5V148.5H114.5V1.5H130.5");
+  });
+
+  it.each(["cone", "dished", "flat", "round"] as const)(
+    "should follow a %s head even when a jacket ends partway up the head",
+    (heads) => {
+      const path = ring({
+        dimensions: { width: 132, height: 36 },
+        jacketCoverage: 10,
+        heads,
+      });
+      expect(path).not.toMatch(/NaN|Infinity/);
+      expect(path.split("Z")).toHaveLength(3);
+    },
+  );
+
   describe("wall", () => {
     it("should draw the wall as a ring from its outer edge to a stroke inside it", () => {
       expect(ring({})).toBe(

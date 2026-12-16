@@ -27,6 +27,7 @@ const PAINTS = {
 
 export interface OpeningsProps {
   openings: Opening[];
+  live?: boolean;
   /** fill is the vessel's fill, drawn over the ground in each cover. */
   fill?: string;
   /** strokeWidth is the width of the vessel's wall, in screen pixels. */
@@ -45,6 +46,7 @@ export interface OpeningsProps {
  */
 export const Openings = ({
   openings,
+  live = false,
   fill,
   strokeWidth,
   contents,
@@ -96,7 +98,7 @@ export const Openings = ({
       {children != null && <g mask={`url(#${cut})`}>{children}</g>}
       <g className={CSS.B("nozzle")}>
         <g clipPath={contents == null ? undefined : `url(#${outside})`}>
-          <g className={CSS.BE("nozzle", "ground")}>{paths}</g>
+          {!live && <g className={CSS.BE("nozzle", "ground")}>{paths}</g>}
           {fill != null && (
             <g className={CSS.BE("nozzle", "tint")} fill={fill}>
               {paths}

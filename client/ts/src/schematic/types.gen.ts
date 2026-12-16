@@ -982,6 +982,8 @@ const tankNodeConfigZSchema = labeledConfigZ
     scaleVisible: z.boolean().default(false),
     /** side is the edge the axis is drawn along. */
     side: spatial.outerLocationZ.default("left"),
+    /** jacketCoverage is the percent of the vessel height that this jacket covers. */
+    jacketCoverage: z.number().min(10).max(100).optional(),
     /** ends is how pipes join the tank's nozzles. Absent takes the schematic's ends. */
     ends: endsZ.optional(),
   });
@@ -993,6 +995,8 @@ export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
 
 const groupBoxNodeConfigZSchema = z.object({
   variant: z.literal("group_box"),
+  /** assembly is true for a tank grouped with its accessories. */
+  assembly: z.boolean().optional(),
   /** name is the name of the group. Empty shows the default name. */
   name: z.string().default(""),
   /**
@@ -1015,6 +1019,18 @@ const symbolNodeConfigZSchema = labeledConfigZ
   .extend(stalenessConfigZ.shape)
   .extend({
     variant: z.literal("symbol"),
+    /** shaftLength is the reach from the mount to the last impeller at unit scale. */
+    shaftLength: z.number().min(0.1).max(10000).optional(),
+    /** impellerDiameter is the impeller diameter in pixels at unit scale. */
+    impellerDiameter: z.number().min(0.1).max(10000).optional(),
+    /** impellerSpacing is the distance between impeller centers at unit scale. */
+    impellerSpacing: z.number().min(0.1).max(10000).optional(),
+    /** probeDepth is the probe insertion depth in pixels at unit scale. */
+    probeDepth: z.number().min(0.1).max(10000).optional(),
+    /** turns is the number of turns of an immersion coil. */
+    turns: zod.uint8.min(1).max(12).optional(),
+    /** tubeSize is the pipe size of an immersion coil. */
+    tubeSize: zod.uint8.min(1).max(4).optional(),
     /** spec is the symbol that the node draws. */
     spec: symbol.refZ,
     /** ends is how pipes join the symbol's handles. Absent takes the schematic's ends. */

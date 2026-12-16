@@ -17,6 +17,8 @@ import {
 import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
+import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
+import { reflow } from "@/schematic/assembly/reflow";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -91,6 +93,21 @@ export const useParentOf = Scope.bindHook(
 
 const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((k) => b.has(k));
+
+export const useCoilHosts = createSelector<ReadonlySet<string>>(({ nodes }) => {
+  const coils = new Set<string>();
+  for (const node of nodes)
+    if (node.parent != null && kindOf(node) === "coil") coils.add(node.parent);
+  if (coils.size === 0) return coils;
+  const owners = new Set(
+    nodes.filter((n) => coils.has(n.key) && isAssembly(n.config)).map((n) => n.key),
+  );
+  return new Set(
+    nodes
+      .filter((n) => n.parent != null && owners.has(n.parent) && isHost(n))
+      .map((n) => n.key),
+  );
+}, setsEqual);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
@@ -287,8 +304,8 @@ const inheritEdgeColor = (
 
 /**
  * preprocess rewrites a batch of actions on the schematic before it applies. Group
- * fan-out runs before the edge paths so member moves also get edge path updates, and
- * heal runs after them so it sees every pipe the batch removes. Still moves drop after
+ * moves and assembly resizes precede edge paths so every moved part gets an update.
+ * Heal follows them so it sees every pipe the batch removes. Still moves drop after
  * the fan-out, so a member that the batch holds in place stays there, and box refits
  * run after them, so a still frame refits nothing. A nozzle leaves with its pipe last,
  * once heal has settled which pipes stay.
@@ -296,26 +313,15 @@ const inheritEdgeColor = (
 const preprocess = (
   current: schematic.Schematic,
   actions: schematic.Action[],
-): schematic.Action[] =>
-  Node.Tank.release(
-    current,
-    tee.heal(
-      current,
-      inheritEdgeColor(
-        current,
-        augmentWithEdgePaths(
-          current,
-          Group.refitBoxes(
-            current,
-            dropStillMoves(
-              current,
-              Group.fanOutMoves(current, Order.stackNew(current, actions)),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+): schematic.Action[] => {
+  const stacked = Order.stackNew(current, actions);
+  const moved = Group.fanOutMoves(current, stacked);
+  const fitted = reflow(current, moved);
+  const nodes = Group.refitBoxes(current, dropStillMoves(current, fitted));
+  const paths = augmentWithEdgePaths(current, nodes);
+  const edges = tee.heal(current, inheritEdgeColor(current, paths));
+  return Node.Tank.release(current, edges);
+};
 
 export const {
   useDispatch,
