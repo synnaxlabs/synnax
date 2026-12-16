@@ -387,6 +387,7 @@ class TestRenderBody:
                 "### Cost\n\nNone.\n\n### Memory",
             ),
             ("### Cost\n\nNone.", "### Cost\n\nNone."),
+            ("## Performance impact\n\nNone.", "### Performance impact\n\nNone."),
         ],
     )
     def test_should_keep_a_heading_from_ending_the_performance_section(

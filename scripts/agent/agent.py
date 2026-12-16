@@ -410,7 +410,7 @@ def render_body(
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
     # A level 1 or 2 heading in the text would end the section.
-    performance = re.sub(r"\A#+ Performance\s*", "", performance)
+    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
     performance = re.sub(r"^#{1,2}(?=\s)", "###", performance, flags=re.MULTILINE)
     # The rules check reads the first section with this name.
     description = re.sub(
