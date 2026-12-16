@@ -1094,12 +1094,26 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
             );
         } catch (const std::exception &e) {
             LOG(ERROR) << "failed to configure task " << tsk << ": " << e.what();
-            fail(
-                synnax::status::VARIANT_ERROR,
-                "Failed to configure task",
-                std::string("The Driver could not configure the task: ") + e.what() +
-                    ". Check the task configuration."
-            );
+            const std::string
+                description = "The Driver could not configure the task: " +
+                              std::string(e.what()) + ". Check the task configuration.";
+            // A throw recurs on each boot deploy, so it needs a status even with no
+            // command to answer.
+            if (op.cmd.key.empty()) {
+                synnax::task::Status status;
+                status.owner = synnax::task::resource_id(tsk.key);
+                status.name = tsk.name;
+                status.variant = synnax::status::VARIANT_ERROR;
+                status.message = "Failed to configure task";
+                status.description = description;
+                status.details.running = false;
+                this->ctx->set_status(status);
+            } else
+                fail(
+                    synnax::status::VARIANT_ERROR,
+                    "Failed to configure task",
+                    description
+                );
             return {nullptr, true};
         }
         if (built == nullptr) return {nullptr, handled};

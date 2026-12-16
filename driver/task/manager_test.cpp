@@ -2593,6 +2593,24 @@ TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
     EXPECT_FALSE(s.details.running);
 }
 
+/// @brief it should set an error status when the configure of a boot deploy throws.
+TEST_F(TaskManagerTest, BootSetsAnErrorWhenConfigureThrows) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    start_manager(std::make_unique<ThrowingConfigureFactory>());
+    auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.variant == synnax::status::VARIANT_ERROR;
+    });
+    EXPECT_EQ(s.message, "Failed to configure task");
+    EXPECT_EQ(
+        s.description,
+        "The Driver could not configure the task: std::bad_alloc. Check the task "
+        "configuration."
+    );
+    EXPECT_TRUE(s.details.cmd.empty());
+    EXPECT_FALSE(s.details.running);
+}
+
 /// @brief it should stop each running task when the manager stops.
 TEST_F(TaskManagerTest, StopOnShutdown) {
     start_manager(std::make_unique<EchoTaskFactory>());
