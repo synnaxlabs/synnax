@@ -1407,7 +1407,7 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
 TEST_F(RackConfigTest, LoadCACertFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_CA_CERT"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
