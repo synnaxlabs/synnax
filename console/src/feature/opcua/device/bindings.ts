@@ -62,7 +62,6 @@ const fromServer = (server: opcua.server.Server): Target => ({
   rack: server.rack,
   configured: true,
   bindings: toBindings(server),
-  connection: server.connection,
   readNodeTimeout: readNodeTimeout(server.connection),
 });
 

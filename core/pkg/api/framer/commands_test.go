@@ -228,6 +228,11 @@ var _ = Describe("Task commands", func() {
 		Entry("browse of a stored server", "browse", msgpack.EncodedJSON{
 			"device": "server",
 		}, true),
+		Entry("browse_variables of a stored server", "browse_variables",
+			msgpack.EncodedJSON{"device": "server"}, true),
+		Entry("read_node of a stored server", "read_node", msgpack.EncodedJSON{
+			"device": "server",
+		}, true),
 		Entry("browse with a server connection", "browse", msgpack.EncodedJSON{
 			"serverConnection": map[string]any{"endpoint": "opc.tcp://plc:4840"},
 		}, false),
