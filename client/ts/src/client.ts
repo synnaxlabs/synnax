@@ -730,7 +730,12 @@ export default class Synnax extends framer.Client {
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
-    this.sift = new sift.Client({ unary, cache, statuses: this.statuses });
+    this.sift = new sift.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });

@@ -57,10 +57,15 @@ const createScanTask = async () => {
   const rack = await createRunningRack(client, "sift");
   const scan = await rack.createTask({
     name: uniqueName("sift_scan"),
-    type: Sift.Environment.SCAN_TYPE,
+    type: sift.SCAN_TYPE,
     config: {},
   });
   return { rack, scan };
+};
+
+// A queued upload names the status that reports its progress.
+const QUEUED: CommandAnswer = {
+  data: { status: "5c1e7a0b-2d3f-4e6a-8b9c-0d1e2f3a4b5c" },
 };
 
 // Picks the device, the asset Sift lists last, and the channel, then uploads.
@@ -68,7 +73,7 @@ const fillAndUpload = async (
   scan: task.Task,
   dev: sift.environment.Environment,
   ch: channel.Channel,
-  answer: CommandAnswer = {},
+  answer: CommandAnswer = QUEUED,
 ) => {
   const { answered: listed } = await answerNextCommand(client, scan, {
     type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
@@ -80,7 +85,7 @@ const fillAndUpload = async (
   fireEvent.click(screen.getByText("Select channels to upload"));
   await pickOption(ch.name, "Search channels...");
   const { answered } = await answerNextCommand(client, scan, {
-    type: Sift.Environment.UPLOAD_COMMAND_TYPE,
+    type: sift.UPLOAD_COMMAND_TYPE,
     ...answer,
   });
   clickUpload();
@@ -336,7 +341,8 @@ describe("Sift.Range.useUploadModal", () => {
     fireEvent.click(screen.getByText("Select channels to upload"));
     await pickOption(data.name, "Search channels...");
     const { answered } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.UPLOAD_COMMAND_TYPE,
+      type: sift.UPLOAD_COMMAND_TYPE,
+      ...QUEUED,
     });
     clickUpload();
     expect(

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, task } from "@synnaxlabs/client";
+import { DataType, sift, task } from "@synnaxlabs/client";
 import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -95,7 +95,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -114,7 +114,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -185,7 +185,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const first = await createSiftEnvironment(client, { rack: rack.key });
