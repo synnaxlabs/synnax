@@ -1228,6 +1228,34 @@ class TestAsyncWriterLoop:
         assert all(unary.answers)
         assert server.written == []
 
+    async def test_drop_extra_columns(self) -> None:
+        """Should drop a column that names no channel of the writer, send the other
+        columns, and retrieve the name once."""
+        unary = _NextChannelUnaryClient()
+        async with (
+            _serve_writer(unary=unary) as (client, server),
+            await client.open_async_writer(channels=1, err_on_extra_chans=False) as w,
+        ):
+            await w.write(sy.Frame([1, "other"], [sy.Series([1.0]), sy.Series([9.0])]))
+            assert unary.answers == [True] * 2
+            await w.write(pd.DataFrame({1: [2.0], "other": [9.0]}))
+            await w.commit()
+        assert unary.answers == [True] * 2
+        assert server.written == [1, 2]
+
+    async def test_refuse_extra_columns(self) -> None:
+        """Should refuse a frame with a column that names no channel of the writer, and
+        stay usable."""
+        async with (
+            _serve_writer(unary=_NextChannelUnaryClient()) as (client, server),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            with pytest.raises(sy.ValidationError, match="was not provided"):
+                await w.write(pd.DataFrame({1: [1.0], "other": [9.0]}))
+            await w.write(1, 2.0)
+            await w.commit()
+        assert server.written == [2]
+
     async def test_rejected_write(self) -> None:
         """Should raise the error of the Core on the next write, each later call, and
         close, and free the connection."""
