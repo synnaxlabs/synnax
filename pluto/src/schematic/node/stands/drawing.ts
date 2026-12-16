@@ -128,8 +128,6 @@ const shaft = (x0: number, x1: number, r: number = 3.5): string =>
   Sketch.fill(box(x0, -r, x1 - x0, 2 * r, 0.5), SHAFT.fill) +
   Sketch.stroke(`M${n(x0 + 0.5)} ${n(-r + 0.8)}H${n(x1 - 0.5)}`, SHAFT.lit, 0.8);
 
-// ---- Engines
-
 /** Chamber sets a combustion chamber in pixels: its injector head's length and radius,
  * the chamber's radius and length, the convergent, the throat, the bell and its exit
  * radius, the cooling jacket, where the fuel manifold sits past the throat, and its
@@ -638,8 +636,6 @@ const turbopump = (): Sketch.Sketch => {
   };
 };
 
-// ---- Motors
-
 interface MotorOptions {
   /** hybrid draws one fuel grain and an injector that sprays oxidizer into a chamber
    * ahead of it. Otherwise the motor has four cast segments and an igniter. */
@@ -732,8 +728,6 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
   };
 };
 
-// ---- Pressure bottles
-
 /**
  * composite draws a composite overwrapped bottle: a dark overwrap of fiber around its
  * liner, with a polar boss at each end. Its line leaves the top boss.
@@ -782,8 +776,6 @@ const steel = (): Sketch.Sketch => {
     handles: [["1", "top", [0, 0]]],
   };
 };
-
-// ---- Stacks
 
 /** STACK is a stack's height from its base, its pipe's outer width, and where its inlet
  * tees in above the base. */
@@ -864,8 +856,6 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
   return { shapes, x0: -26.5, x1: 26.5, y0: y, y1: 7.5, handles: ports, padding };
 };
 
-// ---- Actuators
-
 /** TRAVEL is how far an actuator's rod moves each way from its middle. */
 const TRAVEL = 9;
 
@@ -923,8 +913,6 @@ const actuator = (): Sketch.Sketch => {
     ],
   };
 };
-
-// ---- Thermal test and machines
 
 /** blade is one blade of a fan seen from its side, centered at (x, y). */
 const blade = (x: number, y: number, flip: boolean, l: number, rise: number): string =>
@@ -1292,8 +1280,6 @@ const dyno = (): Sketch.Sketch => {
   };
 };
 
-// ---- On a line
-
 /** LineKind draws a body that sits on a pipe of half width a, along x, with the pipe
  * meeting it at the origin. */
 type LineKind = (a: number) => Sketch.Sketch;
@@ -1428,8 +1414,6 @@ const FIXED = {
 
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
-
-// ---- Specs
 
 /**
  * Behavior names what a body shows: a fire, a machine that runs, a part that reports
