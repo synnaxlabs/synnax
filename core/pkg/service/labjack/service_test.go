@@ -359,6 +359,40 @@ var _ = Describe("Service", func() {
 			Entry("T8", "T8", 12.0),
 		)
 
+		// Two thermocouples at 30,000,000 samples per read: a T7 reads one shared CJC
+		// register and fits the bound with three registers, and a T8 reads a CJC
+		// register per thermocouple and does not fit with four.
+		thermocoupleConfig := func(model string) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{
+				"device":      legacy.TypedKey(legacyKeys[model]).String(),
+				"sample_rate": 30_000_000,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "thermocouple", "port": "AIN0"},
+					map[string]any{"type": "thermocouple", "port": "AIN1"},
+					map[string]any{"type": "analog", "port": "AIN2", "disabled": true},
+				},
+			}
+		}
+
+		It("Should count one CJC register for thermocouples that share it", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(
+				svc.Read.Prepare(ctx, db, uuid.New(), "", thermocoupleConfig("T7")),
+			)
+		})
+
+		It("Should count the CJC register of each thermocouple on a T8", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Read.Prepare(
+				ctx, db, uuid.New(), "", thermocoupleConfig("T8"),
+			)).Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+		})
+
 		It("Should lower a stored range above the largest range of the model on open",
 			func(ctx SpecContext) {
 				fresh := DeferClose(gorp.Wrap(memkv.New()))
