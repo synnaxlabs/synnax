@@ -99,7 +99,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults = syncFaults{}
 		mem = xfs.NewMem()
 		open(ctx)
-		DeferCleanup(func() { Expect(shut(ctx)).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		create(ctx)

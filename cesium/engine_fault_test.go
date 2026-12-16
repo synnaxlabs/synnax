@@ -83,7 +83,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		handled.errs = nil
 		mem = xfs.NewMem()
 		open(ctx)
-		DeferCleanup(func() { Expect(shut(ctx)).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, next = GenerateChannelKey(), telem.SecondTS
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      idx,

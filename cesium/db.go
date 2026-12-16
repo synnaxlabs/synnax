@@ -289,6 +289,12 @@ func (db *DB) Close(ctx context.Context) error {
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
 	}
+	return db.closeChannels(first)
+}
+
+// closeChannels closes the channels of the old layout, as Close documents. first is
+// true in the first call, which also closes the intents.
+func (db *DB) closeChannels(first bool) (err error) {
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. The releases below then find no removal running, so each keeps
 	// the files of its index for the next Open. The wait holds no lock, so a call that
