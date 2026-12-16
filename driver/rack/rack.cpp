@@ -513,8 +513,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
         // Tasks reach the Core again only after a check passes, so none writes to a
-        // Core on another minor.
-        gate->close();
+        // Core on another minor. A stop leaves the gate open for the last statuses.
+        if (this->breaker.running()) gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
         // The factories hold the Core version and cluster from startup, so a new

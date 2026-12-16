@@ -224,7 +224,9 @@ const auto STOP_LIMIT = 5 * x::telem::SECOND;
 x::telem::TimeSpan time_stop(Rack &r) {
     const auto start = x::telem::Timestamp::now();
     EXPECT_NIL(r.stop());
-    return x::telem::Timestamp::now() - start;
+    const auto took = x::telem::Timestamp::now() - start;
+    testing::Test::RecordProperty("stop_ms", took.milliseconds());
+    return took;
 }
 
 /// @brief it should stop within its limit while it connects to a Core that does not
@@ -243,6 +245,23 @@ TEST_F(RackTest, StopsSoonWhileItReconnectsToASilentCore) {
     );
     pipe.hold();
     ASSERT_EVENTUALLY_GE(pipe.held(), 1);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+}
+
+/// @brief it should stop within its limit while the Core refuses its connections.
+TEST_F(RackTest, StopsSoonAfterACoreKill) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("killed core rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        running(client, rack),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    pipe.pause();
     EXPECT_LT(time_stop(r), STOP_LIMIT);
 }
 
