@@ -5650,10 +5650,12 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
+    const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         core,
         {.channels = {1, 2}, .subject = {.key = "low", .name = "low"}},
-        {.breaker = {.base_interval = x::telem::HOUR},
+        {.budget = low_budget,
+         .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2}),
          .filter = [high_holds](const x::telem::Frame &fr) {
@@ -5685,6 +5687,8 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
+    // Until low stores its frames, its first open can still reach the Core.
+    ASSERT_EVENTUALLY_EQ(low_budget->used(), 0);
     core->down = false;
     high.retry();
     low.retry();
