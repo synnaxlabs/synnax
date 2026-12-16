@@ -112,7 +112,7 @@ export const recordStream = async (
         `streamDenied=${details.streamDenied} epoch=${details.epoch}`,
       `  cache: live=${cache.live} current=${cache.current} epoch=${cache.epoch}`,
       `  cache listeners handled each received change: ${applied}`,
-      `  events since record start: ${events.length === 0 ? "none" : ""}`,
+      `  events since record start:${events.length === 0 ? " none" : ""}`,
       ...events.map(({ at, event }) => `    ${ms(at)} ${event}`),
     ];
     if (channels.length > 0)
