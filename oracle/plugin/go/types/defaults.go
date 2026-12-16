@@ -1292,6 +1292,9 @@ type methodRule struct {
 	skip fieldHasOwn
 	// everyUnion reports that every union emits the method.
 	everyUnion bool
+	// typeHasOwn reports that a struct is itself a reason to emit the method, or is
+	// nil when no struct is.
+	typeHasOwn func(resolution.Type) bool
 }
 
 // validateRule makes every union emit Validate, which rejects a union with no
@@ -1300,6 +1303,9 @@ var validateRule = methodRule{
 	hasOwn:     validateHasOwn,
 	skip:       validateSkip,
 	everyUnion: true,
+	typeHasOwn: func(t resolution.Type) bool {
+		return validation.SamplesPerReadOf(t) != nil
+	},
 }
 
 // validateSkip reports whether a field carries `@validate skip`, excluding it from
@@ -1401,6 +1407,9 @@ func structNeedsMethod(
 ) bool {
 	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
 		return false
+	}
+	if rule.typeHasOwn != nil && rule.typeHasOwn(resolved) {
+		return true
 	}
 	probe := probeData(data)
 	fields, _ := resolution.RecordFields(resolved, data.table)

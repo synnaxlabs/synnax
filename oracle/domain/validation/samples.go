@@ -1,0 +1,102 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package validation
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/synnaxlabs/oracle/resolution"
+)
+
+// MaxSamplesPerReadRule is the name of the rule that SamplesPerRead holds.
+const MaxSamplesPerReadRule = "max_samples_per_read"
+
+// SamplesPerRead is the rule that a struct sets with `@validate max_samples_per_read
+// <max> <sample rate> <stream rate> <items> [if|unless <flag>]`. One read holds
+// floor(sample rate / stream rate) samples of each counted item, and of one item when
+// none counts. The total must be at most Max. The rule holds no bound while the stream
+// rate is not positive, and its error is on the sample rate field.
+type SamplesPerRead struct {
+	// Max is the most samples that one read may hold.
+	Max int64
+	// SampleRate and StreamRate are the names of the two rate fields.
+	SampleRate, StreamRate string
+	// Items is the name of the list field whose items the rule counts.
+	Items string
+	// Flag is the name of the bool field of an item that decides if the item counts, or
+	// empty when every item counts.
+	Flag string
+	// Counted is the value of Flag that counts an item.
+	Counted bool
+}
+
+// Message returns the error message of the rule, the same in every language.
+func (s SamplesPerRead) Message() string {
+	return fmt.Sprintf(
+		"must be at most %d times the %s, divided by the number of %s",
+		s.Max, words(s.StreamRate), words(s.Items),
+	)
+}
+
+func words(name string) string { return strings.ReplaceAll(name, "_", " ") }
+
+// ParseSamplesPerRead returns the max_samples_per_read rule of domains, or nil when
+// domains set none. It returns an error when the rule is malformed.
+func ParseSamplesPerRead(
+	domains map[string]resolution.Domain,
+) (*SamplesPerRead, error) {
+	expr, ok := domains["validate"].Expressions.Find(MaxSamplesPerReadRule)
+	if !ok {
+		return nil, nil
+	}
+	const usage = "must be max_samples_per_read <max> <sample rate> <stream rate> " +
+		"<items> [if|unless <flag>]"
+	v := expr.Values
+	if len(v) != 4 && len(v) != 6 {
+		return nil, fmt.Errorf("%s", usage)
+	}
+	if v[0].Kind != resolution.ValueKindInt || v[0].IntValue <= 0 {
+		return nil, fmt.Errorf("its max must be a positive integer")
+	}
+	for _, name := range v[1:] {
+		if name.Kind != resolution.ValueKindIdent {
+			return nil, fmt.Errorf("%s", usage)
+		}
+	}
+	rule := &SamplesPerRead{
+		Max:        v[0].IntValue,
+		SampleRate: v[1].IdentValue,
+		StreamRate: v[2].IdentValue,
+		Items:      v[3].IdentValue,
+	}
+	if len(v) == 4 {
+		return rule, nil
+	}
+	switch v[4].IdentValue {
+	case "if":
+		rule.Counted = true
+	case "unless":
+	default:
+		return nil, fmt.Errorf("%s", usage)
+	}
+	rule.Flag = v[5].IdentValue
+	return rule, nil
+}
+
+// SamplesPerReadOf returns the max_samples_per_read rule of t, or nil when t sets none
+// or sets a malformed one, which the analyzer rejects.
+func SamplesPerReadOf(t resolution.Type) *SamplesPerRead {
+	rule, err := ParseSamplesPerRead(t.Domains)
+	if err != nil {
+		return nil
+	}
+	return rule
+}

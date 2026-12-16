@@ -1389,3 +1389,107 @@ func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 		}
 	}
 }
+
+// validateSamplesPerReadRules errors on a malformed max_samples_per_read rule, on one
+// outside a struct, and on one whose named fields do not exist or have the wrong types.
+func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+			"%s has a max_samples_per_read rule, but %s", name, problem,
+		))
+	}
+	for _, t := range table.Types {
+		form, isStruct := t.Form.(resolution.StructForm)
+		if isStruct {
+			for _, f := range form.Fields {
+				if _, set := f.Domains["validate"].Expressions.Find(
+					validation.MaxSamplesPerReadRule,
+				); set {
+					report(t, t.QualifiedName+"."+f.Name, "only a struct can have one")
+				}
+			}
+		}
+		rule, err := validation.ParseSamplesPerRead(t.Domains)
+		if err != nil {
+			report(t, t.QualifiedName, err.Error())
+			continue
+		}
+		if rule == nil {
+			continue
+		}
+		if !isStruct {
+			report(t, t.QualifiedName, "only a struct can have one")
+			continue
+		}
+		if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+			report(t, t.QualifiedName, "it has a type parameter with no default")
+			continue
+		}
+		if problem := samplesPerReadProblem(t, *rule, table); problem != "" {
+			report(t, t.QualifiedName, problem)
+		}
+	}
+}
+
+// samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it
+// can.
+func samplesPerReadProblem(
+	t resolution.Type,
+	rule validation.SamplesPerRead,
+	table *resolution.Table,
+) string {
+	fields := lo.KeyBy(
+		resolution.UnifiedFields(t, table),
+		func(f resolution.Field) string { return f.Name },
+	)
+	for _, name := range []string{rule.SampleRate, rule.StreamRate} {
+		f, ok := fields[name]
+		if !ok {
+			return fmt.Sprintf("%s has no field %s", t.QualifiedName, name)
+		}
+		if f.Optional ||
+			!resolution.IsNumberPrimitive(resolution.PrimitiveBase(f.Type, table)) {
+			return fmt.Sprintf("its rate %s is not a required number field", name)
+		}
+	}
+	items, ok := fields[rule.Items]
+	if !ok {
+		return fmt.Sprintf("%s has no field %s", t.QualifiedName, rule.Items)
+	}
+	if items.Optional || !validation.IsList(items.Type) ||
+		len(items.Type.TypeArgs) == 0 {
+		return fmt.Sprintf("its items %s are not a required T[] field", rule.Items)
+	}
+	if rule.Flag == "" {
+		return ""
+	}
+	item, _, ok := resolution.Dealias(items.Type.TypeArgs[0], table)
+	if !ok {
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	var shapes [][]resolution.Field
+	switch form := item.Form.(type) {
+	case resolution.StructForm:
+		shapes = [][]resolution.Field{resolution.UnifiedFields(item, table)}
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			shapes = append(shapes, resolution.UnifiedVariantFields(item, v, table))
+		}
+	default:
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	for _, shape := range shapes {
+		flag, ok := lo.Find(
+			shape,
+			func(f resolution.Field) bool { return f.Name == rule.Flag },
+		)
+		if !ok || flag.Optional ||
+			resolution.PrimitiveBase(flag.Type, table) != "bool" {
+			return fmt.Sprintf(
+				"%s does not give each item a required bool field %s",
+				item.QualifiedName, rule.Flag,
+			)
+		}
+	}
+	return ""
+}
