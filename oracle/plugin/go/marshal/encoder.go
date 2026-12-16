@@ -486,6 +486,9 @@ func (b *encoderBuilder) processValueByType(
 					Name:     "Array",
 					TypeArgs: typeArgs,
 				}}
+				if size, fixed := resolution.ArraySize(ref, b.table); fixed {
+					fakeField.Type.ArraySize = &size
+				}
 				return b.processArray(fakeField, getPath, setPath)
 			}
 		}
@@ -845,8 +848,9 @@ func (b *encoderBuilder) processOptional(
 
 	actual := b.unwrapType(resolved)
 
-	// Optional arrays/maps
-	if bg, ok := actual.Form.(resolution.BuiltinGenericForm); ok &&
+	// Optional arrays/maps. A fixed-size array is a value, so it takes a pointer.
+	_, fixed := resolution.ArraySize(f.Type, b.table)
+	if bg, ok := actual.Form.(resolution.BuiltinGenericForm); ok && !fixed &&
 		(bg.Name == "Array" || bg.Name == "Map") {
 		return b.processOptionalValue(
 			f,
@@ -1007,6 +1011,10 @@ func (b *encoderBuilder) processArray(
 		return err
 	}
 
+	if f.Type.ArraySize != nil {
+		return b.processFixedArray(elemType, elemRef, getPath, setPath)
+	}
+
 	// Write a presence bit to distinguish nil from empty slices.
 	// When inside a optional guard, the slice is already known non-nil.
 	known := b.openNilable(ind, getPath)
@@ -1047,6 +1055,35 @@ func (b *encoderBuilder) processArray(
 		))
 	}
 	b.closeNilable(ind, known)
+	return nil
+}
+
+// processFixedArray writes each element of a fixed-size array. The size is part of the
+// type, so the array has no length or presence bit.
+func (b *encoderBuilder) processFixedArray(
+	elemType resolution.Type,
+	elemRef resolution.TypeRef,
+	getPath, setPath string,
+) error {
+	b.takeNonNil()
+	ind := b.indent()
+	idx := b.loopIndex()
+	b.encodeLines = append(b.encodeLines,
+		ind+fmt.Sprintf("for %s := range %s {", idx, getPath))
+	b.decodeLines = append(b.decodeLines,
+		ind+fmt.Sprintf("for %s := range %s {", idx, setPath))
+	b.depth++
+	if err := b.processValueByType(
+		elemType,
+		elemRef,
+		getPath+"["+idx+"]",
+		setPath+"["+idx+"]",
+	); err != nil {
+		return err
+	}
+	b.depth--
+	b.encodeLines = append(b.encodeLines, ind+"}")
+	b.decodeLines = append(b.decodeLines, ind+"}")
 	return nil
 }
 
