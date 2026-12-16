@@ -236,12 +236,12 @@ Field groups per make:
   configuration `name`, `identifier`, `read_index`, `write_state_index`, `ports`.
   `ports` is a union on `model` with its port maps; the T7's `AIN48`-`AIN127` need its
   `mux80_attached`. `model` never changes.
-- **EtherCAT master**: identity `interface`, `network_name`, `slaves Slave.Key[]` in bus
-  order.
-- **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration `identifier`,
-  `disabled`, `op_mode`, `startup_parameters`, `read_index`, `write_state_index`, input
-  and output channel maps.
+- **EtherCAT master**: identity `rack`, `interface`, `network_name`,
+  `slaves Slave.Key[]` in bus order.
+- **EtherCAT slave**: identity `rack`, `serial`, `vendor_id`, `product_code`,
+  `revision`, `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration
+  `identifier`, `disabled`, `op_mode`, `startup_parameters`, `read_index`,
+  `write_state_index`, input and output channel maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
@@ -761,10 +761,11 @@ a Core at Phase 23; clients and the Core ship in one train.
     filter, so the Driver lists the slaves of its rack in one query. The trade is real:
     a slave and its master both name the rack, and the scanner keeps them the same.
 18. **The connect form sends only what the user changed**: The OPC UA form dispatches
-    the fields that differ from the ones it loaded, and changes the trust only through a
-    trust action. A pin that the scanner writes after the form loads thus survives the
-    save. The trade is real: a save that changes the endpoint keeps the pin of the old
-    server until the user resets the trust.
+    the fields that differ from the ones it loaded. While security stays on, it changes
+    the trust only through a trust action, so a pin that the scanner writes after the
+    form loads survives the save. Turning security on starts at `first_use`, and turning
+    it off removes the trust (§4.3). The trade is real: a save that changes the endpoint
+    keeps the pin of the old server until the user resets the trust.
 19. **The resource maps, the task selects**: The resource holds the channel of each
     hardware value, and a deploy reuses that channel. The task config holds the channels
     that the task reads or writes. The trade is real: a deploy writes two records. On a
