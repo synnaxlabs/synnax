@@ -38,9 +38,11 @@ const MAX_SAMPLES = 5;
 const describeSamples = (series: MultiSeries): string => {
   const samples: unknown[] =
     series.dataType?.equals(DataType.JSON) === true
-      ? series.toStrings().map((s) => (JSON.parse(s) as { key?: unknown }).key)
+      ? series.toStrings().map((s) => (JSON.parse(s) as { key?: unknown } | null)?.key)
       : Array.from(series);
-  const shown = samples.slice(0, MAX_SAMPLES).map((s) => JSON.stringify(s));
+  const shown = samples
+    .slice(0, MAX_SAMPLES)
+    .map((s) => (typeof s === "bigint" ? `${s}n` : JSON.stringify(s)));
   if (samples.length > MAX_SAMPLES) shown.push(`${samples.length - MAX_SAMPLES} more`);
   return `[${shown.join(", ")}]`;
 };
