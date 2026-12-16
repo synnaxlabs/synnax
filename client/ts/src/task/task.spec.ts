@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  binary,
   errors,
   id,
+  type MultiSeries,
   sleep,
   type timer,
   TimeSpan,
@@ -52,6 +54,9 @@ import {
 
 const client = createTestClient();
 const writer = createTestClient();
+
+const parseCommands = (series: MultiSeries): task.Command[] =>
+  series.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, task.commandZ));
 
 const statusKeyOf = (owner: resource.ID): status.Key => {
   const held = client.statuses.ownedBy(owner);
@@ -795,7 +800,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "start" });
@@ -813,7 +818,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "stop" });
@@ -841,9 +846,7 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            commands.push(
-              ...fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ),
-            );
+            commands.push(...parseCommands(fr.get(task.COMMAND_CHANNEL_NAME)));
 
             return (
               commands.some((c) => c.task === t.key && c.type === "start") &&
@@ -878,7 +881,7 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            const cmds = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+            const cmds = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
             for (const cmd of cmds)
               if (cmd.task === t.key && cmd.type === "stop") stopCommands.push(cmd);
 
@@ -911,7 +914,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, type, args });
@@ -962,7 +965,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
@@ -980,7 +983,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
@@ -1002,7 +1005,7 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
           return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
@@ -1403,7 +1406,7 @@ describe("Task", async () => {
     ): Promise<task.Command> => {
       while (true) {
         const fr = await streamer.read();
-        const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+        const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
         const cmd = commands.find((c) => c.task === key);
         if (cmd != null) return cmd;
       }

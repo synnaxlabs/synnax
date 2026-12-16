@@ -1318,8 +1318,19 @@ describe("Series", () => {
       ]);
     });
 
-    it("should convert snake_case keys through the schema", () => {
+    it("should parse snake_case keys with a snake_case schema", () => {
       const s = new Series([{ sensor_id: 1, nested: { unit_name: "psi" } }]);
+      const schema = z.object({
+        sensor_id: z.number(),
+        nested: z.object({ unit_name: z.string() }),
+      });
+      const expected = [{ sensor_id: 1, nested: { unit_name: "psi" } }];
+      expect(s.parseJSON(schema)).toEqual(expected);
+      expect(new MultiSeries([s]).parseJSON(schema)).toEqual(expected);
+    });
+
+    it("should parse camelCase keys with a camelCase schema", () => {
+      const s = new Series([{ sensorId: 1, nested: { unitName: "psi" } }]);
       const schema = z.object({
         sensorId: z.number(),
         nested: z.object({ unitName: z.string() }),

@@ -24,6 +24,7 @@ import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/tim
 import type { TypedArray } from "@/telem/typedArray";
 import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
+import { zod } from "@/zod";
 
 /** A condensed set of information describing the layout of a series. */
 export interface SeriesDigest {
@@ -543,15 +544,14 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /**
    * Parses a JSON series into an array of values using the provided zod schema. The
-   * keys of each sample convert to camelCase before the schema parses it, except where
-   * the schema preserves them. Iterate the series to read the keys as they are stored.
+   * schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */
   parseJSON<Z extends z.ZodType>(schema: Z): Array<z.infer<Z>> {
     if (!this.dataType.equals(DataType.JSON))
       throw new Error("cannot parse non-JSON series as JSON");
-    return this.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, schema));
+    return this.toStrings().map((s) => zod.parse(schema, JSON.parse(s)));
   }
 
   /** @returns the size of the underlying buffer in bytes. */
@@ -1479,9 +1479,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Parses a JSON multi-series into an array of values using the provided zod schema.
-   * The keys of each sample convert to camelCase before the schema parses it, except
-   * where the schema preserves them. Iterate the series to read the keys as they are
-   * stored.
+   * The schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */
