@@ -29,7 +29,10 @@ class _Env:
 
     def __init__(self, client: sy.Synnax) -> None:
         self.client = client
-        self.rack = client.racks.create(name=str(uuid4()))
+        # Kafka, MQTT, and Sift records need a rack that runs their integration.
+        self.rack = client.racks.create(
+            sy.Rack(name=str(uuid4()), integrations=["kafka", "mqtt", "sift"])
+        )
         self.project = client.projects.create(name=str(uuid4()))
 
     def view_group(self) -> sy.group.Key:
