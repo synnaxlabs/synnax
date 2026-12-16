@@ -12,6 +12,7 @@ import { array } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
 import { query } from "@/query";
@@ -242,15 +243,21 @@ export class Client extends query.Retriever<
    * group and imports every member in a single transaction, so a failure leaves nothing
    * behind.
    * @returns the created group.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member is not a symbol.
    */
   async importGroup(data: UploadBody): Promise<group.Group> {
-    const res = await this.cfg.file.upload(
-      "/schematic/symbol/group/import",
-      data,
-      { encoding: "ZIP" },
-      importGroupResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/schematic/symbol/group/import",
+          data,
+          { encoding: "ZIP" },
+          importGroupResZ,
+        ),
+      "file",
     );
     this.cfg.groupStore.set(res.group);
     return res.group;

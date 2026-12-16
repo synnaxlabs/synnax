@@ -91,8 +91,9 @@ _SOFT = (
     ),
 )
 _COLLATERAL = re.compile(r"^merge group \S+ left the queue")
-# The repository root in a runner path, such as D:/a/synnax/synnax/.
-_ROOT = re.compile(r"^.*?/synnax/synnax/")
+# The repository root in a runner path, such as D:/a/synnax/synnax/, or /synnax/ in a
+# container.
+_ROOT = re.compile(r"^(?:.*?/synnax)?/synnax/")
 _GINKGO = re.compile(r"^\s*\[(FAIL|TIMEDOUT|PANICKED|INTERRUPTED)\] (.+)$")
 _LOCATION = re.compile(r"^\s*(\S+\.go):\d+")
 _GO_TEST = re.compile(r"^\s*--- FAIL: (\S+)")
@@ -201,11 +202,13 @@ def _vitest(lines: list[str]) -> list[FailedTest]:
 
 
 def _pytest(lines: list[str]) -> list[FailedTest]:
-    root = next((_repo_path(m.group(1)) for m in map(_ROOTDIR.match, lines) if m), "")
+    root = ""
     found = []
     for line in lines:
-        match = _PYTEST.match(line)
-        if match:
+        # A job can run pytest in several packages, and each run prints its own root.
+        if match := _ROOTDIR.match(line):
+            root = _repo_path(match.group(1))
+        elif match := _PYTEST.match(line):
             file = _join(root, match.group(1).replace("\\", "/"))
             found.append(FailedTest(file=file, name=match.group(2) or "(file)"))
     return found

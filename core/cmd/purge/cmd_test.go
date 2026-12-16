@@ -64,7 +64,7 @@ func write(ctx SpecContext, l *storage.Layer, start telem.TimeStamp, fr cesium.F
 	}))
 	MustSucceed2(w.Write(ctx, fr, nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
@@ -75,7 +75,7 @@ func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
 		ctx,
 		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 	))
-	Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+	Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 		Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{key}}).
 		Exec(ctx, l.Gorp)).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())

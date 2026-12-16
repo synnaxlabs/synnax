@@ -17,14 +17,18 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -32,6 +36,7 @@
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/types.gen.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/telem/size.h"
@@ -64,11 +69,22 @@ namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
 /// when either is a symbolic link.
 inline const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
-/// @brief the Core is now another cluster, or became compatible or incompatible with
-/// this Driver. The Driver must start again to load it.
+/// @brief the Core is now another cluster, or became compatible with this Driver. The
+/// Driver must start again to load it.
 inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
     "core_changed"
 );
+/// @brief the Core now runs another minor than this Driver, which started on a
+/// compatible Core.
+inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
+    "needs_update"
+);
+
+/// @brief the message of the rack status while the Core runs another minor.
+const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
+
+/// @brief returns true when this Driver can work with a Core of the given version.
+using Compatible = std::function<bool(const std::string &core_version)>;
 
 /// @brief the directory in the state directory that holds OPC UA certificates. The
 /// Linux service user owns it.
@@ -91,9 +107,10 @@ const std::string SPOOL_FAILURE_MSG = "Failed to open spool";
 status::Health
 spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 
-/// @brief returns the warning of a spool in dir whose drainer lost frames or segments,
-/// or whose segments the spool set aside. It also describes the cut bytes of segments
-/// that a crash or a power loss damaged, so this warning keeps them.
+/// @brief returns the warning of a spool in dir whose drainer lost frames, segments,
+/// or samples of deleted channels, or whose segments the spool set aside. It also
+/// describes the cut bytes of segments that a crash or a power loss damaged, so this
+/// warning keeps them.
 status::Health spool_lost(
     const std::filesystem::path &dir,
     const spool::Losses &lost,
@@ -113,6 +130,10 @@ const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
 
 /// @brief the message of the rack status when the outbox fails to write to its disk.
 const std::string OUTBOX_WRITE_MSG = "Failed to write to outbox";
+
+/// @brief the message of the rack status when the outbox deleted calls of another
+/// cluster.
+const std::string OUTBOX_LOST_MSG = "Dropped Arc statuses and range changes";
 
 /// @brief the message of the rack status when the Arc status keys file has a fault.
 const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
@@ -134,6 +155,9 @@ status::Health outbox_stuck(
 /// disk with err.
 status::Health
 outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err);
+
+/// @brief returns the warning of an outbox that deleted calls of another cluster.
+status::Health outbox_lost(std::uint64_t calls);
 
 /// @brief returns the error that tells the user why the outbox in dir cannot open and
 /// what to do. It matches err.
@@ -270,6 +294,28 @@ std::vector<std::string> check_integrations(
     return runs;
 }
 
+/// @brief ends the Core calls of a Driver that stops. A null canceler ends none.
+struct Cancelers {
+    /// @brief ends each call as the stop begins, so the tasks stop at once.
+    std::shared_ptr<freighter::Canceler> calls;
+    /// @brief ends the calls that a stop gives time to finish: the last task statuses,
+    /// the send of the outbox in progress, an enrollment, and the logout.
+    std::shared_ptr<freighter::Canceler> closing;
+};
+
+/// @brief how long a stop gives the calls of Cancelers::closing.
+const x::telem::TimeSpan CLOSING_TIME = 3 * x::telem::SECOND;
+/// @brief the least time that a stop gives the calls of Cancelers::closing once the
+/// tasks stopped.
+const x::telem::TimeSpan MIN_CLOSING_TIME = 1 * x::telem::SECOND;
+
+/// @brief returns when a stop that began at stop ends the calls of Cancelers::closing,
+/// given when its tasks stopped.
+std::chrono::steady_clock::time_point closing_deadline(
+    std::chrono::steady_clock::time_point stop,
+    std::chrono::steady_clock::time_point tasks_stopped
+);
+
 /// @brief the configuration information necessary for running the driver. See
 /// resolve for the sources it loads, in increasing order of priority.
 struct Config {
@@ -291,6 +337,8 @@ struct Config {
     arc::Config arc;
     /// @brief connection parameters to the Synnax cluster.
     synnax::Config connection;
+    /// @brief what ends the Core calls of the Driver as it stops. Set by load.
+    Cancelers cancelers;
     /// @brief the settings of the outbox. The rack sets its directory and client.
     outbox::Config outbox;
     /// @brief the settings of the spool. The rack sets its directory.
@@ -322,12 +370,19 @@ struct Config {
     /// @brief the warning of a spool that failed to open or lost frames, which the
     /// rack status reports.
     std::shared_ptr<status::Alert> spool_alert = std::make_shared<status::Alert>();
+    /// @brief what the rack status needs while the rack holds the Core calls of tasks.
+    /// Rack::run sets its client.
+    status::Hold hold;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
     /// @brief the warning of an outbox that holds calls a failed write left only in
     /// memory, which the rack status reports.
     std::shared_ptr<status::Alert>
         outbox_write_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an outbox that deleted calls of another cluster, which the
+    /// rack status reports.
+    std::shared_ptr<status::Alert>
+        outbox_lost_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
@@ -349,8 +404,14 @@ struct Config {
     ) const;
 
     /// @brief returns a new Synnax client using the stored connection parameters.
-    [[nodiscard]] std::shared_ptr<synnax::Synnax> new_client() const {
-        return std::make_shared<synnax::Synnax>(this->connection);
+    /// @param middleware runs on the calls of the client.
+    /// @param login the auth of another client, whose session the new one shares. Null
+    /// logs in with the connection.
+    [[nodiscard]] std::shared_ptr<synnax::Synnax> new_client(
+        const std::vector<std::shared_ptr<freighter::Middleware>> &middleware = {},
+        const std::shared_ptr<synnax::auth::Middleware> &login = nullptr
+    ) const {
+        return std::make_shared<synnax::Synnax>(this->connection, middleware, login);
     }
 
     /// @brief returns true if the integration with the given name is enabled.
@@ -436,10 +497,19 @@ struct Config {
         if (conn.password.empty()) conn.password = "seldon";
     }
 
-    static std::pair<Config, x::errors::Error>
-    load(x::args::Parser &parser, x::breaker::Breaker &breaker) {
+    /// @brief builds the configuration as resolve does, then enrolls the Driver when it
+    /// has no API key, and loads its rack from the Core.
+    /// @param cancelers ends the Core calls of the load, and of each client that the
+    /// configuration then creates.
+    static std::pair<Config, x::errors::Error> load(
+        x::args::Parser &parser,
+        x::breaker::Breaker &breaker,
+        const Cancelers &cancelers = {}
+    ) {
         auto [cfg, err] = resolve(parser, breaker);
         if (err) return {cfg, err};
+        cfg.cancelers = cancelers;
+        cfg.connection.canceler = cancelers.calls;
         if (breaker.retry_count() == 0) LOG(INFO) << cfg;
         if (cfg.connection.api_key.empty()) {
             err = cfg.enroll();
@@ -666,9 +736,13 @@ struct Config {
     [[nodiscard]] x::errors::Error load_remote();
 
     /// @brief checks the Core again with client, after the Driver lost it.
-    /// @returns CORE_CHANGED when the Core is now another cluster, or became compatible
-    /// or incompatible with this Driver, or the error of a check that failed.
-    [[nodiscard]] x::errors::Error check_core(const synnax::Synnax &client) const;
+    /// @param compatible returns true when this Driver can work with a Core of the
+    /// given version.
+    /// @returns NEEDS_UPDATE when the Core became incompatible,
+    /// CORE_CHANGED when the Core is now another cluster or became compatible, or the
+    /// error of a check that failed.
+    [[nodiscard]] x::errors::Error
+    check_core(const synnax::Synnax &client, const Compatible &compatible) const;
 };
 
 /// @brief clears the persisted state file, removing all cached information.
@@ -683,9 +757,16 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
            (reconnecting && kind == synnax::errors::Kind::INTERRUPTED);
 }
 
+/// @brief checks that client reaches cluster.
+/// @returns CORE_CHANGED when the Core is another cluster, or the error of a check that
+/// failed.
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster);
+
 /// @brief opens the status keys and the outbox of client in the data directory of cfg,
 /// and sets cfg.outbox_err and cfg.status_keys_store. Raises cfg.keys_alert when the
-/// keys file has a fault.
+/// keys file has a fault, and cfg.outbox_lost_alert when the outbox deleted calls of
+/// another cluster. The outbox sends only while client reaches the cluster of cfg.
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
@@ -729,11 +810,23 @@ std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 /// of tasks that are assigned to it.
 class Rack {
     std::thread run_thread;
-    /// @brief guards task_manager.
+    /// @brief guards task_manager, tasks_stopped, and ended.
     std::mutex mu;
+    /// @brief notified when tasks_stopped or ended changes.
+    std::condition_variable cv;
+    /// @brief when the run stopped its tasks, or nullopt while they run.
+    std::optional<std::chrono::steady_clock::time_point> tasks_stopped;
+    /// @brief true once the run ended.
+    bool ended = false;
+    /// @brief what ends the Core calls of the run. Set by start.
+    Cancelers cancelers;
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
+    /// @brief checks the version of the Core at each check of the Core.
+    const Compatible compatible;
+    /// @brief the time between two checks of a Core on another minor.
+    const x::telem::TimeSpan update_check_interval;
     /// @brief the warning that the rack status shows while the task manager waits.
     WaitWarning wait_warning{task::DEFAULT_CORE_WARNING_DELAY};
 
@@ -756,24 +849,34 @@ class Rack {
         bool expired = false
     );
 
+    /// @brief waits for the run to end, and ends the closing calls once their time is
+    /// over.
+    void end_closing();
+
     /// @brief starts the main loop for the rack.
     void run(x::args::Parser &args, const std::function<void()> &on_shutdown);
 
 public:
     /// @brief creates a rack that backs off from transient Core errors with
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit.
+    /// config. After that, it waits with no limit. Tasks reach the Core again only
+    /// after the rack does, so the default waits no longer than a task pipeline.
     explicit Rack(
-        const x::breaker::Config &breaker_config =
-            {
-                .name = "driver",
-                .base_interval = x::telem::SECOND,
-                .max_retries = x::breaker::RETRY_INFINITELY,
-                .scale = 1.1f,
-                .max_interval = x::telem::MINUTE,
-            }
-    ):
-        breaker(breaker_config) {}
+        const x::breaker::Config &breaker_config = {
+            .name = "driver",
+            .base_interval = x::telem::SECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1.1f,
+            .max_interval = 5 * x::telem::SECOND,
+        }
+    );
+
+    /// @brief creates a rack as above that checks the version of the Core with
+    /// compatible after each loss of the Core.
+    Rack(const x::breaker::Config &breaker_config, Compatible compatible):
+        breaker(breaker_config),
+        compatible(std::move(compatible)),
+        update_check_interval(breaker_config.max_interval) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();
@@ -784,8 +887,9 @@ public:
     /// down prematurely
     void start(x::args::Parser &args, std::function<void()> on_shutdown = nullptr);
 
-    /// @brief stops the rack. Returns the error that stopped the rack before this call,
-    /// or NIL when the rack was still running.
+    /// @brief stops the rack. The tasks stop at once, whatever the Core does. Frames
+    /// and outbox calls that the Core did not take stay on the disk. Returns the error
+    /// that stopped the rack before this call, or NIL when the rack was still running.
     x::errors::Error stop();
 };
 }

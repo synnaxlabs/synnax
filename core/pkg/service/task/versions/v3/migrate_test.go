@@ -40,8 +40,8 @@ import (
 )
 
 func resourceExists(ctx context.Context, db *gorp.DB, id resource.ID) (bool, error) {
-	return gorp.NewRetrieve[string, ontology.Resource]().
-		Where(gorp.MatchKeys[string, ontology.Resource](id.String())).
+	return gorp.NewRetrieve[string, *ontology.Resource]().
+		Where(gorp.MatchKeys[string, *ontology.Resource](id.String())).
 		Exists(ctx, db)
 }
 
@@ -74,7 +74,7 @@ var _ = Describe("NewMigration", func() {
 
 	seed := func(ctx SpecContext, t v2.Task) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		Expect(ontology.DefineResources(ctx, db, resource.ID{
 			Type: resource.TypeTask,
@@ -86,7 +86,7 @@ var _ = Describe("NewMigration", func() {
 	run := func(ctx SpecContext, stores ...config.Store) {
 		GinkgoHelper()
 		configs := MustSucceed(config.NewRegistry(stores...))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Task]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Task]{
 			DB:   db,
 			Name: string(resource.TypeTask),
 			Migrations: []gorp.Migration{
@@ -117,7 +117,7 @@ var _ = Describe("NewMigration", func() {
 				},
 			},
 		}
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, db)).
 			To(Succeed())
 		return a.Base().Key
 	}
@@ -132,16 +132,16 @@ var _ = Describe("NewMigration", func() {
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config]{
+			config.ServiceConfig[arctask.Config, *arctask.Config]{
 				DB:          db,
 				Type:        "arc",
 				Ladder:      arcversions.ConfigLadder,
 				SetEntryKey: (*arctask.Config).SetKey,
 				PatchEntry:  (*arctask.Config).Patch,
 				HashEntry:   (*arctask.Config).HashContent,
-				References: []gorp.Reference[uuid.UUID, arctask.Config]{
+				References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[uuid.UUID, arctask.Config, arc.Key]{
+						gorp.KeyReferenceConfig[uuid.UUID, *arctask.Config, arc.Key]{
 							Name:     "arc_key",
 							Table:    "arc",
 							OnDelete: gorp.Restrict,
@@ -200,9 +200,9 @@ var _ = Describe("NewMigration", func() {
 			run(ctx, store)
 
 			var migrated v2.Task
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
-				Entry(&migrated).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)),
+				&migrated).Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Type).To(Equal("arc"))
 			Expect(migrated.Config).To(BeEmpty())
 
@@ -241,9 +241,9 @@ var _ = Describe("NewMigration", func() {
 			run(ctx, rt.Stores()...)
 
 			var migrated v2.Task
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
-				Entry(&migrated).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)),
+				&migrated).Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Type).To(Equal("rack_status"))
 			Expect(migrated.ConfigHash).To(HaveLen(16))
 			record := MustSucceed(rt.Status.Read(ctx, db, key))
@@ -270,13 +270,13 @@ var _ = Describe("NewMigration", func() {
 			rt := MustOpen(racktask.OpenService(ctx, racktask.ServiceConfig{DB: db}))
 			run(ctx, rt.Stores()...)
 
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](stale)).
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](stale)).
 				Exists(ctx, db)).To(BeFalse())
 			var migrated v2.Task
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](live)).
-				Entry(&migrated).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](live)),
+				&migrated).Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Type).To(Equal("rack_status"))
 		},
 	)
@@ -303,8 +303,10 @@ var _ = Describe("NewMigration", func() {
 		run(ctx, append(rt.Stores(), store)...)
 
 		var migrated []v2.Task
-		Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-			Entries(&migrated).Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Task](), &migrated).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(migrated).To(HaveLen(4))
 		for _, k := range arcKeys {
 			Expect(store.Read(ctx, db, k)).To(HaveKeyWithValue("key", k.String()))
@@ -323,7 +325,7 @@ var _ = Describe("NewMigration", func() {
 		})
 		taskID := resource.ID{Type: resource.TypeTask, Key: key.String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 				Key:     uuid.New().String(),
 				Owner:   &taskID,
 				Name:    "Bogus Task",
@@ -337,8 +339,8 @@ var _ = Describe("NewMigration", func() {
 			Where(status.MatchOwners[any](taskID)).
 			Entry(new(status.Status[any])).
 			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-		Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-			Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
+		Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
 			Exists(ctx, db)).To(BeFalse())
 		Expect(resourceExists(ctx, db, resource.ID{
 			Type: resource.TypeTask,
@@ -360,8 +362,8 @@ var _ = Describe("NewMigration", func() {
 		})
 		run(ctx, store)
 
-		Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-			Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
+		Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
 			Exists(ctx, db)).To(BeFalse())
 		Expect(store.Read(ctx, db, key)).Error().To(MatchError(query.ErrNotFound))
 		staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
@@ -408,8 +410,8 @@ var _ = Describe("NewMigration", func() {
 			})
 			run(ctx, openArcStore(ctx))
 
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
 				Exists(ctx, db)).To(BeFalse())
 			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
 			Expect(string(staged)).To(ContainSubstring("Broken Arc Task"))
@@ -431,7 +433,7 @@ var _ = Describe("NewMigration", func() {
 				Type:   "bogus",
 				Config: msgpack.EncodedJSON{"value": math.NaN()},
 			}
-			Expect(gorp.NewCreate[v2.Key, v2.Task]().
+			Expect(gorp.NewCreate[v2.Key, *v2.Task]().
 				Entry(&t).Exec(ctx, legacyDB)).To(Succeed())
 			Expect(ontology.DefineResources(ctx, db, resource.ID{
 				Type: resource.TypeTask,
@@ -439,8 +441,8 @@ var _ = Describe("NewMigration", func() {
 			})).To(Succeed())
 			run(ctx, openArcStore(ctx))
 
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
 				Exists(ctx, db)).To(BeFalse())
 			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
 			Expect(string(staged)).To(ContainSubstring("NaN Task"))
@@ -461,8 +463,8 @@ var _ = Describe("NewMigration", func() {
 			})
 			run(ctx, openArcStore(ctx))
 
-			Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-				Where(gorp.MatchKeys[v2.Key, v2.Task](key)).
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
 				Exists(ctx, db)).To(BeFalse())
 			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
 			Expect(string(staged)).To(ContainSubstring("Retired Task"))

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from freighter import FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, resource
 from synnax.channel import types_gen as channel
-from synnax.exceptions import TooLargeError, ValidationError
+from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.impact.types_gen import (
     ApplyRequest,
     Change,
@@ -162,16 +162,6 @@ def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
             f"and this one has {len(picks):,}"
         )
     return _wire_picks(picks)
-
-
-def _too_large(subject: Literal["change", "file"], e: RequestTooLarge) -> str:
-    """Returns the message of the TooLargeError for e, which names subject: the change,
-    or the file of an import, which is the whole body."""
-    if e.size is None or e.limit is None:
-        return f"the Core or a proxy on the way refused the {subject} as too large"
-    if subject == "change":
-        return "the change is larger than the Core takes in one request"
-    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
 
 
 type _Response = (

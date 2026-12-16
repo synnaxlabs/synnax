@@ -95,7 +95,7 @@ type Service struct {
 	builtins map[string]symbol.Builtin
 	outlines set.Set[string]
 	closer   io.MultiCloser
-	table    *gorp.Table[Key, Schematic]
+	table    *gorp.Table[Key, *Schematic]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 }
@@ -132,7 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Symbol) {
 		return nil, err
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Schematic]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Schematic]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -145,9 +145,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Instrumentation,
 		// An enumeration retarget or a named color delete rewrites the schematic
 		// outside any schematic write, so the service sends the schematic as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sch Schematic) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sch *Schematic) error {
 			s.state.Dispatcher().
-				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: sch}))
+				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: *sch}))
 			return nil
 		},
 	}); !ok(err, s.table) {
@@ -165,7 +165,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Schematic]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),

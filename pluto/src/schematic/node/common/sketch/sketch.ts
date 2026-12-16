@@ -121,8 +121,6 @@ export const curve = (pts: Point[], r: number): string => {
   return `${d}L${n(lx)} ${n(ly)}`;
 };
 
-// ---- Outlines
-
 /** arcPoints returns count points on an ellipse around c, from angle a0 to a1. */
 export const arcPoints = (
   c: Point,
@@ -183,8 +181,6 @@ export const boxPoints = (
     ...arcPoints([x0, y0], r, r, 2 * q, 3 * q, 8),
   ];
 };
-
-// ---- Openings
 
 /** OUT is the way out of a body through each of its sides. */
 const OUT: Record<location.Outer, Point> = {
@@ -491,8 +487,6 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
   if (look.lit == null || lit === "") return filled;
   return filled + stroke(lit, look.lit, 1);
 };
-
-// ---- Heads
 
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that

@@ -99,7 +99,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	hookedKV = DeferClose(hookkv.New())
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))))
+	tsDB := DeferCloseContext(
+		MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+	)
 	StartRun(tsDB.Run)
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
@@ -369,7 +371,7 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 		Type:   typ,
 		Config: toJSON(cfg, json.OmitZeroStructFields(true)),
 	}
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

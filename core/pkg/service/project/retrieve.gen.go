@@ -26,7 +26,7 @@ const tableName = "project"
 // Retrieve is used to retrieve Project records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Project]
+	gorp    gorp.Retrieve[Key, *Project]
 	indexes indexes
 }
 
@@ -35,9 +35,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Project, string]
-	group  *gorp.KeyReference[Key, Project, group.Key]
-	search *gorp.SearchIndex[Key, Project]
+	name   *gorp.SortedIndex[Key, *Project, string]
+	group  *gorp.KeyReference[Key, *Project, group.Key]
+	search *gorp.SearchIndex[Key, *Project]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -45,11 +45,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Project, string](
+		name: gorp.NewSortedIndex[Key, *Project, string](
 			"name",
 			func(e *Project) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Project, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Project, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -75,7 +75,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Project](
+		search: gorp.NewSearchIndex[Key, *Project](
 			"search",
 			func(e *Project) []string {
 				return []string{e.Name}
@@ -86,8 +86,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Project] {
-	return []gorp.Index[Key, Project]{
+func (i indexes) all() []gorp.Index[Key, *Project] {
+	return []gorp.Index[Key, *Project]{
 		i.name,
 		i.search,
 	}
@@ -95,8 +95,8 @@ func (i indexes) all() []gorp.Index[Key, Project] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Project] {
-	return []gorp.Reference[Key, Project]{
+func (i indexes) references() []gorp.Reference[Key, *Project] {
+	return []gorp.Reference[Key, *Project]{
 		i.group,
 	}
 }
@@ -104,13 +104,13 @@ func (i indexes) references() []gorp.Reference[Key, Project] {
 // MatchSearch matches the projects whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Project] {
+	return func(r Retrieve) gorp.Filter[Key, *Project] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Project]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Project]
 
 // OrderBy walks the projects in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -120,7 +120,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Project] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Project] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -132,7 +132,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Project] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Project] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -149,27 +149,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Project]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Project]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Project) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Project](f)
+	return gorp.MatchBound[Retrieve, Key, *Project](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Project](fs...)
+	return gorp.AndBound[Retrieve, Key, *Project](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Project](fs...)
+	return gorp.OrBound[Retrieve, Key, *Project](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Project](f)
+	return gorp.NotBound[Retrieve, Key, *Project](f)
 }
 
 // Search filters the projects to those whose text matches
@@ -187,8 +187,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Project] {
-		return gorp.MatchKeys[Key, Project](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Project] {
+		return gorp.MatchKeys[Key, *Project](keys...)
 	}
 }
 
@@ -196,7 +196,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Project] {
+	return func(r Retrieve) gorp.Filter[Key, *Project] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -204,7 +204,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for projects whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Project] {
+	return func(r Retrieve) gorp.Filter[Key, *Project] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -212,13 +212,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // projects with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Project],
+	table *gorp.Table[Key, *Project],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Project] {
+) gorp.Update[Key, *Project] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Project](keys...)).
-		Change(func(_ gorp.Context, e Project) Project {
+		Where(gorp.MatchKeys[Key, *Project](keys...)).
+		Change(func(_ gorp.Context, e *Project) *Project {
 			e.Group = v
 			return e
 		})
@@ -237,14 +237,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple projects match, the first one is
 // used.
 func (r Retrieve) Entry(e *Project) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of projects as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Project) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
