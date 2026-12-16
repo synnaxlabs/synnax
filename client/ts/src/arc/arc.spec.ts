@@ -144,6 +144,12 @@ describe("arc", () => {
         .toEqual("");
     });
 
+    it("throws NotFoundError when setting the text of a missing Arc", async () => {
+      await expect(client.arcs.setText(uuid.create(), "x")).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
     it("refuses to set the text of a graph-mode Arc", async () => {
       const created = await client.arcs.create({
         name: `set-text-graph-${id.create()}`,
