@@ -132,6 +132,23 @@ var _ = Describe("Streamer", Ordered, func() {
 			),
 		)
 
+		DescribeTable("ThrottleRate",
+			func(ctx SpecContext, rate telem.Rate, valid bool) {
+				cfg := streamer.Config{ThrottleRate: rate}
+				if valid {
+					MustSucceed(streamerSvc.New(ctx, cfg))
+					return
+				}
+				Expect(streamerSvc.New(ctx, cfg)).Error().To(
+					MatchError("throttle_rate: must have a period of at least 1ns"),
+				)
+			},
+			Entry("zero disables throttling", telem.Rate(0), true),
+			Entry("a rate with a 1ns period is accepted", telem.Rate(1e9), true),
+			Entry("a rate with a period below 1ns is rejected", telem.Rate(2e9), false),
+			Entry("a rate with a zero period is rejected", telem.Rate(1e10), false),
+		)
+
 		It("Should refuse an untimed key that the streamer does not request", func(
 			ctx SpecContext,
 		) {
