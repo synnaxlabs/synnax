@@ -712,7 +712,8 @@
   comes first, then the handle nearest the grab point.
 - In Partner mode, a handle within one grid step of the line through the handle at the
   other end of its line snaps to that line, off the grid if necessary. A dashed guide
-  shows the match during the drag.
+  shows the match during the drag. For a straight chain of tees, the guide follows the
+  pipe through the tees to the far port.
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
@@ -739,9 +740,12 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
-- A junction shows only its tee grip: a ring on hover, a filled dot when selected. A
-  drag on the tee moves the junction, and every arm stays square. Hover on a tee tints
-  the lines that follow it, in the hover blue of a line.
+- A tee placed from the toolbar shows open pipe arms. Each pipe replaces the arm it
+  joins. Drag a loose tee by its body. A junction formed on a line shows only its
+  connected arms.
+- The tee grip shows a ring on hover and a filled dot when selected. A drag on the grip
+  moves the junction and keeps the arms square. Hover on a tee tints the lines that
+  follow it in the hover blue of a line.
 - A selected line's end grip sits 16 px back from a tee, so the tee grip shows beside
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty

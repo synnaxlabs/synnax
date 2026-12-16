@@ -500,7 +500,7 @@ export interface RetargetParams {
  * retargetMoves moves what a dragged member belongs to in place of the member: the
  * outermost selected group around it, or else its outermost group below the focus. A
  * symbol moves alone only when the focus holds it directly, and a selected junction
- * always moves alone. A tank and its jacket carry the whole assembly even in focus.
+ * always moves alone. Only a mounted agitator can move alone in a focused assembly.
  * A selected group counts as a group around itself. The change of a group that moves
  * by itself wins over the changes of its members.
  */
@@ -533,7 +533,11 @@ export const retargetMoves = ({
     if (
       assembly != null &&
       parentOf.get(change.key) === assembly &&
-      member?.config.variant === "tank"
+      !(
+        member?.config.variant === "symbol" &&
+        member.config.spec.type === "builtin" &&
+        Node.mounted(member.config.spec.name)
+      )
     )
       chain.push(assembly);
     const junction =

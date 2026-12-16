@@ -54,6 +54,9 @@ export const SIZED = record.map(FITTED, ([kind, behavior]) => sized(kind, behavi
 /** FIXED_ENDS lists symbols that draw both flange faces at every port. */
 export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
   "vacuum_chamber",
+  "cryopump",
+  "ion_pump",
+  "cold_trap",
   "vacuum_gauge",
   "residual_gas_analyzer",
   "leak_detector",

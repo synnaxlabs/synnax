@@ -830,7 +830,7 @@ describe("group", () => {
       ]);
     });
 
-    it("should keep vessel walls together while a focused accessory moves alone", () => {
+    it("should keep the fitted coil and vessel walls together while a focused agitator moves alone", () => {
       const nodes = [
         group("outer"),
         node("assembly", 5, 5, "outer", { ...groupConfig(), assembly: true }),
@@ -849,6 +849,16 @@ describe("group", () => {
           schematic.nodeConfigZ.parse({
             variant: "tank",
             jacketCoverage: 75,
+          }),
+        ),
+        node(
+          "coil",
+          25,
+          25,
+          "assembly",
+          schematic.nodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "immersion_coil" },
           }),
         ),
         node(
@@ -873,6 +883,7 @@ describe("group", () => {
       expect(drag("drive", null)).toEqual([move("outer", 10, 10)]);
       expect(drag("drive", "outer")).toEqual([move("assembly", 15, 15)]);
       expect(drag("drive", "assembly")).toEqual([move("drive", 40, 40)]);
+      expect(drag("coil", "assembly")).toEqual([move("assembly", 20, 20)]);
       expect(drag("tank", "assembly")).toEqual([move("assembly", 24, 24)]);
       expect(drag("jacket", "assembly")).toEqual([move("assembly", 40, 40)]);
     });
