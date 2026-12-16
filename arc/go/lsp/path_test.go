@@ -415,7 +415,7 @@ start_cmd => monitor(x)
 				Line:      line,
 				StartChar: char,
 				Length:    2,
-				TokenType: lsp.SemanticTokenTypeFunction,
+				TokenType: tokenTypeStage,
 			}))
 		},
 		Entry("after a flow", uint32(4), uint32(19)),
