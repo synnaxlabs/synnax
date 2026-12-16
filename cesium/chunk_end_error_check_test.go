@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -59,7 +61,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: keys[1:],
 		}))
-		Expect(i.SeekFirst()).To(BeTrue())
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		ok, err := i.NextChunks(ctx, 10*telem.Second, func(cesium.Frame) error {
 			faulty.SetOptions(WithFailReadAt())
 			return nil
@@ -89,60 +91,81 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 
 	// failNext runs a Next with a span from the first sample whose first chunk end
 	// lookup fails.
-	failNext := func(i *cesium.Iterator) {
+	failNext := func(ctx context.Context, i *cesium.Iterator) {
 		GinkgoHelper()
-		Expect(i.SeekFirst()).To(BeTrue())
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		faulty.SetOptions(WithFailReadAt())
-		Expect(i.Next(10 * telem.Second)).To(BeFalse())
+		Expect(i.Next(ctx, 10*telem.Second)).To(BeFalse())
 		faulty.SetOptions()
 		Expect(i.Error()).To(MatchError(ErrFault))
 	}
 
-	It("Should keep the error of a Next with a span for Error and Close", func() {
-		i := open()
-		failNext(i)
-		Expect(channelOf(i.Error())).To(Equal(keys[0]))
-		Expect(i.Close()).To(MatchError(ErrFault))
-	})
+	It(
+		"Should keep the error of a Next with a span for Error and Close",
+		func(ctx SpecContext) {
+			i := open()
+			failNext(ctx, i)
+			Expect(channelOf(i.Error())).To(Equal(keys[0]))
+			Expect(i.Close()).To(MatchError(ErrFault))
+		},
+	)
 
-	It("Should keep the error of a Prev with a span for Error and Close", func() {
-		i := open()
-		Expect(i.SeekLast()).To(BeTrue())
-		faulty.SetOptions(WithFailReadAt())
-		Expect(i.Prev(10 * telem.Second)).To(BeFalse())
-		faulty.SetOptions()
-		err := i.Error()
-		Expect(err).To(MatchError(ErrFault))
-		Expect(channelOf(err)).To(Equal(keys[0]))
-		Expect(i.Close()).To(MatchError(ErrFault))
-	})
+	It(
+		"Should keep the error of a Prev with a span for Error and Close",
+		func(ctx SpecContext) {
+			i := open()
+			Expect(i.SeekLast(ctx)).To(BeTrue())
+			faulty.SetOptions(WithFailReadAt())
+			Expect(i.Prev(ctx, 10*telem.Second)).To(BeFalse())
+			faulty.SetOptions()
+			err := i.Error()
+			Expect(err).To(MatchError(ErrFault))
+			Expect(channelOf(err)).To(Equal(keys[0]))
+			Expect(i.Close()).To(MatchError(ErrFault))
+		},
+	)
 
-	It("Should read no more after a failed Next until a seek", func() {
+	It("Should read no more after a failed Next until a seek", func(ctx SpecContext) {
 		i := open()
-		failNext(i)
-		Expect(i.Next(10 * telem.Second)).To(BeFalse())
+		failNext(ctx, i)
+		Expect(i.Next(ctx, 10*telem.Second)).To(BeFalse())
 		Expect(i.Error()).To(MatchError(ErrFault))
-		Expect(i.SeekFirst()).To(BeTrue())
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		Expect(i.Error()).To(Succeed())
-		Expect(i.Next(10 * telem.Second)).To(BeTrue())
+		Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 		Expect(i.Value().Get(keys[1]).Len()).To(Equal(int64(5)))
 		Expect(i.Close()).To(Succeed())
 	})
 
-	DescribeTable("Should clear the error of a failed Next", func(
-		move func(*cesium.Iterator),
-	) {
-		i := open()
-		failNext(i)
-		move(i)
-		Expect(i.Error()).To(Succeed())
-		Expect(i.Close()).To(Succeed())
-	},
-		Entry("on SeekFirst", func(i *cesium.Iterator) { i.SeekFirst() }),
-		Entry("on SeekLast", func(i *cesium.Iterator) { i.SeekLast() }),
-		Entry("on SeekLE", func(i *cesium.Iterator) { i.SeekLE(12 * telem.SecondTS) }),
-		Entry("on SeekGE", func(i *cesium.Iterator) { i.SeekGE(12 * telem.SecondTS) }),
-		Entry("on SetBounds", func(i *cesium.Iterator) {
+	DescribeTable(
+		"Should clear the error of a failed Next",
+		func(
+			ctx SpecContext,
+			move func(context.Context, *cesium.Iterator),
+		) {
+			i := open()
+			failNext(ctx, i)
+			move(ctx, i)
+			Expect(i.Error()).To(Succeed())
+			Expect(i.Close()).To(Succeed())
+		},
+		Entry(
+			"on SeekFirst",
+			func(ctx context.Context, i *cesium.Iterator) { i.SeekFirst(ctx) },
+		),
+		Entry(
+			"on SeekLast",
+			func(ctx context.Context, i *cesium.Iterator) { i.SeekLast(ctx) },
+		),
+		Entry(
+			"on SeekLE",
+			func(ctx context.Context, i *cesium.Iterator) { i.SeekLE(ctx, 12*telem.SecondTS) },
+		),
+		Entry(
+			"on SeekGE",
+			func(ctx context.Context, i *cesium.Iterator) { i.SeekGE(ctx, 12*telem.SecondTS) },
+		),
+		Entry("on SetBounds", func(_ context.Context, i *cesium.Iterator) {
 			i.SetBounds(telem.TimeRangeMax)
 		}),
 	)

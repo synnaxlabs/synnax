@@ -214,8 +214,8 @@ var _ = Describe("Delete", func() {
 							i := iterate()
 							Expect(db.Delete([]cesium.ChannelKey{uChannelKey})).
 								To(Succeed())
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 							Expect(i.Value().Get(uChannelKey).Len()).
 								To(BeEquivalentTo(3))
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
@@ -1260,8 +1260,8 @@ var _ = Describe("Delete", func() {
 								),
 							)
 
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(10 * telem.Second)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 							Expect(
 								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
@@ -1273,8 +1273,8 @@ var _ = Describe("Delete", func() {
 									(8 * telem.SecondTS).Range(11*telem.SecondTS),
 								),
 							).To(Succeed())
-							Expect(i.SeekFirst()).To(BeTrue())
-							Expect(i.Next(10 * telem.Second)).To(BeTrue())
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, 10*telem.Second)).To(BeTrue())
 							Expect(
 								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](11, 12, 13).Data))

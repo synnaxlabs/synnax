@@ -107,8 +107,8 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		})
 
 	DescribeTable("Should give the stamps of a timed read under the key of the index",
-		func(backward bool, keys ...cesium.ChannelKey) {
-			fr := readSpan(
+		func(ctx SpecContext, backward bool, keys ...cesium.ChannelKey) {
+			fr := readSpan(ctx,
 				db,
 				cesium.IteratorConfig{Channels: keys, Timed: keys},
 				backward,

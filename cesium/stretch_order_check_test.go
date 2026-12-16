@@ -110,22 +110,22 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		return values(iter.Value())
 	}
 	// rest returns the samples of each later chunk of iter.
-	rest := func(iter *cesium.Iterator) []int64 {
+	rest := func(ctx context.Context, iter *cesium.Iterator) []int64 {
 		GinkgoHelper()
 		var got []int64
-		for iter.Next(cesium.AutoSpan) {
+		for iter.Next(ctx, cesium.AutoSpan) {
 			got = append(got, chunk(iter)...)
 		}
 		return got
 	}
-	openIterator := func(chunk int64) *cesium.Iterator {
+	openIterator := func(ctx context.Context, chunk int64) *cesium.Iterator {
 		GinkgoHelper()
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        telem.TimeRangeMax,
 			Channels:      []cesium.ChannelKey{data},
 			AutoChunkSize: chunk,
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		return iter
 	}
 
@@ -145,8 +145,8 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(read(ctx)).To(Equal(first))
 			// An iterator that loads its view before the next commit reads the samples
 			// of that view, each once and in order, while the next commit lands.
-			iter := openIterator(3)
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			iter := openIterator(ctx, 3)
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			got := chunk(iter)
 			MustSucceed2(w.Write(ctx, frame(14_000, 15_000, 16_000, 17_000), nil))
 			refused := SatisfyAll(
@@ -159,7 +159,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			// A read of the whole key runs before the iterator reads on, as a read can
 			// grow the offset tables of the ranges that the iterator reads.
 			full := read(ctx)
-			got = append(got, rest(iter)...)
+			got = append(got, rest(ctx, iter)...)
 			Expect(iter.Close()).To(Succeed())
 			Expect(got).To(Equal(first))
 			Expect(full).To(Equal(first))
@@ -189,12 +189,12 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			w := writer(ctx, 50)
 			MustSucceed2(w.Write(ctx, frame(50, 51), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			iter := openIterator(2)
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			iter := openIterator(ctx, 2)
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(chunk(iter)).To(Equal([]int64{50, 51}))
 			failing.Store(true)
 			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
-			Expect(rest(iter)).To(Equal(want))
+			Expect(rest(ctx, iter)).To(Equal(want))
 			Expect(iter.Close()).To(Succeed())
 			Expect(read(ctx)).To(Equal(want))
 			failing.Store(false)

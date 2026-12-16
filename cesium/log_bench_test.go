@@ -394,7 +394,7 @@ func BenchmarkSeekPointerLog(b *testing.B) {
 		}
 		r := rand.New(rand.NewPCG(1, 2))
 		for pb.Next() {
-			if !iter.SeekGE(stamps[r.IntN(n)]) {
+			if !iter.SeekGE(b.Context(), stamps[r.IntN(n)]) {
 				b.Error("seek found no sample")
 				break
 			}
@@ -445,7 +445,7 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 			}
 			rng := rand.New(rand.NewPCG(1, uint64(r)))
 			for i := r; i < b.N; i += readers {
-				if !iter.SeekGE(stamps[rng.IntN(n)]) {
+				if !iter.SeekGE(b.Context(), stamps[rng.IntN(n)]) {
 					b.Error("seek found no sample")
 					break
 				}

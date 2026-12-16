@@ -141,7 +141,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
