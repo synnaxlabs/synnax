@@ -376,14 +376,12 @@ TEST(ClibWriterOptions, testSetUnknownModeReturnsValidationError) {
         );
         EXPECT_STREQ(err.type, "sy.validation");
     }
-    EXPECT_EQ(
-        synnax_writer_options_set_mode(
-            options.get(),
-            SYNNAX_WRITER_MODE_STREAM,
-            nullptr
-        ),
-        OK
-    );
+    for (const int32_t mode:
+         {SYNNAX_WRITER_MODE_DEFAULT,
+          SYNNAX_WRITER_MODE_PERSIST_STREAM,
+          SYNNAX_WRITER_MODE_PERSIST,
+          SYNNAX_WRITER_MODE_STREAM})
+        EXPECT_EQ(synnax_writer_options_set_mode(options.get(), mode, nullptr), OK);
 }
 
 /// @brief it should reject NULL channels or authorities with a nonzero count.
@@ -401,6 +399,10 @@ TEST(ClibWriterOptions, testSetNullArrayWithCountReturnsValidationError) {
     );
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_EQ(synnax_writer_options_set_channels(options.get(), nullptr, 0, &err), OK);
+    EXPECT_EQ(
+        synnax_writer_options_set_authorities(options.get(), nullptr, 0, &err),
+        OK
+    );
 }
 
 /// @brief writes one float32 sample at ts to data, with its time on the index channel.
@@ -449,6 +451,7 @@ TEST(ClibWriter, testOpensEachWriterAsNewSubject) {
         synnax_writer_options_set_err_on_unauthorized(options.get(), 1, nullptr),
         OK
     );
+    ASSERT_EQ(synnax_writer_options_set_subject_group(options.get(), 7, nullptr), OK);
     SynnaxWriter *first = nullptr;
     ASSERT_EQ(synnax_writer_open(client, options.get(), &first, &err), OK)
         << err.message;
@@ -536,6 +539,28 @@ TEST(ClibWriter, testWriteWithNullWriterReturnsValidationError) {
         &err
     );
     EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
+    EXPECT_STREQ(err.type, "sy.validation");
+}
+
+/// @brief it should reject a string write on a null writer.
+TEST(ClibWriter, testWriteStringsWithNullWriterReturnsValidationError) {
+    SynnaxError err;
+    const uint32_t channels[] = {1};
+    const auto buffer = encode_strings({"a"});
+    EXPECT_EQ(
+        synnax_writer_write_strings(
+            nullptr,
+            0,
+            nullptr,
+            channels,
+            1,
+            buffer.data(),
+            buffer.size(),
+            1,
+            &err
+        ),
+        SYNNAX_CODE_VALIDATION
+    );
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
