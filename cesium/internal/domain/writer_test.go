@@ -1500,6 +1500,47 @@ var _ = Describe("Writer limits", func() {
 		},
 	)
 
+	DescribeTable("Should free the place of a writer whose file switch fails",
+		func(ctx SpecContext, fault FaultyFSOption) {
+			fs := WrapFaultyFS(xfs.NewMem())
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        1 * telem.Byte,
+				MaxDescriptors:  1,
+				Instrumentation: PanicLogger(),
+			}))
+			w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+				Start: 10 * telem.SecondTS,
+			}))
+			MustSucceed(w.Write([]byte{1, 2, 3, 4}))
+			fs.SetOptions(fault)
+			Expect(w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil)).
+				To(MatchError(ErrFault))
+			fs.SetOptions()
+			Expect(w.Write([]byte{5})).Error().To(MatchError(domain.ErrWriterClosed))
+			Expect(w.Close()).To(Succeed())
+
+			opened := make(chan *domain.Writer, 2)
+			open := func(start telem.TimeStamp) {
+				defer GinkgoRecover()
+				opened <- MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+					Start: start,
+				}))
+			}
+			var next *domain.Writer
+			go open(100 * telem.SecondTS)
+			Eventually(opened).Should(Receive(&next))
+			go open(200 * telem.SecondTS)
+			Consistently(opened, 50*time.Millisecond).
+				ShouldNot(Receive(), "the failed switch freed one place")
+			Expect(next.Close()).To(Succeed())
+			Eventually(opened).Should(Receive(&next))
+			Expect(next.Close()).To(Succeed())
+		},
+		Entry("in the close of the full file", WithFailClose("1.domain")),
+		Entry("in the size lookup of the current file", WithFailStat("1.domain")),
+	)
+
 	It("Should close a writer whose file switch reaches the file limit",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
