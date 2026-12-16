@@ -401,8 +401,8 @@ var _ = Describe("Service", func() {
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
-			_, importErr := svc.Read.Prepare(ctx, db, uuid.New(), "", current)
-			Expect(importErr).To(MatchError(saveErr.Error()))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
 				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
