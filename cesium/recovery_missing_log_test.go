@@ -112,7 +112,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 					Should(BeTrue())
 			}
 			commit()
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 	}
 	// expectWhole expects the database to open with every sample.

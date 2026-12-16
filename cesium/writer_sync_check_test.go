@@ -204,7 +204,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 					}
 				}
 				for _, w := range writers {
-					Expect(w.Close()).To(Or(Succeed(), MatchError(errStopped)))
+					Expect(w.Close(ctx)).To(Or(Succeed(), MatchError(errStopped)))
 				}
 				Expect(db.Close()).To(Succeed())
 				if persisted {
@@ -230,7 +230,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
 				w := write(ctx, db, keys)
-				return w.Close, []*cesium.Writer{w}
+				return func() error { return w.Close(ctx) }, []*cesium.Writer{w}
 			},
 		),
 		Entry("in the Sync of a writer of data channels whose index another "+
@@ -255,7 +255,10 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
 				index, data := write(ctx, db, keys[:1]), write(ctx, db, keys[1:])
-				return data.Close, []*cesium.Writer{data, index}
+				return func() error { return data.Close(ctx) }, []*cesium.Writer{
+					data,
+					index,
+				}
 			},
 		),
 	)

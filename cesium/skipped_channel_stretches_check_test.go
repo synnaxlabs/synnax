@@ -72,8 +72,8 @@ var _ = Describe("Check: a frame over two stretches of the clock after a commit 
 			}))
 			write(all[first:]...)
 			MustSucceed2(data.Commit(ctx, nil))
-			Expect(data.Close()).To(Succeed())
-			Expect(clock.Close()).To(Succeed())
+			Expect(data.Close(ctx)).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
 			for _, key := range keys {
 				var got []int64
 				for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).

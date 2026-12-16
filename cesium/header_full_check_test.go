@@ -438,7 +438,7 @@ func commitHeaderClock(
 			acked(second)
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // storedSeconds returns the count of the stored samples of the clock, and an error when

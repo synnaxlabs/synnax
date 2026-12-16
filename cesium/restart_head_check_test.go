@@ -182,7 +182,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 					synced++
 					Expect(commit(telem.TimeStamp(synced))).To(Succeed())
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close())).To(Succeed())
 				Expect(log.Prepare(image, 2, size)).To(Succeed())

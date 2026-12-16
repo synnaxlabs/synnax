@@ -62,7 +62,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							},
 						), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					return db, data
 				}

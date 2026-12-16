@@ -71,7 +71,7 @@ var _ = Describe(
 					)
 					MustSucceed2(c.Commit(ctx, nil))
 				}
-				Expect(c.Close()).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
 			}
 		}
 		// open opens a writer of the data channel alone that starts at second s.
@@ -124,8 +124,8 @@ var _ = Describe(
 					Expect(at(ctx, s)).To(BeEmpty())
 				}
 			}
-			Expect(d.Close()).To(Succeed())
-			Expect(e.Close()).To(Succeed())
+			Expect(d.Close(ctx)).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			Eventually(reports).Should(HaveLen(1))
 			Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 			Expect(reports()).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
@@ -190,8 +190,8 @@ var _ = Describe(
 			committed := at(ctx, first)
 			MustSucceed2(d.Write(ctx, frame(int64(10*(first+1))), nil))
 			MustSucceed2(d.Commit(ctx, nil))
-			Expect(d.Close()).To(Succeed())
-			Expect(e.Close()).To(Succeed())
+			Expect(d.Close(ctx)).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			Expect(skipped).To(BeFalse())
 			Expect(end).To(Equal(telem.TimeStamp(first)*telem.SecondTS + 1))
 			Expect(committed).To(Equal([]int64{int64(10 * first)}))

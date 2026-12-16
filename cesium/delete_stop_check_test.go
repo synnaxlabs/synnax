@@ -94,7 +94,7 @@ var _ = Describe(
 						telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 				values := func(ctx context.Context) []int64 {
 					GinkgoHelper()

@@ -180,7 +180,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			e := setup(ctx, func(err error) { handled <- err })
 			e.faults.segmentRemoves.Store(true)
 			discard(ctx, e)
-			err := e.faulted.Close()
+			err := e.faulted.Close(ctx)
 			Expect(err).To(MatchError(errSyncFault))
 			Expect(err).ToNot(MatchError(errRemoveFault))
 			// The unlink may take the two dead segments in one pass or in two.
@@ -199,7 +199,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			e.faults.segmentRemoves.Store(false)
 			Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
 			Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
-			Expect(e.clean.Close()).To(Succeed())
+			Expect(e.clean.Close(ctx)).To(Succeed())
 			shut(e)
 		})
 
@@ -210,7 +210,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				e := setup(ctx, func(err error) { handled <- err })
 				e.part.Store(true)
 				discard(ctx, e)
-				Expect(e.clean.Close()).To(Succeed())
+				Expect(e.clean.Close(ctx)).To(Succeed())
 				var got error
 				Eventually(handled).Should(Receive(&got))
 				Eventually(func() []string { return reapSegs(e.mem, e.idx) }).
@@ -225,7 +225,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 					))),
 				))
 				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
-				Expect(e.faulted.Close()).To(MatchError(errSyncFault))
+				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
 				shut(e)
 				reopened := make(chan error, 8)
 				db := MustSucceed(cesium.Open(
@@ -253,8 +253,8 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				e := setup(ctx, nil)
 				e.faults.segmentRemoves.Store(true)
 				discard(ctx, e)
-				Expect(e.clean.Close()).To(Succeed())
-				Expect(e.faulted.Close()).To(MatchError(errSyncFault))
+				Expect(e.clean.Close(ctx)).To(Succeed())
+				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
 				shut(e)
 				e.faults.segmentRemoves.Store(false)
 				Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))

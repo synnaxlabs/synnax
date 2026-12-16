@@ -75,7 +75,7 @@ var _ = Describe("Check: the old layout against v0.62.0 and the old open path", 
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 
 	It("Should read a root of v0.62.0 that holds a virtual channel, whose directory "+

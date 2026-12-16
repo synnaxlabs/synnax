@@ -118,7 +118,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 		}

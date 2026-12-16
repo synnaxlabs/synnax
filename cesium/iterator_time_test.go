@@ -67,7 +67,7 @@ func createTimed(
 			telem.NewSeries(floats),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 }
 
@@ -329,7 +329,7 @@ var _ = Describe("Timed read", func() {
 				telem.NewSeries(make([]float64, len(seconds))),
 			})
 		}
-		w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -447,7 +447,7 @@ var _ = Describe("Timed read", func() {
 			nil,
 		))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		close(fs.g.release)
 		Eventually(next).Should(Receive(BeTrue()))
 		fr := iter.Value()
@@ -771,7 +771,7 @@ func openSealed(ctx SpecContext, size telem.Size) *cesium.DB {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	return db
 }
 

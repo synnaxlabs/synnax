@@ -59,7 +59,7 @@ func (g *gateWriter) write(
 	keys []cesium.ChannelKey,
 	drained <-chan struct{},
 ) (err error) {
-	defer func() { err = errors.Join(err, w.Close()) }()
+	defer func() { err = errors.Join(err, w.Close(ctx)) }()
 	for b := 1; b < gateBatches; b++ {
 		stamps, values := gateSeconds(gateLive+b*gateBatch, gateBatch)
 		series := []telem.Series{values}
@@ -129,7 +129,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			nil,
 		))
 		MustSucceed2(old.Commit(ctx, nil))
-		Expect(old.Close()).To(Succeed())
+		Expect(old.Close(ctx)).To(Succeed())
 
 		var (
 			clock, other gateWriter
@@ -280,7 +280,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		}
 		clock := open(gateIdx)
 		writeStamps(ctx, clock, gateIdx, 10)
-		Expect(clock.Close()).To(Succeed())
+		Expect(clock.Close(ctx)).To(Succeed())
 		w := open(gateOther)
 		MustSucceed2(w.Write(
 			ctx,
@@ -297,7 +297,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		closeDB()
 		hold.unhold()
 		Eventually(committed).Should(Receive(MatchError(ContainSubstring("closed"))))
-		Expect(w.Close()).To(MatchError(ContainSubstring("closed")))
+		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("closed")))
 
 		db, closeDB = waitCheckOpen(ctx, fs)
 		Expect(waitCheckValues(ctx, db, gateOther)).To(BeEmpty())

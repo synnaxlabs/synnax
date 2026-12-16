@@ -125,7 +125,7 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 			release()
 		}
 		Eventually(stopped).Should(BeClosed())
-		Expect(w.Close()).To(MatchError(ContainSubstring("state is closed")))
+		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("state is closed")))
 		Expect(db.Close()).To(Succeed())
 
 		re := openDBOnFS(ctx, fs, cesium.WithPointerLog())

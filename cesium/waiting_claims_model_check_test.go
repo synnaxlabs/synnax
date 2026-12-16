@@ -201,7 +201,7 @@ func (m *waitingModel) close(ctx context.Context) {
 		m.fill(ctx)
 	}
 	m.commit(ctx)
-	Expect(m.w.Close()).To(Succeed())
+	Expect(m.w.Close(ctx)).To(Succeed())
 	sayf("closes")
 	for _, samples := range m.samples {
 		for at, s := range samples {
@@ -291,7 +291,7 @@ func (m *waitingModel) fill(ctx context.Context) {
 		nil,
 	))
 	MustSucceed2(g.w.Commit(ctx, nil))
-	Expect(g.w.Close()).To(Succeed())
+	Expect(g.w.Close(ctx)).To(Succeed())
 	for at := g.at; at < g.end; at++ {
 		m.samples[g.key][at] = sampleStored
 	}
@@ -385,7 +385,7 @@ var _ = Describe("Check: the time of the samples that wait for a commit", func()
 					nil,
 				))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			for key := range m.samples {
 				m.samples[key] = make([]sampleState, len(m.seconds))

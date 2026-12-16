@@ -59,7 +59,7 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 					[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			Eventually(faulty.Exists).
 				WithArguments(strconv.Itoa(int(breakData))).

@@ -55,7 +55,7 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			// openDomains opens a database that holds 1 2 3 at 10, 11, and 12 s and 4 5
 			// 6 at 20, 21, and 22 s, each in a domain of its own.

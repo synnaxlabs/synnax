@@ -244,14 +244,14 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 		for range 80 {
 			m.step(ctx)
 		}
-		Expect(m.data.Close()).To(Succeed())
+		Expect(m.data.Close(ctx)).To(Succeed())
 		lost := 0
 		for _, key := range []cesium.ChannelKey{m.fixed, m.str} {
 			m.stored[key] = max(m.stored[key], min(m.asked[key], m.visible))
 			lost = max(lost, m.asked[key]-m.stored[key])
 		}
 		m.check(ctx, db)
-		Expect(m.clock.Close()).To(Succeed())
+		Expect(m.clock.Close(ctx)).To(Succeed())
 		closeDB()
 		if lost == 0 {
 			Expect(reports).To(BeEmpty())

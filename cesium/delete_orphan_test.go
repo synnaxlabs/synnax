@@ -57,7 +57,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 				telem.NewSeries(values),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		disk := xfs.NewMem()
 		db := open(disk)

@@ -181,8 +181,8 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		write(2)
 		Eventually(faults).ShouldNot(BeEmpty())
 		raised := faults()
-		Expect(faulted.Close()).To(MatchError(errUnlinkSync))
-		Expect(clean.Close()).To(Succeed())
+		Expect(faulted.Close(ctx)).To(MatchError(errUnlinkSync))
+		Expect(clean.Close(ctx)).To(Succeed())
 		stop()
 		Expect(segs(mem)).To(Equal(1))
 

@@ -56,7 +56,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// session writes as sessionFrom does, in a writer that starts at the first second.
 	session := func(ctx context.Context, seconds ...int) {

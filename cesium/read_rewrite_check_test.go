@@ -145,7 +145,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values(n, 2*base)),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(telem.Second, 10, 0)
 					cfg := config([]cesium.ChannelKey{a, b})
@@ -334,7 +334,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					// span returns the values from first to last, one more at each
 					// step.
@@ -490,7 +490,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(rewrite{first: 10_000, last: 19_000, step: 1_000})
 					for _, r := range writes {
@@ -594,7 +594,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(0, 12)
 					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{

@@ -46,7 +46,7 @@ var (
 
 func syncWriter(ctx context.Context, w *cesium.Writer) error { return w.Sync(ctx) }
 
-func closeWriter(_ context.Context, w *cesium.Writer) error { return w.Close() }
+func closeWriter(ctx context.Context, w *cesium.Writer) error { return w.Close(ctx) }
 
 var _ = Describe("Writer storage faults on the pointer log", func() {
 	var (
@@ -119,7 +119,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Clock:    idx,
 			Start:    stamps[0],
 		}))
-		defer func() { err = xerrors.Join(err, w.Close()) }()
+		defer func() { err = xerrors.Join(err, w.Close(ctx)) }()
 		if _, _, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
@@ -191,7 +191,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			release()
 			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
 			Expect(shut()).To(Succeed())
-			Expect(w.Close()).To(MatchError(errSyncFault))
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentHold.Store(nil)
 			faults.segmentSyncs.Store(false)
 			open(ctx)
@@ -205,8 +205,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("a Sync", func(ctx context.Context, w *cesium.Writer) error {
 			return w.Sync(ctx)
 		}),
-		Entry("a writer Close", func(_ context.Context, w *cesium.Writer) error {
-			return w.Close()
+		Entry("a writer Close", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Close(ctx)
 		}),
 	)
 
@@ -244,7 +244,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MatchError(ContainSubstring("state is closed")),
 		)))
 		Expect(shut()).To(Succeed())
-		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 		faults.segmentHold.Store(nil)
 		open(ctx)
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
@@ -274,11 +274,11 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MatchError(ContainSubstring("does not write channel")),
 			beMarked(cesium.ErrHandoffRefused),
 		))
-		Expect(gainer.Close()).To(Succeed())
+		Expect(gainer.Close(ctx)).To(Succeed())
 		faults.segmentSyncs.Store(true)
-		Expect(w.Close()).To(MatchError(errSyncFault))
+		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 		faults.segmentSyncs.Store(false)
-		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close()).To(Succeed())
+		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close(ctx)).To(Succeed())
 	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
@@ -423,7 +423,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Eventually(failedSyncs).Should(Equal(1))
-			Expect(w.Close()).To(MatchError(errSyncFault))
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			faults.markSyncs.Store(false)
 			Expect(failedSyncs()).To(Equal(1))
 			Expect(shut()).To(MatchError(errSyncFault))
@@ -551,7 +551,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(stored(ctx)).To(Equal([]int64{10, 11}))
 			faults.segmentSyncs.Store(true)
-			Expect(clock.Close()).To(MatchError(errSyncFault))
+			Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentSyncs.Store(false)
 			Expect(stored(ctx)).To(BeEmpty())
 			if take {
@@ -565,7 +565,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				MatchError(ContainSubstring("clock %d took back the stamps", idx)),
 			)
 			Expect(call(ctx, w)).To(tookBack)
-			Expect(w.Close()).To(tookBack)
+			Expect(w.Close(ctx)).To(tookBack)
 			Expect(calls).To(BeZero())
 			Expect(stored(ctx)).To(BeEmpty())
 		},
@@ -617,8 +617,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			ContainSubstring("took back the stamps"),
 		))
 		Expect(stored(ctx)).To(BeEmpty())
-		Expect(values.Close()).To(MatchError(ContainSubstring("took back the stamps")))
-		Expect(clock.Close()).To(MatchError(errSyncFault))
+		Expect(
+			values.Close(ctx),
+		).To(MatchError(ContainSubstring("took back the stamps")))
+		Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 		Expect(changes).To(HaveLen(2))
 	})
 })

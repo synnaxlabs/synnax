@@ -63,7 +63,7 @@ var _ = Describe(
 						telem.NewSeries(values),
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)

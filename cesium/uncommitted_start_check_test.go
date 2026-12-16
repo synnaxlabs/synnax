@@ -74,8 +74,8 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		MustSucceed2(w.Commit(ctx, nil))
 		// The close of the clock makes its stamps durable, which the close of the data
 		// needs.
-		Expect(clock.Close()).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(clock.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(waitCheckValues(ctx, db, data)).To(Equal(want))
 		// Each stored sample is at the stamp of its own write.
 		for _, v := range want {

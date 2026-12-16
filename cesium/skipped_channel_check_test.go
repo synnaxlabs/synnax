@@ -68,7 +68,7 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 			telem.NewSeriesV(1.0, 2.0, 3.0),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		// A switch puts the segments of both keys in a head.
 		Eventually(clock.Pending).Should(BeNumerically(">", 0))
 		clock.Advance(25 * time.Hour)

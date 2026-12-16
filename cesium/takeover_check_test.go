@@ -127,7 +127,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 			err = db.CreateChannel(ctx, ch)
 		}
 		if err != nil {
-			return errors.Combine(err, e.Close())
+			return errors.Combine(err, e.Close(ctx))
 		}
 	}
 	return nil
@@ -135,7 +135,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 
 // reopen closes the DB and opens it again on the same file system.
 func (e *takeoverEngine) reopen(ctx context.Context) error {
-	if err := e.Close(); err != nil {
+	if err := e.Close(ctx); err != nil {
 		return err
 	}
 	return e.open(ctx)
@@ -179,7 +179,7 @@ func session(ctx context.Context, db *cesium.DB, r crash.Record) error {
 		after := start + telem.TimeStamp(len(r.Payload))
 		_, _, err = w.Write(ctx, takeoverFrame(after, reversed(r.Payload)), nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // takeoverFrame holds payload on the three channels, at stamps one nanosecond apart
@@ -245,7 +245,7 @@ func (e *takeoverEngine) payload(ctx context.Context, id uint64) ([]byte, error)
 	return data, nil
 }
 
-func (e *takeoverEngine) Close() error {
+func (e *takeoverEngine) Close(context.Context) error {
 	if e.db == nil {
 		return nil
 	}
@@ -358,7 +358,7 @@ var _ = Describe("Takeover check", func() {
 		for _, key := range takeoverKeys {
 			Expect(segments(fs, key)).To(HaveLen(1))
 		}
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	It("Should start a new segment for each key after a crash", func(ctx SpecContext) {
@@ -369,14 +369,14 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed(e.Commit(ctx, r, crash.Durable))
 		}
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		e = MustSucceed(newTakeoverEngine(ctx, image, crash.Durable))
 		MustSucceed(e.Commit(ctx, want[2], crash.Durable))
 		Expect(e.Recovered(ctx)).To(Equal(want))
 		for _, key := range takeoverKeys {
 			Expect(segments(image, key)).To(HaveLen(2))
 		}
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	It("Should seal an open segment whose tail fails its check after a clean reopen, "+
@@ -395,7 +395,7 @@ var _ = Describe("Takeover check", func() {
 		fs := xfs.NewMem()
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
 		MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: []byte{1, 2, 3}}, 0))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		names := segments(fs, takeoverData)
 		Expect(names).To(HaveLen(1))
 		f := MustSucceed(fs.Open(names[0], os.O_RDWR))
@@ -423,7 +423,7 @@ var _ = Describe("Takeover check", func() {
 		mu.Unlock()
 		Expect(segments(fs, takeoverData)).To(HaveLen(2))
 		Expect(e.payload(ctx, 2)).To(Equal(second.Payload))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	It("Should take over an open segment with no commit, and report no error", func(
@@ -450,7 +450,7 @@ var _ = Describe("Takeover check", func() {
 			Clock:    takeoverClock,
 		}))
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, []byte{1, 2}), nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		second := takeoverRecord(2)
 		Expect(session(ctx, e.db, second)).To(Succeed())
 		Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
@@ -492,11 +492,11 @@ var _ = Describe("Takeover check", func() {
 		}))
 		MustSucceed2(b.Write(ctx, takeoverFrame(start, bounded.Payload), nil))
 		MustSucceed2(b.Commit(ctx, nil))
-		Expect(b.Close()).To(Succeed())
+		Expect(b.Close(ctx)).To(Succeed())
 		after := at + telem.TimeStamp(half)
 		MustSucceed2(w.Write(ctx, takeoverFrame(after, live.Payload[half:]), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(e.Recovered(ctx)).To(Equal([]crash.Record{bounded, live}))
 		for _, key := range takeoverKeys {
 			Expect(segments(fs, key)).To(HaveLen(2))
@@ -538,7 +538,7 @@ var _ = Describe("Takeover check", func() {
 				at++
 			}
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		names := segments(fs, takeoverText)
 		Expect(names).To(HaveLen(1))
@@ -598,7 +598,7 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, r.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 		}
 
@@ -621,7 +621,7 @@ var _ = Describe("Takeover check", func() {
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
 			DeferCleanup(e.Close)
 			Expect(session(ctx, e.db, takeoverRecord(1))).To(Succeed())
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			names := segments(fs, takeoverClock)
 			Expect(names).To(HaveLen(1))
 			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
@@ -677,7 +677,7 @@ var _ = Describe("Takeover check", func() {
 				Expect(w.Commit(ctx, nil)).Error().To(MatchError(syscall.EIO))
 				failing.Store(false)
 			}
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			read := func() ([]telem.TimeStamp, []string) {
 				stamps, _, text := columns(MustSucceed(e.db.Read(
 					ctx,
@@ -729,7 +729,7 @@ var _ = Describe("Takeover check", func() {
 					}
 				}
 				failing.Store(true)
-				Expect(w.Close()).To(MatchError(syscall.EIO))
+				Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 				failing.Store(false)
 				last := takeoverRecord(20)
 				Expect(session(ctx, e.db, last)).To(Succeed())
@@ -777,7 +777,7 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed2(w.Write(ctx, takeoverFrame(after, []byte{9, 9, 9}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 			MustSucceed(e.Commit(ctx, last, 0))
 			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{first, last}))
@@ -825,7 +825,7 @@ var _ = Describe("Takeover check", func() {
 		}
 		DeferCleanup(free)
 		closed := make(chan error, 1)
-		go func() { closed <- w.Close() }()
+		go func() { closed <- w.Close(ctx) }()
 		Eventually(entered).Should(Receive())
 		opened := make(chan error, 1)
 		go func() {
@@ -837,7 +837,7 @@ var _ = Describe("Takeover check", func() {
 			})
 			opened <- err
 			if err == nil {
-				Expect(later.Close()).To(Succeed())
+				Expect(later.Close(ctx)).To(Succeed())
 			}
 		}()
 		var err error
@@ -943,7 +943,7 @@ var _ = Describe("Takeover check", func() {
 				}
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(segments(fs, takeoverText)).To(HaveLen(2))
 		last := takeoverRecord(3)
@@ -1056,7 +1056,7 @@ var _ = Describe("Takeover check", func() {
 					Equal(records[:1]),
 					Equal(records),
 				), "image %d", i)
-				Expect(re.Close()).To(Succeed())
+				Expect(re.Close(ctx)).To(Succeed())
 			}
 		})
 	})
@@ -1172,5 +1172,5 @@ func stretches(ctx context.Context, db *cesium.DB, first, n uint64) error {
 			_, err = w.EndDomain(ctx, nil)
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }

@@ -99,7 +99,7 @@ func writeOneWriter(ctx context.Context, fs xfs.FS) {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	Expect(db.Close()).To(Succeed())
 }
 
@@ -137,7 +137,7 @@ func writeThreeSamples(ctx context.Context, fs xfs.FS) {
 		telem.NewSeriesV(1.0, 2.0, 3.0),
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	Expect(db.Close()).To(Succeed())
 }
 

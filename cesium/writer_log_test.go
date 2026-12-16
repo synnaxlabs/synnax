@@ -112,7 +112,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			next.Get(idx).Series[0].Alignment,
 		).To(Equal(stamps.Alignment.AddSamples(3)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	It("Should open an unstored writer beside a live writer of the same channels, at "+
@@ -130,10 +130,10 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(written.Get(idx).Series[0].Alignment.DomainIndex()).
 			To(BeNumerically(">", telem.LeadingDomain))
 		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(stream.Close()).To(Succeed())
+		Expect(stream.Close(ctx)).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(12), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
 		Expect(stored.Series[0]).To(
 			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
@@ -151,7 +151,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(stream.Write(ctx, frame(12, 11), nil))
 		MustSucceed2(stream.Write(ctx, frame(10), nil))
 		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
-		Expect(stream.Close()).To(Succeed())
+		Expect(stream.Close(ctx)).To(Succeed())
 	})
 
 	It("Should let a persist-only writer fill the time between the stretches of a "+
@@ -170,8 +170,8 @@ var _ = Describe("Writer on the pointer log", func() {
 		}))
 		MustSucceed2(fill.Write(ctx, frame(12, 13), nil))
 		MustSucceed2(fill.Commit(ctx, nil))
-		Expect(fill.Close()).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(fill.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
 		got := make([]telem.TimeStamp, 0, 6)
 		for _, s := range stored.Series {
@@ -189,7 +189,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		reopen(ctx)
 		Expect(MustSucceed(db.RetrieveChannel(ctx, data)).Index).To(Equal(idx))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -200,7 +200,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		w = openWriter(ctx, 12*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, frame(12), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	Describe("Reads", func() {
@@ -223,7 +223,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, idx).Series[0]).To(
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
 			)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read the stamps that a commit adds between two seeks of one "+
 			"iterator", func(ctx SpecContext) {
@@ -247,7 +247,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](13, 14))
 			Expect(iter.Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read the ranges of a seek made before a commit to the same open "+
 			"segment", func(ctx SpecContext) {
@@ -267,7 +267,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				MatchSeriesDataV[int64](10, 11, 12),
 			)
 			Expect(iter.Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read an index with samples together with a data key that holds none",
 			func(ctx SpecContext) {
@@ -281,7 +281,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
 				Expect(fr.Get(idx).Series).To(HaveLen(1))
 				Expect(fr.Get(data).Series).To(BeEmpty())
@@ -296,7 +296,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				telem.NewSeries([]int64{1, 2}),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, idx).Series[0]).To(
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)),
 			)
@@ -315,12 +315,12 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 20*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(changes).To(BeEmpty())
 			w = openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
 				cesium.HistoryChange{Key: idx, TimeRange: tr},
@@ -332,7 +332,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 20*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			var changes []cesium.HistoryChange
 			disconnect := db.OnHistoryChange(
 				func(_ context.Context, c cesium.HistoryChange) {
@@ -345,7 +345,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			first := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			second := (11*telem.SecondTS + 1).Range(13*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
@@ -362,7 +362,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 20*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			w = openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
@@ -376,7 +376,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			))
 			MustSucceed2(w.Write(ctx, frame(12), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			end := 12*telem.SecondTS + 1
 			Expect(changes).To(ConsistOf(
 				historyChange(data, 10*telem.SecondTS, end),
@@ -389,7 +389,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				w := openWriter(ctx, 20*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				var changes []cesium.HistoryChange
 				DeferCleanup(db.OnHistoryChange(
 					func(_ context.Context, c cesium.HistoryChange) {
@@ -403,7 +403,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				changes = nil
 				MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				tr := (12 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
 					cesium.HistoryChange{Key: idx, TimeRange: tr},
@@ -420,7 +420,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(read(ctx, data).Len()).To(BeZero())
 				MustSucceed2(w.Write(ctx, frame(12), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				for _, key := range keys {
 					series := read(ctx, key).Series
 					Expect(series).To(HaveLen(1))
@@ -452,7 +452,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, data).Len()).To(BeZero())
 			Expect(read(ctx, second).Series[0]).To(MatchSeriesDataV[int64](3, 4))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 		})
@@ -468,7 +468,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(end).To(Equal(10*telem.SecondTS + 1))
 			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should make no sample of a commit visible when a later record of it "+
 			"reaches the claim of another writer", func(ctx SpecContext) {
@@ -500,8 +500,8 @@ var _ = Describe("Writer on the pointer log", func() {
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10)),
 			)
 			Expect(w.Write(ctx, frame(13), nil)).Error().To(conflict)
-			Expect(w.Close()).To(conflict)
-			Expect(other.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(conflict)
+			Expect(other.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Len()).To(BeZero())
 			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
@@ -520,7 +520,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
 			image := xfs.NewMem()
 			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 			fs = image
@@ -539,7 +539,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(skipped).To(BeTrue())
 			MustSucceed2(w.Write(ctx, frame(13), nil))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(2))
@@ -554,7 +554,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			Expect(read(ctx, data).Series).To(BeEmpty())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read the commits of a synced writer after a reopen", func(
 			ctx SpecContext,
@@ -564,7 +564,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			MustSucceed2(w.Write(ctx, frame(12), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(1))
@@ -582,7 +582,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 			MustSucceed2(w.Write(ctx, frame(12), nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
 		})
@@ -593,7 +593,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				w := openWriter(ctx, start*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(start, start+1), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(2))
@@ -621,7 +621,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, text).Series[0]).To(
 				MatchSeriesDataV("hello", "world"),
 			)
@@ -634,7 +634,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		segments := func(key cesium.ChannelKey) []string {
 			GinkgoHelper()
@@ -713,7 +713,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Consistently(segments).WithArguments(data).Should(HaveLen(1))
 			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Eventually(
 				fs.Exists,
 			).WithArguments(dirOf(data)).
@@ -734,7 +734,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					"must be after 1970-01-01T00:00:11Z",
 			)),
 		))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
@@ -745,7 +745,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		}), nil)).Error().To(MatchError(ContainSubstring(
 			"invalid data type, expected int64, got float32",
 		)))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should skip every key of a frame when the clock is skipped", func(
@@ -759,7 +759,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		))
 		Expect(skipped).To(BeTrue())
 		Expect(written.Count()).To(BeZero())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable(
@@ -791,7 +791,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				b.Store(true)
 			}
 			done := make(chan error, 1)
-			go func() { done <- w.Close() }()
+			go func() { done <- w.Close(ctx) }()
 			Eventually(done).Should(Receive(MatchError(cesium.ErrDBClosed.Error())))
 			for _, k := range keys {
 				Expect(files.openUnder(strconv.Itoa(int(k)))).To(BeEmpty())
@@ -857,7 +857,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		), nil))
 		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
 			To(BeZero())
 	})
@@ -915,7 +915,7 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		Expect(segments(data)).To(Equal(1))
 		MustSucceed2(w.Write(ctx, frame(18, 19), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(segments(idx)).To(Equal(2))
 		Expect(segments(data)).To(Equal(2))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
@@ -1018,7 +1018,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 			other := MustSucceed(openWriter(ctx, true, 70, idx))
 			if committed {
 				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
-				Expect(other.Close()).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
 			}
 			if !written {
 				write(ctx, w, true, 80, 81)
@@ -1027,10 +1027,10 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(refusal)),
 			))
-			Expect(w.Close()).To(MatchError(ContainSubstring(refusal)))
+			Expect(w.Close(ctx)).To(MatchError(ContainSubstring(refusal)))
 			if !committed {
 				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
-				Expect(other.Close()).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
 			}
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32}))
 		},
@@ -1050,7 +1050,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 			w := MustSucceed(openWriter(ctx, bounded, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(openWriter(ctx, true, 50, idx)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
@@ -1072,11 +1072,11 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			between(ctx, w)
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			after(ctx)
 			other := MustSucceed(openWriter(ctx, true, 50, idx, data))
 			Expect(store(ctx, other, true, 50, 51)).To(Succeed())
-			Expect(other.Close()).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
 			Expect(stored(ctx)).To(Equal(expected))
 		},
 		Entry("between two stretches",
@@ -1119,13 +1119,13 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 	) {
 		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
 		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
 		Expect(store(ctx, next, true, 34)).To(Succeed())
-		Expect(next.Close()).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
 		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
 		Expect(store(ctx, other, true, 33)).To(Succeed())
-		Expect(other.Close()).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
 		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
 	})
 
@@ -1134,7 +1134,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
 		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 		Expect(store(ctx, w, true, 33)).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
 		write(ctx, next, true, 34)
 		Expect(db.DeleteTimeRange(
@@ -1144,9 +1144,9 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		)).To(Succeed())
 		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
 		Expect(store(ctx, other, true, 33)).To(Succeed())
-		Expect(other.Close()).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
 		Expect(commit(ctx, next)).To(Succeed())
-		Expect(next.Close()).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
 		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
 	})
 })
@@ -1189,7 +1189,7 @@ var _ = Describe("Writer handles on the pointer log", func() {
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
 		Expect(syncs.Load()).To(BeZero())
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(syncs.Load()).To(BeNumerically(">=", len(keys)))
 	})
 })
@@ -1242,7 +1242,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.Exists).
 			WithArguments(strconv.Itoa(int(clock))).
@@ -1267,7 +1267,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fs.arm()
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
@@ -1303,7 +1303,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fs.arm()
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
@@ -1360,7 +1360,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		gate.after(0)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").
@@ -1413,7 +1413,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		// The open writer claims clock, so Run keeps its files.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 		Expect(db.Close()).To(Succeed())
 		Expect(mem.Exists(dir + "/channel")).To(BeTrue())
 
@@ -1506,7 +1506,7 @@ var _ = Describe("Close on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2),
 			}))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		fs.arm()
 		Expect(db.DeleteTimeRange(
@@ -1639,7 +1639,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(hold.entered).Should(Receive())
 		cancel()
@@ -1922,7 +1922,7 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 					Clock:    idxKey,
 				})
 				if err == nil {
-					err = w.Close()
+					err = w.Close(ctx)
 				}
 				opened <- err
 			}()
@@ -2020,6 +2020,6 @@ var _ = Describe("WithExecutor", func() {
 		Expect(committed).To(BeNumerically(">", created))
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(ran.Load()).To(BeNumerically(">", committed))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 })

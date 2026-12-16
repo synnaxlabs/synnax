@@ -46,7 +46,7 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 					telem.NewSeriesV[int64](int64(s), int64(s+1)),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(Equal(int64(6)))

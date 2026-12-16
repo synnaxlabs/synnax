@@ -79,7 +79,7 @@ var _ = Describe(
 						}
 						write(12, nil)
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						expectStored(ctx)
 						Expect(db.Close()).To(Succeed())
 						db = openDBOnFS(ctx, fs)

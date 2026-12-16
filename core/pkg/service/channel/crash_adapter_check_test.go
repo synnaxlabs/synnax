@@ -180,7 +180,7 @@ var _ = Describe("Crash adapter check", func() {
 		It("Should not make the bytes of a file durable with its rename",
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
-				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+				DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 				f := MustSucceed(e.ts.Open("probe.tmp", os.O_CREATE|os.O_WRONLY))
 				MustSucceed(f.Write([]byte("taco")))
 				Expect(f.Close()).To(Succeed())
@@ -195,7 +195,7 @@ var _ = Describe("Crash adapter check", func() {
 		It("Should make nothing durable on a Sub of a directory that exists",
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
-				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+				DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 				f := MustSucceed(disk.Open("kv/probe", os.O_CREATE|os.O_WRONLY))
 				MustSucceed(f.Write([]byte("taco")))
 				Expect(f.Close()).To(Succeed())
@@ -210,7 +210,7 @@ var _ = Describe("Crash adapter check", func() {
 	It("Should pass the audit of a crash that lost unsynced samples, under Partial",
 		func(ctx SpecContext) {
 			e := MustSucceed(openCrashEngine(ctx, disk))
-			DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+			DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 			data, scratch := createPair(ctx, e, 1)
 			// The creates are durable, as a Partial crash can keep them. No delete
 			// runs, so only the unsynced samples can differ.
@@ -237,7 +237,7 @@ var _ = Describe("Crash adapter check", func() {
 						)
 					}
 				}
-				Expect(r.Close()).To(Succeed())
+				Expect(r.Close(ctx)).To(Succeed())
 			}
 			Expect(failed).To(BeEmpty())
 		},

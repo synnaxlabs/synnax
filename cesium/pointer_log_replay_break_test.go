@@ -196,7 +196,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
 		// Run removes the files of other after Delete returns. The stop waits for the

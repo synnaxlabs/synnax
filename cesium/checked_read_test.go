@@ -86,7 +86,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(
 				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series,
 			).
@@ -138,7 +138,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stop()
 		Expect(db.Close()).To(Succeed())
 		flip(fs, data, 2*65_536+100)
@@ -187,7 +187,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				series,
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			flip(fs, changed, 4)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -246,7 +246,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			name := segmentFile(fs, data)
 			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(

@@ -115,7 +115,7 @@ func writeDomains(
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	return stamps
 }
 
@@ -161,7 +161,7 @@ var _ = Describe("Block cache", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		tr := telem.TimeRange{Start: stamps[40_000], End: stamps[60_000]}
 		read := func() {
 			GinkgoHelper()

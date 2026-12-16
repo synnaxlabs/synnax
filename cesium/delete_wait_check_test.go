@@ -131,7 +131,7 @@ func waitCheckWrite(
 		values,
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its

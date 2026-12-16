@@ -167,7 +167,7 @@ var _ = Describe("Delete", func() {
 							mustCommit(ctx, w)
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 								To(BeTrue())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							closeDB()
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 								To(BeFalse())
@@ -185,10 +185,10 @@ var _ = Describe("Delete", func() {
 								w2 := MustSucceed(db.OpenWriter(ctx, cfg))
 								Expect(db.Delete([]cesium.ChannelKey{uChannelKey})).
 									To(Succeed())
-								Expect(w1.Close()).To(Succeed())
+								Expect(w1.Close(ctx)).To(Succeed())
 								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 									To(BeTrue())
-								Expect(w2.Close()).To(Succeed())
+								Expect(w2.Close(ctx)).To(Succeed())
 								closeDB()
 								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 									To(BeFalse())
@@ -323,7 +323,7 @@ var _ = Describe("Delete", func() {
 									},
 								))
 								mustCommit(ctx, w)
-								Expect(w.Close()).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 
 								// Before deletion:
 								// 10 11 12 13 14 15 16 17 18 19
@@ -594,7 +594,7 @@ var _ = Describe("Delete", func() {
 							Expect(exists(data3)).To(BeTrue())
 							Expect(db.RetrieveChannel(ctx, data3)).Error().
 								To(MatchError(cesium.ErrChannelNotFound))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							closeDB()
 							Expect(exists(data3)).To(BeFalse())
 						},
@@ -613,7 +613,7 @@ var _ = Describe("Delete", func() {
 								telem.NewSeriesSecondsTSV(20, 21, 22, 23),
 							))
 							mustCommit(ctx, idx)
-							Expect(idx.Close()).To(Succeed())
+							Expect(idx.Close(ctx)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Start:    20 * telem.SecondTS,
 								Channels: []cesium.ChannelKey{data3},
@@ -637,7 +637,7 @@ var _ = Describe("Delete", func() {
 								telem.NewSeriesV[int64](9, 10),
 							))
 							mustCommit(ctx, w)
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							closeDB()
 							Expect(exists(data2)).To(BeFalse())
 							Expect(exists(data3)).To(BeFalse())
@@ -768,7 +768,7 @@ var _ = Describe("Delete", func() {
 							},
 						))
 						mustCommit(ctx, w)
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						// Before deletion:
 						// 10 11 12 13 14 15 16 17 18 19
@@ -860,7 +860,7 @@ var _ = Describe("Delete", func() {
 								},
 							))
 							mustCommit(ctx, w)
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 
 							// Before deletion:
 							// 10 11 12 13 14 15 16 17 18 19
@@ -946,7 +946,7 @@ var _ = Describe("Delete", func() {
 									},
 								))
 								mustCommit(ctx, w)
-								Expect(w.Close()).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 
 								// Before deletion:
 								// 10 11 12 13 14 15 16 17 18 19
@@ -1012,7 +1012,7 @@ var _ = Describe("Delete", func() {
 								},
 							))
 							mustCommit(ctx, w)
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 
 							By("Deleting channel data")
 							Expect(
@@ -1098,9 +1098,9 @@ var _ = Describe("Delete", func() {
 								},
 							))
 							mustCommit(ctx, w)
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							frame = MustSucceed(
 								db.Read(
 									ctx,
@@ -1223,7 +1223,7 @@ var _ = Describe("Delete", func() {
 							))
 
 							By("Closing the writer and asserting we can now delete")
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(
 								db.DeleteTimeRange(
 									ctx,
@@ -1356,7 +1356,7 @@ var _ = Describe("Delete", func() {
 									(8 * telem.SecondTS).Range(9*telem.SecondTS),
 								),
 							).To(Succeed())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -1443,7 +1443,7 @@ var _ = Describe("Delete", func() {
 								data2,
 								(15 * telem.SecondTS).Range(16*telem.SecondTS),
 							))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](100, 101, 102, 103, 104),

@@ -181,7 +181,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				GinkgoHelper()
 				w := openWriter(ctx, idx, 30, idx, data)
 				Expect(writeBoth(ctx, w, idx, data, 30, 31)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				want := append(slices.Clone(got), 30, 31)
 				Expect(values(ctx, data)).To(Equal(want))
 				Expect(shut()).To(Succeed())
@@ -227,8 +227,8 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						ShouldNot(Receive())
 					Expect(stop()).To(Succeed())
 					Eventually(synced).Should(Receive(MatchError(cesium.ErrDBClosed)))
-					Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
-					Expect(c.Close()).To(MatchError(cesium.ErrDBClosed))
+					Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+					Expect(c.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 					live = false
 					Expect(db.Close()).To(Succeed())
 					open(ctx)
@@ -283,7 +283,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					return err
 				}).Should(MatchError(cesium.ErrDBClosed))
 				Expect(w3.Sync(ctx)).To(MatchError(cesium.ErrDBClosed))
-				Expect(w3.Close()).To(MatchError(cesium.ErrDBClosed))
+				Expect(w3.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 				Consistently(
 					ran,
 				).WithTimeout(50 * time.Millisecond).
@@ -295,8 +295,8 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				Eventually(synced).Should(Receive(Succeed()))
 				Expect(stop()).To(Succeed())
 				faults.segmentHold.Store(nil)
-				Expect(w1.Close()).To(MatchError(cesium.ErrDBClosed))
-				Expect(w2.Close()).To(MatchError(cesium.ErrDBClosed))
+				Expect(w1.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+				Expect(w2.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 				live = false
 				Expect(db.Close()).To(Succeed())
 				open(ctx)
@@ -349,7 +349,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					wg.Go(func() {
 						<-start
 						syncErrs[k] = ws[k].Sync(ctx)
-						closeErrs[k] = ws[k].Close()
+						closeErrs[k] = ws[k].Close(ctx)
 					})
 				}
 				close(start)
@@ -416,11 +416,11 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					}
 					var wCloseErr error
 					if closeFirst {
-						wCloseErr = w.Close()
+						wCloseErr = w.Close(ctx)
 					}
 					runErr := stop()
 					if !closeFirst {
-						Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+						Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 					}
 					live = false
 					closeErr := db.Close()
@@ -452,7 +452,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				idx, data := create(ctx)
 				w := openWriter(ctx, idx, 10, idx, data)
 				Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				deleted := make(chan error, 1)
 				go func() { deleted <- db.Delete([]cesium.ChannelKey{data}) }()
 				Expect(stop()).To(Succeed())
@@ -518,7 +518,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					commitErr := writeBoth(ctx, w, idx, data, 20, 21)
 					Expect(xerrors.Join(commitErr, w.Sync(ctx))).
 						To(MatchError(syscall.ENOSPC))
-					wCloseErr := w.Close()
+					wCloseErr := w.Close(ctx)
 					if !fullAtDelete {
 						faults.logFull.Store(false)
 					}

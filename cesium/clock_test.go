@@ -53,7 +53,7 @@ var _ = Describe("Clock", func() {
 		// The live writer holds the time from the clock's reading, 500 s, on.
 		claimed := matchHeld(idx, (500 * telem.SecondTS).Range(550*telem.SecondTS+1))
 		Expect(fill.Commit(ctx, nil)).Error().To(claimed)
-		Expect(fill.Close()).To(claimed)
-		Expect(live.Close()).To(Succeed())
+		Expect(fill.Close(ctx)).To(claimed)
+		Expect(live.Close(ctx)).To(Succeed())
 	})
 })

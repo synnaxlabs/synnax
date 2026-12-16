@@ -123,7 +123,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		GinkgoHelper()
 		w := writerAt(ctx, keys, stamps[0], false)
 		commit(ctx, w, keys, stamps...)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// alignments returns the alignment of each stored stamp of the index, and checks
 	// that each data sample has the alignment of the stamp of its second.
@@ -163,16 +163,16 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 			commit(ctx, a, keys, second(10), second(11), second(12))
 			commit(ctx, c, keys, second(20), second(21), second(22))
 			if aFirst {
-				Expect(a.Close()).To(Succeed())
-				Expect(c.Close()).To(Succeed())
+				Expect(a.Close(ctx)).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
 			} else {
-				Expect(c.Close()).To(Succeed())
-				Expect(a.Close()).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
+				Expect(a.Close(ctx)).To(Succeed())
 			}
 			if between {
 				b := writerAt(ctx, keys, second(13), true)
 				commit(ctx, b, keys, second(13))
-				Expect(b.Close()).To(Succeed())
+				Expect(b.Close(ctx)).To(Succeed())
 			}
 			session(ctx, keys, second(23), second(24))
 			of := alignments(ctx)
@@ -298,7 +298,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 			of := alignments(ctx)
 			w := writerAt(ctx, []cesium.ChannelKey{wide}, second(30), true)
 			commit(ctx, w, []cesium.ChannelKey{wide}, second(30))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(seconds()).To(Equal([]byte{10, 20, 30, 40}))
 			Expect(alignments(ctx)).To(Equal(of))
 			reopen(ctx, capped)

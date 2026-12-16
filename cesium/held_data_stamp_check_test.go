@@ -42,7 +42,7 @@ var _ = Describe(
 				Clock:    index,
 				Start:    start,
 			}))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
 			return w
 		}
 		write := func(

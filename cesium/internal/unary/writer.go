@@ -470,7 +470,7 @@ func Write(
 	}
 	w.SetDomainStart(start)
 	defer func() {
-		err = db.wrapError(errors.Combine(err, w.Close()))
+		err = db.wrapError(errors.Combine(err, w.Close(ctx)))
 	}()
 	if _, _, err = w.write(ctx, series, 0, Stamps{}, derived, nil); err != nil {
 		return err
@@ -2217,7 +2217,7 @@ func (w *Writer) unstoredCommit(
 // stamps, as CommitHandedUnless does, and reports only the rest. Its history change
 // runs once the claim is released. Readers see the commit then, or before the release
 // for an index.
-func (w *Writer) Close() error {
+func (w *Writer) Close(ctx context.Context) error {
 	if w.closed {
 		return nil
 	}
@@ -2228,7 +2228,7 @@ func (w *Writer) Close() error {
 	var g domain.Group
 	err := w.claim.Release(func(dw *sharedWriter) error {
 		// No holder is left to change the session of dw or to wait for its lock.
-		_, _, err := w.commitHanded(context.Background(), dw, &g, nil)
+		_, _, err := w.commitHanded(ctx, dw, &g, nil)
 		// As in useIn, lookups find the stamps of an index before the region reopens.
 		if w.Channel.IsIndex {
 			g.Reveal()
@@ -2236,7 +2236,7 @@ func (w *Writer) Close() error {
 		dw.reportClosed("before the domain closed")
 		return errors.Combine(err, dw.Close())
 	})
-	g.Publish()
+	g.Publish(ctx)
 	return w.wrapError(err)
 }
 

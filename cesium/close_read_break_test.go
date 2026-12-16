@@ -55,7 +55,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 
 	DescribeTable("Should remove no file of the key after Close returns, and leave "+

@@ -286,7 +286,7 @@ func (m *earlyModel) end(ctx context.Context) {
 	s := m.cur
 	switch {
 	case m.rng.IntN(3) == 0:
-		Expect(m.clock.Close()).To(Succeed())
+		Expect(m.clock.Close(ctx)).To(Succeed())
 		m.clock = nil
 		if m.last != nil {
 			m.last, m.kept = nil, m.last
@@ -428,7 +428,7 @@ func (m *earlyModel) backfill(ctx context.Context) {
 			ctx, telem.UnaryFrame(m.idx, telem.NewSeriesSecondsTSV(stamps...)), nil,
 		))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		m.later = append(m.later, s)
 		m.kept = s
 		sayf("the clock holds %v", s.seconds)
@@ -514,7 +514,7 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	m.mu.Lock()
 	m.reports = nil
 	m.mu.Unlock()
-	err := w.w.Close()
+	err := w.w.Close(ctx)
 	sayf("writer %d closes, asked %v: %v", w.base/earlyValues, w.asked, err)
 	stored := m.stored(ctx, m.db, w)
 	if w.broken {
@@ -646,7 +646,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				m.close(ctx, m.rng.IntN(len(m.writers)))
 			}
 			if m.clock != nil {
-				Expect(m.clock.Close()).To(Succeed())
+				Expect(m.clock.Close(ctx)).To(Succeed())
 			}
 			read := func(db *cesium.DB) [][2][]int {
 				out := make([][2][]int, 0, len(m.closed))

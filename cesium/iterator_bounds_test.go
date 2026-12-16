@@ -156,7 +156,7 @@ var _ = Describe("Empty iterator bounds", func() {
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				cfg := cesium.IteratorConfig{Channels: keys, Bounds: bounds}
 				if limited {
 					cfg.Reduction = limitTo(4, telem.AggregationAverage)

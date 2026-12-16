@@ -241,7 +241,7 @@ var _ = Describe("Recovery", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(1, 2)},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 			var entries int64
@@ -288,7 +288,7 @@ var _ = Describe("Recovery", func() {
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 			starts := frameStarts()
@@ -352,7 +352,7 @@ var _ = Describe("Recovery", func() {
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(func() (bool, error) { return fs.Exists(log.Name(2)) }).
 			Should(BeTrue())
 		stop()
@@ -596,7 +596,7 @@ var _ = Describe("Recovery", func() {
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(fs.Exists(checkpoint.Name(generation))).To(BeTrue())
 			return next
 		}
@@ -731,7 +731,7 @@ var _ = Describe("Recovery", func() {
 				}
 			}
 			Expect(err).To(MatchError(ContainSubstring("log file is full")))
-			Expect(w.Close()).To(MatchError(ContainSubstring("log file is full")))
+			Expect(w.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
 			// crash stops the database after it copies the files as a crash leaves
 			// them, and opens and runs the copy.
 			crash := func() {

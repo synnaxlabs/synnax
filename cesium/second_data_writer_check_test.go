@@ -76,7 +76,7 @@ var _ = Describe(
 							Equal(12*telem.SecondTS + 1),
 						)
 						if closeClock {
-							Expect(iw.Close()).To(Succeed())
+							Expect(iw.Close(ctx)).To(Succeed())
 						}
 						first := open(data)
 						MustSucceed2(first.Write(ctx, telem.MultiFrame(
@@ -95,10 +95,10 @@ var _ = Describe(
 							[]telem.Series{telem.NewSeriesV[int64](7)},
 						), nil))
 						MustSucceed2(second.Commit(ctx, nil))
-						Expect(second.Close()).To(Succeed())
-						Expect(first.Close()).To(Succeed())
+						Expect(second.Close(ctx)).To(Succeed())
+						Expect(first.Close(ctx)).To(Succeed())
 						if !closeClock {
-							Expect(iw.Close()).To(Succeed())
+							Expect(iw.Close(ctx)).To(Succeed())
 						}
 						stored := func() {
 							GinkgoHelper()

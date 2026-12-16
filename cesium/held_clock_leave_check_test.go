@@ -92,7 +92,7 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 				GinkgoHelper()
 				Expect(MustSucceed2(w.Commit(ctx, nil))).
 					To(Equal(telem.TimeStamp(last)*telem.SecondTS + 1))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 
 			DescribeTable(
@@ -119,7 +119,7 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 					Expect(a.CommitHeld(ctx, []cesium.ChannelKey{idx, data})).
 						To(Succeed())
 					check(ctx, "at CommitHeld", want)
-					Expect(a.Close()).To(Succeed())
+					Expect(a.Close(ctx)).To(Succeed())
 					check(ctx, "after Close", want)
 				},
 				Entry(
@@ -187,7 +187,7 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 					}
 					Expect(a.CommitHeld(ctx, []cesium.ChannelKey{data})).To(Succeed())
 					check(ctx, "at CommitHeld", want)
-					Expect(a.Close()).To(Succeed())
+					Expect(a.Close(ctx)).To(Succeed())
 					check(ctx, "after Close", want)
 				},
 				Entry("when no other holder commits", "", []int64{10}),

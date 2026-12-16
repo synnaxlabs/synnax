@@ -77,7 +77,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)

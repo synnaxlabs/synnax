@@ -125,10 +125,10 @@ var _ = Describe("Check: the history change of a commit before newer samples", f
 			for _, start := range []int{100, 200} {
 				w := lateWriter(ctx, db, start, lateClock)
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
-			earlier := DeferClose(lateWriter(ctx, db, 100, lateData, lateOther))
-			later := DeferClose(lateWriter(ctx, db, 200, lateData))
+			earlier := DeferCloseContext(lateWriter(ctx, db, 100, lateData, lateOther))
+			later := DeferCloseContext(lateWriter(ctx, db, 200, lateData))
 
 			var (
 				mu      sync.Mutex

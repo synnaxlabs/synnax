@@ -64,7 +64,7 @@ func write(ctx SpecContext, l *storage.Layer, start telem.TimeStamp, fr cesium.F
 	}))
 	MustSucceed2(w.Write(ctx, fr, nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel

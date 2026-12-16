@@ -220,7 +220,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		MustSucceed2(w.Write(ctx, frame(seconds...), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
@@ -272,7 +272,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(on, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		writeAll := func(ctx context.Context, from int) {
 			GinkgoHelper()
@@ -510,7 +510,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 12))).
 				To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 			stop()
 			Expect(db.Close()).To(Succeed())
@@ -575,7 +575,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data, idx2},
@@ -600,7 +600,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					matchHeld(idx2, span(10, 13)),
 					Not(MatchError(validate.ErrValidation)),
 				))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 				Expect(changes).To(BeEmpty())
 			})
@@ -731,7 +731,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, span(11, 13))).
 			To(Succeed())
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, text)).Get(text).Series
@@ -795,7 +795,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(strs)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		// The first delete leaves a pointer that starts at sample 10, past offset 0.
 		for _, tr := range []telem.TimeRange{
 			stamps[0].Range(stamps[10]),
@@ -966,7 +966,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			telem.NewSeriesV[int64](10),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: on[1:],
@@ -1059,7 +1059,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				telem.NewSeriesV(int64(i)),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		var (
 			stop  atomic.Bool
@@ -1230,7 +1230,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			))
 			fs.unhold()
 			Eventually(deleted).Should(Receive(BeNil()))
-			Expect(w.Close()).To(MatchError(ContainSubstring("claim of a delete")))
+			Expect(w.Close(ctx)).To(MatchError(ContainSubstring("claim of a delete")))
 			write(ctx, 31, 32)
 			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 31, 32}))
 		},
@@ -1265,7 +1265,7 @@ var _ = Describe("Range deletes and channel deletes on the pointer log", func() 
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
 		fs.arm(strconv.FormatUint(uint64(idx), 10) + "/")
 		deleted := make(chan error, 1)
@@ -1330,7 +1330,7 @@ var _ = Describe("Range deletes across clock segments on the pointer log", func(
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{data},
