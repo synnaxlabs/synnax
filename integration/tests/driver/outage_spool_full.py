@@ -13,44 +13,30 @@ import numpy as np
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index
 from tests.driver.outage_case import (
     Fault,
     Outage,
-    OutageCase,
     at_start,
     dropped,
     eventually,
     loss,
 )
+from tests.driver.outage_counter import (
+    PERIOD,
+    SPACING,
+    STATUS_TIMEOUT,
+    CounterCase,
+    running,
+)
 
 COUNTER = "outage_full_counter"
-PERIOD = 10 * sy.TimeSpan.MILLISECOND
-ARC_SOURCE = f"""
-func tick() {{
-    count i64 $= 0
-    count = count + 1
-    {COUNTER} = count
-}}
-
-interval({PERIOD.milliseconds_int}ms) -> tick()
-"""
-
-# The longest normal time between two samples of the counter.
-SPACING = 250 * sy.TimeSpan.MILLISECOND
 OUTAGE = 70 * sy.TimeSpan.SECOND
 QUEUE_SIZE = 32_000
 # The most samples that the queue holds, as a queued frame takes more than 320 bytes.
 QUEUE_SAMPLES = QUEUE_SIZE // 320
-WARM_UP_SAMPLES = 100
 # The samples after the outage that show that the task runs as before.
 AFTER_SAMPLES = 500
-STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
-
-
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
 
 
 def check_drops(
@@ -61,7 +47,6 @@ def check_drops(
 
     :raises AssertionError: If the counts break the rule.
     """
-    times, counts = times.astype(np.int64), counts.astype(np.int64)
     steps = np.diff(counts)
     gaps = np.flatnonzero(steps != 1)
     spans = [f"{steps[i] - 1} after {sy.Timestamp(int(times[i]))}" for i in gaps]
@@ -87,7 +72,7 @@ def check_drops(
         raise AssertionError(f"{COUNTER} misses samples after the outage: {spans}")
 
 
-class _OutageSpoolFull(OutageCase):
+class _OutageSpoolFull(CounterCase):
     """An Arc counts through an outage that fills the spool and the queue. The Core
     gets the oldest counts of the outage, and the task status reports each count that
     the Driver dropped."""
@@ -105,23 +90,10 @@ class _OutageSpoolFull(OutageCase):
     def setup(self) -> None:
         self.set_manual_timeout(300)
         super().setup()
-        index = create_time_index(self.core, f"{COUNTER}_time")
-        self.core.channels.create(
-            name=COUNTER, data_type=sy.DataType.INT64, index=index.key
-        )
 
     def run(self) -> None:
-        arc = self.core.arcs.create(
-            name="outage_spool_full", text=sy.Text(raw=ARC_SOURCE), mode="text"
-        )
-        task = self.core.arcs.update_task(arc.key, rack=self.rack.key)
-        assert task is not None
         start = sy.Timestamp.now()
-        task.execute_command("start")
-        wait.task(self.core, task.key, _running, since=start, timeout=STATUS_TIMEOUT)
-        wait.samples(
-            self.core, COUNTER, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT
-        )
+        task = self.start_counter(COUNTER)
 
         outage = self.outage(OUTAGE)
         wait.samples(
@@ -134,19 +106,14 @@ class _OutageSpoolFull(OutageCase):
         window = sy.TimeRange(start, sy.Timestamp.now())
 
         def check() -> None:
-            frame = self.core.read(window, [f"{COUNTER}_time", COUNTER])
+            times, counts = self.read_counts(COUNTER, window)
             status = self.core.tasks.retrieve(task.key, include_status=True).status
-            check_drops(
-                frame[f"{COUNTER}_time"].to_numpy(),
-                frame[COUNTER].to_numpy(),
-                outage=outage,
-                reported=dropped(status),
-            )
+            check_drops(times, counts, outage=outage, reported=dropped(status))
 
         eventually(check, DRAIN_TIMEOUT)
         status = self.core.tasks.retrieve(task.key, include_status=True).status
         assert status is not None
-        if not _running(status):
+        if not running(status):
             self.fail(f"The task does not run after the outage: {status}")
         self.log(f"The Driver dropped {dropped(status)} frames")
 
