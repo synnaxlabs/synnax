@@ -103,7 +103,7 @@ type engine struct {
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes  chan struct{}
 	shutdown sync.Once
-	closeErr error
+	stopErr  error
 	// appends holds the writer syncs, writer closes, and range deletes in progress,
 	// which close waits for. A writer that closes after close starts only closes its
 	// own files.
@@ -518,7 +518,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	if err == nil {
 		e.serve(ctx, owners, removeDeleted)
 	}
-	return errors.Join(err, e.close(), errors.Skip(owners.Wait(), context.Canceled))
+	return errors.Join(err, e.stop(), errors.Skip(owners.Wait(), context.Canceled))
 }
 
 // serve calls removeDeleted each time askDelete asks, until ctx is done or an owner
@@ -554,13 +554,12 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
+// stop closes the owners once. It waits for the writer syncs, writer closes, and range
 // deletes in progress, then closes the state, so no Seal reaches the log after its
 // Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
-func (e *engine) close() error {
+// then the checkpointer. It then stops cover from removing more files. The next Open
+// removes the files that a read still held.
+func (e *engine) stop() error {
 	e.shutdown.Do(func() {
 		e.appends.close()
 		stateErr := e.state.Close()
@@ -569,14 +568,15 @@ func (e *engine) close() error {
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()
-		e.closeErr = errors.Join(
-			logErr,
-			stateErr,
-			e.cover.waitAll(context.Background()),
-			e.closeAllHandles(),
-		)
+		e.stopErr = errors.Join(logErr, stateErr)
 	})
-	return e.closeErr
+	return e.stopErr
+}
+
+// closeFiles waits until ctx ends for the unlinks in flight, so no file goes after it
+// returns nil, then closes the read handles. Call it once, after stop.
+func (e *engine) closeFiles(ctx context.Context) error {
+	return errors.Join(e.cover.waitAll(ctx), e.closeAllHandles())
 }
 
 // closeAllHandles closes the read handles of every segment. It waits for the reads that

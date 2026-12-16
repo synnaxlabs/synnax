@@ -1470,9 +1470,9 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 })
 
 var _ = Describe("Close on the pointer log", func() {
-	It("Should end Run and Close only once the unlinks in flight end", func(
-		ctx SpecContext,
-	) {
+	// stopInUnlink returns a DB whose Run has returned while fs holds an unlink.
+	stopInUnlink := func(ctx context.Context) (*cesium.DB, removeCountFS) {
+		GinkgoHelper()
 		fs := newRemoveCountFS(xfs.NewMem())
 		DeferCleanup(fs.freeRemoves)
 		// A cap of two samples gives each session its own segment.
@@ -1516,14 +1516,29 @@ var _ = Describe("Close on the pointer log", func() {
 		)).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
 		cancel()
+		Eventually(ran).Should(Receive(Succeed()))
+		return db, fs
+	}
+
+	It("Should end Close only once the unlinks in flight end", func(ctx SpecContext) {
+		db, fs := stopInUnlink(ctx)
 		closed := make(chan error, 1)
-		go func() {
-			runErr := <-ran
-			closed <- xerrors.Join(runErr, db.Close(ctx))
-		}()
+		go func() { closed <- db.Close(ctx) }()
 		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
 		fs.freeRemoves()
 		Eventually(closed).Should(Receive(BeNil()))
+	})
+
+	It("Should return the error of a ctx that ends while an unlink is in flight", func(
+		ctx SpecContext,
+	) {
+		db, _ := stopInUnlink(ctx)
+		ended, cancel := context.WithCancel(ctx)
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close(ended) }()
+		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
+		cancel()
+		Eventually(closed).Should(Receive(MatchError(context.Canceled)))
 	})
 })
 
