@@ -47,7 +47,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			append(
@@ -634,7 +634,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		stored := read(ctx, key)
 		Expect(stored).To(HaveLen(1))
@@ -691,7 +691,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		linked bool,
 	) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		dir := strconv.FormatUint(uint64(idx), 10)
 		var reads atomic.Int64
 		fs = countFS{FS: fs, counted: dir, reads: &reads}
@@ -1240,7 +1240,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		stored := read(ctx, data)
 		Expect(stored).To(HaveLen(1))
@@ -1347,7 +1347,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	It("Should not wait for the stamps of the clock at a Close whose commit fills a "+
 		"segment", func(ctx SpecContext) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16))
 		clock, stamp := liveClock(ctx)
 		stamp(10)
@@ -1390,7 +1390,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		ahead int64,
 	) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16))
 		key := GenerateChannelKey()
 		Expect(db.CreateChannel(
@@ -1464,7 +1464,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		"a segment of a writer of the clock at the file size cap, and read them back "+
 		"after the next commit of the key", func(ctx SpecContext) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16))
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
@@ -1516,7 +1516,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16))
 		key := GenerateChannelKey()
 		Expect(db.CreateChannel(
@@ -1605,7 +1605,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			)))
 			Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 			Expect(clock.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(read(ctx, data)).To(BeEmpty())
 		},

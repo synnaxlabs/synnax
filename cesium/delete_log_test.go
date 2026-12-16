@@ -175,7 +175,7 @@ var _ = Describe("Delete on the pointer log", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -454,7 +454,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				cesium.HistoryChange{Key: idx, TimeRange: span(11, 13)},
 			))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(values(ctx, data)).To(Equal([]int64{10, 13, 14}))
 			Expect(values(ctx, idx)).To(Equal([]int64{10, 13, 14}))
@@ -469,7 +469,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Key: second, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		setIndex(fs, data, second)
 		open(ctx)
 		idx, keys = second, []cesium.ChannelKey{second, data}
@@ -513,7 +513,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 		},
@@ -646,7 +646,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, data)).To(Equal([]int64{10}))
 			Expect(values(ctx, idx)).To(Equal([]int64{10}))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(values(ctx, data)).To(Equal([]int64{10}))
 			Expect(values(ctx, idx)).To(Equal([]int64{10}))
@@ -672,7 +672,7 @@ var _ = Describe("Delete on the pointer log", func() {
 	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {
 		stop()
 		if closed {
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		Expect(db.DeleteTimeRange(ctx, keys, span(0, 1))).
 			To(MatchError(cesium.ErrDBClosed))
@@ -835,7 +835,7 @@ var _ = Describe("Delete on the pointer log", func() {
 	reopenCapped := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
 	}
 
@@ -1012,7 +1012,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", data)))
 	})
@@ -1103,7 +1103,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			deleteKeys(db, data)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			dir = strconv.FormatUint(uint64(data), 10)
 			Expect(fs.Exists(dir)).To(BeTrue())
 		})
@@ -1143,7 +1143,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			refuse := newRefuseFS(fs)
 			refuse.prefix.Store(&dir)
 			errs := make(chan error, 10)
-			refused := DeferClose(openDBOnFS(
+			refused := DeferCloseContext(openDBOnFS(
 				ctx,
 				refuse,
 				cesium.WithPointerLog(),
@@ -1155,7 +1155,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			)))
 			Expect(fs.Exists(dir)).To(BeTrue())
 			Expect(refused.Keys()).To(ContainElement(HaveField("Key", data)))
-			Expect(refused.Close()).To(Succeed())
+			Expect(refused.Close(ctx)).To(Succeed())
 			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 			Expect(fs.Exists(dir)).To(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
@@ -1165,7 +1165,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			"fails, and send the failure to the error handler", func(ctx SpecContext) {
 			Expect(iter.Close()).To(Succeed())
 			errs := make(chan error, 10)
-			opened := DeferClose(openDBOnFS(
+			opened := DeferCloseContext(openDBOnFS(
 				ctx,
 				syncRefuseFS{FS: fs, target: dir, removed: &atomic.Bool{}},
 				cesium.WithPointerLog(),

@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -226,7 +227,7 @@ var _ = Describe("Delete crashes", func() {
 	}
 	// closeDB closes db once the directories of keys are gone, so that Close waits for
 	// the clears of their intents, and takes the last image.
-	closeDB := func(keys ...cesium.ChannelKey) {
+	closeDB := func(ctx context.Context, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
 		for _, key := range keys {
 			Eventually(disk.Exists).
@@ -234,7 +235,7 @@ var _ = Describe("Delete crashes", func() {
 				Should(BeFalse())
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		m.take("Close")
 	}
 	// expectChannel expects the image db to hold no channel key whose Delete returned,
@@ -297,7 +298,7 @@ var _ = Describe("Delete crashes", func() {
 				for _, key := range keys {
 					expectChannel(ctx, imageDB, img, key)
 				}
-				Expect(imageDB.Close()).To(Succeed())
+				Expect(imageDB.Close(ctx)).To(Succeed())
 				mu.Lock()
 				Expect(failed).To(BeEmpty(), "crash at the %s", img.step)
 				mu.Unlock()
@@ -309,7 +310,7 @@ var _ = Describe("Delete crashes", func() {
 		"any step of its removal, and keep its index", func(ctx SpecContext) {
 		index, data := createPair(ctx)
 		remove(data)()
-		closeDB(data)
+		closeDB(ctx, data)
 		verify(ctx, index, data)
 	})
 
@@ -317,7 +318,7 @@ var _ = Describe("Delete crashes", func() {
 		"returns, at a crash at any step of their removals", func(ctx SpecContext) {
 		index, data := createPair(ctx)
 		remove(index, data)()
-		closeDB(index, data)
+		closeDB(ctx, index, data)
 		verify(ctx, index, data)
 	})
 
@@ -327,7 +328,7 @@ var _ = Describe("Delete crashes", func() {
 			index, data := createPair(ctx)
 			remove(index)()
 			remove(data)()
-			closeDB(index, data)
+			closeDB(ctx, index, data)
 			verify(ctx, index, data)
 		})
 
@@ -336,9 +337,9 @@ var _ = Describe("Delete crashes", func() {
 		index, data := createPair(ctx)
 		release := remove(data)
 		stop()
-		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 		release()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(MustSucceed(disk.Exists(channelKeyToPath(data)))).To(BeTrue())
 		m.take("Close")
 		verify(ctx, index, data)

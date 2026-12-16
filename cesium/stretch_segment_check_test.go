@@ -47,9 +47,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		GinkgoHelper()
 		fs = xfs.NewMem()
 		open(ctx, opts...)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx = GenerateChannelKey()
 		narrow, wide = GenerateChannelKey(), GenerateChannelKey()
@@ -63,7 +63,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, opts...)
 	}
 	// frame holds a sample of each of keys at each of stamps. A data sample holds the

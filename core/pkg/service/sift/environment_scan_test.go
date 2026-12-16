@@ -46,7 +46,7 @@ var _ = Describe("Environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		f = MustOpen(sift.OpenFactory(cfg))
+		f = openFactory(cfg)
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		r := rack.Rack{
 			Name:         "Sift",

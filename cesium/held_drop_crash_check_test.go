@@ -92,7 +92,7 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(iter.Close()).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		var (
 			mu     sync.Mutex
@@ -104,9 +104,9 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			failed = append(failed, err)
 		}))
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Eventually(func() []cesium.ChannelKey { return keysOf(re) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
