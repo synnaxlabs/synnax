@@ -11,10 +11,9 @@ import type { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type NumericTimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import { UNSET } from "@/ranger/move";
 import { getStage, STAGE_ICONS, STAGE_NAMES } from "@/ranger/stage";
 
 /** One thing a commit would change about a range. */
@@ -23,11 +22,9 @@ export type Change =
   | {
       kind: "set" | "moved" | "cleared";
       bound: Input.Bound;
-      before: number;
-      after: number;
+      before: TimeStamp;
+      after: TimeStamp;
     };
-
-const MICROSECOND = Number(TimeSpan.MICROSECOND.valueOf());
 
 /**
  * Lists what committing `next` would change about `range` besides the end being
@@ -35,8 +32,8 @@ const MICROSECOND = Number(TimeSpan.MICROSECOND.valueOf());
  * or clears.
  */
 export const describeChanges = (
-  range: NumericTimeRange,
-  next: NumericTimeRange,
+  range: TimeRange,
+  next: TimeRange,
   editing?: Input.Bound,
 ): Change[] => {
   const out: Change[] = [];
@@ -50,11 +47,10 @@ export const describeChanges = (
     if (bound === editing) continue;
     const before = range[bound];
     const after = next[bound];
-    // Float64 nanoseconds carry noise below the microsecond.
-    if (Math.abs(after - before) < MICROSECOND) continue;
+    if (after.equals(before)) continue;
     let kind: "set" | "moved" | "cleared" = "moved";
-    if (after >= UNSET) kind = "cleared";
-    else if (before >= UNSET) kind = "set";
+    if (after.equals(TimeStamp.MAX)) kind = "cleared";
+    else if (before.equals(TimeStamp.MAX)) kind = "set";
     out.push({ kind, bound, before, after });
   }
   return out;
@@ -101,13 +97,14 @@ export const TimelineEffect = ({
             <Text.Text key={bound} level="small" status="warning" gap="small">
               Clears {bound}
               <Text.Text el="span" level="small" color={9}>
-                was {Input.formatInstant(before, now, resolution)}
+                was {Input.formatInstant(before.nanoseconds, now, resolution)}
               </Text.Text>
             </Text.Text>
           );
         return (
           <Text.Text key={bound} level="small" color={9}>
-            {VERBS[kind]} {bound} to {Input.formatInstant(after, now, resolution)}
+            {VERBS[kind]} {bound} to{" "}
+            {Input.formatInstant(after.nanoseconds, now, resolution)}
           </Text.Text>
         );
       })}

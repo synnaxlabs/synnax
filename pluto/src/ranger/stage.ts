@@ -11,16 +11,9 @@ import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Store } from "@synnaxlabs/lyra/store";
-import {
-  type CrudeTimeRange,
-  type NumericTimeRange,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-} from "@synnaxlabs/x";
+import { type CrudeTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { UNSET } from "@/ranger/move";
 
 /** @returns the filter that matches the ranges `getStage` puts in `stage` at `now`. */
 export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where => {
@@ -46,18 +39,14 @@ export const getStage = (
  * @returns the next instant after `now` that changes how the range reads: one of its
  * ends, a day past the start of an open range, or local midnight.
  */
-const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => {
+const nextBoundary = ({ start, end }: TimeRange, now: TimeStamp): TimeStamp => {
   const midnight = now.date();
   midnight.setHours(24, 0, 0, 0);
   let next = new TimeStamp(midnight);
-  const day = end >= UNSET ? start + Number(TimeSpan.DAY.valueOf()) : UNSET;
-  for (const instant of [start, end, day]) {
-    if (instant >= UNSET) continue;
-    // Compares as getStage does. A float64 compare reads an instant that rounds up past
-    // the clock's reading as passed, so the stage never moves.
-    const ts = new TimeStamp(instant);
-    if (ts.after(now) && ts.before(next)) next = ts;
-  }
+  const open = end.equals(TimeStamp.MAX);
+  const day = open && !start.equals(TimeStamp.MAX) ? start.add(TimeSpan.DAY) : end;
+  for (const instant of [start, end, day])
+    if (instant.after(now) && instant.before(next)) next = instant;
   return next;
 };
 
@@ -67,8 +56,8 @@ const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => 
  * one of its ends, a day past the start of an open range, or local midnight.
  */
 export const useClock = (timeRange: CrudeTimeRange): TimeStamp => {
-  const { start, end } = new TimeRange(timeRange).makeValid().numeric;
-  return useNow((now) => nextBoundary(start, end, now));
+  const valid = new TimeRange(timeRange).makeValid();
+  return useNow((now) => nextBoundary(valid, now));
 };
 
 /** @returns the recent spans of the filter, or null when it reads no time. */
@@ -157,27 +146,24 @@ export const STAGE_NAMES: Record<ranger.Stage, string> = {
  * and completed stamps a future end.
  */
 export const moveToStage = (
-  value: NumericTimeRange,
+  timeRange: TimeRange,
   stage: ranger.Stage,
   at: TimeStamp = TimeStamp.now(),
-): NumericTimeRange => {
-  // Subtract a millisecond, or the precision of numeric time ranges can turn a
-  // "completed" stage into "in_progress" or "to_do".
-  const now = at.sub(TimeSpan.MILLISECOND).nanoseconds;
-  const tr = new TimeRange(value).makeValid().numeric;
+): TimeRange => {
+  let { start, end } = timeRange.makeValid();
   switch (stage) {
     case "to_do":
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
-      if (tr.start <= now) tr.start = tr.end;
+      if (end.beforeEq(at)) end = TimeStamp.MAX;
+      if (start.beforeEq(at)) start = end;
       break;
     case "in_progress":
-      if (tr.start > now) tr.start = now;
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
+      if (start.after(at)) start = at;
+      if (end.beforeEq(at)) end = TimeStamp.MAX;
       break;
     case "completed":
-      if (tr.end > now) tr.end = now;
-      if (tr.start > tr.end) tr.start = tr.end;
+      if (end.after(at)) end = at;
+      if (start.after(end)) start = end;
       break;
   }
-  return tr;
+  return new TimeRange(start, end);
 };
