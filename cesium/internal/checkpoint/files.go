@@ -128,14 +128,22 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
-		h.length != p.Length || h.crc != p.CRC {
-		return nil, partFormat.corrupt(
-			"part %d is not the part that its head names",
-			p.ID,
-		)
+	if err = p.check(h, db); err != nil {
+		return nil, err
 	}
 	return bd.channels, nil
+}
+
+func (p *part) check(h Header, db uint64) error {
+	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
+		h.length != p.Length || h.crc != p.CRC {
+		return p.mismatch()
+	}
+	return nil
+}
+
+func (p *part) mismatch() error {
+	return partFormat.corrupt("part %d is not the part that its head names", p.ID)
 }
 
 // Only a bare EOF means the file ended. A joined error carries another failure.
@@ -172,26 +180,33 @@ func (f *format) load(
 		return h, b, err
 	}
 	b = make([]byte, info.Size())
+	if len(b) > 0 {
+		if err = readFullAt(handle, b, 0); err != nil {
+			return h, b, err
+		}
+	}
+	h, err = f.checkFile(handle, b, file)
+	return h, b, err
+}
+
+func (f *format) checkFile(handle xfs.File, b []byte, file uint64) (Header, error) {
 	readRange := func(lo, hi uint64) error {
 		if lo == hi {
 			return nil
 		}
 		return readFullAt(handle, b[lo:hi], lo)
 	}
-	if err = readRange(0, uint64(len(b))); err != nil {
-		return h, b, err
-	}
-	h, err = f.decodeSector(b, file)
+	h, err := f.decodeSector(b, file)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
 		if err = readRange(0, min(sectorSize, uint64(len(b)))); err != nil {
-			return h, b, err
+			return Header{}, err
 		}
 		h, err = f.decodeSector(b, file)
 	}
 	if err != nil {
-		return h, b, err
+		return Header{}, err
 	}
-	return h, b, f.checkChunks(b, h, readRange)
+	return h, f.checkChunks(b, h, readRange)
 }
 
 // checkChunks checks the chunk table and each chunk of b, the file of h. It reads a
