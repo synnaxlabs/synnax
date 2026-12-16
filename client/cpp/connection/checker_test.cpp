@@ -16,6 +16,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "absl/base/log_severity.h"
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/connection/checker.h"
@@ -339,6 +342,30 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     slow_check.join();
     EXPECT_LT(fast.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
+    checker.stop();
+}
+
+/// @brief it should log a clock skew once while it lasts, since a caller can check
+/// before each call.
+TEST(TestChecker, LogsALastingClockSkewOnce) {
+    const auto late = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto res = make_response("test-cluster", "0.54.0", late.nanoseconds());
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            ::testing::_,
+            ::testing::HasSubstr("Measured excessive clock skew"))
+    )
+        .Times(1);
+    log.StartCapturingLogs();
+    auto checker = Checker(
+        mock_client(res),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
+    EXPECT_TRUE(checker.check().clock_skew_exceeded);
+    log.StopCapturingLogs();
     checker.stop();
 }
 
