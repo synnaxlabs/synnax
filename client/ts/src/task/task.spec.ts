@@ -258,6 +258,80 @@ describe("Task", async () => {
       );
     });
   });
+  describe("configure", () => {
+    it("should create a task that does not exist", async () => {
+      const key = uuid.create();
+      const configured = await client.tasks.configure({
+        key,
+        name: "task-configure-new",
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).toBe(key);
+      const retrieved = await createTestClient().tasks.retrieve(key);
+      expect(retrieved.name).toBe("task-configure-new");
+      expect(retrieved.rack).toBe(testRack.key);
+    });
+    it("should create a task with no key", async () => {
+      const configured = await client.tasks.configure({
+        name: "task-configure-no-key",
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).not.toHaveLength(0);
+      const retrieved = await createTestClient().tasks.retrieve(configured.key);
+      expect(retrieved.name).toBe("task-configure-no-key");
+    });
+    it("should set the name and config of a task that exists", async () => {
+      const m = await testRack.createTask({
+        name: "task-configure-old",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const configured = await client.tasks.configure({
+        key: m.key,
+        name: "task-configure-updated",
+        config: { routingKey: OTHER_ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).toBe(m.key);
+      expect(configured.name).toBe("task-configure-updated");
+      const retrieved = await createTestClient().tasks.retrieve(m.key);
+      expect(retrieved.name).toBe("task-configure-updated");
+      expect(retrieved.config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
+      expect(retrieved.rack).toBe(testRack.key);
+    });
+    it("should set the rack of a task that exists", async () => {
+      const other = await client.racks.create({ name: "task-configure-rack" });
+      const m = await testRack.createTask({
+        name: "task-configure-move",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const { key, name, config, type } = m;
+      await client.tasks.configure({ key, name, config, type, rack: other.key });
+      expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
+    });
+    it("should reject a config that does not fit the task type", async () => {
+      const m = await testRack.createTask({
+        name: "task-configure-invalid",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      await expect(
+        client.tasks.configure({
+          key: m.key,
+          name: m.name,
+          config: { routingKey: uuid.create() },
+          type: "pagerduty_alert",
+        }),
+      ).rejects.toThrow();
+      const retrieved = await createTestClient().tasks.retrieve(m.key);
+      expect(retrieved.config).toMatchObject({ routingKey: ROUTING_KEY });
+    });
+  });
   describe("retrieve", () => {
     it("retrieves a task by its name", async () => {
       const created = await testRack.createTask({

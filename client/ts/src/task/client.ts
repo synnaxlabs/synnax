@@ -583,6 +583,36 @@ export class Client extends query.Retriever<
     drop();
   }
 
+  /**
+   * Saves the task to the cluster. Creates the task when no task has its key, and
+   * otherwise sets its name, config, and, when given, its rack. The Driver gets the
+   * config on the next start command. A task whose config names devices goes on their
+   * rack.
+   * @returns the saved task.
+   * @throws {ValidationError} if the config names a device that does not exist, if the
+   * devices are on different racks, or if the config does not fit the task's type.
+   */
+  async configure(task: New): Promise<Task>;
+  async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
+
+  async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
+    const { key, name, rack, config } = task;
+    const exists = key != null && (await this.retrieve([key])).length > 0;
+    if (!exists)
+      return schemas == null
+        ? ((await this.create(task as New)) as Task<S>)
+        : await this.create(task, schemas);
+    const actions: Action[] = [
+      set({ path: ["name"], value: name }),
+      set({ path: ["config"], value: config }),
+    ];
+    if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
+    await this.dispatcher.send(key, actions);
+    return schemas == null
+      ? ((await this.retrieve(key)) as Task<S>)
+      : await this.retrieve({ key, schemas });
+  }
+
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
