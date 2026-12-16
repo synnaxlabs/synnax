@@ -453,8 +453,8 @@ class Forwarder {
     bool held_dropped = false;
     /// @brief the frames that the Core refused at the last hold.
     size_t held_frames = 0;
-    /// @brief the end of the newest frame of backlog. A live writer opens there while
-    /// backlog exists, so its claim starts after backlog.
+    /// @brief the end of the newest frame of backlog. A live writer opens there or
+    /// later while backlog exists, so its claim starts after backlog.
     x::telem::Timestamp backlog_end{0};
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
@@ -2867,11 +2867,25 @@ class Forwarder {
             }
             auto config = this->config;
             // After an overlap, the live writer opens at the start of its task.
-            if (!spill_held && this->backlog != nullptr)
+            if (!spill_held && this->backlog != nullptr) {
                 // The live writer claims the time after the backlog, so the backlog
                 // writer writes the backlog behind it.
                 config.start = std::max(config.start, this->backlog_end);
-            else if (!spill_held && this->spool != nullptr) {
+                // Another task can have later frames to send on the same channels,
+                // which the Core refuses in the claim of this writer. So the claim
+                // starts at the oldest queued frame, or now.
+                if (this->order->shared(this->owner, this->config.channels)) {
+                    const auto [start, err] = this->queued_start();
+                    if (err) {
+                        if (this->wait(err)) continue;
+                        return;
+                    }
+                    config.start = std::max(
+                        config.start,
+                        start.value_or(x::telem::Timestamp::now())
+                    );
+                }
+            } else if (!spill_held && this->spool != nullptr) {
                 // The live writer claims from its oldest frame, so the drainer can
                 // write a segment that the forwarder gave it before that frame.
                 const auto [start, err] = this->queued_start();

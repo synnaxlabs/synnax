@@ -86,11 +86,13 @@ do not reach Core streamers. A Core error on either writer closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens just after the newest outage
-  frame, as the spool writer saw it, or at the open time when no frame has a time.
-  Without an outage, it opens at the first frame of a spill at the front of the queue. A
-  writer stores frames from before its start, and its claim moves back to them, so
-  frames that the task read just before the open, or queued during a backoff, reach the
-  live writer. For each channel, the live writer opens at the lower of the authority
+  frame, as the spool writer saw it, or at the open time when no frame has a time. When
+  another task also spooled frames of its channels, the live writer opens at the first
+  queued frame, or at the open time, so its claim leaves the outage of the other task
+  free. Without an outage, it opens at the first frame of a spill at the front of the
+  queue. A writer stores frames from before its start, and its claim moves back to them,
+  so frames that the task read just before the open, or queued during a backoff, reach
+  the live writer. For each channel, the live writer opens at the lower of the authority
   last sent and the newest authority of the outage, so a reconnect never takes back a
   channel that the task let go.
 - **Held range**: When the claim of another writer holds the range of the outage, the
