@@ -5007,6 +5007,70 @@ TEST_F(ForwarderSpoolTest, StoresTheFramesSentAfterAFrameThatTheCoreHolds) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should keep the frames that it sent since the last commit when the spool
+/// is full at a live overlap, and store them once the spool takes them.
+TEST_F(ForwarderSpoolTest, KeepsTheSentFramesWhenTheSpoolIsFullAtAnOverlap) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->auto_commit = true;
+    server->overlap_late = 2;
+    server->hold({0}, stamp(0));
+    server->allow(1000);
+    const auto full = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [full] {
+             if (full->load())
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return segment_header()();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    *full = true;
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    // The next writer sends the kept frames again, so the overlap repeats and backs
+    // off.
+    ASSERT_EVENTUALLY_GE(server->starts().size(), 2);
+    *full = false;
+    const auto stored = [&] {
+        static_cast<void>(forwarder.retry());
+        return server->persisted_values().size();
+    };
+    ASSERT_EVENTUALLY_EQ(stored(), 4);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should commit the frames that it sent once commit_interval passes after
+/// a send with no frame after it, so the Core reports a held frame during a pause.
+TEST_F(ForwarderSpoolTest, CommitsTheSentFramesDuringAPause) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->auto_commit = true;
+    // The writes never report the overlap, so only a commit does.
+    server->overlap_late = 1000;
+    server->hold({0}, stamp(0));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.commit_interval = x::telem::MILLISECOND,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_EQ(server->persisted_values().size(), 4);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should back off and show the overlap on the task status when the Core
 /// holds each live frame, as after the clock of the host steps back, and not reopen
 /// for each frame. It should stop once the overlaps last.

@@ -1049,15 +1049,7 @@ class Forwarder {
             const auto &entry = this->batch[i];
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
-                                                 : this->store(kept[i]);
-                if (!err && !kept[i].empty()) this->spool_err = x::errors::NIL;
-                if (err && !err.matches(SPOOL_UNREADY)) {
-                    if (!this->spool_err)
-                        LOG(WARNING)
-                            << "[bypass.forwarder] " << this->config.subject.name
-                            << " cannot spool frames: " << err;
-                    this->spool_err = err;
-                }
+                                                 : this->spool_frame(kept[i]);
                 if (never_spooled(err))
                     unspooled++;
                 else if (err)
@@ -1105,6 +1097,23 @@ class Forwarder {
         this->drops.unspooled += unspooled;
         this->dropped_total = this->drops.total();
         return refused;
+    }
+
+    /// @brief stores fr, and keeps an error other than SPOOL_UNREADY for the task
+    /// status.
+    x::errors::Error spool_frame(const x::telem::Frame &fr) {
+        const auto err = this->store(fr);
+        if (!err) {
+            this->spool_err = x::errors::NIL;
+            return err;
+        }
+        if (!err.matches(SPOOL_UNREADY)) {
+            if (!this->spool_err)
+                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                             << " cannot spool frames: " << err;
+            this->spool_err = err;
+        }
+        return err;
     }
 
     /// @brief closes the segment of the outage, and keeps its keys in outage.
@@ -1313,6 +1322,21 @@ class Forwarder {
         this->confirmed_at = std::chrono::steady_clock::now();
     }
 
+    /// @returns when take() stops waiting for ops: once the backlog writer has a slice
+    /// to send, or the frames sent since the last commit are due for one.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point>
+    take_deadline() const {
+        std::optional<std::chrono::steady_clock::time_point> until;
+        if (this->backlog != nullptr) until = this->backlog_at;
+        if (this->unconfirmed.empty()) return until;
+        const auto
+            due = this->confirmed_at +
+                  std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                      this->commit_interval
+                  );
+        return until ? std::min(*until, due) : due;
+    }
+
     /// @brief commits writer once commit_interval passes, commit_frames ops wait, or
     /// MAX_UNCONFIRMED_BYTES wait since the last commit, so the Core confirms that it
     /// took the ops that the live writer sent.
@@ -1334,11 +1358,13 @@ class Forwarder {
     /// @brief stores the ops that the live writer sent since its last commit in the
     /// segment of the outage, before the queue. The backlog writer then skips the
     /// frames that the Core holds and sends the rest. Drops and counts the frames that
-    /// the spool does not take.
+    /// the spool can never take. When the spool cannot take a frame now, as when it is
+    /// full, it puts that frame and the ops after it back at the front of the queue.
     void spool_sent() {
         const auto kept = this->kept_frames(this->unconfirmed);
         size_t unspooled = 0;
-        for (size_t i = 0; i < this->unconfirmed.size(); i++) {
+        size_t i = 0;
+        for (; i < this->unconfirmed.size(); i++) {
             const auto *auth = std::get_if<::driver::pipeline::Authorities>(
                 &this->unconfirmed[i].op
             );
@@ -1347,13 +1373,46 @@ class Forwarder {
                 this->outage.emplace_back(*auth);
                 continue;
             }
-            if (!kept[i].empty() && this->store(kept[i])) unspooled++;
+            if (kept[i].empty()) continue;
+            const auto err = this->spool_frame(kept[i]);
+            if (never_spooled(err))
+                unspooled++;
+            else if (err)
+                break;
         }
+        this->requeue(i);
         this->confirm();
         if (unspooled == 0) return;
         std::lock_guard lock(this->mu);
         this->drops.unspooled += unspooled;
         this->dropped_total = this->drops.total();
+    }
+
+    /// @brief puts the ops of unconfirmed from first on back at the front of the
+    /// queue, in order, and holds their bytes in the budget again.
+    void requeue(const size_t first) {
+        if (first >= this->unconfirmed.size()) return;
+        std::lock_guard lock(this->mu);
+        for (size_t i = this->unconfirmed.size(); i-- > first;) {
+            auto &entry = this->unconfirmed[i];
+            this->budget->reserve(entry.bytes, true);
+            if (!this->reachable) {
+                this->budget->strand(entry.bytes);
+                this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
+                this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+            }
+            if (!this->reachable ||
+                this->backlog_ops.load(std::memory_order_relaxed) > 0)
+                this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
+            this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+            this->queue_ops.fetch_add(1, std::memory_order_relaxed);
+            this->unconfirmed_bytes -= entry.bytes;
+            this->queue.push_front(std::move(entry));
+        }
+        this->unconfirmed.erase(
+            this->unconfirmed.begin() + static_cast<std::ptrdiff_t>(first),
+            this->unconfirmed.end()
+        );
     }
 
     /// @brief stores the queue in the segment of the outage and syncs it, so the next
@@ -2986,14 +3045,16 @@ class Forwarder {
             while (!op_err) {
                 op_err = this->step_backlog();
                 if (op_err) break;
-                if (this->take(
-                        this->backlog == nullptr ? nullptr : &this->backlog_at
-                    )) {
+                const auto until = this->take_deadline();
+                if (this->take(until ? &*until : nullptr)) {
                     op_err = this->send(*writer, stale);
                     this->unsent();
                     if (!op_err) op_err = this->confirm_due(*writer);
                     continue;
                 }
+                // A pause after a send still commits the frames sent before it.
+                op_err = this->confirm_due(*writer);
+                if (op_err) break;
                 // A stop sends the backlog until the drain deadline.
                 if (this->ended() &&
                     (!this->backlog_due() || this->expired() || this->lost_writer()))
