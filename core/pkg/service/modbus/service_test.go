@@ -613,6 +613,30 @@ var _ = Describe("Service", func() {
 		),
 	)
 
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabled bool) {
+			second := register(map[string]any{"key": "b", "address": 1})
+			second["disabled"] = disabled
+			_, err := svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					register(map[string]any{"key": "a", "address": 0}),
+					second,
+				},
+			})
+			if disabled {
+				Expect(err).ToNot(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+		},
+		Entry("an enabled channel", false),
+		Entry("a disabled channel", true),
+	)
+
 	// The Console saves each field edit, so a draft can hold a stream rate above its
 	// sample rate. The Driver refuses it on start.
 	It("Should store a read config whose stream rate is above its sample rate",

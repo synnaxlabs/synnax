@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"maps"
 	"math"
 	"uuid"
 
@@ -638,6 +639,34 @@ var _ = Describe("Service", func() {
 		},
 		Entry("a variant with a base", "ai_voltage"),
 		Entry("the built-in temperature variant", "ai_temp_builtin"),
+	)
+
+	DescribeTable("Should leave disabled counter and digital channels out of the "+
+		"read-size bound",
+		func(ctx SpecContext, store func() config.Store, ch map[string]any) {
+			prepare := func(disabled bool) error {
+				second := maps.Clone(ch)
+				second["port"], second["disabled"] = 1, disabled
+				_, err := store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					"sample_rate": 6e7,
+					"stream_rate": 1.0,
+					"channels":    []any{ch, second},
+				})
+				return err
+			}
+			Expect(prepare(false)).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			Expect(prepare(true)).To(Succeed())
+		},
+		Entry("counter read",
+			func() config.Store { return svc.CounterRead },
+			map[string]any{"type": "ci_frequency", "port": 0},
+		),
+		Entry("digital read",
+			func() config.Store { return svc.DigitalRead },
+			map[string]any{"port": 0, "line": 0},
+		),
 	)
 
 	DescribeTable("Should reject a write config whose state rate is not positive",

@@ -261,6 +261,30 @@ var _ = Describe("Service", func() {
 		),
 	)
 
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabled bool) {
+			second := map[string]any{"key": "b", "node_id": "NS=2;I=2"}
+			second["disabled"] = disabled
+			_, err := svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					map[string]any{"key": "a", "node_id": "NS=2;I=1"},
+					second,
+				},
+			})
+			if disabled {
+				Expect(err).ToNot(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+		},
+		Entry("an enabled channel", false),
+		Entry("a disabled channel", true),
+	)
+
 	It("Should accept a zero stream rate under array sampling", func(ctx SpecContext) {
 		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 			"sample_rate": 10,
