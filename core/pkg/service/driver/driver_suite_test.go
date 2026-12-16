@@ -298,7 +298,7 @@ func (f *mockFactory) Name() string { return f.name }
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
 	runFunc  func(context.Context) error
-	stopFunc func() error
+	stopFunc func(context.Context) error
 	key      task.Key
 }
 
@@ -316,9 +316,9 @@ func (t *mockTask) Run(ctx context.Context) error {
 	return nil
 }
 
-func (t *mockTask) Stop() error {
+func (t *mockTask) Stop(ctx context.Context) error {
 	if t.stopFunc != nil {
-		return t.stopFunc()
+		return t.stopFunc(ctx)
 	}
 	return nil
 }

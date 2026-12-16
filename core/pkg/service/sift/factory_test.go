@@ -200,21 +200,23 @@ var _ = Describe("Factory", func() {
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
 			))
 			By("Reconfiguring the scan task that runs")
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 		})
 
 		DescribeTable("Should start a scan task only at boot",
 			func(ctx SpecContext, cmdKey string, running bool) {
 				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
-				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(dt.Run)
 				stat, err := taskStatus(ctx, t)
 				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
@@ -233,14 +235,14 @@ var _ = Describe("Factory", func() {
 				StartRun(old.Run)
 				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 				StartRun(built.Run)
-				Expect(old.Stop()).To(Succeed())
+				Expect(old.Stop(ctx)).To(Succeed())
 				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
 					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
-				Expect(built.Stop()).To(Succeed())
+				Expect(built.Stop(ctx)).To(Succeed())
 				By("Releasing the rack when the last instance stops")
 				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 				StartRun(dt.Run)
-				Expect(dt.Stop()).To(Succeed())
+				Expect(dt.Stop(ctx)).To(Succeed())
 			})
 	})
 
@@ -258,7 +260,7 @@ var _ = Describe("Factory", func() {
 			}))
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 		})
 
