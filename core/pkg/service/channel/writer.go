@@ -283,7 +283,7 @@ func (w Writer) ChangeDataType(
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
 			if !c.Virtual {
-				return &Channel{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the data type of channel %q, which stores its samples",
 					c.Name,
@@ -1276,7 +1276,7 @@ func (w Writer) rename(
 			i := at[c.Key()]
 			next := names[i]
 			if err := w.checkRename(*c, next, allowBuiltin); err != nil {
-				return &Channel{}, validate.PathedError(err, strconv.Itoa(i))
+				return nil, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
 			return c, nil

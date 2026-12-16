@@ -100,7 +100,7 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 					"certificate %q is stored, so the Core reads its details",
 					c.Base().Name,
 				)
-				return &Certificate{}, v.Error()
+				return nil, v.Error()
 			}
 			prev = *c
 			file.Details = &details
@@ -215,7 +215,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				if a.Type == ActionTypeReplacePem {
 					s, ok := next.Variant.(StoredCertificate)
 					if !ok {
-						return &Certificate{}, errors.Newf(
+						return nil, errors.Newf(
 							"cannot replace the PEM of a %T certificate",
 							next.Variant,
 						)

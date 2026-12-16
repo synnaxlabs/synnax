@@ -76,7 +76,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if u.RootUser && next.Role != u.Role {
-				return &User{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the role of root user %s",
 					u.Name,

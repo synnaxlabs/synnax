@@ -112,7 +112,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 				return &next, nil
 			}
 			if isBuiltin(n.Key) {
-				return &Named{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot move built-in color %s out of the Series palette",
 					n.Name,
