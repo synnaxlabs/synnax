@@ -1971,7 +1971,7 @@ var _ = Describe("Read task", func() {
 					}),
 				}
 				t := task.Task{
-					Rack:   rackSvc.EmbeddedKey,
+					Rack:   new(rackSvc.EmbeddedKey),
 					Name:   "Plant",
 					Type:   kafka.ReadTaskType,
 					Config: toJSON(cfg, json.OmitZeroStructFields(true)),

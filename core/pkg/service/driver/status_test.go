@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -71,7 +72,7 @@ var _ = Describe("StatusHandler", func() {
 			Name:       "handler-test",
 			Type:       "mock",
 			ConfigHash: "hash-1",
-			Rack:       7,
+			Rack:       new(rack.Key(7)),
 		}
 		createTask(ctx, t)
 		handler = driver.NewStatusHandler(db, statusSvc, t)
@@ -711,7 +712,7 @@ var _ = Describe("StatusHandler", func() {
 		) {
 			Expect(sendFirst(ctx, handler)).To(Succeed())
 			moved := t
-			moved.Rack = t.Rack + 1
+			moved.Rack = new(*t.Rack + 1)
 			moved.ConfigHash = "hash-2"
 			reporter().Report(ctx, moved, "cmd-2", cfgErr)
 			stat := retrieve(ctx)

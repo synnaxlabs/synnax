@@ -179,7 +179,7 @@ var _ = Describe("ScanTask", func() {
 			Key:  uuid.New(),
 			Name: "scan-task-test",
 			Type: "mock",
-			Rack: rackKey,
+			Rack: new(rackKey),
 		}
 		createTask(ctx, t)
 		scanner = newMapScanner()
