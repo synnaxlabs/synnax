@@ -211,6 +211,19 @@ const arrestor =
     };
   };
 
+/** How far a thermowell reaches past the pipe center by default. */
+export const WELL_TIP = 2;
+
+export const well = (a: number, tip = WELL_TIP): Drawn => ({
+  shapes:
+    fill(box(-2.75, 2.75, -a - 7.5, -a - 5, 0.75)) +
+    fill(box(-1.25, 1.25, -a - 5.5, tip, 1.25)),
+  x0: -4,
+  x1: 4,
+  y0: -a - 7.5,
+  y1: a,
+});
+
 /** PARTS draws each line part by its kind. */
 const PARTS = {
   flange: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
@@ -323,15 +336,7 @@ const PARTS = {
       y1: a,
     };
   },
-  well: (a) => ({
-    shapes:
-      fill(box(-2.75, 2.75, -a - 7.5, -a - 5, 0.75)) +
-      fill(box(-1.25, 1.25, -a - 5.5, 2, 1.25)),
-    x0: -4,
-    x1: 4,
-    y0: -a - 7.5,
-    y1: a,
-  }),
+  well: (a) => well(a),
   filter: (a) => {
     const h = a + 3;
     const count = 7;
@@ -523,12 +528,18 @@ const draw = (
 ): schematic.symbol.Spec => {
   // The tap and well stand on the pipe wall, which stays put as the part scales.
   const px = kind === "tap" || kind === "well" ? Primitive.resolveScale(scale) : 1;
-  const sketch = shapesOf(kind, tube / (2 * px), px);
-  return Sketch.createBuiltin(
+  return specOf(shapesOf(kind, tube / (2 * px), px), ports);
+};
+
+const specOf = (sketch: Drawn, ports: readonly Port[]): schematic.symbol.Spec =>
+  Sketch.createBuiltin(
     Sketch.layoutOnLine(sketch, ports, 1),
     sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
   );
-};
+
+/** Draw a thermowell with its insertion depth measured from the near wall. */
+export const drawWell = (a: number, depth: number): schematic.symbol.Spec =>
+  specOf({ ...well(a, depth - a), y1: Math.max(a, depth - a) }, INLINE);
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */
 export const INLINE: readonly Port[] = [

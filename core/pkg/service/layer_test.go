@@ -111,6 +111,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -644,6 +645,34 @@ var _ = Describe("Layer", func() {
 			},
 		),
 	)
+
+	Describe("Start", func() {
+		It("Should stop the Driver and its tasks, then close the Layer", func(
+			ctx SpecContext,
+		) {
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			lifetimes := lifetime.NewStack()
+			serviceLife := layer.Start(ctx, lifetimes)
+			Expect(lifetimes.Await(ctx, layer.Driver.Ready(), layer.Signals.Ready())).
+				To(BeTrue())
+			Expect(serviceLife.Err()).To(Succeed())
+			Expect(lifetimes.Stop(ctx)).To(Succeed())
+			Expect(lifetimes.Closed("driver")).To(BeTrue())
+			Expect(lifetimes.Closed("service")).To(BeTrue())
+			Expect(serviceLife.Err()).To(MatchError(context.Canceled))
+		})
+
+		It("Should report a Driver that fails", func(ctx SpecContext) {
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			// A second run of the Driver fails.
+			StartRun(layer.Driver.Run)()
+			lifetimes := lifetime.NewStack()
+			layer.Start(ctx, lifetimes)
+			Eventually(lifetimes.Failed()).Should(BeClosed())
+			Expect(lifetimes.Stop(ctx)).
+				To(MatchError(ContainSubstring("driver: run called twice")))
+		})
+	})
 
 	Describe("Run", func() {
 		It("Should run until its context ends", func(ctx SpecContext) {

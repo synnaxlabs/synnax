@@ -69,6 +69,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		FlushInterval: flushInterval,
 		Clock:         clock,
 	}))
+	StartRun(sigs.Run)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

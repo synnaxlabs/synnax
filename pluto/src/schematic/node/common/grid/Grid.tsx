@@ -302,7 +302,13 @@ const bodySize = ({ frame, inset }: Custom.Placement): dimensions.Dimensions => 
 
 // React Flow gives the drag distance as a change in frame size. A body can shrink
 // by more than its frame measures, so only the body has a minimum size.
-const resizeBody = (start: Framed, side: ControlPosition, dx: number, dy: number) => {
+const resizeBody = (
+  start: Framed,
+  side: ControlPosition,
+  dx: number,
+  dy: number,
+  minHeight?: number,
+) => {
   const { width, height } = bodySize(start);
   const min = Math.min(10, width, height);
   const w = Math.max(min, side === "top" || side === "bottom" ? 0 : width + dx);
@@ -327,6 +333,10 @@ const resizeBody = (start: Framed, side: ControlPosition, dx: number, dy: number
     slope = (remaining - after) / step;
     remaining = after;
     if (slope <= 0) break;
+  }
+  if (minHeight != null && ratio * start.frame.height < minHeight) {
+    ratio = minHeight / start.frame.height;
+    next = start.place(ratio) ?? next;
   }
   const left = side.includes("left") || side === "top";
   const top = side.includes("top") || side === "left";
@@ -403,6 +413,7 @@ const ResizeControls = ({
                 position,
                 width - origin.width,
                 height - origin.height,
+                minHeight,
               );
               onResize(resized.dimensions);
               setResizePosition(nodeKey, {

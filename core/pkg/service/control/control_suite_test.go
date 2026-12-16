@@ -80,6 +80,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Control: dist.Control,
 		Signals: sigs,
 	}))
+	StartRun(sigs.Run)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

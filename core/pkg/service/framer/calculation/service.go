@@ -739,7 +739,7 @@ func (s *Service) updateGroup(
 	for i, m := range mods {
 		calc, err := s.openCalculator(ctx, m)
 		if err != nil {
-			return errors.Join(err, calculator.Group(calculators[:i]).Close())
+			return errors.Join(err, calculator.Group(calculators[:i]).Close(ctx))
 		}
 		calculators[i] = calc
 	}
