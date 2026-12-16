@@ -227,12 +227,14 @@ TEST(StatusCacheTest, SendsTheStatusesThatACancelCut) {
     second->release();
     StatusCache cache(synnax::status::Client(nullptr, first, nullptr, nullptr));
     synnax::task::Status answer{
+        .variant = synnax::status::VARIANT_ERROR,
         .message = "Failed to start task",
         .time = x::telem::Timestamp(1),
         .details = {.cmd = "start"},
         .owner = owner,
     };
     synnax::task::Status stopped{
+        .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Stopped",
         .time = x::telem::Timestamp(2),
         .owner = owner,
@@ -258,7 +260,10 @@ TEST(StatusCacheTest, ForgetsACutStatusOnceTheCoreTakesANewerOne) {
     );
     const synnax::status::Client client(nullptr, transport, nullptr, nullptr);
     StatusCache cache(client);
-    synnax::task::Status status{.owner = synnax::task::resource_id(task.key)};
+    synnax::task::Status status{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .owner = synnax::task::resource_id(task.key),
+    };
     transport->release(x::errors::CANCELLED);
     ASSERT_OCCURRED_AS(cache.set(status), x::errors::CANCELLED);
     ASSERT_NIL(cache.set(status));
