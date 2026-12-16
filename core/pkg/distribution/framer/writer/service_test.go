@@ -119,23 +119,18 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				holds := MatchError(ContainSubstring(
 					"(1ns) because writer " + live.String() + " holds it",
 				))
-				w, err := db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Mode:           writer.ModePersistOnly,
-				})
+				w := open(ctx, backfill, 0, writer.ModePersistOnly)
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation), holds, ofChannel(idx),
+				)
 				if pointerLog {
-					Expect(err).To(SatisfyAll(
-						MatchError(control.ErrUnauthorized), holds, ofChannel(idx),
-					))
+					// The log refuses the commit of the write.
+					MustSucceed(w.Write(ctx, frame(20)))
+					Expect(w.Commit(ctx)).Error().To(refused)
 				} else {
-					Expect(err).ToNot(HaveOccurred())
-					refused := SatisfyAll(
-						MatchError(validate.ErrValidation), holds, ofChannel(idx),
-					)
-					Expect(w.Write(ctx, frame(20, 21))).Error().To(refused)
-					Expect(w.Close()).To(refused)
+					Expect(w.Write(ctx, frame(20))).Error().To(refused)
 				}
+				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
 			},
 		)
