@@ -177,7 +177,7 @@ const task = await client.tasks.create({
           message: request.key,
           bindings: [{ type: "channel", field: torque.key, channel: torqueCmd.key }],
         },
-        period: TimeSpan.milliseconds(10).nanoseconds,
+        period: TimeSpan.milliseconds(10),
       },
     ],
   }),

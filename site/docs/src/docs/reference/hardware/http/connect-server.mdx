@@ -134,8 +134,9 @@ result as the server status in the devices toolbar. For the messages, see
 | Timeout                 | `timeout`                 | 1 s     | In the **Requests** section. The time the Driver waits for each response.      |
 | Max concurrent requests | `max_concurrent_requests` | 6       | In the **Requests** section. The most requests open to the server at once.     |
 
-`timeout` is from 10 ms to 1 hour. In code, it is a `sy.TimeSpan`. TypeScript uses the
-same fields in camel case, such as `basePath`, and the timeout is in nanoseconds.
+`timeout` is from 10 ms to 1 hour. In code, it is a `TimeSpan`, such as
+`sy.TimeSpan.SECOND` or `TimeSpan.seconds(1)`. TypeScript uses the same fields in camel
+case, such as `basePath`.
 
 <Divider.Divider x />
 

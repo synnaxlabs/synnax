@@ -245,9 +245,9 @@ password as a secret, never in plain text.
 | Channel lifetime   | `connection.secure_channel_lifetime`           | 10 minutes        | How long the keys of the connection last before the Driver renews them.       |
 | Node read timeout  | `connection.read_node_timeout`                 | 20 s              | The longest time to read the details of one node. Code only.                  |
 
-The other timeouts are in the **Advanced** section of the dialog. In Python, they are
-`sy.TimeSpan` values. In TypeScript, they are in nanoseconds, and the fields are in
-camel case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
+The other timeouts are in the **Advanced** section of the dialog. In code, they are
+`TimeSpan` values, such as `TimeSpan.seconds(5)`. In TypeScript, the fields are in camel
+case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
 
 ### Security policies
 

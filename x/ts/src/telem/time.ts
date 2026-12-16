@@ -1367,10 +1367,20 @@ export const numericTimeRangeZ = z.object({
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
 
-// Go marshals telem int64s as decimal strings in JSON, so both forms decode.
-const wireInt64Z = z.union([z.number(), z.string().transform(Number)]);
-
-export const numericTimeSpanZ = wireInt64Z;
+/**
+ * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
+ * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
+ * number.
+ */
+export const numericTimeSpanZ = z.union([
+  z.number(),
+  // Go marshals telem int64s as decimal strings in JSON.
+  z.string().transform(Number),
+  z.bigint().transform(Number),
+  z.instanceof(TimeSpan).transform((ts) => ts.nanoseconds),
+  // structuredClone turns a TimeSpan into a plain {value: bigint}.
+  z.object({ value: z.bigint() }).transform((v) => Number(v.value)),
+]);
 
 /**
  * A time span backed by a number instead of a TimeSpan/BigInt. Involves a loss of
@@ -1378,10 +1388,18 @@ export const numericTimeSpanZ = wireInt64Z;
  */
 export type NumericTimeSpan = z.infer<typeof numericTimeSpanZ>;
 
-export const stringTimeStampZ = z.preprocess(
-  (v) => (typeof v === "number" || typeof v === "bigint" ? String(v) : v),
+/**
+ * Parses a decimal string, a number, a bigint, or a TimeStamp into a decimal string of
+ * nanoseconds since the Unix epoch.
+ */
+export const stringTimeStampZ = z.union([
   z.string(),
-);
+  z.number().transform(String),
+  z.bigint().transform(String),
+  z.instanceof(TimeStamp).transform((ts) => ts.valueOf().toString()),
+  // structuredClone turns a TimeStamp into a plain {value: bigint}.
+  z.object({ value: z.bigint() }).transform((v) => v.value.toString()),
+]);
 
 /**
  * A timestamp backed by a decimal string instead of a TimeStamp/BigInt. Keeps int64

@@ -12,7 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { binary } from "@/binary";
 import { math } from "@/math";
 import { primitive } from "@/primitive";
-import { Rate, TimeRange, TimeSpan, TimeStamp, type TimestampFormat } from "@/telem";
+import {
+  numericTimeSpanZ,
+  Rate,
+  stringTimeStampZ,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  type TimestampFormat,
+} from "@/telem";
 
 describe("TimeStamp", () => {
   test("construct", () => {
@@ -2256,5 +2264,59 @@ describe("TimeRange", () => {
     it("satisfies primitive.isHashable", () => {
       expect(primitive.isHashable(TimeRange.ZERO)).toBe(true);
     });
+  });
+});
+
+describe("numericTimeSpanZ", () => {
+  it("should parse a number of nanoseconds", () => {
+    expect(numericTimeSpanZ.parse(1000)).toBe(1000);
+  });
+
+  it("should parse a decimal string", () => {
+    expect(numericTimeSpanZ.parse("1000")).toBe(1000);
+  });
+
+  it("should parse a bigint", () => {
+    expect(numericTimeSpanZ.parse(1000n)).toBe(1000);
+  });
+
+  it("should parse a TimeSpan", () => {
+    expect(numericTimeSpanZ.parse(TimeSpan.milliseconds(100))).toBe(100_000_000);
+  });
+
+  it("should parse a TimeSpan after structuredClone", () => {
+    const cloned: unknown = structuredClone(TimeSpan.seconds(5));
+    expect(numericTimeSpanZ.parse(cloned)).toBe(5_000_000_000);
+  });
+
+  it("should round a span above 2^53 ns to the nearest number", () => {
+    const span = new TimeSpan(2n ** 53n + 1n);
+    expect(numericTimeSpanZ.parse(span)).toBe(2 ** 53);
+    expect(numericTimeSpanZ.parse(2n ** 53n + 1n)).toBe(2 ** 53);
+  });
+});
+
+describe("stringTimeStampZ", () => {
+  const ns = 1_765_000_000_123_456_789n;
+
+  it("should parse a decimal string", () => {
+    expect(stringTimeStampZ.parse(ns.toString())).toBe(ns.toString());
+  });
+
+  it("should parse a number", () => {
+    expect(stringTimeStampZ.parse(1000)).toBe("1000");
+  });
+
+  it("should parse a bigint", () => {
+    expect(stringTimeStampZ.parse(ns)).toBe(ns.toString());
+  });
+
+  it("should parse a TimeStamp with no loss of precision", () => {
+    expect(stringTimeStampZ.parse(new TimeStamp(ns))).toBe(ns.toString());
+  });
+
+  it("should parse a TimeStamp after structuredClone", () => {
+    const cloned: unknown = structuredClone(new TimeStamp(ns));
+    expect(stringTimeStampZ.parse(cloned)).toBe(ns.toString());
   });
 });
