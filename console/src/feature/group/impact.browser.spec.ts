@@ -475,13 +475,20 @@ describe("folder impact dialog", () => {
       await cancelsCleanly(pressEscape);
     });
 
-    it("should cancel the delete on a click on the page before its plan arrives", async () => {
+    it("should delete once its plan arrives after a click on the page", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const held = holdPlan();
+      await pressInMenu("Delete", folder, parent);
+      expect(isModalDrawn()).toBe(false);
       // In WebKit a real click can outlast the pending limit, so the modal draws first
       // and the click lands on its surface. This press goes out in the same tick as the
       // check that the modal is still pending.
-      await cancelsCleanly(async () => {
-        fireEvent.pointerDown(document.body);
-      });
+      fireEvent.pointerDown(document.body);
+      expect(document.querySelector("dialog")).not.toBeNull();
+      held.answer();
+      await expectFolderGone(folder);
+      expect(held.applies()).toBe(1);
     });
   });
 

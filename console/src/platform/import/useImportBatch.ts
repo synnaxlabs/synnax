@@ -26,6 +26,11 @@ export interface ImportBatchParams<I extends { name: string }> {
   placement?: Panel.Placement;
   /** Called for each item whose import succeeds. */
   onSuccess?: (item: I) => void;
+  /**
+   * sequential imports the items one after another, so an item that opens a dialog
+   * waits for the dialog before it.
+   */
+  sequential?: boolean;
 }
 
 export interface ImportBatch {
@@ -48,9 +53,9 @@ const importOne = async <I extends { name: string }>(
 };
 
 /**
- * Returns a batch importer: it imports every item concurrently, then opens the
- * resources they created as one batch of tabs. An item that fails is reported on its
- * own and leaves the rest of the batch running.
+ * Returns a batch importer: it imports every item, concurrently unless sequential, then
+ * opens the resources they created as one batch of tabs. An item that fails is reported
+ * on its own and leaves the rest of the batch running.
  */
 export const useImportBatch = (): ImportBatch => {
   const handleError = Status.useErrorHandler();
@@ -60,10 +65,16 @@ export const useImportBatch = (): ImportBatch => {
     importItem,
     placement,
     onSuccess,
+    sequential = false,
   }: ImportBatchParams<I>): Promise<void> => {
-    const ids = await Promise.all(
-      items.map((item) => importOne(item, importItem, handleError, onSuccess)),
-    );
+    let ids: (void | resource.ID)[] = [];
+    if (sequential)
+      for (const item of items)
+        ids.push(await importOne(item, importItem, handleError, onSuccess));
+    else
+      ids = await Promise.all(
+        items.map((item) => importOne(item, importItem, handleError, onSuccess)),
+      );
     openTabs(resourceTabs(ids), { placement });
   };
 };

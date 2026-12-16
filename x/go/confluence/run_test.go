@@ -39,7 +39,7 @@ var _ = Describe("Run", func() {
 				in.Inlet() <- 3
 				in.Close()
 				Expect(t.Run(ctx)).To(Succeed())
-				Expect(<-out.Outlet()).To(Equal(9))
+				Expect(out.Outlet()).To(Receive(Equal(9)))
 				Eventually(out.Outlet()).Should(BeClosed())
 			})
 		It(
