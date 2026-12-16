@@ -18,18 +18,19 @@ import (
 // must reach the log while the state and the log run: writer syncs, writer closes, and
 // range deletes. Use newAppendGate.
 type appendGate struct {
-	// mu guards closed, bound, and next, so no enter adds to active after close starts
-	// to wait.
+	// mu guards closed, so no enter adds to active after close starts to wait.
 	mu     sync.Mutex
 	closed bool
 	active sync.WaitGroup
-	// bound holds the cancel of each ctx that bind returned and that is not released.
-	bound map[uint64]context.CancelFunc
-	next  uint64
+	// closing ends when close starts, so the waits of syncs for stamps end.
+	closing context.Context
+	end     context.CancelFunc
 }
 
 func newAppendGate() *appendGate {
-	return &appendGate{bound: make(map[uint64]context.CancelFunc)}
+	g := &appendGate{}
+	g.closing, g.end = context.WithCancel(context.Background())
+	return g
 }
 
 // enter starts a call, and returns false once close starts. A call that enters calls
@@ -51,10 +52,8 @@ func (g *appendGate) exit() { g.active.Done() }
 func (g *appendGate) close() {
 	g.mu.Lock()
 	g.closed = true
-	for _, cancel := range g.bound {
-		cancel()
-	}
 	g.mu.Unlock()
+	g.end()
 	g.active.Wait()
 }
 
@@ -62,25 +61,11 @@ func (g *appendGate) close() {
 // it.
 func (g *appendGate) bind(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.closed {
-		cancel()
-		return ctx, cancel
-	}
-	id := g.next
-	g.next++
-	g.bound[id] = cancel
+	stop := context.AfterFunc(g.closing, cancel)
 	return ctx, func() {
-		g.mu.Lock()
-		delete(g.bound, id)
-		g.mu.Unlock()
+		stop()
 		cancel()
 	}
 }
 
-func (g *appendGate) closingStarted() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.closed
-}
+func (g *appendGate) closingStarted() bool { return g.closing.Err() != nil }
