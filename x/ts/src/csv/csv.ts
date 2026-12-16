@@ -44,10 +44,15 @@ const isFormula = (field: string): boolean =>
   FORMULA_PREFIXES.includes(field.charAt(0)) &&
   !NUMBER_REGEX.test(field);
 
+// A field that already starts with ' also gets the guard when formula text follows its
+// leading ' characters, so removeFormulaGuard gives back the original field.
+const needsFormulaGuard = (field: string): boolean =>
+  isFormula(field.replace(/^'+/, ""));
+
 const quoteField = (field: string): string => `"${field.replace(/"/g, '""')}"`;
 
 const maybeEscapeField = (field: string): string => {
-  if (isFormula(field)) return quoteField(`'${field}`);
+  if (needsFormulaGuard(field)) return quoteField(`'${field}`);
   if (!QUOTE_REGEX.test(field)) return field;
   return quoteField(field);
 };
@@ -59,7 +64,7 @@ const maybeEscapeField = (field: string): string => {
  * such '.
  */
 export const removeFormulaGuard = (field: string): string =>
-  field.startsWith("'") && isFormula(field.slice(1)) ? field.slice(1) : field;
+  field.startsWith("'") && needsFormulaGuard(field.slice(1)) ? field.slice(1) : field;
 
 const TAB = "\t";
 

@@ -81,7 +81,13 @@ describe("csv", () => {
 
       it("should leave text that starts with a different character as it is", () => {
         expect(csv.formatValue("a=1")).toBe("a=1");
-        expect(csv.formatValue("'=1")).toBe("'=1");
+        expect(csv.formatValue("'1")).toBe("'1");
+        expect(csv.formatValue("'-12.5")).toBe("'-12.5");
+      });
+
+      it("should put a ' before text whose leading ' characters hide formula text", () => {
+        expect(csv.formatValue("'=1")).toBe(`"''=1"`);
+        expect(csv.formatValue("''-flow")).toBe(`"'''-flow"`);
       });
 
       it("should put a ' before formula text in a block", () => {
@@ -91,7 +97,18 @@ describe("csv", () => {
 
     describe("removeFormulaGuard", () => {
       it("should remove the ' that formatValue adds", () => {
-        for (const value of ["=1+1", "+cmd", "-cmd", "@a", "\t=1", "\r=1"]) {
+        for (const value of [
+          "=1+1",
+          "+cmd",
+          "-cmd",
+          "@a",
+          "\t=1",
+          "\r=1",
+          "'-flow",
+          "''=x",
+          "'abc",
+          "'-12.5",
+        ]) {
           const [[field = ""] = []] = csv.parseBlock(csv.formatValue(value), ",");
           expect(csv.removeFormulaGuard(field)).toBe(value);
         }

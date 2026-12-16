@@ -212,10 +212,7 @@ func appendCSVSample(dst []byte, c *column) ([]byte, error) {
 	if len(dst) == start {
 		return append(dst, `""`...), nil
 	}
-	if c.dataType == telem.StringT || c.dataType == telem.JSONT {
-		return escapeCSVText(dst, start), nil
-	}
-	return quoteCSVField(dst, start), nil
+	return escapeCSVText(dst, start), nil
 }
 
 // csvFormulaPrefixes holds the first characters that make a spreadsheet read a text
@@ -230,9 +227,11 @@ func appendCSVText(dst, v []byte) []byte {
 // escapeCSVText quotes the text field that starts at dst[start] in place when needed.
 // A field that a spreadsheet would run as a formula gets a leading ' and quotes, so
 // the spreadsheet shows the text. A field that is only a decimal number cannot run, so
-// it does not change.
+// it does not change. A field that already starts with ' also gets the guard when
+// formula text follows its leading ' characters, so a reader that removes one ' gets
+// the original field.
 func escapeCSVText(dst []byte, start int) []byte {
-	field := dst[start:]
+	field := bytes.TrimLeft(dst[start:], "'")
 	if len(field) > 0 && strings.IndexByte(csvFormulaPrefixes, field[0]) >= 0 &&
 		!isCSVNumber(field) {
 		return quoteCSVFieldAlways(slices.Insert(dst, start, '\''), start)

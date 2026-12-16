@@ -107,7 +107,9 @@ class Reader:
         The Core writes the CSV. The header names a ``time`` column, then each channel.
         An index channel has no column of its own: its timestamps are in the ``time``
         column. Each row holds one timestamp, and a cell is empty where its channel has
-        no sample at that timestamp. A channel with no index makes the read fail.
+        no sample at that timestamp. A channel with no index makes the read fail. A
+        channel name or a text cell that a spreadsheet would run as a formula, such as
+        ``=x`` or ``-flow``, has a ``'`` in front of it that the caller must remove.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.

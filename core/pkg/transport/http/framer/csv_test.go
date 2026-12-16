@@ -375,6 +375,32 @@ var _ = Describe("CSV", func() {
 			)))
 		})
 
+		It("Should guard text whose leading ' characters hide formula text", func(
+			ctx SpecContext,
+		) {
+			bytesSeries := telem.NewSeriesV("\xf8\x00\x75", "a")
+			bytesSeries.DataType = telem.BytesT
+			index, channels := createIndexed(ctx, telem.StringT, telem.BytesT)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2),
+				channels,
+				telem.NewSeriesV("'-flow", "'-12.5"),
+				bytesSeries,
+			)
+			b := MustSucceed(
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
+			)
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s,%s\n"+
+					"1000000000,\"''-flow\",\"'+AB1\"\n"+
+					"2000000000,'-12.5,YQ==\n",
+				channels[0].Name,
+				channels[1].Name,
+			)))
+		})
+
 		It("Should keep a spreadsheet from reading a channel name as a formula", func(
 			ctx SpecContext,
 		) {
