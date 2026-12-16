@@ -62,9 +62,10 @@ export type CrudeWriterMode = z.input<typeof writerModeZ>;
 
 const baseWriterConfigZ = z.object({
   /**
-   * start sets where the writer's control region begins. It defaults to the time the
-   * writer opens on the Core. A writer that writes data channels without their index
-   * needs a start, and it must be a sample of that index.
+   * start sets where the time range that the writer claims begins. The claim keeps late
+   * data and deletes of other callers out. With no start, the writer claims no time
+   * until its first write, in every mode. A writer that writes data channels without
+   * their index needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
   /**

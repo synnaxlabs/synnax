@@ -343,8 +343,9 @@ Set <Client.Var py="mode" ts="mode" /> when you open the writer:
 - `persist` -> the Core stores the samples, but does not send them to streamers. Use it
   for historical data. A `persist` writer can fill a gap before a live writer's session
   while that writer runs: set <Client.Var py="start" ts="start" /> to the first
-  timestamp of the gap. It fails to open when another writer holds that time, and it
-  never takes control from another writer.
+  timestamp of the gap. It fails to open when another writer holds that time. With no
+  start, its first write or commit fails instead. It never takes control from another
+  writer.
 - `stream` -> the Core sends the samples to streamers, but does not store them. `commit`
   has no effect. Use it for data that you need only live.
 - <Client.Var py="persist_stream" ts="persistStream" /> -> the Core stores the samples
@@ -435,10 +436,11 @@ read each sample.
 <Field.List>
 
 <Field.Item name="start" id="python-start" type="Timestamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
-  their index needs a start, and it must be a sample of that index.
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write fails instead. A writer on data channels without their index
+  needs a start, and it must be a sample of that index.
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
@@ -532,10 +534,11 @@ read each sample.
 <Field.List>
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
-  their index needs a start, and it must be a sample of that index.
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write fails instead. A writer on data channels without their index
+  needs a start, and it must be a sample of that index.
 </Field.Item>
 
 <Field.Item name="channels" id="typescript-channels" type="string[] | number[]">

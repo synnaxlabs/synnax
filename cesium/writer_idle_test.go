@@ -59,6 +59,15 @@ func (f writeFaultFile) Write(p []byte) (int, error) {
 }
 
 var _ = Describe("Writer with no start", func() {
+	Describe("On the default layout", func() { idleWriterSpecs(false) })
+	Describe(
+		"On the pointer log",
+		func() { idleWriterSpecs(true, cesium.WithPointerLog()) },
+	)
+})
+
+// idleWriterSpecs declares the specs of a writer with no start on the layout of opts.
+func idleWriterSpecs(pointerLog bool, opts ...cesium.Option) {
 	// future is later than the open time of every writer, so that a claim from the open
 	// time would hold it.
 	const future = 8e9 * telem.SecondTS
@@ -91,6 +100,20 @@ var _ = Describe("Writer with no start", func() {
 		), nil)
 		return err
 	}
+	// store writes and commits one sample. The pointer log refuses a conflict at the
+	// commit, and the default layout at the write.
+	store := func(
+		ctx context.Context,
+		w *cesium.Writer,
+		value int64,
+		stamp telem.TimeStamp,
+	) error {
+		if err := write(ctx, w, value, stamp); err != nil {
+			return err
+		}
+		_, _, err := w.Commit(ctx, nil)
+		return err
+	}
 	// fill stores one sample at stamp through a bounded writer.
 	fill := func(ctx context.Context, value int64, stamp telem.TimeStamp) {
 		GinkgoHelper()
@@ -115,7 +138,7 @@ var _ = Describe("Writer with no start", func() {
 		writeErr = nil
 		db = mustOpenDBOnFS(ctx, writeFaultFS{
 			FS: xfs.NewMem(), dir: strconv.Itoa(int(data)), err: &writeErr,
-		})
+		}, opts...)
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -171,10 +194,8 @@ var _ = Describe("Writer with no start", func() {
 		Expect(write(ctx, w, 2, at(9))).To(Succeed())
 		mustCommit(ctx, w)
 		Expect(w.Close(ctx)).To(Succeed())
-		conflict := MatchError(ContainSubstring(
-			"cannot start writer because there is already data",
-		))
-		Expect(write(ctx, live, 3, at(5))).To(conflict)
+		conflict := MatchError(ContainSubstring("overlap"))
+		Expect(store(ctx, live, 3, at(5))).To(conflict)
 		Expect(live.Close(ctx)).To(conflict)
 		live = open(ctx, cesium.WriterConfig{})
 		Expect(write(ctx, live, 4, at(10))).To(Succeed())
@@ -182,6 +203,32 @@ var _ = Describe("Writer with no start", func() {
 		Expect(live.Close(ctx)).To(Succeed())
 		expectStored(ctx, 1, 2, 4)
 	})
+
+	It("Should open a bounded writer next to a live writer, and refuse its commit "+
+		"there", func(ctx SpecContext) {
+		live := open(ctx, cesium.WriterConfig{Start: at(10)})
+		late := open(ctx, cesium.WriterConfig{Bounded: true})
+		Expect(store(ctx, late, 1, at(11))).
+			To(MatchError(ContainSubstring("held by another writer")))
+		Expect(late.Close(ctx)).
+			To(MatchError(ContainSubstring("held by another writer")))
+		Expect(write(ctx, live, 2, at(11))).To(Succeed())
+		mustCommit(ctx, live)
+		Expect(live.Close(ctx)).To(Succeed())
+		expectStored(ctx, 2)
+	})
+
+	// The pointer log refuses a second live writer of a key at its open.
+	if pointerLog {
+		It("Should refuse a second live writer of its channels", func(ctx SpecContext) {
+			live := open(ctx, cesium.WriterConfig{})
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys(), Clock: idx,
+			})).Error().To(MatchError(ContainSubstring("held by another writer")))
+			Expect(live.Close(ctx)).To(Succeed())
+		})
+		return
+	}
 
 	Describe("Next to a writer that stores nothing", func() {
 		conflict := MatchError(ContainSubstring(
@@ -297,20 +344,6 @@ var _ = Describe("Writer with no start", func() {
 		expectStored(ctx, 3, 4, 1)
 	})
 
-	It("Should open a bounded writer next to a live writer, and refuse its commit "+
-		"there", func(ctx SpecContext) {
-		live := open(ctx, cesium.WriterConfig{Start: at(10)})
-		late := open(ctx, cesium.WriterConfig{Bounded: true})
-		Expect(write(ctx, late, 1, at(11))).
-			To(MatchError(ContainSubstring("held by another writer")))
-		Expect(late.Close(ctx)).
-			To(MatchError(ContainSubstring("held by another writer")))
-		Expect(write(ctx, live, 2, at(11))).To(Succeed())
-		mustCommit(ctx, live)
-		Expect(live.Close(ctx)).To(Succeed())
-		expectStored(ctx, 2)
-	})
-
 	It("Should share its domain with another live writer", func(ctx SpecContext) {
 		first := open(ctx, cesium.WriterConfig{})
 		second := open(ctx, cesium.WriterConfig{})
@@ -369,4 +402,4 @@ var _ = Describe("Writer with no start", func() {
 		Expect(live.Close(ctx)).To(Succeed())
 		expectStored(ctx, 1, 2)
 	})
-})
+}

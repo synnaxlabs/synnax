@@ -64,6 +64,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
+	// Idle opens the writer with claims that hold no time until ClaimFrom gives them a
+	// start. Start then only picks the open segments that the open takes over. A second
+	// writer that is not bounded still fails to open on a key of an idle one.
+	//
+	// [OPTIONAL]
+	Idle bool
 	// Bounded makes each claim cover one nanosecond at Start and grow to the end of
 	// each commit. A claim that is not bounded runs from Start to the end of time.
 	//
@@ -94,6 +100,8 @@ type claim struct {
 	start, end telem.TimeStamp
 	bounded    bool
 	pinned     bool
+	// idle is true until ClaimFrom of its writer. An idle claim holds no time.
+	idle bool
 	// withheld is true only inside a call that keeps the claim over samples that its
 	// writer has not committed.
 	withheld bool
@@ -102,7 +110,7 @@ type claim struct {
 }
 
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
-	return first <= c.end && last >= c.start
+	return !c.idle && first <= c.end && last >= c.start
 }
 
 // claimed returns the time range from start to the stamp end, which runs to the end of
@@ -206,12 +214,13 @@ func (r *openRequest) run(s *State) {
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
 // inside the claim of another writer, or when the writer is not bounded and another
-// writer that is not bounded holds the key. An inheriting writer gets no claim on such
-// a key instead, and Unclaimed returns the refusal of its writes of that key. The
-// writer takes over each open segment of its claimed keys that no writer holds, when it
-// has the same clock, type, and version, and every commit of it is durable. The open
-// queues until Run runs it: when ctx ends first, or during a wait, OpenWriter returns
-// the error of ctx, and the writer never opens.
+// writer that is not bounded holds the key. An idle writer waits for no delete, and its
+// start is not checked. An inheriting writer gets no claim on such a key instead, and
+// Unclaimed returns the refusal of its writes of that key. The writer takes over each
+// open segment of its claimed keys that no writer holds, when it has the same clock,
+// type, and version, and every commit of it is durable. The open queues until Run runs
+// it: when ctx ends first, or during a wait, OpenWriter returns the error of ctx, and
+// the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
 		s:         s,
@@ -267,6 +276,7 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 			end:     end,
 			bounded: w.cfg.Bounded,
 			pinned:  !written,
+			idle:    w.cfg.Idle && written,
 		}
 		w.claims[key] = c
 		ch := s.core.channel(key)
@@ -296,9 +306,11 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 	if err := s.core.liveIntent(keys); err != nil {
 		return nil, err
 	}
-	for _, key := range keys {
-		if released := s.deleting(key, start, end); released != nil {
-			return released, nil
+	if !w.cfg.Idle {
+		for _, key := range keys {
+			if released := s.deleting(key, start, end); released != nil {
+				return released, nil
+			}
 		}
 	}
 	return nil, s.checkReach(w, start, end)
@@ -346,8 +358,10 @@ func (s *State) checkKeyReach(
 	key uint32,
 	start, end telem.TimeStamp,
 ) (held, err error) {
-	if err = s.checkStored(key, start); err != nil {
-		return nil, err
+	if !w.cfg.Idle {
+		if err = s.checkStored(key, start); err != nil {
+			return nil, err
+		}
 	}
 	ch := s.core.channels[key]
 	if ch == nil {
@@ -357,7 +371,7 @@ func (s *State) checkKeyReach(
 		switch {
 		case o.pinned, o.w == nil, o.w == w:
 		case w.cfg.Bounded:
-			if o.reaches(start, start) {
+			if !w.cfg.Idle && o.reaches(start, start) {
 				return nil, reachError(o, key, start, end)
 			}
 		case !o.bounded:
@@ -1550,6 +1564,9 @@ func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 		if _, claims := to.claims[key]; !writes || claims {
 			return nil, false, nil
 		}
+		if to.cfg.Idle {
+			continue
+		}
 		if released := s.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
@@ -1571,6 +1588,7 @@ func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 			false,
 		)
 		c.w, c.start, c.end, c.bounded = to, start, end, to.cfg.Bounded
+		c.idle = to.cfg.Idle
 		to.claims[key] = c
 		delete(to.unclaimed, key)
 	}
@@ -1611,6 +1629,65 @@ func (w *Writer) HandTo(ctx context.Context, to *Writer) (bool, error) {
 // Unclaimed returns the refusal of a write of key, which another writer claims, or nil
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
+
+type claimFromRequest struct {
+	w     *Writer
+	first telem.TimeStamp
+	// released is that of the delete claim that the claim waits for, or nil when the
+	// claim ran. The owner sets it before it answers.
+	released <-chan struct{}
+}
+
+func (r *claimFromRequest) fail(err error) { r.w.done <- err }
+
+func (r *claimFromRequest) run(s *State) {
+	r.released = s.claimFrom(r.w, r.first)
+	r.w.done <- nil
+}
+
+// claimFrom gives the idle claims of w the start first, or returns the released channel
+// of a delete claim that one of them would reach.
+func (s *State) claimFrom(w *Writer, first telem.TimeStamp) <-chan struct{} {
+	start, end := w.claimFrom(first)
+	for key, c := range w.claims {
+		if !c.idle {
+			continue
+		}
+		if released := s.deleting(key, start, end); released != nil {
+			return released
+		}
+	}
+	for _, c := range w.claims {
+		if c.idle {
+			c.start, c.end, c.idle = start, end, false
+		}
+	}
+	// A later HandTo gives w the claims of another writer from here.
+	w.cfg.Start, w.cfg.Idle = first, false
+	return nil
+}
+
+// ClaimFrom gives the claims of w, which opened idle, the start first. Call it before
+// the first write of w, so that no other writer can commit over samples that w has not
+// committed. It waits for each delete that the claims would reach. A claim that reaches
+// the claim of another writer, or stored data, fails the commit of w that reaches it.
+func (w *Writer) ClaimFrom(ctx context.Context, first telem.TimeStamp) error {
+	for {
+		r := &claimFromRequest{w: w, first: first}
+		if err := waitFor(ctx, w.s, r, w.done); err != nil {
+			return err
+		}
+		if r.released == nil {
+			return nil
+		}
+		select {
+		case <-r.released:
+		case <-w.s.exit:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
 
 type takeClockRequest struct {
 	w        *Writer

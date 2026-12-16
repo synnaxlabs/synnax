@@ -907,9 +907,11 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
-	// Start marks the start of the writer's control region. When Start is zero, the
-	// region starts at the time the writer opens. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// Start marks the start of the time range that the writer claims, which keeps late
+	// data and deletes of other callers out. When Start is zero, the writer claims no
+	// time until its first write, in every mode. If telemetry occupying a non-zero
+	// Start
+	// already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp `json:"start"`

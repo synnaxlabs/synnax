@@ -89,6 +89,9 @@ type logWriter struct {
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool
+	// idle is true until the first write of a writer with no start, which starts its
+	// claims.
+	idle bool
 	// fresh is true until the first stretch of the session, which may go on with the
 	// stretch that the clock kept.
 	fresh bool
@@ -274,8 +277,8 @@ func (w *logWriter) openState(
 	stateCfg state.WriterConfig,
 ) error {
 	stateCfg.Start = cfg.Start
-	if stateCfg.Start.IsZero() {
-		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
+	if w.idle = cfg.Start.IsZero(); w.idle {
+		stateCfg.Start, stateCfg.Idle = telem.NewTimeStamp(db.clock.Now()), true
 	}
 	stateCfg.Bounded = cfg.Bounded
 	stateCfg.Inheriting = cfg.Inheriting
@@ -444,6 +447,12 @@ func (w *logWriter) write(
 		if err = w.takeClock(ctx, first); err != nil {
 			return fr, false, err
 		}
+	}
+	if w.idle {
+		if err = w.st.ClaimFrom(ctx, first); err != nil {
+			return fr, false, err
+		}
+		w.idle = false
 	}
 	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
 		return fr, refused, err
