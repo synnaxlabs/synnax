@@ -31,7 +31,7 @@ from pydantic_core import to_jsonable_python
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import framer, rack as rack_
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -253,6 +253,20 @@ class NewCommand(BaseModel):
             args=to_jsonable_python(self.args) if self.args is not None else {},
             pinned=self.pinned,
         )
+
+
+def _fill_config_hashes(
+    commands: Sequence[NewCommand], stored: Sequence[Task] | None
+) -> list[NewCommand]:
+    """Fills each unset config hash from the stored task, so the Driver can reuse its
+    live instance instead of redeploying."""
+    hashes = {t.key: t.config_hash for t in stored or []}
+    return [
+        c
+        if c.config_hash is not None
+        else c.model_copy(update={"config_hash": hashes.get(c.task, "")})
+        for c in commands
+    ]
 
 
 def _write_commands(client: framer.Client, commands: Sequence[Command]) -> None:
@@ -598,9 +612,12 @@ class Client:
         :param commands: The commands to send.
         :returns: The unique key of each command, in the order of the commands.
         """
-        keyed = [c._keyed() for c in self._fill_config_hashes(commands)]
-        if keyed:
-            _write_commands(self._frame_client, keyed)
+        if not commands:
+            return []
+        unset = any(c.config_hash is None for c in commands)
+        stored = self._retrieve_commanded(commands) if unset else None
+        keyed = [c._keyed() for c in _fill_config_hashes(commands, stored)]
+        _write_commands(self._frame_client, keyed)
         return [c.key for c in keyed]
 
     def execute_commands_sync(
@@ -621,6 +638,8 @@ class Client:
         :param timer: Starts each wait for a status. Defaults to a timer on the system
             clock.
         :returns: The final status of each command, in the order of the commands.
+        :raises NotFoundError: If a command names a task that does not exist. Nothing
+            is sent.
         :raises TimeoutError: If the Driver does not acknowledge every command or send
             every final status in time.
         :raises RuntimeError: If the rack of one of the tasks reports that its Driver
@@ -628,33 +647,35 @@ class Client:
         """
         if not commands:
             return []
-        stored = self.retrieve(keys=list(dict.fromkeys(c.task for c in commands)))
-        racks = dict.fromkeys(t.rack for t in stored if t.rack != 0)
+        stored = self._retrieve_commanded(commands)
+        rack_ids: list[ID] = []
+        if stored is not None:
+            found = {t.key for t in stored}
+            missing = list(
+                dict.fromkeys(c.task for c in commands if c.task not in found)
+            )
+            if missing:
+                raise NotFoundError(
+                    f"no tasks with keys {', '.join(str(k) for k in missing)}"
+                )
+            racks = dict.fromkeys(t.rack for t in stored if t.rack != 0)
+            rack_ids = [rack_.resource_id(r) for r in racks]
         return _execute_commands_sync(
             self._frame_client,
-            [c._keyed() for c in self._fill_config_hashes(commands, stored)],
-            rack_ids=[rack_.resource_id(r) for r in racks],
+            [c._keyed() for c in _fill_config_hashes(commands, stored)],
+            rack_ids=rack_ids,
             timeout=timeout,
             timer=timer,
         )
 
-    def _fill_config_hashes(
-        self, commands: Sequence[NewCommand], stored: Sequence[Task] | None = None
-    ) -> list[NewCommand]:
-        """Fills each unset config hash from the stored task, so the Driver can reuse
-        its live instance instead of redeploying."""
-        unset = [c.task for c in commands if c.config_hash is None]
-        if not unset:
-            return list(commands)
-        if stored is None:
-            stored = self.retrieve(keys=list(dict.fromkeys(unset)))
-        hashes = {t.key: t.config_hash for t in stored}
-        return [
-            c
-            if c.config_hash is not None
-            else c.model_copy(update={"config_hash": hashes.get(c.task, "")})
-            for c in commands
-        ]
+    def _retrieve_commanded(self, commands: Sequence[NewCommand]) -> list[Task] | None:
+        """Returns the commanded tasks, or None when the caller cannot retrieve one of
+        them. A command needs no read access to its task, so a denied caller sends its
+        commands with no stored config hash and no watch on the racks."""
+        try:
+            return self.retrieve(keys=list(dict.fromkeys(c.task for c in commands)))
+        except AccessDenied:
+            return None
 
     def delete(self, keys: Key | Sequence[Key]) -> None:
         req = _DeleteRequest(keys=[keys] if isinstance(keys, UUID) else list(keys))
