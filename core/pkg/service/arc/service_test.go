@@ -394,6 +394,7 @@ var _ = Describe("NewLSP", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, docURI, source)
 			return server, client
 		}

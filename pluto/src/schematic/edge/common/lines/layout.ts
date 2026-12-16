@@ -18,11 +18,10 @@ import { walls } from "@/schematic/edge/common/lines/walls";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { connector } from "@/schematic/edge/common/segmented/connector";
+import type { Keepout } from "@/schematic/keepout";
 import type { Node } from "@/schematic/node";
+import { Tube } from "@/schematic/tube";
 import type { diagram } from "@/vis/diagram/aether";
-
-/** BORES holds the outer width of the tube for stroke widths 1 to 4. */
-const BORES = [6, 10, 14, 20];
 
 /**
  * tubeWidth maps a line's stroke width to the outer width of its tube. Stroke widths 1
@@ -30,14 +29,14 @@ const BORES = [6, 10, 14, 20];
  * stroke width past 4 adds 4 to the width, from 22.
  */
 export const tubeWidth = (strokeWidth: number): number =>
-  BORES[strokeWidth - 1] ?? 2 + 4 * strokeWidth;
+  Tube.WIDTHS[strokeWidth - 1] ?? 2 + 4 * strokeWidth;
 
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
 
 /** jacketWidth maps a jacketed line's stroke width to the outer width of its jacket. */
 export const jacketWidth = (strokeWidth: number): number =>
-  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + joints.WALL);
+  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + Tube.WALL);
 
 /** cornerRadius is the radius of a line's corners, measured on its center, so a wider
  * line bends wider. */
@@ -52,7 +51,7 @@ export interface Body {
    * any side, such as the end of a line a person still draws. */
   routing: Node.Routing | "free";
   /** keepouts are the parts drawn outside the body, such as the name. */
-  keepouts: box.Box[];
+  keepouts: Keepout.Part[];
   /** fitting is the look of a tee that lines meet at the center of: its ends look, or
    * its olet or block body. */
   fitting?: Exclude<fittings.Look, "mate">;
@@ -73,6 +72,7 @@ export interface End {
    * face of a tank's nozzle. The pipe draws from TUCK under it, so it shows only past
    * the face. Absent, the pipe draws from its handle. */
   face?: xy.XY;
+  overlap?: number;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -226,7 +226,12 @@ const under = (at: xy.XY, end: End, body: Body, tubular: boolean): xy.XY => {
  * the curve of the corner past it, so no corner changes. A line with no corner leaves
  * half of its run to its other end.
  */
-const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy.XY => {
+const faced = (
+  path: xy.XY[],
+  first: boolean,
+  { face, overlap = Route.TUCK }: End,
+  radius: number,
+): xy.XY => {
   const n = path.length;
   const at = first ? path[0] : path[n - 1];
   if (face == null || n < 2) return at;
@@ -239,7 +244,7 @@ const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy
     // A corner rounds by at most half of each run beside it.
     room = run - 2 * Math.min(radius, run / 2, xy.distance(next, after) / 2);
   }
-  const by = Math.min(xy.distance(at, face) - Route.TUCK, room);
+  const by = Math.min(xy.distance(at, face) - overlap, room);
   if (by <= 0) return at;
   return xy.translate(at, xy.scale(xy.sub(next, at), by / run));
 };
@@ -520,7 +525,13 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     if (b.routing === "through") continue;
     if ((b.routing === "around" || b.routing === "under") && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
-    b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
+    b.keepouts.forEach((k, i) =>
+      obstacles.push({
+        key: `${b.key}:${i}`,
+        box: k.box,
+        body: k.drawing ? b.box : null,
+      }),
+    );
   }
   const resolved = face(
     pipes.flatMap((pipe): Resolved[] => {
@@ -714,7 +725,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const blocks: box.Box[] = [];
   for (const b of bodies.values()) {
     if (b.routing !== "through" && box.area(b.box) > 0) blocks.push(b.box);
-    blocks.push(...b.keepouts);
+    for (const k of b.keepouts) blocks.push(k.box);
   }
   const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
   const placed = Labels.place(

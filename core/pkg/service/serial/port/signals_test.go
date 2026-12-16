@@ -11,8 +11,6 @@ package port_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,45 +47,20 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 	}
 
-	It("Should publish port sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_serial_port_set")
-		deletes := env.OpenStreamer(ctx, "sy_serial_port_delete")
-		d := newPort()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
-
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		d := newPort()
-		acts := env.OpenStreamer(ctx, "sy_serial_port_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					port.NewSetAction(port.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"port",
+		func() svctestutil.Entries[port.Port, port.Action, port.Writer] {
+			return svctestutil.Entries[port.Port, port.Action, port.Writer]{
+				Signals:   env,
+				Channel:   "sy_serial_port",
+				NewWriter: svc.NewWriter,
+				New:       newPort,
+				SetName: func(name string) port.Action {
+					return port.NewSetAction(
+						port.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

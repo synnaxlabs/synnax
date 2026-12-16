@@ -53,7 +53,6 @@ var _ = Describe("Emitter", func() {
 		e.OutTo(stream)
 		e.Flow(ctx, CloseOutputInletsOnExit())
 		Expect(ctx.Wait()).To(MatchError(exitedErr))
-		_, ok := <-stream.Outlet()
-		Expect(ok).To(BeFalse())
+		Expect(stream.Outlet()).To(BeClosed())
 	})
 })

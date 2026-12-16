@@ -11,9 +11,8 @@ import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, primitive, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
@@ -30,6 +29,7 @@ import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { useOccupiedPorts } from "@/schematic/held";
 import {
   createHighlightStore,
   HighlightContext,
@@ -319,23 +319,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
-  // Every symbol reads what its ports hold. Bends change on each frame of a drag, so
-  // the held lines keep their identity until an end or a tube changes.
-  const held = useMemoDeepEqual(
-    edges.map(({ key, source, target }): Node.Handle.HeldLine => {
-      const config = configs.get(key) as Edge.Config | undefined;
-      if (config == null) return { key, source, target };
-      const spec = Edge.resolveSpec(config.variant);
-      if (!Edge.tubular(spec.draw)) return { key, source, target };
-      const width = spec.renderedWidth(config.strokeWidth);
-      const wall = Edge.Lines.joints.WALL;
-      if (spec.draw !== "jacketed")
-        return { key, source, target, tube: { width, wall } };
-      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
-      return { key, source, target, tube: { width, wall, inner } };
-    }),
-  );
-  const occupied = Node.Handle.occupiedOf(held);
+  const occupied = useOccupiedPorts(edges);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   const snapRef = useSyncedRef(useSnapContext());
@@ -357,7 +341,10 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         key: node.id,
         box: nodeBox,
         routing: Node.routingOf(config),
-        keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+        keepouts: (reported.get(node.id) ?? []).map((k) => ({
+          box: box.translate(k.box, at),
+          drawing: k.drawing,
+        })),
         fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
         wall: wallOf(config, nodeBox, traced.get(node.id)),
       });
@@ -383,14 +370,17 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       node: string,
       port: string,
       draw: Edge.Draw,
-    ): Pick<Edge.Lines.End, "fitting" | "start" | "face"> => {
+    ): Pick<Edge.Lines.End, "fitting" | "start" | "face" | "overlap"> => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
       if (config?.variant === "tank") {
         const start = started.get(node)?.get(port);
         const at = nodeLookup.get(node)?.internals.positionAbsolute;
         if (start == null || at == null) return {};
         const point = xy.translate(at, start);
-        const face = draw === "jacketed" ? {} : { face: point };
+        // A live level reaches the nozzle face. Only overlap enough to seal the seam.
+        const live = primitive.isNonZero(config.channel) && !config.levelHidden;
+        const face =
+          draw === "jacketed" ? {} : { face: point, overlap: live ? 0.5 : undefined };
         const look = config.nozzles?.[port]?.ends ?? config.ends ?? ends;
         if (look == null || look === "plain" || look === "flanged") return face;
         return { ...face, fitting: look, start: point };

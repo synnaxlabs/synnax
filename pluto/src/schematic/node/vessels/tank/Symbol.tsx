@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
+import { box, type dimensions, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { useHasCoil } from "@/schematic/assembly/coilHosts";
+import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
 import { Border } from "@/schematic/node/common/border";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -20,22 +22,30 @@ import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
-import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import {
+  Drawing,
+  type Geometry,
+  Tank,
+  useGeometry,
+} from "@/schematic/node/vessels/tank/Primitive";
 import { vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
-import { corners, level } from "@/schematic/node/vessels/tank/wall";
+import { contents, level } from "@/schematic/node/vessels/tank/wall";
+import { Tube } from "@/schematic/tube";
 import { Scale as VisScale } from "@/vis/scale";
 
-// The wall draws at the default width, because the tank sets none.
-const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
-const OVERLAP = STROKE_WIDTH / 2;
+const OVERLAP = Tube.WALL / 2;
 // The least height of a tank. A resize stops the node's box at it plus the supports, so
 // the bottom of a tank on supports stays put.
 const MIN_HEIGHT = 10;
 
-interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
+interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
+  geometry: Geometry;
+}
+interface BodyProps extends VesselProps {
+  live?: boolean;
   staleIndicated: boolean;
 }
 
@@ -45,6 +55,8 @@ const Body = ({
   selected,
   config,
   staleIndicated,
+  geometry,
+  live,
 }: BodyProps): ReactElement => {
   const resolve = Color.useResolve();
   const {
@@ -52,15 +64,12 @@ const Body = ({
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
-    borderRadius,
-    ends,
     shape,
-    heads,
     supports,
-    nozzles,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
   // The node's box holds the supports below the tank, which keep their height.
+  const hasCoil = useHasCoil(nodeKey);
   const below = floor(shape, supports);
   const start = useRef({ box: dimensions, tank: dimensions });
   return (
@@ -69,8 +78,9 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      resizeHandles={config.jacketCoverage == null ? undefined : []}
       keepAspectRatio={shape === "sphere"}
-      minHeight={MIN_HEIGHT + below}
+      minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
       foot={below}
       onResizeStart={(from) => {
         start.current = { box: from, tank: dimensions };
@@ -86,37 +96,30 @@ const Body = ({
             ? Math.round((width * tank.height) / tank.width)
             : height - below,
         };
-        onConfigChange({ dimensions: next });
-        return { width, height: next.height + below };
+        const size = hasCoil ? fitCoil(next, shape) : next;
+        onConfigChange({ dimensions: size });
+        return { width: size.width, height: size.height + below };
       }}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />
       {deleted && <Deleted.Item />}
-      <Tank
+      <Drawing
         strokeColor={resolve(strokeColor)}
-        dimensions={dimensions}
-        borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
-        ends={ends}
-        shape={shape}
-        heads={heads}
-        supports={supports}
-        nozzles={nozzles}
+        geometry={geometry}
+        live={live && !deleted}
       />
     </Grid.Grid>
   );
 };
 
 // Filled draws the level of the tank's channel and reports when it goes stale.
-const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
+const Filled = (props: VesselProps): ReactElement => {
   const { nodeKey, position, config } = props;
   const {
     channel,
     rollingAverage,
-    borderRadius = Border.DEFAULT_RADIUS,
-    shape,
-    heads,
     caretVisible,
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
@@ -127,6 +130,9 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     caretHidden: !caretVisible,
     scaleHidden: !scaleVisible,
   });
+  const { outer, openings } = props.geometry;
+  const covers = openings.flatMap((o) => o.covers);
+  const origin = position ?? xy.ZERO;
   const { stale } = VisScale.use({
     ...vis,
     telem,
@@ -138,26 +144,32 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     direction: "y",
     externalScale: true,
     showSurface: true,
-    outline: level(
-      corners(dims, {
-        shape,
-        heads,
-        borderRadius: border.constructRadius(borderRadius),
-      }),
-      dims,
-      STROKE_WIDTH,
-    ),
+    outline:
+      covers.length === 0
+        ? level(outer, dims, Tube.WALL)
+        : contents(outer, dims, Tube.WALL) + covers.map((c) => c.d).join(""),
+    extent:
+      covers.length === 0
+        ? undefined
+        : {
+            origin,
+            box: box.translate(
+              box.bound([box.construct(xy.ZERO, dims), ...covers.map((c) => c.box)]),
+              origin,
+            ),
+          },
   });
-  return <Body {...props} staleIndicated={stale} />;
+  return <Body {...props} live={vis.showFill} staleIndicated={stale} />;
 };
 
-export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement =>
-  primitive.isNonZero(props.config.channel) ? (
-    <Filled {...props} />
+export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
+  const geometry = useGeometry(props.config);
+  return primitive.isNonZero(props.config.channel) ? (
+    <Filled {...props} geometry={geometry} />
   ) : (
-    <Body {...props} staleIndicated={false} />
+    <Body {...props} geometry={geometry} staleIndicated={false} />
   );
-
+};
 /**
  * previewBox returns the box a preview draws a tank in: the default box, turned for its
  * shape, and as wide as it is tall for a sphere. Each shape then draws its wall at one

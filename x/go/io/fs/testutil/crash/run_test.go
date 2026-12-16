@@ -461,9 +461,9 @@ type watched struct {
 	cause *error
 }
 
-func (w watched) Close() error {
+func (w watched) Close(ctx context.Context) error {
 	*w.cause = context.Cause(w.ctx)
-	return w.Engine.Close()
+	return w.Engine.Close(ctx)
 }
 
 // dropFirst is an engine whose every read loses its first record.

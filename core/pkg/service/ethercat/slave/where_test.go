@@ -62,7 +62,7 @@ var _ = Describe("Where", Ordered, func() {
 		}), func(m master.Master) master.Key { return m.Key })
 		for _, m := range masters {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[master.Key, master.Master]().Entry(&m).
+				return gorp.NewCreate[master.Key, *master.Master]().Entry(&m).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		}

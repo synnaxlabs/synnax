@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of roles.
-func (s *Service) Resources() *resource.TableProvider[Key, Role] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Role]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Role] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Role]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

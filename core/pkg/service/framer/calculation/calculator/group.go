@@ -147,10 +147,11 @@ func (c *Calculator) staleStatus(stale []join.Stale) Status {
 	}
 }
 
-func (g Group) Close() error {
+// Close closes each calculator of g on ctx.
+func (g Group) Close(ctx context.Context) error {
 	var err error
 	for _, calc := range g {
-		err = errors.Join(err, calc.Close())
+		err = errors.Join(err, calc.Close(ctx))
 	}
 	return err
 }

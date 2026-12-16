@@ -168,16 +168,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	watched := MustOpen(taskconfig.OpenService(
 		ctx,
-		taskconfig.ServiceConfig[kafka.WriteConfig]{
+		taskconfig.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig]{
 			DB:          node.DB,
 			Type:        watchedType,
 			Ladder:      kafkaversions.WriteConfigLadder,
 			SetEntryKey: (*kafka.WriteConfig).SetKey,
 			PatchEntry:  (*kafka.WriteConfig).Patch,
 			HashEntry:   (*kafka.WriteConfig).HashContent,
-			References: []gorp.Reference[uuid.UUID, kafka.WriteConfig]{
+			References: []gorp.Reference[uuid.UUID, *kafka.WriteConfig]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, string]{
+					gorp.KeyReferenceConfig[uuid.UUID, *kafka.WriteConfig, string]{
 						Name:     "device",
 						Table:    "status",
 						OnDelete: gorp.Restrict,
@@ -224,7 +224,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 // a status of its own, so a spec sees only the statuses the code under test writes.
 func createTask(ctx context.Context, t task.Task) {
 	GinkgoHelper()
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -298,7 +298,7 @@ func (f *mockFactory) Name() string { return f.name }
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
 	runFunc  func(context.Context) error
-	stopFunc func() error
+	stopFunc func(context.Context) error
 	key      task.Key
 }
 
@@ -316,9 +316,9 @@ func (t *mockTask) Run(ctx context.Context) error {
 	return nil
 }
 
-func (t *mockTask) Stop() error {
+func (t *mockTask) Stop(ctx context.Context) error {
 	if t.stopFunc != nil {
-		return t.stopFunc()
+		return t.stopFunc(ctx)
 	}
 	return nil
 }

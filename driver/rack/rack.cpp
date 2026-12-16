@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
@@ -141,6 +144,10 @@ status::Health spool_lost(
         description += std::string(description.empty() ? "" : " ") +
                        "The Driver deleted " + std::to_string(lost.segments) +
                        " spool segments of another cluster.";
+    if (lost.deleted_samples > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver dropped " + std::to_string(lost.deleted_samples) +
+                       " spooled samples of channels that were deleted from the Core.";
     if (!bad.empty()) {
         description += std::string(description.empty() ? "" : " ") +
                        "The Driver kept the segments that failed their checks in " +
@@ -356,6 +363,30 @@ void Rack::reached_core() {
     );
 }
 
+namespace {
+/// @returns the rack status while the Core runs another minor, which err describes.
+status::Health needs_update(const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = NEEDS_UPDATE_MSG,
+        .description =
+            sentence(err) +
+            " The Driver keeps its running tasks and starts no new ones. The "
+            "Console cannot stop the tasks until the Driver restarts. "
+            "Install the Driver release that matches the Core, then restart "
+            "the Driver.",
+    };
+}
+}
+
+Rack::Rack(const x::breaker::Config &breaker_config):
+    Rack(breaker_config, [](const std::string &core_version) {
+        return synnax::connection::versions_compatible(
+            driver::version::get(),
+            core_version
+        );
+    }) {}
+
 Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
@@ -371,7 +402,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     Config cfg;
     const auto started = std::chrono::steady_clock::now();
     while (true) {
-        auto [loaded, err] = Config::load(args, this->breaker);
+        auto [loaded, err] = Config::load(args, this->breaker, this->cancelers);
         if (!err) {
             cfg = std::move(loaded);
             break;
@@ -386,8 +417,38 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
-    const auto client = cfg.new_client();
-    auto outbox = open_outbox(cfg, client);
+    const auto gate = cfg.hold.gate;
+    // The calls that a stop gives time to finish. It owns the login, so a renewed API
+    // key reaches every client and the logout gets that time too.
+    auto closing_cfg = cfg.connection;
+    closing_cfg.canceler = cfg.cancelers.closing;
+    const auto closing = std::make_shared<synnax::Synnax>(
+        closing_cfg,
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
+    );
+    cfg.hold.client = cfg.new_client({}, closing->auth);
+    const auto client = cfg.new_client({gate}, closing->auth);
+    auto outbox = open_outbox(cfg, closing);
+    // A Driver that logs in with a password has no key to renew.
+    std::shared_ptr<key::Renewer> renewer;
+    if (!cfg.connection.api_key.empty()) {
+        key::Save save;
+        if (cfg.api_key_persisted)
+            save = [&args, conn = cfg.connection](const std::string &token) mutable {
+                conn.api_key = token;
+                return Config::save_api_key(args, conn);
+            };
+        // The gate can hold calls for days, so the renewer uses the client without it.
+        renewer = std::make_shared<key::Renewer>(
+            cfg.key_renewal,
+            cfg.hold.client,
+            std::move(save),
+            cfg.api_key_alert
+        );
+    }
+    x::defer::defer stop_renewer([renewer] {
+        if (renewer != nullptr) renewer->stop();
+    });
     const auto spool = open_spool(cfg);
     // Destroyed after the task manager closes, which stops the forwarders that spool.
     std::unique_ptr<spool::Drainer> drainer;
@@ -436,37 +497,112 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
-    x::defer::defer close([this] { this->task_manager->close(); });
+    x::defer::defer close([this, &closing] {
+        this->task_manager->close();
+        {
+            std::lock_guard lock{this->mu};
+            this->tasks_stopped = std::chrono::steady_clock::now();
+        }
+        this->cv.notify_all();
+        this->task_manager->send_cut_statuses(closing->statuses);
+        // A detached worker still uses the task manager.
+        if (this->task_manager->worker_detached()) return;
+        std::unique_ptr<task::Manager> manager;
+        {
+            std::lock_guard lock{this->mu};
+            manager = std::move(this->task_manager);
+        }
+        // The outbox goes with the manager, and waits for its send in progress.
+        manager.reset();
+    });
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
+        // Tasks reach the Core again only after a check passes, so none writes to a
+        // Core on another minor. A stop leaves the gate open for the last statuses.
+        if (this->breaker.running()) gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
-        // The factories hold the Core version and cluster from startup, so a new one
-        // needs a new Driver process. No run starts before a check passes.
-        while (const auto check_err = cfg.check_core()) {
+        // The factories hold the Core version and cluster from startup, so a new
+        // cluster, or a Core that became compatible, needs a new Driver process.
+        while (
+            const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
+            if (check_err.matches(NEEDS_UPDATE)) {
+                if (cfg.hold.update->get() == std::nullopt)
+                    LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
+                cfg.hold.update->raise(needs_update(check_err));
+                // The state can last for days, so the wait logs nothing.
+                this->breaker.wait_for(this->update_check_interval);
+                if (!this->breaker.running()) return;
+                continue;
+            }
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
+        cfg.hold.update->clear();
+        gate->open();
     }
 }
 
 void Rack::start(x::args::Parser &args, std::function<void()> on_shutdown) {
+    this->cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    this->tasks_stopped.reset();
+    this->ended = false;
     this->breaker.start();
     this->run_thread = std::thread(
         [this, args, callback = std::move(on_shutdown)]() mutable {
             this->run(args, callback);
+            {
+                std::lock_guard lock{this->mu};
+                this->ended = true;
+            }
+            this->cv.notify_all();
         }
     );
+}
+
+std::chrono::steady_clock::time_point closing_deadline(
+    const std::chrono::steady_clock::time_point stop,
+    const std::chrono::steady_clock::time_point tasks_stopped
+) {
+    return std::max(
+        stop + CLOSING_TIME.chrono(),
+        tasks_stopped + MIN_CLOSING_TIME.chrono()
+    );
+}
+
+void Rack::end_closing() {
+    const auto stop = std::chrono::steady_clock::now();
+    std::unique_lock lock{this->mu};
+    const auto has_ended = [this] { return this->ended; };
+    if (this->cv.wait_until(lock, stop + CLOSING_TIME.chrono(), has_ended)) return;
+    // A load has no tasks to wait for.
+    if (this->task_manager != nullptr)
+        this->cv.wait(lock, [this] {
+            return this->ended || this->tasks_stopped.has_value();
+        });
+    if (this->tasks_stopped.has_value() &&
+        this->cv
+            .wait_until(lock, closing_deadline(stop, *this->tasks_stopped), has_ended))
+        return;
+    lock.unlock();
+    this->cancelers.closing->cancel();
 }
 
 x::errors::Error Rack::stop() {
     if (!this->breaker.stop()) return x::errors::NIL;
     {
         std::lock_guard lock{this->mu};
-        if (this->task_manager != nullptr) this->task_manager->stop();
+        if (this->task_manager != nullptr)
+            this->task_manager->stop(this->cancelers.calls);
+        else
+            this->cancelers.calls->cancel();
     }
+    this->end_closing();
     this->run_thread.join();
     return this->run_err;
 }

@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Handle } from "@/schematic/node/common/handle";
 
 const end = (node: string, param: string) => ({ node, param });
-const TUBE = { width: 10, wall: 1.5 };
+const TUBE = { width: 10 };
 
 describe("Handle.occupiedOf", () => {
   it("should hold each end of a line at its handle", () => {
@@ -33,7 +33,7 @@ describe("Handle.occupiedOf", () => {
   });
 
   it("should keep the widest line where several hold one handle", () => {
-    const wide = { width: 14, wall: 1.5 };
+    const wide = { width: 14 };
     const occupied = Handle.occupiedOf([
       { key: "w", source: end("a", "1"), target: end("b", "1") },
       { key: "wide", source: end("a", "1"), target: end("c", "1"), tube: wide },

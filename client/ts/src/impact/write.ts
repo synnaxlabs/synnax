@@ -146,9 +146,6 @@ const createChangeWrite = async (
           parent,
         }));
     }
-    case "import":
-      // The record that an import makes is in no cache yet.
-      return () => {};
   }
 };
 

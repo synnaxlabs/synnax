@@ -179,7 +179,7 @@ func (r *run) work(ctx context.Context, disk *fault.FS) {
 	r.fill(0)
 	r.armed.Store(true)
 	r.commit(ctx, engine)
-	if err = engine.Close(); err != nil {
+	if err = engine.Close(ctx); err != nil {
 		r.worksf(r.faulted(), "close: %v", err)
 	}
 }
@@ -614,7 +614,7 @@ func (r *run) recover(
 		return nil, nil, nil, err
 	}
 	defer func() {
-		if err = errors.Combine(err, engine.Close()); err != nil {
+		if err = errors.Combine(err, engine.Close(ctx)); err != nil {
 			records, audit = nil, nil
 		}
 	}()

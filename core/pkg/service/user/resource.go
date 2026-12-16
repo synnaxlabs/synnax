@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of users.
-func (s *Service) Resources() *resource.TableProvider[Key, User] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, User]{
+func (s *Service) Resources() *resource.TableProvider[Key, *User] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *User]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

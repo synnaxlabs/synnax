@@ -192,7 +192,7 @@ public:
     /// subject wait has passed since the first refusal. Any other error is permanent,
     /// and the pipeline exits.
     /// @param canceler ends an open that waits on the Core, which then returns
-    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the open to synnax::Config::canceler.
     virtual std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler

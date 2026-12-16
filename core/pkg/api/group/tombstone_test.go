@@ -70,8 +70,8 @@ var _ = Describe("Tombstone", func() {
 			apigroup.DeleteRequest{Keys: []group.Key{g.Key}},
 		))
 		Expect(exists(ctx, g.Key)).To(BeFalse())
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+		Expect(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())).
 			Exists(ctx, db)).To(BeFalse())
 	})
 })

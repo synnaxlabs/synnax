@@ -1729,7 +1729,7 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
-	v := validate.New("{{$s.Name}}")
+	v := validate.New()
 {{- range $s.EnumChecks}}
 {{- if .MapKey}}
 	for key := range {{$s.Receiver}}.{{.GoName}} {
@@ -1909,7 +1909,7 @@ func ({{.TypeName}}) {{$u.Marker}}() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
-	v := validate.New("{{$vt.TypeName}}")
+	v := validate.New()
 {{- range $vt.EnumChecks}}
 {{- if .MapKey}}
 	for key := range {{$vt.Receiver}}.{{.GoName}} {
@@ -2115,7 +2115,7 @@ func (u {{.Name}}) {{.TagMethod}}() {{.DiscType}} {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u {{.Name}}) Validate() error {
-	v := validate.New("{{.Name}}")
+	v := validate.New()
 	v.Ternary("{{.DiscJSONName}}", u.Variant == nil, "required")
 {{- if .ValidatesVariants}}
 	switch variant := u.Variant.(type) {
