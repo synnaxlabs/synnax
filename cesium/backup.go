@@ -89,7 +89,7 @@ func isOrphansDir(name string) bool {
 // has no metadata for into the directory orphans in fs, which it creates when needed.
 // It then clears the deletes. Its changes are durable when it returns, and a power loss
 // before then loses no channel. No DB may be open on fs.
-func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
+func RestoreMeta(ctx context.Context, fs, backup xfs.FS, orphans string) (err error) {
 	if err = undoPointerLog(fs); err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, in.Close()) }()
-	kept, err := keptIndexes(fs, in)
+	kept, err := keptIndexes(ctx, fs, in)
 	if err != nil {
 		return err
 	}
@@ -283,7 +283,11 @@ func ClearDeletes(fs xfs.FS) (err error) {
 // keptIndexes returns each key with a live intent in in that the metadata of a channel
 // in fs with no live intent names as its index. Open keeps the files of such an index
 // until those channels go, so a restore keeps them too.
-func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
+func keptIndexes(
+	ctx context.Context,
+	fs xfs.FS,
+	in *intents,
+) (set.Set[ChannelKey], error) {
 	keys, err := channelKeys(fs)
 	if err != nil {
 		return nil, err
@@ -298,7 +302,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		if err != nil {
 			return nil, err
 		}
-		idx, err := namedIndex(context.Background(), dir, codec)
+		idx, err := namedIndex(ctx, dir, codec)
 		if err != nil {
 			return nil, err
 		}

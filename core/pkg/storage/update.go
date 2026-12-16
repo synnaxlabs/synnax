@@ -54,7 +54,7 @@ func (u *Update) Commit() error {
 // closes.
 func (u *Update) Undo(ctx context.Context, cause error) error {
 	if ctx.Err() != nil {
-		if _, err := u.backups.Restore(u.backup); err != nil {
+		if _, err := u.backups.Restore(ctx, u.backup); err != nil {
 			return errors.Combine(
 				errors.Wrapf(err, "failed to put back the data before Core %s", u.To),
 				cause,
@@ -67,7 +67,7 @@ func (u *Update) Undo(ctx context.Context, cause error) error {
 		)
 		return cause
 	}
-	if err := u.backups.undo(u.backup, u.To, u.backups.Restore); err != nil {
+	if err := u.backups.undo(ctx, u.backup, u.To, u.backups.Restore); err != nil {
 		return errors.Newf(
 			"Update to Core %s failed: %s. The undo of the update also failed: %s",
 			u.To,
@@ -80,13 +80,14 @@ func (u *Update) Undo(ctx context.Context, cause error) error {
 
 // undo records the update to version as failed, then puts back the backup with restore.
 func (b *Backups) undo(
+	ctx context.Context,
 	backup, version string,
-	restore func(string) (Restored, error),
+	restore func(context.Context, string) (Restored, error),
 ) error {
 	if err := xfs.WriteFile(b.fs, failedUpdateFile, []byte(version)); err != nil {
 		return err
 	}
-	res, err := restore(backup)
+	res, err := restore(ctx, backup)
 	if err != nil {
 		return err
 	}
@@ -123,7 +124,7 @@ func failedUpdateError(version, recorded string, cause error) error {
 // checkUpdate undoes an update that an earlier start did not commit. It then refuses
 // the data when current is the version of a failed update. The caller holds the lock on
 // the data directory.
-func (b *Backups) checkUpdate(current string) error {
+func (b *Backups) checkUpdate(ctx context.Context, current string) error {
 	marker, err := xfs.ReadFile(b.fs, updateMarkerFile)
 	if err == nil {
 		backup, version, _ := strings.Cut(string(marker), "\n")
@@ -132,7 +133,7 @@ func (b *Backups) checkUpdate(current string) error {
 				"undoes it",
 			zap.String("to", version),
 		)
-		if err = b.undo(backup, version, b.restore); err != nil {
+		if err = b.undo(ctx, backup, version, b.restore); err != nil {
 			return errors.Wrapf(err, "failed to undo the update to Core %s", version)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

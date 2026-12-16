@@ -220,7 +220,7 @@ func undo(
 		undone   error
 	)
 	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
-		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
+		if res, err = restore(ctx, b, args); errors.Is(err, storage.ErrUndone) {
 			undone, err = err, nil
 		}
 		restored = err == nil
@@ -276,11 +276,15 @@ func undo(
 
 // restore restores the backup that args names, or undoes the last update when it names
 // none.
-func restore(backups *storage.Backups, args []string) (storage.Restored, error) {
+func restore(
+	ctx context.Context,
+	backups *storage.Backups,
+	args []string,
+) (storage.Restored, error) {
 	if len(args) == 0 {
-		return backups.Undo()
+		return backups.Undo(ctx)
 	}
-	res, err := backups.Restore(args[0])
+	res, err := backups.Restore(ctx, args[0])
 	return res, errors.Wrapf(err, "failed to restore backup %s", args[0])
 }
 
