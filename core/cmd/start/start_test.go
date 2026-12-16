@@ -12,47 +12,19 @@ package start_test
 import (
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
+	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("BootupCore", func() {
+var _ = Describe("Core", func() {
 	var data string
-	BeforeEach(func() {
-		data = GinkgoT().TempDir()
-		cache := GinkgoT().TempDir()
-		GinkgoT().Setenv("HOME", cache)
-		GinkgoT().Setenv("XDG_CACHE_HOME", cache)
-		GinkgoT().Setenv("LocalAppData", cache)
-		viper.Reset()
-		cmd := &cobra.Command{}
-		start.AddFlags(cmd)
-		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
-		viper.Set(listener.FlagListen, "127.0.0.1:0")
-		viper.Set(start.FlagInsecure, true)
-		viper.Set(start.FlagNoDriver, true)
-		viper.Set(start.FlagData, data)
-		DeferCleanup(viper.Reset)
-	})
-
-	bootup := func(ctx SpecContext) error {
-		GinkgoHelper()
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.NewNop(),
-		}))
-		ins := alamos.New("start", alamos.WithLogger(logger))
-		cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
-		return start.BootupCore(ctx, ctx, nil, cfg)
-	}
+	BeforeEach(func() { data = configureCore() })
 
 	It("Should not start with an invalid key in the secrets key file", func(
 		ctx SpecContext,
@@ -61,9 +33,12 @@ var _ = Describe("BootupCore", func() {
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, true)
 		viper.Set(start.FlagSecretsKeyFile, keyFile)
-		Expect(bootup(ctx)).To(MatchError(
+		core := newCore()
+		Expect(core.Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+		// A caller that selects on Ready and on Run gets the error from Run.
+		Expect(core.Ready()).ToNot(BeClosed())
 	})
 
 	It("Should not start with an invalid key in the data folder", func(
@@ -72,8 +47,51 @@ var _ = Describe("BootupCore", func() {
 		keyFile := filepath.Join(data, "secrets.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, false)
-		Expect(bootup(ctx)).To(MatchError(
+		Expect(newCore().Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+	})
+
+	It("Should not be created with an invalid configuration", func() {
+		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should commit an update before it serves clients", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, false)
+		createData(ctx, data)
+		core := newCore(start.CoreConfig{Version: "0.64.0"})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		expectData(ctx, data, "0.64.0")
+	})
+
+	Describe("Stop", func() {
+		It("Should end a Run that starts after it", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			core := newCore()
+			core.Stop()
+			Expect(core.Run(ctx)).To(Succeed())
+			Expect(core.Ready()).ToNot(BeClosed())
+			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
+			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should end a Core that serves clients, and do nothing after", func(
+			ctx SpecContext,
+		) {
+			viper.Set(start.FlagMem, true)
+			core := newCore()
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Expect(errs).ToNot(Receive())
+			core.Stop()
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			core.Stop()
+			Expect(core.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
 	})
 })

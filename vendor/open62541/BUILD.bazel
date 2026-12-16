@@ -18,7 +18,7 @@ load(":codegen.bzl", "generate")
 # out for a disabled option or another platform. On an upgrade, compare OPTIONS and the
 # sources with the CMake build of the new version.
 
-VERSION = (1, 5, 10)
+VERSION = (1, 5, 11)
 
 OPTIONS = [
     "UA_ENABLE_DA",
@@ -338,6 +338,15 @@ cc_library(
 cc_test(
     name = "patch_test",
     srcs = ["patch_test.cpp"],
+    deps = [
+        ":open62541",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "parse_test",
+    srcs = ["parse_test.cpp"],
     deps = [
         ":open62541",
         "@googletest//:gtest_main",

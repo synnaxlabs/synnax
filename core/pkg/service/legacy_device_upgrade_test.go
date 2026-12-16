@@ -48,20 +48,21 @@ var _ = Describe("Legacy device upgrade", func() {
 	) {
 		node, _ := newCoreRackNode(ctx, cluster.Integration)
 		var coreRack rack.Rack
-		Expect(gorp.NewRetrieve[rack.Key, rack.Rack]().
-			Where(gorp.Match[rack.Key, rack.Rack](
-				func(_ gorp.Context, r *rack.Rack) (bool, error) {
-					return r.Embedded, nil
-				},
-			)).
-			Entry(&coreRack).
-			Exec(ctx, node.DB)).To(Succeed())
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[rack.Key, *rack.Rack]().
+				Where(gorp.Match[rack.Key, *rack.Rack](
+					func(_ gorp.Context, r *rack.Rack) (bool, error) {
+						return r.Embedded, nil
+					},
+				)),
+			&coreRack,
+		).Exec(ctx, node.DB)).To(Succeed())
 		coreRack.Integrations = []rack.Integration{
 			cluster.Integration,
 			broker.Integration,
 			environment.Integration,
 		}
-		Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, coreRack)).
+		Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &coreRack)).
 			To(Succeed())
 		markChainApplied(
 			ctx,
@@ -72,7 +73,7 @@ var _ = Describe("Legacy device upgrade", func() {
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
 		}}
-		Expect(gorp.WrapWriter[secret.Key, secret.Secret](node.DB).Set(ctx, apiKey)).
+		Expect(gorp.WrapWriter[secret.Key, *secret.Secret](node.DB).Set(ctx, &apiKey)).
 			To(Succeed())
 		devices := legacyDevicesOfEveryMake()
 		for _, d := range devices {
@@ -124,7 +125,7 @@ func storeFirstShapeDevices(
 ) {
 	GinkgoHelper()
 	for _, d := range devices {
-		Expect(gorp.NewCreate[devicev0.Key, devicev0.Device]().
+		Expect(gorp.NewCreate[devicev0.Key, *devicev0.Device]().
 			Entry(&devicev0.Device{
 				Key:        d.Key,
 				Rack:       rackKey,
@@ -163,11 +164,11 @@ func storeReleasedDevices(
 	)
 	for _, d := range devices {
 		d.Rack = rackKey
-		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, d)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &d)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[status.Key, status.Status[any]](db).Set(
+		Expect(gorp.WrapWriter[status.Key, *status.Status[any]](db).Set(
 			ctx,
-			status.Status[any]{
+			&status.Status[any]{
 				Key:     uuid.New().String(),
 				Owner:   new(d.ResourceID()),
 				Name:    d.Name,

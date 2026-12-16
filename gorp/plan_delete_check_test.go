@@ -58,22 +58,22 @@ var _ = Describe("PlanDelete checks", func() {
 					Table:    "channel",
 					OnDelete: gorp.Inline,
 					Kind:     gorp.Use,
-					Targets: func(c **pdCopy) []uint32 {
-						if (*c).Channel == 0 {
+					Targets: func(c *pdCopy) []uint32 {
+						if c.Channel == 0 {
 							return nil
 						}
-						return []uint32{(*c).Channel}
+						return []uint32{c.Channel}
 					},
-					Inline: func(context.Context, gorp.Tx, **pdCopy, uint32) error {
+					Inline: func(context.Context, gorp.Tx, *pdCopy, uint32) error {
 						return nil
 					},
 				}),
 			},
 		}))
-		Expect(channels.NewCreate().Entry(new(&pdChannel{Key: 1})).Exec(ctx, db)).
+		Expect(channels.NewCreate().Entry(&pdChannel{Key: 1}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(
-			copies.NewCreate().Entry(new(&pdCopy{Key: "c", Channel: 1})).Exec(ctx, db),
+			copies.NewCreate().Entry(&pdCopy{Key: "c", Channel: 1}).Exec(ctx, db),
 		).
 			To(Succeed())
 		effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
@@ -102,22 +102,22 @@ var _ = Describe("PlanDelete checks", func() {
 			DB:   db,
 			Name: "mirror",
 			References: []gorp.Reference[string, *pdMirror]{
-				pdChannelRef("output", gorp.Cascade, func(m **pdMirror) []uint32 {
-					return []uint32{(*m).Output}
+				pdChannelRef("output", gorp.Cascade, func(m *pdMirror) []uint32 {
+					return []uint32{m.Output}
 				}, 0),
 				pdDetachRef(
 					"plotted",
-					func(m **pdMirror) *[]uint32 { return &(*m).Plotted },
+					func(m *pdMirror) *[]uint32 { return &m.Plotted },
 				),
-				pdChannelRef("symbol", gorp.Weak, func(m **pdMirror) []uint32 {
-					return []uint32{(*m).Symbol}
+				pdChannelRef("symbol", gorp.Weak, func(m *pdMirror) []uint32 {
+					return []uint32{m.Symbol}
 				}, 0),
 			},
 		}))
-		Expect(channels.NewCreate().Entry(new(&pdChannel{Key: 1})).Exec(ctx, db)).
+		Expect(channels.NewCreate().Entry(&pdChannel{Key: 1}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(mirrors.NewCreate().
-			Entry(new(&pdMirror{Key: "m", Output: 1, Plotted: []uint32{1}, Symbol: 1})).
+			Entry(&pdMirror{Key: "m", Output: 1, Plotted: []uint32{1}, Symbol: 1}).
 			Exec(ctx, db)).To(Succeed())
 		effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
 		Expect(effects.Cascades).To(HaveLen(1))

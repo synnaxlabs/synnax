@@ -198,12 +198,12 @@ var _ = Describe("Pick read failure checks", func() {
 	// upgrade clears the primary of c and runs the primary upgrade under failed reads.
 	upgrade := func(ctx SpecContext, c calculation.Calculation) error {
 		GinkgoHelper()
-		Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
-			Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
+		Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+			Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](c.Key)).
 			Change(func(
 				_ gorp.Context,
-				c calculation.Calculation,
-			) calculation.Calculation {
+				c *calculation.Calculation,
+			) *calculation.Calculation {
 				c.Primary = nil
 				return c
 			}).

@@ -280,7 +280,8 @@ class Synnax(framer.Client):
             Core, such as the login of a new client. When the connection does not open,
             the client waits one second before each retry. Zero turns retries off.
         :param clock_skew_threshold: The maximum allowable clock skew between this
-            host and Synnax Core before a warning is issued. Defaults to 1 second.
+            host and Synnax Core before a warning is issued. Defaults to 1 second. A
+            slow connection raises it by half the round trip.
         :param api_key: API key to authenticate with, in place of a username and
             password.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's

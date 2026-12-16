@@ -63,9 +63,10 @@ func (c JSONPublisherConfig[V]) Validate() error {
 	return v.Error()
 }
 
-// PublishJSON opens a Signals pipeline that writes every value the configured
+// PublishJSON adds a Signals pipeline that writes every value the configured
 // observable emits to the configured channel as one JSON sample. A value that fails to
-// marshal is logged and dropped. The returned io.Closer stops the pipeline.
+// marshal is logged and dropped. The pipeline runs as PublishFromObservable describes:
+// Run writes the values, and the returned io.Closer stops the pipeline.
 func (p *Provider) PublishJSON[V any](
 	ctx context.Context,
 	cfgs ...JSONPublisherConfig[V],

@@ -27,7 +27,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),
@@ -56,7 +56,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// session writes as sessionFrom does, in a writer that starts at the first second.
 	session := func(ctx context.Context, seconds ...int) {

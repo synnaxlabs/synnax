@@ -186,7 +186,7 @@ var _ = Describe("API key replay", func() {
 			APIKey: keys,
 			Seal:   seal,
 		}))
-		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
+		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 			DB:   other,
 			Name: string(resource.TypeUser),
 		}))

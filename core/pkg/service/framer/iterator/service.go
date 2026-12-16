@@ -215,7 +215,7 @@ func addCalculationSegments(
 	sizes map[channel.Key]uint32,
 ) (routeInletsTo, routeOutletFrom address.Address) {
 	routeInletsTo, routeOutletFrom = "calculation", "calculation"
-	p.SetSegment("calculation", calcs, confluence.DeferErr(calcs.close))
+	p.SetSegment("calculation", calcs)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
 		stride.Factor > 1 {
 		p.SetSegment("downsampler", newDownsampler(stride.Factor))
@@ -322,7 +322,7 @@ func (s *Service) openCalculated(
 	// The stored read opens last, since nothing closes it before the pacer flows.
 	if len(storedCfg.Keys) > 0 {
 		if pc.stored, err = s.cfg.Framer.NewStreamIterator(ctx, storedCfg); err != nil {
-			return nil, nil, nil, errors.Combine(err, pc.close())
+			return nil, nil, nil, errors.Combine(err, pc.close(ctx))
 		}
 	}
 	return pc, sizer, sizes, nil

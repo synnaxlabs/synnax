@@ -12,6 +12,7 @@ import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
+  dropUnusedDimensions,
   fixedEnds,
   type Inside,
   labelInside,
@@ -238,6 +239,7 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+  if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
   const next =
     fields.variant === SYMBOL_VARIANT && spec != null
       ? schematic.dropOrphans(fields, spec.states, spec.commands)

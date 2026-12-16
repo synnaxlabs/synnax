@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
+import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -606,13 +607,18 @@ const tapers = (
         const y0 = y1 - s * TAPER;
         const a = (w / 2 - inset) / px;
         const b = (widths[i] / 2 - inset) / px;
+        // Overlap the passage at both edges. The bore reaches past the end of
+        // the outer fill so its antialiased edge cannot cut a seam across the tube.
+        const start = y0 - (s * LAP * (inset === 0 ? 1 : 2)) / px;
         const pts: Point[] = [
-          [x - a, y0],
+          [x - a, start],
+          [x + a, start],
           [x + a, y0],
           [x + b, y1],
           [x + b, y1 + (s * LAP) / px],
           [x - b, y1 + (s * LAP) / px],
           [x - b, y1],
+          [x - a, y0],
         ];
         return closed(axis === "x" ? pts.map(([l, r]) => [r, l]) : pts);
       })
@@ -726,6 +732,34 @@ const shellOf = (
   );
 };
 
+const winding = (
+  ports: Point[],
+  halfSpan: number,
+  size: number,
+  turns: number,
+  sizing: Sizing,
+  radius = Math.max(COIL, size / sizing.px) / 2 + 0.75,
+): string => {
+  const [[left, top], [right, bottom]] = ports;
+  const bend = Math.min((bottom - top) / (4 * turns), radius);
+  const span = halfSpan - bend;
+  const drop = (bottom - top - 4 * turns * bend) / (2 * turns - 1);
+  let path = `M${n(left + TAPER)} ${top}`;
+  let behind = "";
+  for (let i = 0; i < 2 * turns; i++) {
+    const front = i % 2 === 0;
+    const y = top + i * (2 * bend + drop);
+    path += `L${front ? span : -span} ${n(y)}a${bend} ${bend} 0 0 ${front ? 1 : 0} 0 ${2 * bend}`;
+    if (!front) behind += `M${span} ${n(y - drop)}L${-span} ${n(y)}`;
+  }
+  path += `H${n(right - TAPER)}`;
+  return (
+    passage(path, size) +
+    Sketch.stroke(behind, Sketch.GROUND, size, { extra: ' stroke-opacity="0.15"' }) +
+    tapers(ports, size, "x", sizing)
+  );
+};
+
 /**
  * bath draws a coil in a bath: a vertical vessel of the bath medium with a coil of the
  * tube medium inside it, whose runs behind the axis are dimmer. The coil enters through
@@ -745,34 +779,16 @@ const bath = (sizing: Sizing): Exchanger => {
     sizing,
   );
   const surface = surfaceOf(-h / 2, h / 2, 0.84);
-  const [[left, top], [right, bottom]] = v.ports;
   const size = windingWidth(COIL, sizing.px);
-  const fit = ((bottom - top) * sizing.px) / (2 * (size + 0.5));
+  const fit = ((v.ports[1][1] - v.ports[0][1]) * sizing.px) / (2 * (size + 0.5));
   const turns = Math.min(4, Math.max(1, Math.floor(fit)));
-  const bend = Math.min(
-    (bottom - top) / (4 * turns),
-    Math.max(COIL, size / sizing.px) / 2 + 0.75,
-  );
-  const span = w / 2 - 18 - bend;
-  const drop = (bottom - top - 4 * turns * bend) / (2 * turns - 1);
-  let path = `M${n(left + TAPER)} ${top}`;
-  let behind = "";
-  for (let i = 0; i < 2 * turns; i++) {
-    const front = i % 2 === 0;
-    const y = top + i * (2 * bend + drop);
-    path += `L${front ? span : -span} ${n(y)}a${bend} ${bend} 0 0 ${front ? 1 : 0} 0 ${2 * bend}`;
-    if (!front) behind += `M${span} ${n(y - drop)}L${-span} ${n(y)}`;
-  }
-  path += `H${n(right - TAPER)}`;
   return {
     shapes:
       ground(v.outline) +
       tint(v.outline, GAS) +
       tint(below(v, surface), LIQUID) +
       walls(v.walls + Sketch.chord(v.points, surface)) +
-      passage(path, size) +
-      Sketch.stroke(behind, Sketch.GROUND, size, { extra: ' stroke-opacity="0.15"' }) +
-      tapers(v.ports.slice(0, 2), size, "x", sizing),
+      winding(v.ports.slice(0, 2), w / 2 - 18, size, turns, sizing),
     x0: v.ports[0][0],
     x1: v.ports[1][0],
     y0: -h / 2 - WALL / 2,
@@ -1105,6 +1121,76 @@ const specOf = (
     : { x0: n(e.x0), x1: n(e.x1), y0: n(e.y0), y1: n(e.y1) };
   const laid = Sketch.layout({ shapes: e.shapes, handles, padding: e.padding, ...box });
   return Sketch.createBuiltin(laid, { ...BEHAVIORS[behavior], ...looksOf(e.shapes) });
+};
+
+type CoilConfig = Partial<
+  Pick<schematic.SymbolNodeConfig, "turns" | "tubeSize" | "scale">
+>;
+
+// Reserve room for either end to take the largest pipe without moving its port.
+const coilReach = (px: number): number =>
+  (COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS)) / 2;
+
+/** The winding and limits that fit the current scale. Keep the requested size if
+ * one turn fits. Shrinking the coil leaves the saved settings intact. */
+export const coilLimits = ({ turns = 4, tubeSize = 1, scale }: CoilConfig) => {
+  const reach = coilReach(Primitive.resolveScale(scale));
+  const sizes = (count: number) =>
+    Tube.WIDTHS.findLastIndex((width) => count * (width + WALL) <= reach) + 1;
+  const fittedSize = Math.min(tubeSize, sizes(1));
+  const pitch = Tube.WIDTHS[fittedSize - 1] + WALL;
+  const maxTurns = Math.min(12, Math.floor(reach / pitch));
+  const fittedTurns = Math.min(turns, maxTurns);
+  return {
+    turns: fittedTurns,
+    tubeSize: fittedSize,
+    maxTurns,
+    maxTubeSize: sizes(fittedTurns),
+  };
+};
+
+/** Draws the coil independently of the bath. Each end takes the width of the
+ * attached pipe. The gap between neighboring passes is at least one wall. */
+export const coil = (
+  config: CoilConfig = {},
+  tubes?: Custom.Tubes,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const px = Primitive.resolveScale(scale);
+  const { turns, tubeSize } = coilLimits({
+    turns: config.turns,
+    tubeSize: config.tubeSize,
+    scale,
+  });
+  const size = Tube.WIDTHS[tubeSize - 1];
+  const widths = ["1", "2"].map((key) => tubes?.get(key) ?? size);
+  const y = coilReach(px) / px;
+  const factor = Math.max(1, COIL_MIN_SCALE / px);
+  const span = (COIL_WIDTH * factor) / 2;
+  const height = (COIL_HEIGHT * factor) / 2;
+  const ports: Point[] = [
+    [-span, -y],
+    [span, y],
+  ];
+  const radius = (size + WALL) / (2 * px);
+  const halfSpan = Math.min(46 * factor, span - TAPER - radius);
+  const inset = (width: number) => height - y - Math.max(width, size) / (2 * px);
+  return specOf(
+    {
+      shapes: winding(ports, halfSpan, size, turns, { widths, px }, radius),
+      x0: -span,
+      x1: span,
+      y0: -height,
+      y1: height,
+      padding: { top: inset(widths[0]), bottom: inset(widths[1]), left: 0, right: 0 },
+      handles: [
+        ["1", "left", ports[0]],
+        ["2", "right", ports[1]],
+      ],
+    },
+    "still",
+    false,
+  );
 };
 
 /** draw returns the spec of an exchanger that keeps one size, centered when it draws

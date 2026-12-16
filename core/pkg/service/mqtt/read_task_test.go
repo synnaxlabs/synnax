@@ -171,7 +171,7 @@ type burstClient struct {
 // clients publish burst messages to topic as they subscribe to it.
 func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -192,7 +192,7 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 			c.Client = paho.NewClient(opts)
 			return c
 		},
-	}))
+	})
 }
 
 // Subscribe implements paho.Client. It does not call GinkgoHelper: its caller is the

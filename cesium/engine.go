@@ -104,9 +104,8 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
-	// appends holds the writer syncs, writer closes, and range deletes in progress,
-	// which close waits for. A writer that closes after close starts only closes its
-	// own files.
+	// appends tracks active seeks, reads, writer syncs, writer closes and range
+	// deletes. After shutdown starts, a writer closes only its own files.
 	appends *appendGate
 }
 
@@ -554,12 +553,11 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
-// deletes in progress, then closes the state, so no Seal reaches the log after its
-// Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
+// close waits for active seeks, reads, writer syncs, writer closes and range deletes.
+// It waits for all chunks of Next or Prev. It closes the state before the log so no
+// Seal reaches a closing log. The log writes its queued entries and mark before the
+// checkpointer stops. Then close stops new file removals and waits for those in
+// progress. The next Open removes the files that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		e.appends.close()
@@ -569,12 +567,8 @@ func (e *engine) close() error {
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()
-		e.closeErr = errors.Join(
-			logErr,
-			stateErr,
-			e.cover.waitAll(context.Background()),
-			e.closeAllHandles(),
-		)
+		e.cover.waitAll()
+		e.closeErr = errors.Join(logErr, stateErr, e.closeAllHandles())
 	})
 	return e.closeErr
 }

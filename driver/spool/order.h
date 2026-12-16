@@ -217,6 +217,21 @@ public:
         return !blockers.empty() && !this->stuck(owner, blockers, time);
     }
 
+    /// @returns true when another owner, also the drainer, has a mark on one of
+    /// channels, at any time.
+    [[nodiscard]] bool
+    shared(const Owner owner, const std::vector<std::uint32_t> &channels) const {
+        if (this->empty()) return false;
+        std::lock_guard lock(this->mu);
+        return std::ranges::any_of(channels, [&](const auto ch) {
+            const auto it = this->marks.find(ch);
+            return it != this->marks.end() &&
+                   std::ranges::any_of(it->second, [&](const Mark &m) {
+                       return m.owner != owner;
+                   });
+        });
+    }
+
     /// @returns the earliest mark, on any channel, of the forwarders that have a mark
     /// on one of channels. The drainer waits for such a forwarder while its next frame
     /// is later, since the forwarder sends nothing before its earliest mark.

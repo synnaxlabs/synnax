@@ -302,6 +302,7 @@ def _padded(size: int) -> Message:
 
 
 class TestRequestSize:
+    @pytest.mark.http
     def test_send_the_limit(self, client: HTTPClient, tmp_path: Path) -> None:
         """Should send a body of exactly REQUEST_SIZE_LIMIT bytes."""
         msg = _padded(freighter.REQUEST_SIZE_LIMIT)

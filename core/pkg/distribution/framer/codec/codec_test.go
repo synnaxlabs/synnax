@@ -751,6 +751,15 @@ var _ = Describe("Codec", func() {
 			}).To(PanicWith("dynamic codec was not updated for first call to Encode"))
 		})
 
+		It("Should return an error when decoding before the codec has keys", func() {
+			codec := codec.NewDynamic(nil)
+			Expect(codec.Decode([]byte{0, 0, 0, 0, 0})).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("before the codec had keys")),
+				))
+		})
+
 		Describe("UpdateDecodeOnly", func() {
 			fr := frame.NewMulti(
 				channel.Keys{dataCh, idxCh},

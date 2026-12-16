@@ -44,6 +44,17 @@ def init_repo(path: Path) -> None:
     git(path, "config", "user.name", "ci")
 
 
+def write_stubs(bin_dir: Path, stubs: Mapping[str, str]) -> Path:
+    """Writes each stub as an executable in bin_dir, named by its key, and returns
+    bin_dir. Makes bin_dir when it is missing."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, body in stubs.items():
+        stub = bin_dir / name
+        stub.write_text(body)
+        stub.chmod(0o755)
+    return bin_dir
+
+
 class FakeGH:
     """A fake `gh`. Put `bin_dir` first on the `PATH` of the script under test.
 

@@ -165,12 +165,12 @@ var _ = Describe("Pick rate checks", func() {
 		b := stored(ctx, "b")
 		Expect(b.Key()).To(BeNumerically(">", a.Key()))
 		c := create(ctx, "return b + a")
-		Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
-			Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
+		Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+			Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](c.Key)).
 			Change(func(
 				_ gorp.Context,
-				c calculation.Calculation,
-			) calculation.Calculation {
+				c *calculation.Calculation,
+			) *calculation.Calculation {
 				c.Primary = nil
 				return c
 			}).

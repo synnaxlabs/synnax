@@ -331,18 +331,21 @@ func (s *synnaxService) Execute(
 	}
 	changes <- status
 
-	root := context.Background()
-	sCtx, cancel := signal.WithCancel(root, signal.WithInstrumentation(s.ins))
+	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins)
+	if err != nil {
+		return s.fail(err)
+	}
+	core, err := cmdstart.New(cfg)
+	if err != nil {
+		return s.fail(err)
+	}
+	sCtx, cancel := signal.WithCancel(
+		context.Background(),
+		signal.WithInstrumentation(s.ins),
+	)
 	defer cancel()
-
-	onServerStarted := make(chan struct{}, 1)
-	sCtx.Go(func(stop context.Context) error {
-		cfg, err := cmdstart.GetCoreConfigFromViper(s.ins)
-		if err != nil {
-			return err
-		}
-		return cmdstart.BootupCore(root, stop, onServerStarted, cfg)
-	}, signal.CancelOnFail())
+	sCtx.Go(core.Run)
+	ready := core.Ready()
 
 	checkpoints := time.NewTicker(startCheckpointInterval)
 	defer checkpoints.Stop()
@@ -350,7 +353,8 @@ func (s *synnaxService) Execute(
 o:
 	for {
 		select {
-		case <-onServerStarted:
+		case <-ready:
+			ready = nil
 			status = svc.Status{State: svc.Running, Accepts: accepts}
 			checkpoint = nil
 			changes <- status
@@ -361,7 +365,7 @@ o:
 			switch c.Cmd {
 			case svc.Stop, svc.Shutdown:
 				changes <- svc.Status{State: svc.StopPending}
-				cancel()
+				core.Stop()
 				break o
 			case svc.Interrogate:
 				changes <- status
@@ -395,10 +399,15 @@ o:
 		return false, 1
 	}
 	if err := sCtx.Wait(); errors.Skip(err, context.Canceled) != nil {
-		s.ins.L.Error("service failed", zap.Error(err))
-		return true, uint32(exit.Code(err))
+		return s.fail(err)
 	}
 	return false, 0
+}
+
+// fail logs err, and returns the result of Execute for it.
+func (s *synnaxService) fail(err error) (bool, uint32) {
+	s.ins.L.Error("service failed", zap.Error(err))
+	return true, uint32(exit.Code(err))
 }
 
 // Run runs Synnax as a Windows Service.

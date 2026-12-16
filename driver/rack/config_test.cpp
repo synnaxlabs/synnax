@@ -149,9 +149,14 @@ Config started_config() {
     return cfg;
 }
 
+/// @brief returns a check of the Core version that always gives the result.
+Compatible compatible(const bool result) {
+    return [result](const std::string &) { return result; };
+}
+
 /// @brief it should find no change when the Driver reaches the Core it started with.
 TEST_F(RackConfigTest, CheckCoreFindsTheSameCore) {
-    ASSERT_NIL(started_config().check_core(new_test_client()));
+    ASSERT_NIL(started_config().check_core(new_test_client(), compatible(true)));
 }
 
 /// @brief it should stop the Driver when the Core is now another cluster.
@@ -159,7 +164,7 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherCluster) {
     auto cfg = started_config();
     const auto core_key = cfg.remote_info.cluster_key;
     cfg.remote_info.cluster_key = x::uuid::create();
-    const auto err = cfg.check_core(new_test_client());
+    const auto err = cfg.check_core(new_test_client(), compatible(true));
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
@@ -175,13 +180,34 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherVersion) {
     auto cfg = started_config();
     cfg.incompatible_core_version = "99.1.0";
     const auto version = new_test_client().connectivity->check().node_version;
-    const auto err = cfg.check_core(new_test_client());
+    const auto err = cfg.check_core(new_test_client(), compatible(true));
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
         "the Core now runs version " + version +
             ". The Driver stops so that it can start again for this version"
     );
+}
+
+/// @brief it should find that the Driver needs an update when the Core moved to
+/// another minor after the Driver started against a compatible one.
+TEST_F(RackConfigTest, CheckCoreFindsANewMinor) {
+    const auto version = new_test_client().connectivity->check().node_version;
+    const auto err = started_config().check_core(new_test_client(), compatible(false));
+    ASSERT_OCCURRED_AS(err, NEEDS_UPDATE);
+    EXPECT_EQ(
+        err.data(),
+        "Core " + version + " runs another minor than Driver " +
+            std::string(driver::version::get()) + "."
+    );
+}
+
+/// @brief it should find no change when the Driver started against an incompatible
+/// Core and the Core is still incompatible.
+TEST_F(RackConfigTest, CheckCoreKeepsAnIncompatibleCore) {
+    auto cfg = started_config();
+    cfg.incompatible_core_version = "99.1.0";
+    ASSERT_NIL(cfg.check_core(new_test_client(), compatible(false)));
 }
 
 /// @brief it should start only the rack status when the Core runs another minor, and
@@ -323,6 +349,21 @@ TEST_F(RackConfigTest, EnrollSavedRack) {
     ASSERT_EQ(state["conn_params"]["api_key"], cfg.connection.api_key);
 }
 
+/// @brief it should enroll a new rack when the saved one was deleted.
+TEST_F(RackConfigTest, EnrollReplacesADeletedRack) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("deleted rack"));
+    const auto cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(client.connectivity->check().cluster_key)
+    );
+    ASSERT_NIL(client.racks.del(rack.key));
+    save_unenrolled_remote_info(rack.key, cluster_key.to_string());
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_NE(cfg.rack.key, 0);
+    ASSERT_NE(cfg.rack.key, rack.key);
+    ASSERT_NIL_P(client.racks.retrieve(cfg.rack.key));
+}
+
 /// @brief it should log in as the saved rack that needs enrollment, so the Driver keeps
 /// the rack after an upgrade.
 TEST_F(RackConfigTest, LoginKeepsSavedRack) {
@@ -458,6 +499,21 @@ TEST_F(RackConfigTest, EnrollKeepsSavedRackWhenKeyDenied) {
     ASSERT_EQ(cfg.rack.key, saved.key);
     ASSERT_EQ(cfg.connection.password, conn.password);
     ASSERT_NIL_P(client.racks.retrieve(saved.key));
+}
+
+/// @brief it should create the rack of an enrollment with the canceler that a stop
+/// cancels last, so the cancel of the other calls does not cut it.
+TEST_F(RackConfigTest, EnrollCreatesWithTheClosingCanceler) {
+    Config cfg;
+    cfg.cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    cfg.connection = test_client_config();
+    cfg.connection.canceler = cfg.cancelers.calls;
+    cfg.cancelers.closing->cancel();
+    ASSERT_OCCURRED_AS(cfg.enroll(), x::errors::CANCELLED);
+    ASSERT_EQ(cfg.rack.key, 0);
 }
 
 /// @brief it should keep a saved rack key until the rack is enrolled.
@@ -840,7 +896,7 @@ TEST_F(RackConfigTest, LoadSpoolConfigFromEnvironmentVariables) {
 TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
     const auto health = spool_lost(
         "/data/spool",
-        {.frames = 3, .segments = 1},
+        {.frames = 3, .segments = 1, .deleted_samples = 5},
         {{.path = "/data/spool/4.seg.bad",
           .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
         0
@@ -850,8 +906,9 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         health.description,
         "The Core refused 3 spooled frames, most often because it had stored data at "
         "their times. The Driver deleted 1 spool segments of another cluster. The "
-        "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
-        "frame is not valid."
+        "Driver dropped 5 spooled samples of channels that were deleted from the Core. "
+        "The Driver kept the segments that failed their checks in /data/spool: "
+        "4.seg.bad: frame is not valid."
     );
 }
 

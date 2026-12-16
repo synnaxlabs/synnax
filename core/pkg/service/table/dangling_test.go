@@ -37,7 +37,7 @@ var _ = Describe("DanglingMigration", func() {
 	) {
 		fresh := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(fresh.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, issuedChannel]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, *issuedChannel]{
 			DB:     fresh,
 			Name:   "channel",
 			Issued: func(channel.Key) bool { return true },
@@ -65,7 +65,7 @@ var _ = Describe("DanglingMigration", func() {
 			})
 		}
 		tbl.Rows = []table.Row{row}
-		Expect(gorp.WrapWriter[table.Key, table.Table](fresh).Set(ctx, tbl)).
+		Expect(gorp.WrapWriter[table.Key, *table.Table](fresh).Set(ctx, &tbl)).
 			To(Succeed())
 		issued := func(t gorp.Target) (bool, error) {
 			return t != gorp.NewTarget("channel", cleared), nil
