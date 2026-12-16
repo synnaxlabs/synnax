@@ -51,7 +51,8 @@ type fileController struct {
 		sync.Mutex
 	}
 	// descriptors counts open and opening file handles. A handle must reserve a place
-	// with reserveDescriptor before it opens, so the count never passes MaxDescriptors.
+	// with reserveDescriptor before it opens, so the count never passes MaxDescriptors
+	// for a writer, or one more for a reader.
 	descriptors atomic.Int32
 	writers     struct {
 		open map[uint16]controlledWriter
@@ -227,7 +228,7 @@ func (fc *fileController) tryAcquireWriter(
 	if err != nil || w != nil {
 		return key, size, w, w != nil, err
 	}
-	if fc.reserveDescriptor() {
+	if fc.reserveDescriptor(fc.MaxDescriptors) {
 		w, size, err := fc.newWriter(ctx)
 		if err != nil {
 			return 0, size, nil, false, err
@@ -398,7 +399,7 @@ func (fc *fileController) tryAcquireReader(
 	}
 	fc.readers.RUnlock()
 
-	if fc.reserveDescriptor() {
+	if fc.reserveDescriptor(fc.MaxDescriptors + 1) {
 		return fc.newReader(ctx, key)
 	}
 	if collected, err := fc.gcReaders(); collected || err != nil {
@@ -564,12 +565,13 @@ func (fc *fileController) rejuvenate(fileKey uint16) error {
 	return nil
 }
 
-// reserveDescriptor returns true if a place is free for a new file handle. The caller
-// must end the place with freeDescriptor or a hard close of the handle.
-func (fc *fileController) reserveDescriptor() bool {
+// reserveDescriptor returns true if fewer than limit handles are open or opening, and
+// takes a place for a new one. The caller must end the place with freeDescriptor or a
+// hard close of the handle.
+func (fc *fileController) reserveDescriptor(limit int) bool {
 	for {
 		n := fc.descriptors.Load()
-		if int(n) >= fc.MaxDescriptors {
+		if int(n) >= limit {
 			return false
 		}
 		if fc.descriptors.CompareAndSwap(n, n+1) {
