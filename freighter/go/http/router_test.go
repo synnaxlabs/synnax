@@ -10,6 +10,7 @@
 package http_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -18,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -331,6 +333,128 @@ var _ = Describe("Router", func() {
 				http.StatusRequestEntityTooLarge,
 			),
 		)
+
+		Describe("refusing a request before its body is read", func() {
+			// send writes a raw request, so the spec sees a connection that the server
+			// closes while the client still sends.
+			send := func(conn net.Conn, headers string, body []byte) {
+				GinkgoHelper()
+				Expect(conn.SetDeadline(time.Now().Add(10 * time.Second))).To(Succeed())
+				MustSucceed(io.WriteString(
+					conn,
+					"POST /echo HTTP/1.1\r\nHost: localhost\r\n"+headers+"\r\n",
+				))
+				MustSucceed(conn.Write(body))
+			}
+			receive := func(conn net.Conn) *http.Response {
+				GinkgoHelper()
+				res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
+				MustSucceed(io.Copy(io.Discard, res.Body))
+				Expect(res.Body.Close()).To(Succeed())
+				return res
+			}
+			var conn net.Conn
+			BeforeEach(func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					RequestSizeLimit: 64,
+				}))
+				server := router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/echo",
+				)
+				server.Use(freighter.MiddlewareFunc(func(
+					ctx freighter.Context,
+					next freighter.Next,
+				) (freighter.Context, error) {
+					if _, ok := ctx.Get("Refuse"); ok {
+						return ctx, errors.New("refused")
+					}
+					return next(ctx)
+				}))
+				server.BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+				addr := serveRouter(router)
+				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr.String()))
+			})
+
+			const size = 6 << 20
+			declared := fmt.Sprintf("Content-Length: %d\r\n", size)
+			const isJSON = "Content-Type: application/json\r\n"
+			DescribeTable("should take the whole body and keep the connection open",
+				func(headers string, chunked bool, status int) {
+					body := make([]byte, size)
+					if chunked {
+						body = slices.Concat(
+							fmt.Appendf(
+								nil,
+								"%x\r\n",
+								size,
+							),
+							body,
+							[]byte("\r\n0\r\n\r\n"),
+						)
+					}
+					send(conn, headers, body)
+					res := receive(conn)
+					Expect(res.StatusCode).To(Equal(status))
+					if chunked {
+						// net/http closes the connection of a body that passes its
+						// limit as it reads.
+						return
+					}
+					Expect(res.Close).To(BeFalse())
+					send(conn, isJSON+"Content-Length: 8\r\n", []byte(`{"id":1}`))
+					Expect(receive(conn).StatusCode).To(Equal(http.StatusOK))
+				},
+				Entry(
+					"for a declared length past the limit",
+					isJSON+declared, false, http.StatusRequestEntityTooLarge,
+				),
+				Entry(
+					"for an unknown length past the limit",
+					isJSON+"Transfer-Encoding: chunked\r\n",
+					true,
+					http.StatusRequestEntityTooLarge,
+				),
+				Entry(
+					"for a middleware that fails",
+					isJSON+"Refuse: yes\r\n"+declared, false, http.StatusBadRequest,
+				),
+				Entry(
+					"for an unknown content type",
+					"Content-Type: text/x-unknown\r\n"+declared,
+					false,
+					http.StatusUnsupportedMediaType,
+				),
+				Entry(
+					"for an unknown accepted type",
+					isJSON+"Accept: text/x-unknown\r\n"+declared,
+					false,
+					http.StatusNotAcceptable,
+				),
+			)
+
+			DescribeTable("should answer without the body",
+				func(headers string) {
+					send(conn, isJSON+headers, nil)
+					res := receive(conn)
+					Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
+					Expect(res.Close).To(BeTrue())
+				},
+				Entry(
+					"when it is too large to discard",
+					fmt.Sprintf("Content-Length: %d\r\n", 64<<20+1),
+				),
+				Entry(
+					"when the client waits for a 100 Continue",
+					"Expect: 100-continue\r\n"+declared,
+				),
+			)
+		})
 
 		It("should read a declared body larger than the first buffer", func() {
 			router := MustSucceed(fhttp.NewRouter(

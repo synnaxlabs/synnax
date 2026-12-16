@@ -148,19 +148,24 @@ func (s *unaryServer[RQ, RS]) resolveRequestDecoder(
 func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	decoder, ok := s.resolveRequestDecoder(r.Header.Get(headerContentType))
 	if !ok {
+		s.discardBody(r)
 		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
 		return
 	}
 	i, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
 	if !ok {
+		s.discardBody(r)
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
 	}
 	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
 	oCtx, err := s.Exec(parseRequest(r, address.Address(r.URL.Path), false), call)
 	res := call.res
-	if err != nil && s.writeCallError(w, r, err, res, call.handled) {
-		return
+	if err != nil {
+		s.discardBody(r)
+		if s.writeCallError(w, r, err, res, call.handled) {
+			return
+		}
 	}
 	h := w.Header()
 	setResponseHeaders(h, oCtx)
@@ -243,6 +248,27 @@ func readBody(
 		grown := make([]byte, len(buf)+min(len(buf), size-len(buf)))
 		copy(grown, buf)
 		buf = grown
+	}
+}
+
+// maxDiscardedBody is the most bytes of a refused body that discardBody reads.
+const maxDiscardedBody = 64 << 20
+
+// discardBody reads what is left of the body of a request that the server refuses.
+// net/http closes an HTTP/1 connection that has much of its body unread, which resets
+// it while the client still sends. Windows then drops the response before the client
+// reads it. The read deadline of the net/http server bounds the time this takes.
+func (s *unaryServer[RQ, RS]) discardBody(r *nethttp.Request) {
+	// HTTP/2 ends only the stream. A client that expects a 100 Continue holds its body
+	// back until the server reads it.
+	if r.ProtoMajor != 1 ||
+		r.ContentLength > maxDiscardedBody ||
+		r.Header.Get("Expect") != "" {
+		return
+	}
+	_, err := io.CopyN(io.Discard, r.Body, maxDiscardedBody)
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.L.Debug("failed to discard request body", zap.Error(err))
 	}
 }
 
