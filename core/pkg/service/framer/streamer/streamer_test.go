@@ -142,6 +142,11 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(streamerSvc.New(ctx, cfg)).Error().To(MatchError(msg))
 			},
 			Entry("zero disables throttling", telem.Rate(0), ""),
+			Entry(
+				"a negative rate is rejected",
+				telem.Rate(-1),
+				"throttle_rate: must be greater than or equal to 0",
+			),
 			Entry("a rate with a 1ns period is accepted", telem.Rate(1e9), ""),
 			Entry(
 				"a rate above 1 GHz is rejected",
