@@ -18,7 +18,7 @@ from scripts_common import FakeGH
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "hold_issue_branch.sh"
-CI = SCRIPTS.parent / "workflows" / "ci.yaml"
+WORKFLOWS = SCRIPTS.parent / "workflows"
 BRANCH = "agent/issue-12-345-abcdef12"
 
 
@@ -112,35 +112,60 @@ def needs(job: dict[str, Any]) -> list[str]:
     return [value] if isinstance(value, str) else value
 
 
-class TestWorkflow:
-    @pytest.fixture
-    def jobs(self) -> dict[str, Any]:
-        jobs: dict[str, Any] = yaml.safe_load(CI.read_text())["jobs"]
-        return jobs
+def jobs(workflow: str) -> dict[str, Any]:
+    graph: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"]
+    return graph
 
-    def test_should_hold_before_the_changes_job_runs_code(
-        self, jobs: dict[str, Any]
+
+def held(workflow: str, gate: str) -> set[str]:
+    """Returns the jobs of the workflow that wait for the gate job."""
+    graph = jobs(workflow)
+
+    def waits(name: str) -> bool:
+        return name == gate or any(waits(n) for n in needs(graph[name]))
+
+    return {name for name in graph if waits(name)}
+
+
+class TestWorkflow:
+    @pytest.mark.parametrize(
+        ("workflow", "gate", "condition"),
+        [
+            ("ci.yaml", "changes", "github.event_name == 'pull_request'"),
+            ("preview.yaml", "build", None),
+            ("check.classify.yaml", "pick", None),
+        ],
+    )
+    def test_should_hold_right_after_the_checkout(
+        self, workflow: str, gate: str, condition: str | None
     ) -> None:
-        steps = jobs["changes"]["steps"]
+        job = jobs(workflow)[gate]
+        steps = job["steps"]
         [hold] = [
             i
             for i, step in enumerate(steps)
             if "hold_issue_branch.sh" in step.get("run", "")
         ]
-        assert steps[hold]["if"] == "github.event_name == 'pull_request'"
+        assert steps[hold].get("if") == condition
         before = [step.get("uses", "") for step in steps[:hold]]
         assert all(uses.startswith("actions/checkout@") for uses in before)
+        assert "ref" not in steps[0].get("with", {})
         env = steps[hold]["env"]
         assert env["HEAD_REF"] == "${{ github.event.pull_request.head.ref }}"
         assert env["HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
+        assert job["permissions"]["pull-requests"] == "read"
 
-    def test_should_run_every_job_that_can_run_code_after_the_hold(
-        self, jobs: dict[str, Any]
-    ) -> None:
-        def held(name: str) -> bool:
-            return name == "changes" or any(held(n) for n in needs(jobs[name]))
-
+    def test_should_hold_every_ci_job_that_can_run_code(self) -> None:
         # Format and Copyright run on hosted runners with no secret, Dependency review
         # runs no code of the branch, and Fail fast runs only in a merge group.
-        outside = {name for name in jobs if not held(name)}
+        outside = set(jobs("ci.yaml")) - held("ci.yaml", "changes")
         assert outside == {"copyright", "dependency-review", "fail-fast", "format"}
+
+    def test_should_hold_the_deploy_of_a_preview(self) -> None:
+        # Mark and Teardown run only scripts in .github/scripts/, which the agent
+        # cannot change.
+        outside = set(jobs("preview.yaml")) - held("preview.yaml", "build")
+        assert outside == {"mark", "teardown"}
+
+    def test_should_hold_every_compare_of_the_classifier(self) -> None:
+        assert held("check.classify.yaml", "pick") == set(jobs("check.classify.yaml"))

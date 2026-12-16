@@ -56,6 +56,8 @@ jobs:
       # The Driver comes from the artifacts of an integration run.
       actions: read
       contents: read
+      # The hold reads the approvals of the head.
+      pull-requests: read
     timeout-minutes: 30
     env:
       DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
@@ -67,6 +69,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      # The agent cannot change .github/scripts/, so this runs the script of main.
+      - name: Hold an issue agent's head until a maintainer approves it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: .github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" "$HEAD_REF"
 
       # A bot runs many jobs under one user. The shared Docker config can hold an
       # expired GHCR token from another job, and GHCR denies it even for a public image.

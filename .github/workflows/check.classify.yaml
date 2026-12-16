@@ -36,6 +36,10 @@ jobs:
   pick:
     name: Pick the surfaces to compare
     runs-on: ubuntu-latest
+    # The hold reads the approvals of the head.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.sha }}
       matrix: ${{ steps.pick.outputs.matrix }}
@@ -49,6 +53,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Each compare job waits for this one, and the Core one runs on a build bot. The
+      # agent cannot change .github/scripts/, so this runs the script of main.
+      - name: Hold an issue agent's head until a maintainer approves it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: .github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" "$HEAD_REF"
 
       # A force-push to a stacked parent can drop the event's base SHA from every
       # branch, so the merge base comes from the base branch's current tip.
