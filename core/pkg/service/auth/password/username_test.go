@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -78,7 +79,7 @@ var _ = Describe("Username", func() {
 		Entry("with a space", "ali ce", "must not contain spaces"),
 		Entry("with a tab", "alice\t", "must not contain spaces"),
 		Entry("with a control character", "ali\x07ce", "must not contain spaces"),
-		Entry("with a zero-width space", "ali​ce", "must not contain spaces"),
+		Entry("with a zero-width space", "ali\u200bce", "must not contain spaces"),
 		Entry("over 64 characters", strings.Repeat("é", 65), "at most 64 characters"),
 	)
 	It("Should accept a username of 64 characters", func(ctx SpecContext) {
@@ -113,6 +114,28 @@ var _ = Describe("Username", func() {
 		It("Should log in with a username in another case", func(ctx SpecContext) {
 			identity := MustSucceed(svc.Authenticate(ctx, proof("ALICE-"+id, "p")))
 			Expect(identity.Subject).To(Equal(alice))
+		})
+	})
+	Describe("Find", func() {
+		It("Should find a password by its exact username", func(ctx SpecContext) {
+			alice := subject()
+			Expect(set(ctx, alice, "Alice-"+id)).To(Succeed())
+			Expect(MustSucceed(svc.Find(ctx, db, "Alice-"+id)).Subject).To(Equal(alice))
+			Expect(MustSucceed(svc.Find(ctx, db, "aLICE-"+id)).Subject).To(Equal(alice))
+		})
+		It("Should return not found for an unknown username", func(ctx SpecContext) {
+			Expect(svc.Find(ctx, db, "nobody-"+id)).Error().
+				To(MatchError(query.ErrNotFound))
+			Expect(svc.Find(ctx, db, "no body")).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+		It("Should return not found when two usernames match only in case", func(
+			ctx SpecContext,
+		) {
+			createHash(ctx, db, subject(), "Dave-"+id, pbkdf2SHA256("p"))
+			createHash(ctx, db, subject(), "dave-"+id, pbkdf2SHA256("p"))
+			Expect(svc.Find(ctx, db, "DAVE-"+id)).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 	Describe("Stored before the rule", func() {

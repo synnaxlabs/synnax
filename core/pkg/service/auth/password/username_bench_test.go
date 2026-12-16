@@ -11,6 +11,7 @@ package password_test
 
 import (
 	"context"
+	"io"
 	"testing"
 	"uuid"
 
@@ -23,13 +24,21 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+func closeOnCleanup(b *testing.B, c io.Closer) {
+	b.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+}
+
 // openBench opens a service with weak hashes and stores one password for "Alice".
 func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	b.Helper()
 	ctx := context.Background()
 	msgpack.RegisterUUID()
 	db := gorp.Wrap(memkv.New())
-	b.Cleanup(func() { _ = db.Close() })
+	closeOnCleanup(b, db)
 	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 		DB:   db,
 		Name: string(resource.TypeUser),
@@ -37,7 +46,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = users.Close() })
+	closeOnCleanup(b, users)
 	svc, err := password.OpenService(ctx, password.ServiceConfig{
 		DB:         db,
 		WeakHashes: new(true),
@@ -45,7 +54,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = svc.Close() })
+	closeOnCleanup(b, svc)
 	u := user.User{Key: uuid.New(), Name: "alice"}
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
