@@ -777,6 +777,22 @@ type Test struct {
 			})
 		})
 
+		Context("zero-size array fields", func() {
+			It("Should build only empty test values for a zero-size array", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						none float64[0]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(ContainSubstring("None: [0]float64{}"))
+				Expect(content).NotTo(MatchRegexp(`\[0\]float64\{[^}]`))
+			})
+		})
+
 		Context("map field nil preservation", func() {
 			It("Should generate a codec that compiles for a map of maps", func() {
 				source := `

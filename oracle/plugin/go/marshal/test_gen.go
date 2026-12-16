@@ -857,10 +857,11 @@ func (b *testValueBuilder) valueExpr(
 	case resolution.BuiltinGenericForm:
 		if form.Name == "Array" && len(effectiveTypeArgs) > 0 {
 			prefix := "[]"
-			if size, fixed := resolution.ArraySize(ref, b.table); fixed {
+			size, fixed := resolution.ArraySize(ref, b.table)
+			if fixed {
 				prefix = fmt.Sprintf("[%d]", size)
 			}
-			return b.arrayExpr(prefix, effectiveTypeArgs[0])
+			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed && size == 0)
 		}
 		if form.Name == "Map" && len(effectiveTypeArgs) >= 2 {
 			return b.mapExpr(effectiveTypeArgs[0], effectiveTypeArgs[1])
@@ -1248,11 +1249,13 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 	return "[" + strings.Join(rendered, ", ") + "]", nil
 }
 
-// arrayExpr builds a literal of an array with one element. prefix is the array part of
-// the type: [] for a slice, [N] for a fixed-size array.
+// arrayExpr builds a literal of an array with one element, or with none when empty is
+// true. prefix is the array part of the type: [] for a slice, [N] for a fixed-size
+// array.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
+	empty bool,
 ) (string, error) {
 	elemType, ok := elemRef.Resolve(b.table)
 	if !ok {
@@ -1264,7 +1267,7 @@ func (b *testValueBuilder) arrayExpr(
 	}
 	// A nil collection decodes as an allocated empty one, so the round-trippable zero
 	// of a collection field is the empty value, not nil.
-	if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+	if empty || b.mode == modeZeroValue || b.mode == modeEmptyCollections {
 		return fmt.Sprintf("%s%s{}", prefix, goType), nil
 	}
 	elemExpr, err := b.valueExpr(elemType, elemRef)
