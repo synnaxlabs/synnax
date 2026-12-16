@@ -109,7 +109,8 @@ struct Config {
     /// certificate. When both it and secure are unset, the Synnax constructor reads
     /// SYNNAX_CLIENT_CA_CERT. See tls.
     std::string ca_cert;
-    /// @brief sets the clock skew threshold at which a warning will be logged.
+    /// @brief sets the clock skew threshold at which a warning will be logged. A slow
+    /// connection raises it by half the round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
     /// @brief sets the maximum number of login retries before giving up.
     std::uint32_t max_retries = 5;

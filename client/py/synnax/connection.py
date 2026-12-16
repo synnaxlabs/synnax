@@ -235,12 +235,24 @@ class Checker:
             skew_calc.end(res.node_time)
             self.replayable.update(res.replayable_hash, res.replayable_routes)
             with self._lock:
-                self._state.clock_skew = skew_calc.skew
-                self._state.clock_skew_exceeded = skew_calc.exceeds(
-                    self._clock_skew_threshold
-                )
-                if self._state.clock_skew_exceeded:
-                    direction = "ahead of" if int(skew_calc.skew) > 0 else "behind"
+                # The skew is off by up to half the round trip. A check too slow to tell
+                # whether the skew is excessive keeps the last skew, unless the two differ
+                # by more than the round trip.
+                threshold = int(self._clock_skew_threshold)
+                skew = int(skew_calc.skew)
+                round_trip = int(skew_calc.round_trip)
+                error = round_trip // 2
+                exceeded = abs(skew) > threshold + error
+                in_sync = abs(skew) + error <= threshold
+                if (
+                    exceeded
+                    or in_sync
+                    or abs(skew - int(self._state.clock_skew)) > round_trip
+                ):
+                    self._state.clock_skew = skew_calc.skew
+                    self._state.clock_skew_exceeded = exceeded
+                if exceeded:
+                    direction = "ahead of" if skew > 0 else "behind"
                     _logger.warning(
                         "Measured excessive clock skew between this host and "
                         "the Synnax Core. This host is %s the Synnax Core "

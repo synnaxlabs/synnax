@@ -341,8 +341,10 @@ names.
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
   the Driver status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
-  number is in nanoseconds. In the configuration file, it goes in `connection`.
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
+  network delay hides a small difference, so a slow connection raises this limit by half
+  of its round trip time. A plain number is in nanoseconds. In the configuration file,
+  it goes in `connection`.
 </Field.Item>
 
 <Field.Item name="keepalive_time" default="10">

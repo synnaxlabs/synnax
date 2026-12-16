@@ -97,6 +97,49 @@ class _InSyncClient(MockUnaryClient):
         return res
 
 
+class _StalledClient(MockUnaryClient):
+    """Answers each check after delay with the time at its start, as a Core does when
+    the network stalls the response. The clock of the host is ahead of the Core by
+    skew."""
+
+    def __init__(
+        self, *, delay: TimeSpan = TimeSpan(0), skew: TimeSpan = TimeSpan(0)
+    ) -> None:
+        super().__init__()
+        self.delay = delay
+        self.skew = skew
+
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
+        self.responses.append(_make_response(node_time=Timestamp.now() - self.skew))
+        time.sleep(self.delay.seconds)
+        return super().send(target, req, res_t, params=params)
+
+
+# Puts the skew of a check in doubt by 100 ms, twice _SKEW_THRESHOLD.
+_STALL = TimeSpan.MILLISECOND * 200
+_SKEW_THRESHOLD = TimeSpan.MILLISECOND * 50
+
+
+def _skew_checker(
+    client: _StalledClient, threshold: TimeSpan = _SKEW_THRESHOLD
+) -> Checker:
+    """Starts a checker that runs no check on its own after the first."""
+    return Checker(
+        client=client,
+        poll_freq=TimeSpan.HOUR,
+        client_version="0.54.0",
+        clock_skew_threshold=threshold,
+    )
+
+
 class TestVersionsCompatible:
     def test_equal_minor(self) -> None:
         """Should accept an equal major.minor and reject a different one."""
@@ -141,13 +184,13 @@ class TestChecker:
 
     def test_concurrent_checks_measure_their_own_skew(self) -> None:
         """Should measure the skew of each check from its own start when two checks
-        run at once."""
+        run at once. The threshold is above the delay, so each check stores its own
+        skew."""
         client = _InSyncClient()
         checker = Checker(
             client=client,
             poll_freq=TimeSpan.SECOND * 30,
             client_version="0.54.0",
-            clock_skew_threshold=TimeSpan.MILLISECOND * 100,
         )
         slow: list[State] = []
         thread = threading.Thread(target=lambda: slow.append(checker.check()))
@@ -158,7 +201,67 @@ class TestChecker:
         thread.join()
         assert abs(fast.clock_skew) < TimeSpan.MILLISECOND * 50
         assert abs(slow[0].clock_skew) < TimeSpan.MILLISECOND * 50
-        assert slow[0].clock_skew_exceeded is False
+        checker.stop()
+
+    def test_ignores_the_skew_of_a_stalled_check(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should keep the last skew when a stalled check cannot tell skew from
+        delay."""
+        client = _StalledClient()
+        checker = _skew_checker(client)
+        client.delay = _STALL
+        state = checker.check()
+        checker.stop()
+        assert state.status == "connected"
+        assert state.clock_skew_exceeded is False
+        assert abs(state.clock_skew) < _SKEW_THRESHOLD
+        assert caplog.messages == []
+
+    def test_ignores_the_skew_of_a_stalled_first_check(self) -> None:
+        """Should report no skew when the first check stalls."""
+        checker = _skew_checker(_StalledClient(delay=_STALL))
+        checker.stop()
+        assert checker.state.clock_skew_exceeded is False
+        assert checker.state.clock_skew == TimeSpan(0)
+
+    def test_measures_a_large_skew_on_a_slow_link(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should report a skew that the delay of a slow check cannot explain, and
+        clear it when a later slow check shows that the clocks agree."""
+        client = _StalledClient(delay=_STALL, skew=TimeSpan.HOUR)
+        checker = _skew_checker(client)
+        assert checker.state.clock_skew_exceeded is True
+        assert checker.state.clock_skew >= TimeSpan.HOUR
+        assert len(caplog.messages) == 1
+        assert "This host is ahead of the Synnax Core" in caplog.messages[0]
+        client.skew = TimeSpan(0)
+        assert checker.check().clock_skew_exceeded is False
+        checker.stop()
+
+    def test_keeps_an_excessive_skew_after_a_stalled_check(self) -> None:
+        """Should keep an excessive skew when the delay of a stalled check hides
+        it."""
+        client = _StalledClient(skew=TimeSpan.MILLISECOND * -200)
+        checker = _skew_checker(client)
+        last = checker.state
+        assert last.clock_skew_exceeded is True
+        client.delay = _STALL
+        state = checker.check()
+        checker.stop()
+        assert state.clock_skew_exceeded is True
+        assert state.clock_skew == last.clock_skew
+
+    def test_measures_skew_with_a_zero_threshold(self) -> None:
+        """Should report only a skew beyond the delay when the threshold is zero."""
+        client = _StalledClient(delay=TimeSpan.MILLISECOND * 20)
+        checker = _skew_checker(client, TimeSpan(0))
+        assert checker.state.clock_skew_exceeded is False
+        client.skew = TimeSpan.HOUR
+        assert checker.check().clock_skew_exceeded is True
+        client.skew = TimeSpan(0)
+        assert checker.check().clock_skew_exceeded is False
         checker.stop()
 
     def test_clock_skew_within_threshold(self) -> None:
