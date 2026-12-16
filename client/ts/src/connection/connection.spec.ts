@@ -30,6 +30,7 @@ import {
   AccessDeniedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   DisconnectedError,
   ExpiredLicenseError,
   InProgressError,
@@ -811,6 +812,20 @@ describe("connection", () => {
       );
       expect(reasonOf(status)).toEqual("auth");
       expect(status.description).toEqual("not running");
+    });
+
+    it("should keep checking when the Core is too busy to log in", () => {
+      const config = createConfig({ escalateAfter: 2 });
+      const error = new BusyError("too many password checks");
+      const busy = apply(config, { type: "check.failure", error, attempt: 1 });
+      expect(busy.variant).toEqual("loading");
+      expect(busy.details.error).toBe(error);
+      const parked = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(parked)).toEqual("unreachable");
     });
 
     it("should store the session key on auth success", () => {

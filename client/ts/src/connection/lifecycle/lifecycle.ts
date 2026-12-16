@@ -22,6 +22,7 @@ import {
 } from "@/connection/status";
 import {
   AuthError,
+  BusyError,
   ExpiredLicenseError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -261,7 +262,9 @@ const reduceCheckFailure = (
       },
       `Client ${config.clientVersion} cannot work with Core ${info.nodeVersion}.`,
     );
-  if (AuthError.matches(error)) return reduceAuthFailure(prev, error);
+  // a busy Core did not reject the credentials, so the check runs again
+  if (AuthError.matches(error) && !BusyError.matches(error))
+    return reduceAuthFailure(prev, error);
   const escalating = prev.variant === "loading";
   if (escalating && attempt >= config.escalateAfter)
     return enterError(

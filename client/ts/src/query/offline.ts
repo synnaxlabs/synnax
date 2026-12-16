@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  BusyError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
@@ -22,12 +23,13 @@ const SESSION_LOST = [
   InvalidTokenError,
   ExpiredTokenError,
   SessionEndedError,
+  BusyError,
 ] as const;
 
 /**
  * Whether a background read failed because the client cannot reach the Core with a
- * session: the Core is unreachable, the client logged out, its session ended, or the
- * Core rejected its credentials. The connection status reports a lost session, and the
+ * session: the Core is unreachable, the client logged out, its session ended, the Core
+ * rejected its credentials, or the Core was too busy to log it in. The connection status reports a lost session, and the
  * reconcile after the stream next goes live repairs what the read missed, so the
  * failure is not reported.
  */

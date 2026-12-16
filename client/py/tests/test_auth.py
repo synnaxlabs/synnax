@@ -120,6 +120,7 @@ class TestAuthRetry:
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
+            ("sy.auth.busy", sy.Busy),
             ("sy.auth.repeated-username", sy.AuthError),
         ],
     )
@@ -181,6 +182,30 @@ class TestAuthRetry:
         assert mock_client.send("", Empty(), Empty) == Empty()
         assert auth.token == "def"
         assert len(login.requests) == 2
+
+    def test_busy_core_keeps_proof(self) -> None:
+        """Should raise Busy without trying other passwords, and send the same proof
+        on the next login.
+        """
+        session = sy.auth.Session(
+            key=uuid4(),
+            subject=sy.resource.ID(key=str(uuid4()), type="user"),
+            credential=uuid4(),
+            last_active=sy.Timestamp(0),
+        )
+        login = MockUnaryClient(
+            responses=[_SessionCreateResponse(token="abc", session=session)],
+            response_errors=[sy.Busy("too many password checks"), None],
+        )
+        proof = sy.auth.PasswordProof(username="synnax", password="seldon")
+        auth = sy.auth.Client(transport=login, proof=proof)
+        auth._on_unanswered("other", None)
+        with pytest.raises(sy.Busy):
+            auth.authenticate()
+        assert not auth.authenticated
+        auth.authenticate()
+        assert auth.token == "abc"
+        assert [r.proof for r in login.requests] == [proof, proof]
 
 
 def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:

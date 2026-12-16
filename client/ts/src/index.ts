@@ -37,6 +37,7 @@ export {
   AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ContiguityError,
   ControlError,
   DisconnectedError,
