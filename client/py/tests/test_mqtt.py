@@ -369,7 +369,7 @@ class TestMQTTEdgeTask:
         """Should default a tag to a double that rejects writes."""
         tag = sy.mqtt.EdgeTag(name="temperature", channel=7)
         assert tag.tag_type == "double"
-        assert tag.command_channel == 0
+        assert tag.command == sy.mqtt.NoneEdgeCommand()
         assert tag.disabled is False
         assert tag.key != ""
 

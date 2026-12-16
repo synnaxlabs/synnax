@@ -72,7 +72,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
         keys: list[int] = []
         if task.type == mqtt.EdgeTask.TYPE:
             for tag in mqtt.EdgeTask(task).config.tags:
-                keys.extend((tag.channel, tag.command_channel))
+                keys.append(tag.channel)
+                if isinstance(tag.command, mqtt.ChannelEdgeCommand):
+                    keys.append(tag.command.channel)
             return [k for k in keys if k != 0]
         for source in _sources(task):
             if isinstance(source, mqtt.PlainReadEntry):
