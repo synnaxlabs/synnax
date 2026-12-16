@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { id, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type CSSProperties, type ReactElement, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -169,6 +169,23 @@ const canvasOf = (): HTMLElement => {
   return el;
 };
 
+const STAGE_SOURCE = "Stage";
+
+// StageSource starts a drag of a stage, as the stage list does.
+const StageSource = (): ReactElement => {
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+  return (
+    <div
+      draggable
+      aria-label={STAGE_SOURCE}
+      onDragStart={(event) =>
+        startDrag({ event, items: [Arc.createHaulItem("constant")], preview: null })
+      }
+      onDragEnd={onDragEnd}
+    />
+  );
+};
+
 // Renders an empty graph at a zoom of 75%, with the canvas focused.
 const renderEmptyEditor = async () => {
   const arc = await client.arcs.create({
@@ -185,6 +202,7 @@ const renderEmptyEditor = async () => {
   const View = (): ReactElement => (
     <Shortcut.Provider bindings={BINDINGS} os="Windows">
       <Haul.Provider>
+        <StageSource />
         <Errors.SuspenseBoundary loading={null}>
           <Arc.Suspended arcKey={arc.key}>
             <div style={{ width: 1000, height: 600 }}>
@@ -317,6 +335,20 @@ describe("Arc.Graph.Editor", () => {
     it("should leave Control+D to the browser", async () => {
       await renderEmptyEditor();
       expect(pressControl("KeyD")).toBe(true);
+    });
+
+    it("should mark the canvas as a drop target while a stage drags", async () => {
+      await renderEmptyEditor();
+      const flow = canvasOf().querySelector(".react-flow");
+      if (flow == null) throw new Error("the editor drew no flow");
+      expect(flow).not.toHaveAttribute("data-droppable");
+      fireEvent.dragStart(screen.getByLabelText(STAGE_SOURCE), {
+        dataTransfer: new DataTransfer(),
+      });
+      expect(flow).toHaveAttribute("data-droppable");
+      expect(flow).not.toHaveAttribute("data-drag-over");
+      fireEvent.dragEnter(flow);
+      expect(flow).toHaveAttribute("data-drag-over");
     });
   });
 
