@@ -67,7 +67,7 @@ func (t *TLSTransport) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLSTransport) Validate() error {
-	v := validate.New("TLSTransport")
+	v := validate.New()
 	v.Exec(t.TLS.Validate)
 	return v.Error()
 }
@@ -160,7 +160,7 @@ func (u Transport) Type() TransportType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Transport) Validate() error {
-	v := validate.New("Transport")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TLSTransport:
@@ -233,7 +233,7 @@ func (e *Environment) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Environment) Validate() error {
-	v := validate.New("Environment")
+	v := validate.New()
 	v.NotEmptyString("name", e.Name)
 	v.Exec(func() error { return validate.PathedError(e.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(e.Transport.Validate(), "transport") })

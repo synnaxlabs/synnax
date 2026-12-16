@@ -127,37 +127,37 @@ describe("Tank.Symbol", () => {
 
   it("should clip the fill to the wall's corners, scaled down where they overlap", async () => {
     // On the default 125 by 200 px tank, 80% by 40% corners scale to 50% by 25%, and
-    // the clip follows the middle of the 2 px wall, from the box the level fills.
+    // the clip follows the middle of the 1.5 px wall, from the box the level fills.
     const { container } = await renderTank(7, border.constructRadius({ x: 80, y: 40 }));
     await waitFor(() => expect(updated).toHaveBeenCalled());
     expect(updated.mock.lastCall?.[0]).toBe(
-      "M61.5,0H61.5A61.5,49 0 0 1 123,49V149A61.5,49 0 0 1 61.5,198H61.5" +
-        "A61.5,49 0 0 1 0,149V49A61.5,49 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,49.25 0 0 1 123.5,49.25V149.25A61.75,49.25 0 0 1 61.75,198.5H61.75" +
+        "A61.75,49.25 0 0 1 0,149.25V49.25A61.75,49.25 0 0 1 61.75,0Z",
     );
     // The wall's outer and inner edges sit half the stroke either side of the clip.
     const wall = container.querySelector(".pluto-tank__ring")?.getAttribute("d");
     expect(wall).toContain("A62.5,50 ");
-    expect(wall).toContain("A60.5,48 ");
+    expect(wall).toContain("A61,48.5 ");
   });
 
   it.each([
     [
       "a sphere's ellipse",
       { shape: "sphere" },
-      "M61.5,0H61.5A61.5,99 0 0 1 123,99V99A61.5,99 0 0 1 61.5,198H61.5" +
-        "A61.5,99 0 0 1 0,99V99A61.5,99 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,99.25 0 0 1 123.5,99.25V99.25A61.75,99.25 0 0 1 61.75,198.5H61.75" +
+        "A61.75,99.25 0 0 1 0,99.25V99.25A61.75,99.25 0 0 1 61.75,0Z",
     ],
     [
       "the cone of a cone head",
       { heads: "cone" },
-      "M61.5,0H61.5A61.5,30.25 0 0 1 123,30.25V142.33L67.09,198H55.91" +
-        "L0,142.33V30.25A61.5,30.25 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,30.5 0 0 1 123.5,30.5V142.69L67.44,198.5H56.06" +
+        "L0,142.69V30.5A61.75,30.5 0 0 1 61.75,0Z",
     ],
     [
       "the heads at the ends of a tank that lies down",
       { shape: "horizontal", heads: "round", dimensions: { width: 200, height: 125 } },
-      "M61.5,0H136.5A61.5,61.5 0 0 1 198,61.5V61.5A61.5,61.5 0 0 1 136.5,123H61.5" +
-        "A61.5,61.5 0 0 1 0,61.5V61.5A61.5,61.5 0 0 1 61.5,0Z",
+      "M61.75,0H136.75A61.75,61.75 0 0 1 198.5,61.75V61.75A61.75,61.75 0 0 1 136.75,123.5H61.75" +
+        "A61.75,61.75 0 0 1 0,61.75V61.75A61.75,61.75 0 0 1 61.75,0Z",
     ],
   ] as const)("should clip the fill to %s", async (_, outline, d) => {
     await renderTank(7, undefined, outline);

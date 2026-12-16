@@ -54,6 +54,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service
+	// RootUsername is the username that the Core makes root at each start, which no
+	// first password may take.
+	//
+	// [OPTIONAL] - Empty when the Core provisions no root user.
+	RootUsername string
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -65,6 +70,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Password = override.Nil(c.Password, other.Password)
 	c.User = override.Nil(c.User, other.User)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
+	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
 	return c
 }
 
@@ -81,11 +87,12 @@ func (c ServiceConfig) Validate() error {
 
 // Service creates, sets, lists, and applies actions to passwords.
 type Service struct {
-	db       *gorp.DB
-	auth     *auth.Service
-	password *password.Service
-	user     *user.Service
-	access   *rbac.Service
+	db           *gorp.DB
+	auth         *auth.Service
+	password     *password.Service
+	user         *user.Service
+	access       *rbac.Service
+	rootUsername string
 }
 
 // NewService opens a new password API service.
@@ -95,11 +102,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		db:       cfg.DB,
-		auth:     cfg.Auth,
-		password: cfg.Password,
-		user:     cfg.User,
-		access:   cfg.RBAC,
+		db:           cfg.DB,
+		auth:         cfg.Auth,
+		password:     cfg.Password,
+		user:         cfg.User,
+		access:       cfg.RBAC,
+		rootUsername: cfg.RootUsername,
 	}, nil
 }
 
@@ -169,9 +177,9 @@ func (s *Service) PrepareCreate(
 }
 
 // Create gives the caller, or another user, its first password. It returns
-// [auth.ErrRepeatedUsername] when another user holds the username, a validation error
-// when the user already has a password, and an error wrapping query.ErrNotFound when
-// the user does not exist.
+// [auth.ErrRepeatedUsername] when another user holds the username or it is the root
+// username, [auth.ErrPasswordExists] when the user already has a password, and an error
+// wrapping query.ErrNotFound when the user does not exist.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -199,11 +207,10 @@ func (s *Service) Create(
 		return struct{}{}, err
 	}
 	if exists {
-		return struct{}{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s already has a password",
-			subject,
-		)
+		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+	}
+	if s.rootUsername != "" && req.Username == s.rootUsername {
+		return struct{}{}, auth.ErrRepeatedUsername
 	}
 	return struct{}{}, s.password.NewWriter(tx).Set(ctx, subject, req.Username, hash)
 }

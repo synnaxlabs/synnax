@@ -55,3 +55,38 @@ class TestCheck:
     def test_should_not_check_p99_without_a_bound_on_it(self) -> None:
         bound = Bound("auto", 1000 * sy.Rate.HZ, max_us=5000)
         assert bound.check(np.full(_FIRES, 4000.0)) is None
+
+
+class TestLate:
+    WARMUP = 100
+    COUNT = 1600
+
+    def _late(self, fire: int, seen: int = 0) -> bool:
+        """Returns whether a run whose given fire is 785 µs late counts as late, from
+        the fires that come after the first seen ones."""
+        spacing = np.full(self.COUNT + 100, 10_000.0)
+        spacing[fire] += 785
+        return _BOUND.late(spacing[seen:], seen, self.WARMUP, self.COUNT)
+
+    def test_should_find_a_late_fire(self) -> None:
+        assert self._late(self.WARMUP)
+        assert self._late(self.COUNT - 1)
+
+    def test_should_find_a_late_fire_in_a_later_frame(self) -> None:
+        assert self._late(1000, seen=50)
+        assert self._late(1000, seen=1000)
+
+    def test_should_ignore_a_late_fire_in_the_warmup(self) -> None:
+        assert not self._late(self.WARMUP - 1)
+        assert not self._late(self.WARMUP - 1, seen=50)
+
+    def test_should_ignore_a_late_fire_after_the_last_judged_one(self) -> None:
+        assert not self._late(self.COUNT)
+        assert not self._late(self.COUNT, seen=1500)
+        assert not self._late(self.COUNT + 50, seen=self.COUNT + 10)
+
+    def test_should_ignore_a_stray_within_the_worst_bound(self) -> None:
+        assert not _BOUND.late(np.full(200, 10_300.0), 0, self.WARMUP, self.COUNT)
+
+    def test_should_find_an_early_fire(self) -> None:
+        assert _BOUND.late(np.full(200, 9_600.0), 0, self.WARMUP, self.COUNT)

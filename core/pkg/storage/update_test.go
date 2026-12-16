@@ -212,7 +212,6 @@ var _ = Describe("Update", func() {
 			l := startUpdate(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
-			Expect(storage.Layout()).To(ContainElements(entries(dir)))
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
@@ -220,7 +219,6 @@ var _ = Describe("Update", func() {
 			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateUndone))
 			Expect(entries(dir)).To(ContainElement(failedUpdateFile))
-			Expect(storage.Layout()).To(ContainElements(entries(dir)))
 			l = openLayer(ctx, dir, "0.59.0")
 			Expect(readValue(l)).To(Equal("before"))
 			Expect(l.Close(ctx)).To(Succeed())

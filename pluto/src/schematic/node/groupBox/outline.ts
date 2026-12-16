@@ -53,6 +53,7 @@ const CAN_WALL = 1.5;
 const CABINET_RADIUS = 5;
 /** CABINET_WALL is the width of the sheet steel wall of the cabinet. */
 const CABINET_WALL = 5;
+const HINGE_X = CABINET_WALL / 2 - 4.5;
 /** MOUNT is how far the mounting plate of the cabinet sits inside its wall. */
 const MOUNT = 10;
 /** SCOPE_WIDTH is the width of the dashed limit of a scope. */
@@ -172,7 +173,7 @@ const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
   const { half, w, h, mount: m, hinges: tops } = cabinetParts(dims);
   const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
   const mount = Sketch.rounded(width / 2, height / 2, m.w, m.h, 2);
-  const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
+  const hinges = tops.map((y) => Sketch.plate(HINGE_X, y, 3, 12, 1));
   return (
     (backed ? "" : Sketch.fill(wall, Sketch.GROUND)) +
     paintOf(Sketch.BACK, backed, { d: mount }) +
@@ -246,6 +247,12 @@ export const createOutlineSpec = (
   Sketch.createBuiltin(
     Sketch.layout({
       shapes: drawOutline(outline, dims, kind, backed),
+      padding:
+        kind !== "scope" &&
+        outline === "outline_cabinet" &&
+        cabinetParts(dims).hinges.length > 0
+          ? { left: HINGE_X - 0.5, top: 0, bottom: 0, right: 0 }
+          : undefined,
       x0: 0,
       x1: dims.width,
       y0: 0,
@@ -417,7 +424,7 @@ export const faceOf = (
   if (hinges.length > 0)
     face.push({
       fill: Sketch.STEEL.fill,
-      runs: hinges.map((y) => plateRun(half - 4.5, y, 3, 12, 1)),
+      runs: hinges.map((y) => plateRun(HINGE_X, y, 3, 12, 1)),
     });
   return face;
 };
