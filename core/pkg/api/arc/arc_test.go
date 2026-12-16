@@ -1604,7 +1604,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reject a malformed request with a validation error",
 			func(ctx SpecContext, req apiarc.UpdateTaskRequest, msg string) {
-				a := createArc(ctx, "malformed-update-task")
+				a := createArc(ctx, "malformed-"+msg)
 				req.Key = a.Base().Key
 				Expect(updateTask(AuthedCtx(ctx, author), req)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
