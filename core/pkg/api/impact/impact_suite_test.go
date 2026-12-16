@@ -169,7 +169,7 @@ func createRunningTask(
 	t := task.Task{
 		Name: "modbus_read",
 		Type: "modbus_read",
-		Rack: r.Key,
+		Rack: new(r.Key),
 		Config: msgpack.EncodedJSON{
 			"device": dev.Key,
 			"channels": []any{map[string]any{

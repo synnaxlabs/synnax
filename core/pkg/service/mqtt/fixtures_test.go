@@ -320,7 +320,7 @@ func newTask(
 		Key:    uuid.New(),
 		Name:   "mqtt-task",
 		Type:   taskType,
-		Rack:   rackKey,
+		Rack:   new(rackKey),
 		Config: cfg,
 	}
 	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).

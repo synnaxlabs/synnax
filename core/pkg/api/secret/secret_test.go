@@ -427,7 +427,7 @@ var _ = Describe("Service", func() {
 					s := createSecret(ctx, "Routing key", "rk")
 					t := task.Task{
 						Type: pagerduty.AlertTaskType,
-						Rack: svc.Rack.EmbeddedKey,
+						Rack: new(svc.Rack.EmbeddedKey),
 						Name: "Alerts",
 						Config: msgpack.EncodedJSON{
 							"routing_key": s.Base().Key.String(),
@@ -604,7 +604,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			t := task.Task{
 				Type:   sift.ScanTaskType,
-				Rack:   rk,
+				Rack:   new(rk),
 				Name:   "Scanner",
 				Config: msgpack.EncodedJSON{"rate": 1},
 			}
@@ -919,7 +919,7 @@ var _ = Describe("Service", func() {
 			routingKey = createSecret(ctx, "Routing key", "rk")
 			t := task.Task{
 				Type: pagerduty.AlertTaskType,
-				Rack: svc.Rack.EmbeddedKey,
+				Rack: new(svc.Rack.EmbeddedKey),
 				Name: "Alerts",
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey.Base().Key.String(),

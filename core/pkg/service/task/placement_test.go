@@ -112,7 +112,7 @@ var _ = Describe("Placement", func() {
 		}
 		t := task.Task{
 			Type:   "labjack_write",
-			Rack:   r,
+			Rack:   new(r),
 			Name:   "LabJack Write",
 			Config: cfg,
 		}
@@ -138,7 +138,7 @@ var _ = Describe("Placement", func() {
 	) (task.Task, error) {
 		t := task.Task{
 			Type: "ni_analog_read",
-			Rack: r,
+			Rack: new(r),
 			Name: "NI Analog Read",
 			Config: msgpack.EncodedJSON{
 				"sample_rate": 10,

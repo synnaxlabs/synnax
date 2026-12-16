@@ -257,7 +257,7 @@ var _ = Describe("ICD", func() {
 				GinkgoHelper()
 				t := task.Task{
 					Type: kafka.WriteTaskType,
-					Rack: r,
+					Rack: new(r),
 					Name: "Setpoints",
 					Config: msgpack.EncodedJSON{"targets": []any{
 						map[string]any{

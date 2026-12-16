@@ -55,7 +55,7 @@ var _ = Describe("Where", Ordered, func() {
 			_ string,
 			t task.Task,
 		) rack.Key {
-			return t.Rack
+			return *t.Rack
 		}))
 		env.CreateRacks(ctx, rackKeys...)
 		devices := make(map[rack.Key]string, len(rackKeys))
@@ -64,7 +64,7 @@ var _ = Describe("Where", Ordered, func() {
 		}
 		for _, t := range v.Records {
 			if t.Type == "labjack_write" {
-				t.Config = msgpack.EncodedJSON{"device": devices[t.Rack]}
+				t.Config = msgpack.EncodedJSON{"device": devices[*t.Rack]}
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
