@@ -9,67 +9,33 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { TCP } from "@/feature/tcp";
-import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, startDrag } from "@/platform/device/testutil";
 import { Tree } from "@/platform/tree";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
-const DRAG_HANDLE = "drag the device";
-
-interface DragSourceProps {
-  items: Haul.Item[];
-}
-
-// Stands in for a device tree row: it drags the haul items of the real tree item.
-const DragSource = ({ items }: DragSourceProps): ReactElement => {
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: "tree" });
-  return (
-    <button
-      draggable
-      onDragStart={(event) => startDrag({ event, items, preview: DRAG_HANDLE })}
-      onDragEnd={onDragEnd}
-    >
-      {DRAG_HANDLE}
-    </button>
-  );
-};
-
 const renderSelect = async (
   onConfigure: (key: string) => void,
   dragged: Haul.Item[] = [],
 ) =>
-  await renderWithDeviceForm(
-    <Haul.Provider>
-      <Device.Select
-        icon={Modbus.Server.NETWORK.icon}
-        onConfigure={onConfigure}
-        source={Modbus.Server.TYPED_SOURCE}
-      />
-      <RackProbe />
-      <DragSource items={dragged} />
-    </Haul.Provider>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      icon: Modbus.Server.NETWORK.icon,
+      onConfigure,
+      source: Modbus.Server.TYPED_SOURCE,
+    },
+    { client, dragged },
   );
-
-const startDrag = async (): Promise<void> => {
-  await act(async () => {
-    fireEvent.dragStart(screen.getByRole("button", { name: DRAG_HANDLE }), {
-      dataTransfer: new DataTransfer(),
-    });
-  });
-};
 
 const CURSOR = { x: 1, y: 1 };
 

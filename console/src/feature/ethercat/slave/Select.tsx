@@ -12,6 +12,7 @@ import "@/feature/ethercat/slave/Select.css";
 import { ethercat } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -23,7 +24,7 @@ import { HARDWARE } from "@/feature/ethercat/device/hardware";
 import { formatLocation } from "@/feature/ethercat/device/location";
 import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
-import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import { useRetrieve, useRetrieveByKeys } from "@/feature/ethercat/slave/queries";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
@@ -72,6 +73,8 @@ const renderStatus = (entry: unknown): ReactElement | undefined => {
 
 const BASE_QUERY = { includeStatus: true } as const;
 
+const TYPE = "ethercat_slave";
+
 // A task runs on one bus, so the list keeps the slaves of the master of the first
 // channel's slave.
 const SelectList = ({
@@ -85,6 +88,15 @@ const SelectList = ({
   const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
   const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
   const master = firstSlave?.master;
+  const { items: hauled } = Haul.useDraggingState();
+  const draggedKeys = Haul.filterByType(TYPE, hauled).map(({ key }) => String(key));
+  const { data: dragged } = useRetrieveByKeys(master == null ? [] : draggedKeys);
+  // The list may not hold a dragged slave, so a drop reads the slave's master.
+  const canDropItem =
+    master == null
+      ? undefined
+      : ({ key }: Haul.Item) =>
+          dragged?.some((s) => s.key === key && s.master === master) === true;
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ethercat.slave.RetrieveRequest,
     ethercat.slave.Slave,
@@ -111,7 +123,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
+      triggerProps={{ renderEndContent: renderStatus, canDropItem, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -120,7 +132,7 @@ const SelectList = ({
 
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
-  type: "ethercat_slave",
+  type: TYPE,
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
