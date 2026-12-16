@@ -23,6 +23,7 @@ export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
+export * from "@/platform/device/haul";
 export * from "@/platform/device/integration";
 export * from "@/platform/device/LocationBadge";
 export * from "@/platform/device/RackField";

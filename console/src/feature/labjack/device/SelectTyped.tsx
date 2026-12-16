@@ -35,6 +35,7 @@ const SelectList = Device.createTypedList<
 
 /** Lists and reads LabJack devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {
+  type: "labjack_device",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.labjack.devices.retrieve({ key });

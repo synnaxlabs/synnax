@@ -46,6 +46,7 @@ const SelectList = Device.createTypedList<
  * connection, so it is always configured.
  */
 export const TYPED_SOURCE: Device.SelectSource = {
+  type: "modbus_server",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.modbus.servers.retrieve({ key });

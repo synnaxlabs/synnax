@@ -127,6 +127,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.LabJack />,
   typeName: "LabJack device",
+  haulItems: PlatformDevice.haulItems,
   Content,
   ContextMenu: TreeContextMenu,
 });

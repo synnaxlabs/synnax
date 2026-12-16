@@ -78,6 +78,7 @@ const SelectList = ({
   value,
   onChange,
   resourceName = "EtherCAT slave",
+  triggerProps,
   ...rest
 }: Device.SelectListProps): ReactElement => {
   const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
@@ -110,7 +111,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -119,6 +120,7 @@ const SelectList = ({
 
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
+  type: "ethercat_slave",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });

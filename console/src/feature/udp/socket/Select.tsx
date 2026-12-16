@@ -102,7 +102,7 @@ const retrieve: Device.SelectSource["retrieve"] = async (client, key) => {
   return { rack, configured: true };
 };
 
-const SOURCE: Device.SelectSource = { List: SelectList, retrieve };
+const SOURCE: Device.SelectSource = { type: "udp_socket", List: SelectList, retrieve };
 
 const EMPTY_CONTENT = "No UDP devices connected";
 

@@ -41,6 +41,7 @@ const SelectList = Device.createTypedList<
 
 // A cluster holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  type: "kafka_cluster",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.kafka.clusters.retrieve({ key });

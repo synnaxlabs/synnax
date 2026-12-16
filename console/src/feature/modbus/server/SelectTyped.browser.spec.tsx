@@ -9,29 +9,69 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
+import { TCP } from "@/feature/tcp";
 import { Device } from "@/platform/device";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { Tree } from "@/platform/tree";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
-const renderSelect = async (onConfigure: (key: string) => void) =>
+const DRAG_HANDLE = "drag the device";
+
+interface DragSourceProps {
+  items: Haul.Item[];
+}
+
+// Stands in for a device tree row: it drags the haul items of the real tree item.
+const DragSource = ({ items }: DragSourceProps): ReactElement => {
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "tree" });
+  return (
+    <button
+      draggable
+      onDragStart={(event) => startDrag({ event, items })}
+      onDragEnd={onDragEnd}
+    >
+      {DRAG_HANDLE}
+    </button>
+  );
+};
+
+const renderSelect = async (
+  onConfigure: (key: string) => void,
+  dragged: Haul.Item[] = [],
+) =>
   await renderWithDeviceForm(
-    <>
+    <Haul.Provider>
       <Device.Select
         icon={Modbus.Server.NETWORK.icon}
         onConfigure={onConfigure}
         source={Modbus.Server.TYPED_SOURCE}
       />
       <RackProbe />
-    </>,
+      <DragSource items={dragged} />
+    </Haul.Provider>,
     { deviceKey: "", client },
   );
+
+const startDrag = async (): Promise<void> => {
+  await act(async () => {
+    fireEvent.dragStart(screen.getByRole("button", { name: DRAG_HANDLE }), {
+      dataTransfer: new DataTransfer(),
+    });
+  });
+};
+
+const CURSOR = { x: 1, y: 1 };
 
 // Other specs share the Core, so the first page of the list can leave the server out.
 const search = async (name: string): Promise<HTMLElement> => {
@@ -81,5 +121,37 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
     const server = await create(tcp("fe80::1", 5020));
     await renderSelect(vi.fn());
     expect((await search(server.name)).textContent).toContain("[fe80::1]:5020");
+  });
+
+  describe("drop", () => {
+    it("should select a Modbus server dropped from the tree", async () => {
+      const server = await create(tcp("127.0.0.1"));
+      const res = Tree.toResource("modbus_server")(server);
+      const items = Modbus.TREE_ITEMS.modbus_server.haulItems(res, client);
+      await renderSelect(vi.fn(), items);
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      expect(dropHighlight(trigger)).toBe("light");
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
+      expect((await findDialogTrigger()).textContent).toContain(server.name);
+    });
+
+    it("should refuse a device of another integration", async () => {
+      const other = await client.tcp.servers.create({
+        rack: rack.key,
+        name: uniqueName("tcp_server"),
+        address: { host: "127.0.0.1", port: 5030 },
+      });
+      const res = Tree.toResource("tcp_server")(other);
+      const items = TCP.TREE_ITEMS.tcp_server.haulItems(res, client);
+      await renderSelect(vi.fn(), items);
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      expect(dropHighlight(trigger)).toBe("none");
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      expect(screen.queryByText(`rack:${rack.key}`)).toBeNull();
+      expect(trigger.textContent).not.toContain(other.name);
+    });
   });
 });

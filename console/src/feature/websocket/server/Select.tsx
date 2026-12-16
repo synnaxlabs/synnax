@@ -36,6 +36,7 @@ const SelectList = Device.createTypedList<
 
 // A server holds its whole URL, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  type: "websocket_server",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.websocket.servers.retrieve({ key });

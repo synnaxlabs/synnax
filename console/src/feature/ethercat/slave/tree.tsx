@@ -110,6 +110,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameSlave,
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
+  haulItems: PlatformDevice.haulItems,
   linkable: true,
   Content,
   ContextMenu: TreeContextMenu,

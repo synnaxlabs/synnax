@@ -76,6 +76,8 @@ export interface SelectListProps extends Pick<
 
 /** Where a select lists and reads its devices. */
 export interface SelectSource {
+  /** The resource type of the devices. The select takes a dropped device of this type. */
+  type: resource.Type;
   /** Lists the devices to select from. */
   List: ComponentType<SelectListProps>;
   /** Reads the rack and configured state of the selected device. */
@@ -151,7 +153,7 @@ export const Select = ({
           emptyContent,
           resourceName,
           icon,
-          triggerProps: { variant },
+          triggerProps: { variant, haulType: source.type },
         };
         return <source.List {...shared} />;
       }}
