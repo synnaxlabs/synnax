@@ -20,6 +20,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "hold_issue_branch.sh"
 WORKFLOWS = SCRIPTS.parent / "workflows"
 BRANCH = "agent/issue-12-345-abcdef12"
+ONLY_ISSUE_BRANCHES = "startsWith(github.event.pull_request.head.ref, 'agent/issue-')"
 
 
 def verdict(
@@ -135,15 +136,15 @@ def held(workflow: str, gate: str) -> set[str]:
 
 class TestWorkflow:
     @pytest.mark.parametrize(
-        ("workflow", "gate", "condition"),
+        ("workflow", "gate"),
         [
-            ("ci.yaml", "changes", "github.event_name == 'pull_request'"),
-            ("preview.yaml", "build", None),
-            ("check.classify.yaml", "pick", None),
+            ("ci.yaml", "changes"),
+            ("preview.yaml", "build"),
+            ("check.classify.yaml", "pick"),
         ],
     )
     def test_should_hold_right_after_the_checkout(
-        self, workflow: str, gate: str, condition: str | None
+        self, workflow: str, gate: str
     ) -> None:
         job = jobs(workflow)[gate]
         steps = job["steps"]
@@ -152,14 +153,16 @@ class TestWorkflow:
             for i, step in enumerate(steps)
             if "hold_issue_branch.sh" in step.get("run", "")
         ]
-        assert steps[hold].get("if") == condition
+        # A branch that is not an issue agent's never runs the script, which main may
+        # not have yet.
+        assert steps[hold].get("if") == ONLY_ISSUE_BRANCHES
         before = [step.get("uses", "") for step in steps[:hold]]
         assert all(uses.startswith("actions/checkout@") for uses in before)
         scripts = steps[hold - 1]
         assert scripts["with"]["ref"] == "${{ github.event.repository.default_branch }}"
         assert scripts["with"]["sparse-checkout"] == ".github/scripts"
         path = scripts["with"]["path"]
-        assert scripts.get("if") == condition
+        assert scripts.get("if") == ONLY_ISSUE_BRANCHES
         run = steps[hold]["run"].split()
         assert run[0] == f"{path}/.github/scripts/hold_issue_branch.sh"
         assert steps[hold]["id"] == "hold"

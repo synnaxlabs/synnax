@@ -206,7 +206,7 @@ jobs:
       # holds a branch of Agent - Issue before any of its code runs. A later push to the
       # branch can change its scripts, so the hold runs the default branch's.
       - name: Checkout the default branch scripts
-        if: github.event_name == 'pull_request'
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -216,7 +216,7 @@ jobs:
 
       - name: Hold an issue agent's head until a maintainer approves it
         id: hold
-        if: github.event_name == 'pull_request'
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
