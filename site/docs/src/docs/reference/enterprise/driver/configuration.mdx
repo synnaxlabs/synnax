@@ -532,8 +532,9 @@ names.
 <Field.Item name="spool_size" default="10GB">
   The number of bytes of frames that the Driver keeps on the disk while the Core is
   unreachable. It sends them to the Core when the Core is reachable again. When the
-  spool is full, tasks drop new frames and show the count on their status. Use a value
-  greater than 0. In the configuration file, it goes in `outage`.
+  spool is full, new frames wait in memory, up to `queue_size`. When that is full too,
+  tasks drop new frames and show the count on their status. Use a value greater than 0.
+  In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="spool_min_free" default="1GB">

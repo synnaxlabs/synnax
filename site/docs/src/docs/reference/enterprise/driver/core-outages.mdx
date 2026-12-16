@@ -14,8 +14,9 @@ A standalone Driver keeps its running tasks and Arc automations when it loses th
 with no time limit. It keeps their data on its disk and sends it when the Core is back.
 
 An outage is any time that the Driver cannot use the Core: the Core is stopped, the
-network between them is down, or the Core has no valid license. A Core that moved to
-another minor version also counts. See [After a Core update](#after-a-core-update).
+network between them is down, or the Core refuses the Driver because it has no valid
+license. A Core that moved to another minor version also counts. See
+[After a Core update](#after-a-core-update).
 
 <Note.Note variant="warning">
   Nobody can stop an automation or a task from the Console while the Core is down. Keep
