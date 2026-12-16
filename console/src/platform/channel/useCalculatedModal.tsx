@@ -170,6 +170,10 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  const reads = Form.useFieldValue(path.reads, { ctx: form });
+  // Before its first save, a calculation reads no channels that the Console knows of,
+  // so the picker lists them all and the Core refuses a channel the expression skips.
+  const primaryQuery = reads.length > 0 ? { where: { key: { in: reads } } } : undefined;
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -273,6 +277,7 @@ const Calculated = ({
             {({ value, onChange }) => (
               <Channel.SelectSingle
                 value={value}
+                query={primaryQuery}
                 onChange={(v: channel.Key | null) => onChange(v ?? 0)}
                 allowNone
                 full="x"

@@ -797,6 +797,7 @@ describe("queries", () => {
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       expect(result.current.form.value().primary).toEqual(first.key);
+      expect(result.current.form.value().reads).toEqual([first.key, second.key]);
       act(() => result.current.form.set(cpath.primary, second.key));
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect((await storedOf(calc.key)).primary).toEqual(second.key);

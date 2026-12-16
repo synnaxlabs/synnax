@@ -232,7 +232,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       );
     });
 
-    it("should show the Core refusal of a primary input under the field", async () => {
+    it("should list only the channels that the expression reads", async () => {
       const [first, second] = await createInputs();
       const calc = await client.calculations.create({
         name: uniqueName("calc"),
@@ -240,14 +240,36 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await openModal({ channelKey: calc.output });
       fireEvent.click(await findDialogTriggerByText(first.name));
+      const search = await screen.findByPlaceholderText("Search channels...");
+      fireEvent.change(search, { target: { value: second.name } });
+      await expect
+        .poll(() => screen.queryByRole("option", { name: new RegExp(second.name) }))
+        .toBeNull();
+      fireEvent.change(search, { target: { value: first.name } });
+      await screen.findByRole("option", { name: new RegExp(first.name) });
+    });
+
+    it("should show the Core refusal of a primary input under the field on create", async () => {
+      const [first, second] = await createInputs();
+      const name = uniqueName("calc");
+      await openModal();
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard(`return ${first.name}`);
+      fireEvent.click(await findDialogTriggerByText("Auto"));
       await pickOption(second.name, "Search channels...");
-      await pressSave();
+      await findDialogTriggerByText(second.name);
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
       await within(getInputItem("Primary input")).findByText(
         /is not a channel that the expression reads/,
       );
-      expect((await client.calculations.retrieve({ key: calc.key })).primary).toBe(
-        first.key,
-      );
+      await expect(client.channels.retrieve(name)).rejects.toThrow();
     });
   });
 
