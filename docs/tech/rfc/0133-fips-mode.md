@@ -223,13 +223,15 @@ which does not run in FIPS mode.
   The dev server and a Console in a plain browser keep WebCrypto.
 - **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
   proxy in both modes, from the first request. A Core with no TLS (`insecure`) stays a
-  direct connection. Phase 28 measures streaming through the proxy against a direct
-  connection before it merges.
+  direct connection. Phase 28 measures streaming through the proxy, with analytics
+  running, against a direct connection before it merges.
 - **Proxy modes**: Today the proxy has one connector, for `cnsa2`
   (`tls_proxy::provider`). The request path gets the mode,
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
-  the module's default groups and suites. The mode is part of `Target`, so a reused
-  upstream connection keeps its mode (`tls_proxy.rs:423`).
+  the module's default groups and suites. The mode is part of `Target`. Today a webview
+  connection holds one upstream and replaces it when the target changes
+  (`tls_proxy.rs:423`). The proxy instead keeps a pool of upstreams for each target, so
+  Core and analytics requests on one webview connection do not reopen TLS.
 - **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
   Core in both modes and shows the proxy's reason
   (`console/src/session/core/params.ts:95`). No Core traffic falls back to the webview's
