@@ -221,8 +221,7 @@ const initialBodyBuffer = 64 * 1024
 
 // readBody reads the body of r up to limit bytes. The caller refuses a declared length
 // past limit. A small body of known length is read into one buffer of that size.
-// Reading
-// goes on to the end of the body, so the body sees io.EOF.
+// Reading goes on to the end of the body, so the body sees io.EOF.
 func readBody(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
