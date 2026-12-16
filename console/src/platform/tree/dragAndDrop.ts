@@ -24,6 +24,8 @@ export interface UseDragAndDropProps {
   store: Store.Store;
   root: resource.ID;
   resolveItem: (type: resource.Type) => Item;
+  /** The item that takes drops on the root. Without it, the root takes none. */
+  rootItem?: Item;
   selectedRef: RefObject<string[]>;
   contract: (...keys: string[]) => void;
   getResource: GetResource;
@@ -31,9 +33,13 @@ export interface UseDragAndDropProps {
 }
 
 export interface DragAndDrop {
-  /** Moves the dropped items under the item of the key with drop, the item's handler.
-   * Returns the items it moves. */
+  /**
+   * Moves the dropped items under the node of the key, or under the root for its key,
+   * with drop, the handler of the node's item. Returns the items it moves.
+   */
   onDrop: (key: string, props: Haul.OnDropProps, drop: Drop | undefined) => Haul.Item[];
+  /** Returns whether a drop on the node of the key would move the dragged items. */
+  canDrop: (key: string, state: Haul.DraggingState) => boolean;
   onDragStart: (key: string, event: DragEvent) => void;
   onDragEnd: (e: DragEvent) => void;
 }
@@ -44,6 +50,7 @@ export const useDragAndDrop = ({
   store,
   root,
   resolveItem,
+  rootItem,
   selectedRef,
   contract,
   getResource,
@@ -53,29 +60,49 @@ export const useDragAndDrop = ({
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
-  const onDrop = (
-    key: string,
-    { source, items }: Haul.OnDropProps,
-    drop: Drop | undefined,
-  ): Haul.Item[] => {
+  const rootKey = resource.idToString(root);
+
+  // Returns null when the drop moves nothing, moves an item into itself, or breaks a
+  // rule of the destination's item.
+  const resolveMove = (key: string, { source, items }: Haul.DraggingState) => {
     const dropped = Base.filterHaulItems(items);
-    if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return [];
-    const destination = store.get(key);
-    if (destination == null) return [];
-    if (drop == null) return [];
-    const { canDrop } = resolveItem(destination.id.type);
+    if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return null;
+    const isRoot = key === rootKey;
+    const destination = isRoot ? { key, id: root, name: "" } : store.get(key);
+    if (destination == null) return null;
+    const item = isRoot ? rootItem : resolveItem(destination.id.type);
+    if (item == null) return null;
     // An item inside another dragged item travels with it. Moving it explicitly would
     // re-parent it onto the destination as a sibling of its own parent.
     const contained = store.getContained(dropped.map(({ key }) => key));
     const haulMoved = dropped.filter(({ key }) => !contained.has(key));
-    if (haulMoved.length === 0) return [];
+    const ancestors = isRoot ? [] : store.getAncestors(key);
+    const above = new Set([key, ...resource.idToString(ancestors)]);
+    if (
+      haulMoved.length === 0 ||
+      haulMoved.some(({ key }) => above.has(key)) ||
+      haulMoved.every(({ key: moved }) => store.getParent(moved) === key)
+    )
+      return null;
     const moved = haulMoved.map(({ key }) => ({
       id: resource.parseID(key),
       name: store.get(key)?.name ?? key,
       ancestors: store.getAncestors(key),
     }));
-    const ancestors = store.getAncestors(key);
-    if (!canDrop({ source, items, root, destination, ancestors, moved })) return [];
+    if (!item.canDrop({ source, items, root, destination, ancestors, moved }))
+      return null;
+    return { destination, ancestors, moved, haulMoved };
+  };
+
+  const onDrop = (
+    key: string,
+    props: Haul.OnDropProps,
+    drop: Drop | undefined,
+  ): Haul.Item[] => {
+    if (drop == null) return [];
+    const move = resolveMove(key, props);
+    if (move == null) return [];
+    const { destination, ancestors, moved, haulMoved } = move;
     contract(...haulMoved.map(({ key }) => key));
     handleError(
       async () =>
@@ -91,6 +118,9 @@ export const useDragAndDrop = ({
     );
     return haulMoved;
   };
+
+  const canDrop = (key: string, state: Haul.DraggingState): boolean =>
+    resolveMove(key, state) != null;
 
   const onDragStart = (key: string, event: DragEvent): void => {
     const dragged = selectedRef.current.includes(key)
@@ -110,5 +140,5 @@ export const useDragAndDrop = ({
     startDrag({ event, items, preview });
   };
 
-  return { onDrop, onDragStart, onDragEnd };
+  return { onDrop, canDrop, onDragStart, onDragEnd };
 };

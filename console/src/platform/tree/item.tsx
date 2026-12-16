@@ -111,6 +111,11 @@ export interface Item extends FC<ItemProps> {
   folder: boolean;
   children?: Children;
   canDrop: CanDrop;
+  /**
+   * Whether a node of this type takes drops. A drop on any other node goes to its
+   * parent.
+   */
+  droppable: boolean;
   drop?: Drop;
   /** Returns the handler that moves dropped items into a node of this type. */
   useDrop: () => Drop | undefined;
@@ -256,6 +261,7 @@ export const createItem = ({
   item.folder = folder;
   item.children = children;
   item.canDrop = canDrop;
+  item.droppable = drop != null || useDrop != null;
   item.drop = drop;
   item.useDrop = useDrop ?? (() => drop);
   item.haulItems = haulItems;

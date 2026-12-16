@@ -325,6 +325,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   root: resource.ID | null;
   /** Real item overrides; every other resource type falls back to Tree.DefaultItem. */
   items?: Tree.Items;
+  /** The items that take drops on the root, by the type of the root. */
+  rootItems?: Tree.Items;
   listRoot?: Tree.TreeProps["listRoot"];
   /** Extra siblings rendered alongside the tree, e.g. CaptureStatuses. */
   extra?: ReactNode;
@@ -373,6 +375,7 @@ export const renderLiveTree = async ({
   client,
   root,
   items = {},
+  rootItems,
   listRoot,
   extra,
   projectClient = client,
@@ -392,7 +395,7 @@ export const renderLiveTree = async ({
   const rendered = render(
     <>
       <Haul.Provider>
-        <Tree.Provider items={items} contextMenus={contextMenus}>
+        <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
           {SearchableTree == null ? (
             <Tree.Tree root={root} listRoot={listRoot} />
           ) : (

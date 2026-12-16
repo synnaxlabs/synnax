@@ -64,6 +64,8 @@ const GROUP_MEMBERS: Group.Member[] = [
   Panel.GROUP_MEMBER,
 ];
 
+const GROUP_ITEMS = Group.createTreeItems(GROUP_MEMBERS);
+
 const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
@@ -83,7 +85,7 @@ const TREE_ITEMS: Tree.Items = {
   ...UDP.TREE_ITEMS,
   ...WebSocket.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
-  ...Group.createTreeItems(GROUP_MEMBERS),
+  ...GROUP_ITEMS,
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
   ...Panel.TREE_ITEMS,
@@ -95,10 +97,20 @@ const TREE_ITEMS: Tree.Items = {
   ...Task.TREE_ITEMS,
 };
 
+const ROOT_ITEMS: Tree.Items = {
+  arc_directory: Arc.TREE_ITEMS.arc_directory,
+  channel: GROUP_ITEMS.group,
+  device: GROUP_ITEMS.group,
+};
+
 export interface ContextProps extends PropsWithChildren<{}> {}
 
 export const Context = ({ children }: ContextProps): ReactElement => (
-  <Tree.Provider items={TREE_ITEMS} contextMenus={PlatformGroup.TREE_CONTEXT_MENUS}>
+  <Tree.Provider
+    items={TREE_ITEMS}
+    rootItems={ROOT_ITEMS}
+    contextMenus={PlatformGroup.TREE_CONTEXT_MENUS}
+  >
     {children}
   </Tree.Provider>
 );
