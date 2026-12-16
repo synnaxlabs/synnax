@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  panel,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -20,7 +26,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { Channel, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -142,6 +148,12 @@ const REGISTRY: PlatformPanel.Tabs = {
   cancelProbe: {
     title: "Probe",
     Content: CancelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: TabProbeContent,
     Name: ProbeName,
     Icon: ProbeIcon,
   },
@@ -681,5 +693,98 @@ describe("Panel.Mosaic empty state permissions", () => {
   it("should offer the create action to an engineer", async () => {
     await renderEmpty(await roles.get("Engineer"));
     expect(await screen.findByText("Create panel")).toBeTruthy();
+  });
+});
+
+describe("Panel.Mosaic channel drop", () => {
+  const createChannel = async (dataType: DataType): Promise<channel.Channel> =>
+    await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
+
+  const ChannelSource = ({ keys }: { keys: channel.Key[] }): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source" });
+    return (
+      <button
+        aria-label="Drag channel"
+        onDragStart={(event) =>
+          startDrag({ event, items: keys.map(Channel.createHaulItem), preview: null })
+        }
+      />
+    );
+  };
+
+  const renderWithSource = async (
+    keys: channel.Key[],
+    preloadedState?: ConsolePreloadedState,
+  ): Promise<{ store: TestStore; drop: (target: Element) => void }> => {
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const { wrapper, store } = await setup(
+      withSelectedProject(proj.key, preloadedState),
+    );
+    render(
+      <Haul.Provider>
+        <ChannelSource keys={keys} />
+        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+      </Haul.Provider>,
+      { wrapper },
+    );
+    const drag = { dataTransfer: new DataTransfer() };
+    fireEvent.dragStart(
+      await screen.findByRole("button", { name: "Drag channel" }),
+      drag,
+    );
+    return { store, drop: (target) => fireEvent.drop(target, drag) };
+  };
+
+  const plotIn = async (key: panel.Key): Promise<lineplot.LinePlot> => {
+    const tab = await waitFor(async () => {
+      const { root } = await client.panels.retrieve(key);
+      const found = panel
+        .tabs(root)
+        .find((t) => t.variant === "resource" && t.resource.type === "lineplot");
+      expect(found).toBeDefined();
+      return found;
+    });
+    if (tab?.variant !== "resource") throw new Error("no line plot tab");
+    return await client.lineplots.retrieve(tab.resource.key);
+  };
+
+  it("should open a plot of a channel dropped with no panel open", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const { store, drop } = await renderWithSource([ch.key]);
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
+    drop(empty);
+    const key = await waitFor(() => {
+      const selected = Session.Panel.selectSelected(store.getState());
+      expect(selected).toBeDefined();
+      return selected as panel.Key;
+    });
+    const { channels } = await plotIn(key);
+    expect(channels.y1).toEqual([ch.key]);
+  });
+
+  it("should open a plot of a channel dropped on an empty pane", async () => {
+    const ch = await createChannel(DataType.FLOAT64);
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+    const { drop } = await renderWithSource([ch.key], hydrated(pan.key));
+    await screen.findByText("No components open");
+    const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
+    drop(pane);
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+  });
+
+  it("should refuse a channel that a plot cannot draw", async () => {
+    const ch = await createChannel(DataType.STRING);
+    const { store, drop } = await renderWithSource([ch.key]);
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    expect(dropHighlight(empty)).toBe("none");
+    drop(empty);
+    await expect(
+      waitFor(
+        () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
   });
 });
