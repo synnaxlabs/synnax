@@ -58,7 +58,7 @@ var _ = Describe("Actions", func() {
 				Path:  []string{"rack"},
 				Value: 7,
 			})))
-			Expect(next.Rack).To(BeEquivalentTo(7))
+			Expect(next.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		It("Should reject a guard that names no union the path goes into", func() {

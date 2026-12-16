@@ -126,7 +126,7 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		It("should clear the description a prior warning set", func(ctx SpecContext) {
@@ -514,7 +514,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		DescribeTable("should answer with the seeded status before any send",

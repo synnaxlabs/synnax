@@ -260,7 +260,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				imported := reimport(ctx, MustSucceed(json.Marshal(env)))
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
-				Expect(imported.Rack).To(Equal(rack.Key(0)))
+				Expect(imported.Rack).To(BeNil())
 				Expect(imported.Name).To(Equal("Round Trip Task"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))

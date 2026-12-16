@@ -1186,7 +1186,7 @@ var _ = Describe("Task", Ordered, func() {
 			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"rack"}, other.Key),
 			}))
-			Expect(retrieve(ctx, alerts.Key).Rack).To(Equal(other.Key))
+			Expect(retrieve(ctx, alerts.Key).Rack).To(HaveValue(Equal(other.Key)))
 		})
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {

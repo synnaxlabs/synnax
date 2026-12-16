@@ -139,7 +139,7 @@ var _ = Describe("Cluster scan", func() {
 		Expect(stat.Message).To(Equal("Cluster connected"))
 		Expect(stat.Name).To(Equal("Plant Cluster"))
 		Expect(stat.Details.Cluster).To(Equal(c.Key))
-		Expect(stat.Details.Rack).To(Equal(rackKey))
+		Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 	})
 
 	It("Should mark an unreachable cluster as disconnected", func(ctx SpecContext) {
