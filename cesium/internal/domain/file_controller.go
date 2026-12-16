@@ -191,10 +191,12 @@ func (fc *fileController) switchWriter(
 	if key, size, next, err = fc.acquireIdleWriter(); err != nil || next != nil {
 		return key, size, next, span.Error(errors.Join(err, w.Close()))
 	}
+	// GC can take the file once it leaves writers.open, so the handle closes first.
 	fc.writers.Lock()
+	err = w.TrackedWriteCloser.Close()
 	delete(fc.writers.open, w.fileKey)
 	fc.writers.Unlock()
-	if err = w.TrackedWriteCloser.Close(); err != nil {
+	if err != nil {
 		fc.freeDescriptor()
 		return 0, 0, nil, span.Error(err)
 	}
