@@ -150,6 +150,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.ReadMigration,
 				v4.ReadMigration,
 				gorp.DanglingMigration(danglingSlaves),
+				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -161,6 +162,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
+			},
+			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *ReadConfig) error {
+				fitRead(c)
+				return nil
 			},
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()

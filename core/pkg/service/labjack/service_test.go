@@ -10,6 +10,7 @@
 package labjack_test
 
 import (
+	"encoding/json/v2"
 	"math/rand/v2"
 	"uuid"
 
@@ -277,6 +278,41 @@ var _ = Describe("Service", func() {
 			Entry("past AIN12", "analog", "AIN13", 14),
 			Entry("thermocouple wrong pair", "thermocouple", "AIN0", 2),
 		)
+
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{
+						"type": "analog", "key": "a", "port": "AIN0",
+						"scale": map[string]any{"type": "none"},
+					},
+					map[string]any{
+						"type": "analog", "key": "b", "port": "AIN1", "disabled": true,
+						"scale": map[string]any{"type": "none"},
+					},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed labjack.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By(
+				"Raising the stream rate of an imported config, counting enabled channels",
+			)
+			out := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(out["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+		})
 
 		It("Should lower a stored range to the largest range of the model", func(
 			ctx SpecContext,

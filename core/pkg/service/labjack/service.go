@@ -142,6 +142,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v4.ReadMigration,
 				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 				readModelRangeMigration(s.Devices),
+				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -156,6 +157,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
+				fitRead(c)
 				_, err := reconcileRanges(ctx, tx, s.Devices, c)
 				return err
 			},

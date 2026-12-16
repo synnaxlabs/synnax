@@ -10,6 +10,7 @@
 package modbus_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"uuid"
 
@@ -464,6 +465,35 @@ var _ = Describe("Service", func() {
 				ContainSubstring("device:"),
 				ContainSubstring(missing.String()+" does not exist"),
 			)))
+		})
+
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "coil", "key": "a"},
+					map[string]any{"type": "coil", "key": "b", "disabled": true},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed modbus.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By(
+				"Raising the stream rate of an imported config, counting enabled channels",
+			)
+			out := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(out["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 		})
 
 		It("Should drop the channels and servers that do not exist on normalize", func(

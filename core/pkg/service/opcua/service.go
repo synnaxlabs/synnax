@@ -150,6 +150,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: slices.Concat(readMigrations, []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			}),
 			LegacyVersion: legacy.LastVersion,
 			Ladder:        versions.ReadConfigLadder,
@@ -157,6 +158,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:   (*ReadConfig).SetKey,
 			PatchEntry:    (*ReadConfig).Patch,
 			HashEntry:     (*ReadConfig).HashContent,
+			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *ReadConfig) error {
+				fitRead(c)
+				return nil
+			},
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {

@@ -148,6 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				analogReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
@@ -157,6 +158,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
+			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogReadConfig) error {
+				fitAnalogRead(c)
+				return nil
+			},
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -197,6 +202,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				counterReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
@@ -206,6 +212,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
+			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *CounterReadConfig) error {
+				fitCounterRead(c)
+				return nil
+			},
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -224,6 +234,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.DigitalReadMigration,
 				v4.DigitalReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				digitalReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
@@ -233,6 +244,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalReadConfig).SetKey,
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
+			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *DigitalReadConfig) error {
+				fitDigitalRead(c)
+				return nil
+			},
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)

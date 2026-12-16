@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"encoding/json/v2"
 	"math"
 	"uuid"
 
@@ -496,6 +497,39 @@ var _ = Describe("Service", func() {
 			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
 			Expect(channel(data)["custom_scale"]).
 				To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
+		})
+
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "ai_voltage", "key": "a"},
+					map[string]any{
+						"type":     "ai_temp_builtin",
+						"key":      "b",
+						"disabled": true,
+					},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed ni.AnalogReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By(
+				"Raising the stream rate of an imported config, counting enabled channels",
+			)
+			out := MustSucceed(
+				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(out["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 		})
 
 		It("Should give a v2 divisor of 0 the default on import", func(
