@@ -118,10 +118,14 @@ const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
 };
 
 interface ResourceItemProps extends Base.ItemProps<string> {
-  target: DropTarget | null;
+  dropTarget: DropTarget | null;
 }
 
-const ResourceItem = ({ onDrop: _, target, ...rest }: ResourceItemProps) => {
+const ResourceItem = ({
+  onDrop: _,
+  dropTarget: target,
+  ...rest
+}: ResourceItemProps) => {
   const { itemKey } = rest;
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
@@ -183,7 +187,7 @@ const TargetedItem = (props: Base.ItemProps<string>) => {
     () => targetOf(props.itemKey)?.key,
   );
   const target = targetKey == null ? null : targetOf(props.itemKey);
-  return <ResourceItem key={targetKey} {...props} target={target} />;
+  return <ResourceItem key={targetKey} {...props} dropTarget={target} />;
 };
 
 const TreeItem = (props: Base.ItemProps<string>) =>
