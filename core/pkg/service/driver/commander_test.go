@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -76,6 +77,18 @@ var _ = Describe("Commander", func() {
 		return stat
 	}
 
+	// create returns a Commander that no Run runs.
+	create := func(
+		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
+	) *driver.Commander {
+		GinkgoHelper()
+		return MustSucceed(driver.NewCommander(driver.CommanderConfig{
+			Status:  handler,
+			Exec:    exec,
+			Message: "Listed files",
+		}))
+	}
+
 	Describe("Run", func() {
 		It("Should return nil when ctx ends", func(ctx SpecContext) {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
@@ -85,6 +98,46 @@ var _ = Describe("Commander", func() {
 			cancel()
 			Expect(c.Run(runCtx)).To(Succeed())
 		})
+
+		It("Should run a command that Exec queued before Run started",
+			func(ctx SpecContext) {
+				c := create(
+					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+						return nil, nil
+					},
+				)
+				cmd := run(ctx, c, "list")
+				StartRun(c.Run)
+				Expect(answer(ctx, cmd).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should end the command that runs, with no answer, when its ctx ends",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ended   = make(chan struct{})
+				)
+				c := create(func(
+					ctx context.Context,
+					_ task.Command,
+				) (msgpack.EncodedJSON, error) {
+					close(started)
+					<-ctx.Done()
+					close(ended)
+					return nil, ctx.Err()
+				})
+				before := gleak.Goroutines()
+				stopRun := GoRun(ctx, c.Run)
+				run(ctx, c, "list")
+				Eventually(started).Should(BeClosed())
+				Expect(stopRun()).To(Succeed())
+				Expect(ended).To(BeClosed())
+				Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(before))
+				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			},
+		)
 	})
 
 	Describe("NewCommander", func() {
@@ -206,6 +259,31 @@ var _ = Describe("Commander", func() {
 			Expect(overlapped.Load()).To(BeFalse())
 		})
 
+		It("Should run the commands in the order that Exec queued them",
+			func(ctx SpecContext) {
+				var (
+					order   = make(chan string, 3)
+					release = make(chan struct{})
+				)
+				c := open(func(
+					_ context.Context,
+					cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type == "hold" {
+						<-release
+					}
+					order <- cmd.Type
+					return nil, nil
+				})
+				run(ctx, c, "hold")
+				run(ctx, c, "first")
+				last := run(ctx, c, "second")
+				close(release)
+				answer(ctx, last)
+				Expect([]string{<-order, <-order, <-order}).
+					To(Equal([]string{"hold", "first", "second"}))
+			})
+
 		It("Should start the time limit of a command at its turn",
 			func(ctx SpecContext) {
 				started, release := make(chan struct{}), make(chan struct{})
@@ -229,7 +307,7 @@ var _ = Describe("Commander", func() {
 				Expect(answer(ctx, next).Variant).To(Equal(status.VariantSuccess))
 			})
 
-		It("Should end a command at the time limit of its context",
+		It("Should end a command at the time limit of its context, and answer it",
 			func(ctx SpecContext) {
 				c := open(func(
 					ctx context.Context,
@@ -265,24 +343,45 @@ var _ = Describe("Commander", func() {
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 			})
 
+		It("Should cancel the command that runs and drop the queued commands",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ran     atomic.Int32
+				)
+				c := open(func(
+					ctx context.Context,
+					_ task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if ran.Add(1) == 1 {
+						close(started)
+						<-ctx.Done()
+					}
+					return nil, ctx.Err()
+				})
+				run(ctx, c, "list")
+				Eventually(started).Should(BeClosed())
+				run(ctx, c, "list")
+				run(ctx, c, "list")
+				Expect(c.Stop(ctx)).To(Succeed())
+				Consistently(ran.Load, 50*time.Millisecond).Should(BeEquivalentTo(1))
+				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			})
+
 		It("Should not wait for a slow command past its ctx", func(ctx SpecContext) {
 			var (
 				started  = make(chan struct{})
 				release  = make(chan struct{})
 				errLimit = errors.New("out of time")
 			)
-			c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
-				Status: handler,
-				Exec: func(
-					context.Context,
-					task.Command,
-				) (msgpack.EncodedJSON, error) {
+			c := create(
+				func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
 					close(started)
 					<-release
 					return nil, nil
 				},
-				Message: "Listed files",
-			}))
+			)
 			stopRun := GoRun(ctx, c.Run)
 			run(ctx, c, "list")
 			Eventually(started).Should(BeClosed())
