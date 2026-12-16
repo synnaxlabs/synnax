@@ -186,6 +186,7 @@ jobs:
       site_common: ${{ steps.filter.outputs.site_common }}
       studio: ${{ steps.filter.outputs.studio }}
       spec_only: ${{ steps.spec.outputs.spec_only }}
+      held: ${{ steps.hold.outputs.held }}
       stylelint: ${{ steps.filter.outputs.stylelint }}
       stylelint_config: ${{ steps.filter.outputs.stylelint_config }}
       vite_plugin: ${{ steps.filter.outputs.vite_plugin }}
@@ -200,6 +201,33 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+
+      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # holds a branch of Agent - Issue before any of its code runs. A later push to the
+      # branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
 
       # Each checkout diffs against its first parent: the base of a pull request, or the
       # group ahead of a merge group. The queue merges a group only after every group
@@ -376,7 +404,7 @@ jobs:
       directories: arc/cpp
       lint_inputs_moved: *lint
       macos: *full
-      targets: //arc/cpp/...
+      targets: //arc/cpp/... //vendor/wasmtime:version_test
       test_flags: --spawn_strategy=local --jobs=1
       windows:
         ${{ github.event_name != 'merge_group' && (inputs.full ||
@@ -970,7 +998,7 @@ jobs:
       directories: driver
       lint_inputs_moved: *lint
       macos: *full
-      targets: //driver/... //vendor/open62541:patch_test
+      targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
       vcan: true
@@ -1021,10 +1049,10 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Fails on the exported identifiers no other package uses that the change adds, and
-  # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
-  # checks each changed module and each module that depends on one. It counts the module
-  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
-  # fails on the entry. Check - Go exports reports every finding each night.
+  # on every one of a module and usage that .github/exports-go.json gates, for Linux and
+  # Windows. It checks each changed module and each module that depends on one. It counts
+  # the module of each entry in .github/exports-go/ as changed, so the change that adds
+  # its caller fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -1101,7 +1129,7 @@ jobs:
         run: |
           set +e
           # shellcheck disable=SC2086
-          "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
+          "$RUNNER_TEMP/exports" -goos linux,windows -base "$RUNNER_TEMP/base" \
             -gates .github/exports-go.json -pending .github/exports-go \
             -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
@@ -1515,6 +1543,7 @@ jobs:
       coverage_flag: pluto
       directory: pluto
       package: pluto
+      shards: 2
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -2061,13 +2090,14 @@ jobs:
           retention-days: 30
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
+  # A held head waits for a person, so it is no work for the shepherd.
   shepherd:
     name: Wake the shepherd
-    needs: ok
+    needs: [changes, ok]
     if:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
     runs-on: [self-hosted, control]
     permissions:
       actions: write

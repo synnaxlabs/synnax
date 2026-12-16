@@ -9,9 +9,11 @@
 
 import {
   FreighterError,
+  HTTPStatusError,
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -41,9 +43,11 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   UnauthorizedError,
   UnexpectedError,
@@ -65,6 +69,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 
@@ -212,6 +218,18 @@ describe("error", () => {
       expect(decoded?.message).toEqual("gone");
     });
 
+    test("round trips a repeated username as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new RepeatedUsernameError("taken")));
+      expect(RepeatedUsernameError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test("round trips an existing password as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
+      expect(PasswordExistsError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
@@ -262,6 +280,13 @@ describe("unreachable Core", () => {
   test("should name the Core in an Unreachable error", async () => {
     const err = await failWith(new Unreachable({ url: endpoint }));
     expect(err).toHaveProperty("message", "Cannot reach Core at core.example.com:9090");
+  });
+
+  test("should put an IPv6 host in brackets", async () => {
+    const err = await failWith(
+      new Unreachable({ url: endpoint.replace({ host: "::1" }) }),
+    );
+    expect(err).toHaveProperty("message", "Cannot reach Core at [::1]:9090");
   });
 
   test("should keep the hint of an Unreachable error", async () => {

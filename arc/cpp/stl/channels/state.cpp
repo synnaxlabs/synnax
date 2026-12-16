@@ -255,7 +255,8 @@ x::errors::Error State::write_series(
 
 /// @brief reorders the samples of data and times together so that times does not
 /// decrease. Samples with equal timestamps keep their place in order, or their place in
-/// times when order is empty.
+/// times when order is empty. When data and times hold different numbers of samples, it
+/// changes neither, and the writer refuses the frame.
 static void sort_by_time(Series &data, Series &times, std::vector<size_t> order) {
     if (times == nullptr) return;
     const auto n = times->size();
@@ -273,7 +274,7 @@ static void sort_by_time(Series &data, Series &times, std::vector<size_t> order)
     std::ranges::stable_sort(order, {}, [&stamps](const size_t i) {
         return stamps.at(i);
     });
-    if (std::ranges::is_sorted(order)) return;
+    if (std::ranges::is_sorted(order) || data->size() != n) return;
     auto sorted_times = x::mem::make_local_shared<x::telem::Series>(times->deep_copy());
     for (size_t i = 0; i < n; i++)
         std::memcpy(

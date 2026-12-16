@@ -209,8 +209,8 @@ class PagesClient(ResourceClient):
         add_btn.wait_for(state="visible", timeout=5000)
         add_btn.dispatch_event("click")
         layout_selector = self.layout.page.locator(".console-layout-selector__frame")
-        # Retry once if the layout selector doesn't appear — on Windows CI
-        # the first dispatch can race with notification rendering.
+        # Retry once if the layout selector doesn't appear — on Windows CI the first
+        # dispatch can race with notification rendering.
         try:
             layout_selector.wait_for(state="visible", timeout=5000)
         except PlaywrightTimeoutError:
@@ -568,7 +568,7 @@ class PagesClient(ResourceClient):
                 text = resolve_channel_placeholders(self.client, f.read())
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(text)
-            self.layout.choose_import_file(tmp_path)
+            self.layout.import_files(tmp_path)
             self.layout.get_tab(name).wait_for(state="visible", timeout=10000)
             if not self.exists(name):
                 raise AssertionError(
@@ -579,20 +579,26 @@ class PagesClient(ResourceClient):
     def import_file_expect_error(self, json_path: str, *, error_text: str) -> None:
         """Import a file the Core must reject, and assert the error surfaces.
 
-        The import pipeline reports a per-file failure as a "Failed to import"
-        notification carrying the Core's error as its description.
+        The change dialog of the import says why the plan of the file failed, with the
+        Core's error, and Cancel closes it.
 
         :param json_path: Path to the JSON file to import.
-        :param error_text: Substring the error notification must contain.
+        :param error_text: Substring the dialog must contain.
         """
+        filename = os.path.basename(json_path)
         self.layout.choose_import_file(json_path)
-        if not self.notifications.wait_for("Failed to import"):
-            raise AssertionError(
-                f"Import of {os.path.basename(json_path)} did not surface a "
-                "failure notification"
+        dialog = self.layout.import_dialog(filename)
+        try:
+            dialog.get_by_text(f"Failed to import {filename}").wait_for(
+                state="visible", timeout=30000
             )
-        if not self.notifications.wait_for(error_text):
+        except PlaywrightTimeoutError as e:
             raise AssertionError(
-                f"Import failure notification does not mention {error_text!r}"
+                f"Import of {filename} did not show why it failed"
+            ) from e
+        if error_text not in dialog.inner_text():
+            raise AssertionError(
+                f"Import failure of {filename} does not mention {error_text!r}"
             )
-        self.notifications.close_all()
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        dialog.wait_for(state="hidden", timeout=10000)

@@ -46,7 +46,9 @@ var _ = Describe("Hold-all checks", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fsys = openFS()
 				db = openDBOnFS(ctx, fsys)
-				DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+				)
 				stop = StartRun(db.Run)
 				idx = GenerateChannelKey()
 				a, b = GenerateChannelKey(), GenerateChannelKey()
@@ -65,7 +67,7 @@ var _ = Describe("Hold-all checks", func() {
 				keys ...cesium.ChannelKey,
 			) *cesium.Writer {
 				GinkgoHelper()
-				return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    sec(start),
@@ -128,7 +130,7 @@ var _ = Describe("Hold-all checks", func() {
 				w := open(ctx, 10, idx)
 				write(ctx, w, []cesium.ChannelKey{idx}, nil, 10, 11, 12, 13, 14, 15)
 				Expect(commit(ctx, w, nil)).To(Equal(sec(15) + 1))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			seconds := func(key cesium.ChannelKey, s telem.Series) []int64 {
 				if key != idx {
@@ -195,13 +197,13 @@ var _ = Describe("Hold-all checks", func() {
 			) {
 				GinkgoHelper()
 				for _, w := range writers {
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				for key, values := range want {
 					expectStored(ctx, key, values...)
 				}
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fsys)
 				stop = StartRun(db.Run)
 				for key, values := range want {
@@ -420,7 +422,7 @@ var _ = Describe("Hold-all checks", func() {
 
 			DescribeTable("Should store every landed write of a writer that commits "+
 				"as it writes", func(ctx SpecContext, partial bool) {
-				w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels:         all,
 					Clock:            idx,
 					Start:            sec(10),

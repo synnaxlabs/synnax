@@ -101,7 +101,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("impact")
+	v := validate.New()
 	v.NotNil("deleters", c.Deleters)
 	v.NotNil("record_of", c.RecordOf)
 	v.NotNil("names", c.Names)
@@ -137,6 +137,10 @@ type PlanOptions struct {
 	// Picks maps the record of an entry to the pick for it. An entry with no pick takes
 	// its default.
 	Picks map[resource.ID]Effect
+	// Allowed reports whether the caller can retrieve a record. Plan.Kept counts only
+	// the records that it accepts, and its error fails the plan. Nil accepts each
+	// record.
+	Allowed func(resource.ID) (bool, error)
 }
 
 // Plan returns every record that the delete of records touches with the picks of opts,
@@ -155,7 +159,7 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen, true)
+	r, err := s.resolve(ctx, snap, records, chosen, true, opts.Allowed)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -190,6 +194,8 @@ type ApplyOptions struct {
 	Token string
 	// Picks are the picks of PlanOptions.Picks.
 	Picks map[resource.ID]Effect
+	// Allowed is PlanOptions.Allowed.
+	Allowed func(resource.ID) (bool, error)
 }
 
 // listed reports whether Apply with o returns or checks the entries of its plan. Only
@@ -297,7 +303,7 @@ func (s *Service) Apply(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, tx, records, chosen, opts.listed())
+	r, err := s.resolve(ctx, tx, records, chosen, opts.listed(), opts.Allowed)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -348,7 +354,7 @@ func (s *Service) Stopping(
 	if err != nil {
 		return nil, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen, opts.listed())
+	r, err := s.resolve(ctx, snap, records, chosen, opts.listed(), opts.Allowed)
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
@@ -400,13 +406,14 @@ type resolution struct {
 // record that picks add to it. The plan holds the entries of the last plan and, for the
 // records that picks added, the entries that earlier plans gave them with no notes,
 // sorted by record. listed reports whether the caller returns, checks, or picks from
-// the entries, as planDelete takes it.
+// the entries, as planDelete takes it, and so does allowed.
 func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
 	chosen Picks,
 	listed bool,
+	allowed func(resource.ID) (bool, error),
 ) (resolution, error) {
 	var (
 		r       resolution
@@ -415,7 +422,7 @@ func (s *Service) resolve(
 		deleted = set.New(records...)
 	)
 	for {
-		p, err := s.planDelete(ctx, snap, all, listed)
+		p, err := s.planDelete(ctx, snap, all, listed, allowed)
 		if err != nil {
 			return resolution{}, err
 		}

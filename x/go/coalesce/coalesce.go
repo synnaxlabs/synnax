@@ -49,7 +49,7 @@ func (c Config[K, V]) Override(other Config[K, V]) Config[K, V] {
 
 // Validate implements config.Config.
 func (c Config[K, V]) Validate() error {
-	v := validate.New("coalesce")
+	v := validate.New()
 	v.NotNil("handle", c.Handle)
 	return v.Error()
 }

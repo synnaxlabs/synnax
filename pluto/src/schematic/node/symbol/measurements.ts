@@ -1,0 +1,137 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import { bounds } from "@synnaxlabs/x";
+
+import { Primitive } from "@/schematic/node/common/primitive";
+import { Exchangers } from "@/schematic/node/exchangers";
+import {
+  type Dimension,
+  type DimensionKey,
+  dimensionsOf,
+} from "@/schematic/node/symbol/dimensions";
+
+type Field = DimensionKey | "turns" | "tubeSize" | "jacketCoverage";
+
+export interface Measurement {
+  key: string;
+  config: schematic.SymbolNodeConfig | schematic.TankNodeConfig;
+  field: Field;
+  label: string;
+  section: string;
+  value: number;
+  scale: number;
+  limits: bounds.Bounds;
+  grip?: Dimension;
+  fitted?: schematic.SymbolNodeConfig;
+  unit?: "px" | "%";
+}
+
+export const measurementsOf = (
+  configs: ReadonlyMap<string, schematic.ElementConfig>,
+  tubesOf: (node: string) => ReadonlyMap<string, number>,
+): Measurement[] => {
+  const result: Measurement[] = [];
+  for (const [key, config] of configs) {
+    if (config.variant === "tank" && config.jacketCoverage != null)
+      result.push({
+        key,
+        config,
+        field: "jacketCoverage",
+        label: "Coverage",
+        section: "Jacket",
+        value: config.jacketCoverage,
+        scale: 1,
+        limits: { lower: 10, upper: 100 },
+        unit: "%",
+      });
+    if (config.variant !== "symbol" || config.spec.type !== "builtin") continue;
+    if (config.spec.name === "immersion_coil") {
+      const { turns, tubeSize, maxTurns, maxTubeSize } = Exchangers.coilLimits(config);
+      // Editing a coil accepts the size shown. A change of scale alone preserves
+      // the requested settings, so growing it again restores them.
+      const fitted = {
+        ...config,
+        ...(config.turns == null && turns === 4 ? {} : { turns }),
+        ...(config.tubeSize == null && tubeSize === 1 ? {} : { tubeSize }),
+      };
+      const coil = { key, config, fitted, section: "Coil", scale: 1 };
+      result.push(
+        {
+          ...coil,
+          field: "turns",
+          label: "Turns",
+          value: turns,
+          limits: { lower: 1, upper: maxTurns },
+        },
+        {
+          ...coil,
+          field: "tubeSize",
+          label: "Tube size",
+          value: tubeSize,
+          limits: { lower: 1, upper: maxTubeSize },
+        },
+      );
+      continue;
+    }
+    const scale = Primitive.resolveScale(config.scale);
+    for (const grip of dimensionsOf(config, tubesOf(key))) {
+      const { min, max, label, value } = grip;
+      result.push({
+        key,
+        config,
+        grip,
+        label,
+        scale,
+        field: grip.key,
+        section: grip.key === "probeDepth" ? "Probe" : "Agitator",
+        value: value * scale,
+        limits: { lower: min * scale, upper: max * scale },
+        unit: "px",
+      });
+    }
+  }
+  return result;
+};
+
+interface Change {
+  updates: schematic.SetChangedArgs[];
+  value: number;
+}
+
+export type Edit = (value: number, relative: boolean) => Change;
+
+// A drag stops at the first limit so differences survive. It measures from the
+// start but patches from the last move, even when crossing the starting point.
+export const beginEdit = (targets: Measurement[]): Edit => {
+  const previous = targets.map((t) => t.config);
+  const travel = bounds.intersection(
+    targets.map(({ limits, value }) => ({
+      lower: Math.min(0, limits.lower - value),
+      upper: Math.max(0, limits.upper - value),
+    })),
+  );
+  return (input, relative) => {
+    const value = relative ? bounds.clamp(travel, input) : input;
+    const updates = targets.map(
+      ({ key, config, fitted, field, limits, scale, value: from }, i) => {
+        const base = previous[i];
+        const adjusted = bounds.clamp(limits, relative ? from + value : value) / scale;
+        const next =
+          relative && value === 0
+            ? config
+            : { ...(fitted ?? config), [field]: adjusted };
+        previous[i] = next;
+        return { key, base, next };
+      },
+    );
+    return { value, updates };
+  };
+};

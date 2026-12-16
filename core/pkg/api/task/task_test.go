@@ -54,6 +54,8 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -782,9 +784,10 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 var _ = Describe("Delete", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
-	// deleteWith returns the delete route, bound as the API layer binds it, with the
-	// stop timeout.
-	deleteWith := func(
+	// deleteOn returns the delete route, bound as the API layer binds it, with the
+	// stop timeout on clock.
+	deleteOn := func(
+		clock xtime.Clock,
 		timeout time.Duration,
 	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
 		GinkgoHelper()
@@ -799,6 +802,7 @@ var _ = Describe("Delete", func() {
 				Status:  svc.Status,
 				Framer:  svc.Framer,
 				Timeout: timeout,
+				Clock:   clock,
 			})),
 		}))
 		return bind.WritePrepared(binder, s.PrepareDelete, s.Delete)
@@ -849,7 +853,7 @@ var _ = Describe("Delete", func() {
 			Expect(w.Close()).To(Succeed())
 			reportStopped(ctx, t)
 		}()
-		Expect(deleteWith(10*time.Second)(
+		Expect(deleteOn(&timetestutil.Clock{}, 10*time.Second)(
 			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 		)).Error().ToNot(HaveOccurred())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -871,11 +875,10 @@ var _ = Describe("Delete", func() {
 				Eventually(commands).Should(Receive())
 				reportStopped(ctx, t)
 			}()
-			start := time.Now()
-			Expect(deleteWith(5*time.Second)(
+			// The clock never moves, so the delete returns only on the report.
+			Expect(deleteOn(&timetestutil.Clock{}, 5*time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().ToNot(HaveOccurred())
-			Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
 			Eventually(driver).Should(BeClosed())
 			expectGone(ctx, t.Key)
 		},
@@ -893,15 +896,14 @@ var _ = Describe("Delete", func() {
 			grantAll(ctx, u, deleteNeeds(t)...)
 		}
 		commands := streamCommands(ctx)
-		start := time.Now()
-		Expect(deleteWith(timeout)(
-			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: keys},
-		)).Error().ToNot(HaveOccurred())
-		elapsed := time.Since(start)
-		Expect(elapsed).To(BeNumerically(">=", timeout))
-		// One timeout per task would take at least this long. A tighter bound also
-		// measures the delete transaction, which is slow on loaded runners.
-		Expect(elapsed).To(BeNumerically("<", time.Duration(len(tasks))*timeout))
+		clock := &timetestutil.Clock{}
+		done := make(chan error, 1)
+		go func() {
+			_, err := deleteOn(clock, timeout)(
+				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: keys},
+			)
+			done <- err
+		}()
 		stopped := make([]task.Key, 0, len(tasks))
 		for range tasks {
 			var cmd task.Command
@@ -910,6 +912,10 @@ var _ = Describe("Delete", func() {
 			stopped = append(stopped, cmd.Task)
 		}
 		Expect(stopped).To(ConsistOf(keys))
+		Expect(clock.Pending()).To(Equal(1))
+		Expect(done).ToNot(Receive())
+		clock.Advance(timeout)
+		Eventually(done).Should(Receive(Succeed()))
 		Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
 		for _, key := range keys {
 			expectGone(ctx, key)
@@ -920,12 +926,23 @@ var _ = Describe("Delete", func() {
 		createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(target)...)
 		commands := streamCommands(ctx)
-		Expect(deleteWith(100*time.Millisecond)(
-			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{target.Key}},
-		)).Error().ToNot(HaveOccurred())
+		// The clock moves only once the command arrives, so the timeout cannot end the
+		// stop before it sends the command.
+		const timeout = time.Second
+		clock := &timetestutil.Clock{}
+		deleteTasks := deleteOn(clock, timeout)
+		done := make(chan error, 1)
+		go func() {
+			_, err := deleteTasks(
+				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{target.Key}},
+			)
+			done <- err
+		}()
 		var cmd task.Command
 		Eventually(commands).Should(Receive(&cmd))
 		Expect(cmd.Task).To(Equal(target.Key))
+		clock.Advance(timeout)
+		Eventually(done).Should(Receive(Succeed()))
 		Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
 		expectGone(ctx, target.Key)
 	})
@@ -939,7 +956,7 @@ var _ = Describe("Delete", func() {
 			if after == 0 {
 				cancel()
 			}
-			Expect(deleteWith(10*time.Second)(
+			Expect(deleteOn(&timetestutil.Clock{}, 10*time.Second)(
 				AuthedCtx(reqCtx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().To(MatchError(context.Canceled))
 			Expect(retrieveTask(ctx, t.Key).Key).To(Equal(t.Key))
@@ -953,11 +970,9 @@ var _ = Describe("Delete", func() {
 			t := create(ctx)
 			grantAll(ctx, u, deleteNeeds(t)...)
 			commands := streamCommands(ctx)
-			start := time.Now()
-			Expect(deleteWith(10*time.Second)(
+			Expect(deleteOn(&timetestutil.Clock{}, 10*time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().ToNot(HaveOccurred())
-			Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 			Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
 			expectGone(ctx, t.Key)
 		},
@@ -984,7 +999,7 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)[1:]...)
 		commands := streamCommands(ctx)
-		Expect(deleteWith(time.Second)(
+		Expect(deleteOn(&timetestutil.Clock{}, time.Second)(
 			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 		)).Error().To(denied(u, access.ActionDelete, t.ResourceID()))
 		Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
@@ -1001,7 +1016,7 @@ var _ = Describe("Delete", func() {
 			needs := deleteNeeds(t)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
 			grantAll(ctx, u, need{access.ActionRetrieve, object(ctx, t)})
-			Expect(deleteWith(time.Second)(
+			Expect(deleteOn(&timetestutil.Clock{}, time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().To(denied(u, needs[refused].action, object(ctx, t)))
 			Expect(retrieveTask(ctx, t.Key).Key).To(Equal(t.Key))

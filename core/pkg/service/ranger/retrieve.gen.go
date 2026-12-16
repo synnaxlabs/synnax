@@ -33,13 +33,13 @@ const tableName = "range"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name           *gorp.SortedIndex[Key, Range, string]
-	timeRangeStart *gorp.SortedIndex[Key, Range, telem.TimeStamp]
-	timeRangeEnd   *gorp.SortedIndex[Key, Range, telem.TimeStamp]
-	labels         *gorp.KeyReference[Key, Range, label.Key]
-	parent         *gorp.KeyReference[Key, Range, Key]
-	colorKey       *gorp.KeyReference[Key, Range, color.Key]
-	search         *gorp.SearchIndex[Key, Range]
+	name           *gorp.SortedIndex[Key, *Range, string]
+	timeRangeStart *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
+	timeRangeEnd   *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
+	labels         *gorp.KeyReference[Key, *Range, label.Key]
+	parent         *gorp.KeyReference[Key, *Range, Key]
+	colorKey       *gorp.KeyReference[Key, *Range, color.Key]
+	search         *gorp.SearchIndex[Key, *Range]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -47,19 +47,19 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Range, string](
+		name: gorp.NewSortedIndex[Key, *Range, string](
 			"name",
 			func(e *Range) string { return compare.TextKey(string(e.Name)) },
 		),
-		timeRangeStart: gorp.NewSortedIndex[Key, Range, telem.TimeStamp](
+		timeRangeStart: gorp.NewSortedIndex[Key, *Range, telem.TimeStamp](
 			"time_range_start",
 			func(e *Range) telem.TimeStamp { return e.TimeRange.Start },
 		),
-		timeRangeEnd: gorp.NewSortedIndex[Key, Range, telem.TimeStamp](
+		timeRangeEnd: gorp.NewSortedIndex[Key, *Range, telem.TimeStamp](
 			"time_range_end",
 			func(e *Range) telem.TimeStamp { return e.TimeRange.End },
 		),
-		labels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, label.Key]{
+		labels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Range, label.Key]{
 			Name:     "labels",
 			Table:    "label",
 			OnDelete: gorp.Detach,
@@ -99,7 +99,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, Key]{
+		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Range, Key]{
 			Name:     "parent",
 			Table:    "range",
 			OnDelete: gorp.Cascade,
@@ -125,7 +125,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, color.Key]{
+		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Range, color.Key]{
 			Name:     "color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -171,10 +171,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				if e.Color != nil {
@@ -185,7 +186,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Range](
+		search: gorp.NewSearchIndex[Key, *Range](
 			"search",
 			func(e *Range) []string {
 				return []string{e.Name}
@@ -196,8 +197,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Range] {
-	return []gorp.Index[Key, Range]{
+func (i indexes) all() []gorp.Index[Key, *Range] {
+	return []gorp.Index[Key, *Range]{
 		i.name,
 		i.timeRangeStart,
 		i.timeRangeEnd,
@@ -207,8 +208,8 @@ func (i indexes) all() []gorp.Index[Key, Range] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Range] {
-	return []gorp.Reference[Key, Range]{
+func (i indexes) references() []gorp.Reference[Key, *Range] {
+	return []gorp.Reference[Key, *Range]{
 		i.labels,
 		i.parent,
 		i.colorKey,
@@ -218,13 +219,13 @@ func (i indexes) references() []gorp.Reference[Key, Range] {
 // MatchSearch matches the ranges whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Range]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Range]
 
 // OrderBy walks the ranges in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -234,7 +235,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -246,7 +247,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -256,7 +257,7 @@ func OrderByNameAfter(
 
 // OrderByTimeRangeStart returns an Order by time_range_start, then in storage order.
 func OrderByTimeRangeStart(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.timeRangeStart.Ordered(dir)
 	}
 }
@@ -268,14 +269,14 @@ func OrderByTimeRangeStartAfter(
 	value telem.TimeStamp,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.timeRangeStart.Ordered(dir).After(value, key)
 	}
 }
 
 // OrderByTimeRangeEnd returns an Order by time_range_end, then in storage order.
 func OrderByTimeRangeEnd(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.timeRangeEnd.Ordered(dir)
 	}
 }
@@ -287,7 +288,7 @@ func OrderByTimeRangeEndAfter(
 	value telem.TimeStamp,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
 		return r.indexes.timeRangeEnd.Ordered(dir).After(value, key)
 	}
 }
@@ -301,27 +302,27 @@ func OrderByTimeRangeEndAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Range]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Range]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Range) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Range](f)
+	return gorp.MatchBound[Retrieve, Key, *Range](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Range](fs...)
+	return gorp.AndBound[Retrieve, Key, *Range](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Range](fs...)
+	return gorp.OrBound[Retrieve, Key, *Range](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Range](f)
+	return gorp.NotBound[Retrieve, Key, *Range](f)
 }
 
 // Search filters the ranges to those whose text matches
@@ -339,8 +340,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Range] {
-		return gorp.MatchKeys[Key, Range](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Range] {
+		return gorp.MatchKeys[Key, *Range](keys...)
 	}
 }
 
@@ -348,7 +349,7 @@ func MatchKeys(keys ...Key) Filter {
 // ranges whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -367,7 +368,7 @@ func MatchNames(vals ...string) Filter {
 // whose Labels contains any of the provided
 // values.
 func MatchLabels(vals ...label.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return r.indexes.labels.Filter(vals...)
 	}
 }
@@ -375,7 +376,7 @@ func MatchLabels(vals ...label.Key) Filter {
 // MatchHasLabels returns a filter for ranges whose
 // Labels holds a target when has is true, and holds none when has is false.
 func MatchHasLabels(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return r.indexes.labels.FilterHolding(has)
 	}
 }
@@ -384,7 +385,7 @@ func MatchHasLabels(has bool) Filter {
 // whose Parent matches any of the provided
 // values.
 func MatchParents(vals ...Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return r.indexes.parent.Filter(vals...)
 	}
 }
@@ -392,7 +393,7 @@ func MatchParents(vals ...Key) Filter {
 // MatchHasParent returns a filter for ranges whose
 // Parent holds a target when has is true, and holds none when has is false.
 func MatchHasParent(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return r.indexes.parent.FilterHolding(has)
 	}
 }
@@ -410,14 +411,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple ranges match, the first one is
 // used.
 func (r Retrieve) Entry(e *Range) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of ranges as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Range) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

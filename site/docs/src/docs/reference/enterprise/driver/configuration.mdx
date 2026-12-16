@@ -147,6 +147,9 @@ SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_RENEW_LEAD=0.2
+SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10s
+SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL=10m
 SYNNAX_DRIVER_QUEUE_SIZE=268435456
 SYNNAX_DRIVER_DRAIN_TIMEOUT=5
 SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
@@ -240,25 +243,29 @@ The file cannot hold comments.
     "worker_count": 4,
     "core_warning_delay": 30
   },
+  "api_key": {
+    "renew_lead": 0.2,
+    "renew_retry_base_interval": "10s",
+    "renew_retry_max_interval": "10m"
+  },
   "integrations": [
     "arc",
-    "can",
     "ethercat",
     "file",
     "http",
-    "labjack",
-    "modbus",
-    "ni",
     "opc",
     "serial",
     "tcp",
-    "udp"
+    "udp",
+    "websocket"
   ],
   "secrets_dir": "/etc/synnax/secrets"
 }
 ```
 
-The `integrations` list replaces the default list.
+The `integrations` list replaces the default list. The Driver does not start when the
+list names a value that is not an integration. It logs a warning for, and skips, an
+integration that the Driver for your platform does not have.
 
 A Driver with no API key logs in once with `username` and `password`, registers itself
 in the Core, creates its API key, and saves the key in the state file. An upgraded
@@ -266,6 +273,17 @@ Driver that registered before does this at its first start and keeps its registr
 If that user cannot create Drivers, the Driver keeps logging in with the password and
 tries again at each start. Once a key is saved, the Driver ignores a username and
 password and logs a warning.
+
+### API key renewal
+
+When the key in the state file has an expiry, the Driver gives it a new secret before it
+expires and saves it in the state file. Running tasks continue. The Driver does not
+renew a key from the configuration file, `SYNNAX_DRIVER_API_KEY`, or `--api-key`. Before
+such a key expires, the rack status shows the warning "API key expires soon". Replace
+the key, or run `login` so the Driver saves a key that it renews. If a renewal fails,
+the rack status shows a warning and the Driver tries again. If the Driver cannot save
+the renewed key, the rack status shows a warning. If the key expires first, it shows an
+error.
 
 <Divider.Divider x />
 
@@ -323,8 +341,10 @@ names.
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
   the Driver status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
-  number is in nanoseconds. In the configuration file, it goes in `connection`.
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
+  network delay hides a small difference, so a slow connection raises this limit by half
+  of its round trip time. A plain number is in nanoseconds. In the configuration file,
+  it goes in `connection`.
 </Field.Item>
 
 <Field.Item name="keepalive_time" default="10">
@@ -457,6 +477,22 @@ names.
   with no limit. In the configuration file, it goes in `retry`.
 </Field.Item>
 
+<Field.Item name="renew_lead" default="0.2">
+  The part of the API key's lifetime that is left when the Driver renews the key. It
+  must be greater than 0 and less than 1. In the configuration file, it goes in
+  `api_key`.
+</Field.Item>
+
+<Field.Item name="renew_retry_base_interval" default="10s">
+  How long, or how many seconds, the Driver waits after the first failed renewal. Each
+  next wait is two times as long. In the configuration file, it goes in `api_key`.
+</Field.Item>
+
+<Field.Item name="renew_retry_max_interval" default="10m">
+  How long, or how many seconds, the Driver waits at most between two renewal attempts.
+  In the configuration file, it goes in `api_key`.
+</Field.Item>
+
 <Field.Item name="queue_size" default="268435456">
   The number of bytes of frames that wait for the Core while it is slow or unreachable,
   for all tasks together. When it is full, new frames go to the spool on the disk, and
@@ -498,8 +534,9 @@ names.
 <Field.Item name="spool_size" default="10GB">
   The number of bytes of frames that the Driver keeps on the disk while the Core is
   unreachable. It sends them to the Core when the Core is reachable again. When the
-  spool is full, tasks drop new frames and show the count on their status. Use a value
-  greater than 0. In the configuration file, it goes in `outage`.
+  spool is full, new frames wait in memory, up to `queue_size`. When that is full too,
+  tasks drop new frames and show the count on their status. Use a value greater than 0.
+  In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="spool_min_free" default="1GB">
@@ -534,9 +571,13 @@ names.
 
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
-  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
-  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
+  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
+  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  The Driver does not start when the list names a value that is not an integration. It
+  logs a warning for, and skips, an integration that it does not have. The
+  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
+  does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

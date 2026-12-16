@@ -60,7 +60,10 @@ func NewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return run(cmd.Context(), cmd.OutOrStdout(), dir, version.Get(), keys)
+			// An open writes files also when it only lists the data.
+			return service.AsOwner(dir, func() error {
+				return run(cmd.Context(), cmd.OutOrStdout(), dir, version.Get(), keys)
+			})
 		},
 	}
 	start.AddDataFlag(cmd)
@@ -85,18 +88,13 @@ func parseKeys(args []string) ([]channel.Key, error) {
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
 // Core of version vsn. A failed removal of the data of a key of keys fails a purge, and
-// every other fault that storage survives goes to w. run writes no log. When root runs
-// it, it gives the owner of dir each file that it wrote there, so a Core service that
-// runs as that owner can open them.
+// every other fault that storage survives goes to w. run writes no log.
 func run(
 	ctx context.Context,
 	w io.Writer,
 	dir, vsn string,
 	keys []channel.Key,
-) (err error) {
-	// An open writes files also when it fails, and each path below closes the layer
-	// before it returns.
-	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
+) error {
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,

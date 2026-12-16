@@ -69,9 +69,9 @@ var _ = Describe("StagedMigration", func() {
 	stage := func(ctx SpecContext, task, value string) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, stagedConfig](sdb).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *stagedConfig](sdb).Set(
 			ctx,
-			stagedConfig{Key: key},
+			&stagedConfig{Key: key},
 		)).To(Succeed())
 		stageValue(ctx, key, value)
 		names[key] = task
@@ -110,9 +110,8 @@ var _ = Describe("StagedMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) stagedConfig {
 		GinkgoHelper()
 		var cfg stagedConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, stagedConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, stagedConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *stagedConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *stagedConfig](key)), &cfg).
 			Exec(ctx, sdb)).To(Succeed())
 		return cfg
 	}

@@ -128,7 +128,9 @@ const stage = <B extends http.server.Read | http.server.Write>(
   for (const b of wanted) {
     const same = stored.filter((s) => replaces(s, b));
     if (same.some((s) => value(s) === value(b))) continue;
-    for (const { key } of same)
+    // The key goes too, as a binding that another write stored after stored was read
+    // can hold it.
+    for (const key of [...same.map((s) => s.key), b.key])
       diff.removes.set(`${list}/${key}`, http.server.remove({ path: [list], key }));
     // An empty after puts the entry last, so the stored order is the task order.
     diff.inserts.push(http.server.insert({ path: [list], value: b, after: "" }));

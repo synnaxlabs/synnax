@@ -40,8 +40,7 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
         validate_request(ep, parser);
     if (cfg.endpoints.empty())
         parser.field_err("endpoints", "at least one enabled endpoint is required");
-    if (!parser.ok()) return {std::move(cfg), parser.error()};
-    return {std::move(cfg), x::errors::NIL};
+    return {std::move(cfg), parser.error()};
 }
 
 std::pair<Readers, x::errors::Error> build_readers(

@@ -136,7 +136,7 @@ func (p *prober) Recovered(context.Context) ([]crash.Record, error) {
 	return p.records, nil
 }
 
-func (p *prober) Close() error { return p.f.Close() }
+func (p *prober) Close(context.Context) error { return p.f.Close() }
 
 // largestCluster returns the size of the largest group of faults whose reads overlap
 // in one file, directly or through other faults of the group.

@@ -26,6 +26,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -84,7 +85,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -194,7 +195,7 @@ var _ = Describe("Cutover", func() {
 	It("Should keep the status of a moved device", func(ctx SpecContext) {
 		key := uuid.New()
 		dev := create(ctx, key.String(), map[string]any{"port": "can0"})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -202,7 +203,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Failed to reach device",
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return services.Status.NewWriter(tx).Set(ctx, &prev)
+			return services.Status.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		svc := open(ctx)
 		var st canbus.Status
@@ -244,7 +245,7 @@ var _ = Describe("Cutover", func() {
 			return services.Group.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		dev.Group = &g.Key
-		Expect(gorp.WrapWriter[device.Key, device.Device](n.DB).Set(ctx, dev)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](n.DB).Set(ctx, &dev)).
 			To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -275,7 +276,7 @@ var _ = Describe("Cutover", func() {
 			Properties: map[string]any{"port": "/dev/ttyUSB0"},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		svc := open(ctx)
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))

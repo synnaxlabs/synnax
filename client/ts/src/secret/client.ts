@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, caseconv, filter, id, uuid } from "@synnaxlabs/x";
+import { array, caseconv, id, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -46,6 +46,7 @@ import {
   shortcutZ,
 } from "@/secret/where.gen";
 import { task } from "@/task";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_secret_action_set";
 export const DELETE_CHANNEL_NAME = "sy_secret_delete";
@@ -101,10 +102,7 @@ export interface GrantParams {
 }
 const grantCreateResZ = z.object({ grant: grantKeyZ });
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = {
   key: Key;

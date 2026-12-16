@@ -19,6 +19,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -106,9 +107,9 @@ func orcKeys(start, n int) []int32 {
 // Score, on a DB that uses the default Orc codec.
 type orcTable struct {
 	db    *gorp.DB
-	table *gorp.Table[int32, orcEntry]
-	name  *gorp.LookupIndex[int32, orcEntry, string]
-	score *gorp.SortedIndex[int32, orcEntry, int64]
+	table *gorp.Table[int32, *orcEntry]
+	name  *gorp.LookupIndex[int32, *orcEntry, string]
+	score *gorp.SortedIndex[int32, *orcEntry, int64]
 }
 
 // openOrcDB opens a DB with the default codec that holds n entries, and runs it until
@@ -131,7 +132,7 @@ func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 		cache.Unref()
 		b.Fatal(err)
 	}
-	db := gorp.Wrap(pebblekv.Wrap(store, logger))
+	db := gorp.Wrap(pebblekv.Wrap(store, pebblekv.Config{Logger: logger}))
 	stop := testutil.GoRun(b.Context(), db.Run)
 	b.Cleanup(func() {
 		if err := errors.Join(stop(), db.Close()); err != nil {
@@ -140,8 +141,10 @@ func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 		cache.Unref()
 	})
 	for start := 0; start < n; start += orcTableSize {
-		entries := makeOrcEntries(start, min(orcTableSize, n-start), description)
-		if err := gorp.NewCreate[int32, orcEntry]().
+		entries := lo.ToSlicePtr(
+			makeOrcEntries(start, min(orcTableSize, n-start), description),
+		)
+		if err := gorp.NewCreate[int32, *orcEntry]().
 			Entries(&entries).Exec(b.Context(), db); err != nil {
 			b.Fatal(err)
 		}
@@ -185,17 +188,17 @@ func loadOrcTable(b *testing.B, db *gorp.DB) *orcTable {
 		),
 	}
 	var err error
-	if t.table, err = gorp.OpenTable(b.Context(), gorp.TableConfig[int32, orcEntry]{
+	if t.table, err = gorp.OpenTable(b.Context(), gorp.TableConfig[int32, *orcEntry]{
 		DB:      db,
-		Indexes: []gorp.Index[int32, orcEntry]{t.name, t.score},
+		Indexes: []gorp.Index[int32, *orcEntry]{t.name, t.score},
 	}); err != nil {
 		b.Fatal(err)
 	}
 	var e orcEntry
-	if err = t.table.NewRetrieve().
-		Where(t.name.Filter(orcName(0))).
-		Entry(&e).
-		Exec(b.Context(), db); err != nil && !errors.Is(err, query.ErrNotFound) {
+	if err = gorp.BindValue(
+		t.table.NewRetrieve().Where(t.name.Filter(orcName(0))),
+		&e,
+	).Exec(b.Context(), db); err != nil && !errors.Is(err, query.ErrNotFound) {
 		b.Fatal(err)
 	}
 	return t
@@ -264,11 +267,11 @@ func benchOrc(b *testing.B, name string, f func(ctx context.Context) error) {
 func orcEntries(
 	ctx context.Context,
 	t *orcTable,
-	r gorp.Retrieve[int32, orcEntry],
+	r gorp.Retrieve[int32, *orcEntry],
 	n int,
 ) error {
 	var out []orcEntry
-	if err := r.Entries(&out).Exec(ctx, t.db); err != nil {
+	if err := gorp.BindValues(r, &out).Exec(ctx, t.db); err != nil {
 		return err
 	}
 	if len(out) != n {
@@ -281,7 +284,7 @@ func orcEntries(
 func orcCount(
 	ctx context.Context,
 	t *orcTable,
-	r gorp.Retrieve[int32, orcEntry],
+	r gorp.Retrieve[int32, *orcEntry],
 	n int,
 ) error {
 	c, err := r.Count(ctx, t.db)
@@ -308,7 +311,7 @@ func benchOrcReads(b *testing.B, description int) {
 func benchOrcValueReads(b *testing.B, db *gorp.DB) {
 	b.Helper()
 	name := gorp.NewLookupIndex(
-		"name", func(e **orcEntry) string { return (*e).Name },
+		"name", func(e *orcEntry) string { return e.Name },
 	)
 	table, err := gorp.OpenTable(b.Context(), gorp.TableConfig[int32, *orcEntry]{
 		DB:      db,
@@ -344,12 +347,10 @@ func benchOrcKeyReads(b *testing.B, t, small *orcTable) {
 	b.Helper()
 	keys := orcKeys(0, orcTableSize)
 	middle := orcTableSize / 2
-	match := gorp.MatchKeys[int32, orcEntry]
+	match := gorp.MatchKeys[int32, *orcEntry]
 	benchOrc(b, "keys=1", func(ctx context.Context) error {
 		var e orcEntry
-		return t.table.NewRetrieve().
-			Where(match(keys[middle])).
-			Entry(&e).
+		return gorp.BindValue(t.table.NewRetrieve().Where(match(keys[middle])), &e).
 			Exec(ctx, t.db)
 	})
 	for _, n := range []int{100, orcTableSize} {
@@ -380,7 +381,7 @@ func benchOrcIndexReads(b *testing.B, t *orcTable) {
 	b.Helper()
 	keys := orcKeys(0, orcTableSize)
 	middle := orcTableSize / 2
-	match := gorp.MatchKeys[int32, orcEntry]
+	match := gorp.MatchKeys[int32, *orcEntry]
 	benchOrc(b, "lookup", func(ctx context.Context) error {
 		return orcEntries(
 			ctx, t, t.table.NewRetrieve().Where(t.name.Filter(orcName(middle))), 1,
@@ -420,10 +421,10 @@ const orcWindow = 10_000
 const orcWarmWindows = 8
 
 // createOrc creates entries in t, through Entry when there is one.
-func createOrc(ctx context.Context, t *orcTable, entries []orcEntry) error {
+func createOrc(ctx context.Context, t *orcTable, entries []*orcEntry) error {
 	q := t.table.NewCreate()
 	if len(entries) == 1 {
-		q = q.Entry(&entries[0])
+		q = q.Entry(entries[0])
 	} else {
 		q = q.Entries(&entries)
 	}
@@ -433,13 +434,13 @@ func createOrc(ctx context.Context, t *orcTable, entries []orcEntry) error {
 // deleteOrc deletes the entries of t with keys.
 func deleteOrc(ctx context.Context, t *orcTable, keys []int32) error {
 	return t.table.NewDelete().
-		Where(gorp.MatchKeys[int32, orcEntry](keys...)).
+		Where(gorp.MatchKeys[int32, *orcEntry](keys...)).
 		Exec(ctx, t.db)
 }
 
 func benchOrcWrites(b *testing.B, description int) {
 	b.Helper()
-	window := makeOrcEntries(0, orcWindow, description)
+	window := lo.ToSlicePtr(makeOrcEntries(0, orcWindow, description))
 	windowKeys := orcKeys(0, orcWindow)
 	for _, n := range []int{1, 1000} {
 		b.Run(fmt.Sprintf("create/n=%d", n), func(b *testing.B) {
@@ -525,8 +526,8 @@ func benchOrcUpdate(b *testing.B, keys []int32, description int) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := t.table.NewUpdate().
-			Where(gorp.MatchKeys[int32, orcEntry](keys...)).
-			Change(func(_ gorp.Context, e orcEntry) orcEntry {
+			Where(gorp.MatchKeys[int32, *orcEntry](keys...)).
+			Change(func(_ gorp.Context, e *orcEntry) *orcEntry {
 				e.Group = (e.Group + 1) % 10
 				return e
 			}).

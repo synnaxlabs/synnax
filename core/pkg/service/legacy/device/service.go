@@ -18,9 +18,11 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -52,7 +54,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("device")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -60,8 +62,9 @@ func (c ServiceConfig) Validate() error {
 
 // Service opens the device table, runs its migrations, and reads and deletes its rows.
 type Service struct {
-	table   *gorp.Table[Key, Device]
-	indexes indexes
+	table  *gorp.Table[Key, *Device]
+	parent *gorp.KeyReference[Key, *Device, Key]
+	status *status.Service
 }
 
 // OpenService opens the device table with the given configuration and runs its
@@ -71,12 +74,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{indexes: newIndexes()}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
+	s := &Service{status: cfg.Status, parent: newParentReference()}
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:         cfg.DB,
 		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		References: references(s.parent),
 		Migrations: versions.NewMigrations(
 			versions.MigrationsConfig{Status: cfg.Status},
 		),
@@ -90,15 +92,48 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close implements io.Closer.
 func (s *Service) Close() error { return s.table.Close() }
 
-// NewRetrieve opens a new Retrieve query to fetch devices from the database.
-func (s *Service) NewRetrieve() Retrieve {
-	return Retrieve{
-		indexes: s.indexes,
-		gorp:    s.table.NewRetrieve(),
-	}
+// NewRetrieve opens a query that reads legacy devices.
+func (s *Service) NewRetrieve() gorp.Retrieve[Key, *Device] {
+	return s.table.NewRetrieve()
 }
 
-// Delete deletes the devices with keys from tx, with every device they hold.
+// Delete deletes the devices with keys from tx, with every device they hold and the
+// statuses of all of them.
 func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
-	return s.table.NewDelete().Where(gorp.MatchKeys[Key, Device](keys...)).Exec(ctx, tx)
+	all, err := s.held(ctx, tx, keys)
+	if err != nil {
+		return err
+	}
+	owners := make([]resource.ID, 0, len(all))
+	for _, k := range all {
+		owners = append(owners, Device{Key: k}.ResourceID())
+	}
+	if err = s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
+		return err
+	}
+	return s.table.NewDelete().
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
+		Exec(ctx, tx)
+}
+
+// held returns keys and the keys of every device that they hold, directly or through
+// another device. It reads only the devices it returns.
+func (s *Service) held(ctx context.Context, tx gorp.Tx, keys []Key) ([]Key, error) {
+	out := set.New(keys...)
+	for level := keys; len(level) > 0; {
+		var children []Device
+		if err := gorp.BindValues(
+			s.table.NewRetrieve().Where(s.parent.Filter(level...)), &children,
+		).Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		level = level[:0:0]
+		for _, c := range children {
+			if !out.Contains(c.Key) {
+				out.Add(c.Key)
+				level = append(level, c.Key)
+			}
+		}
+	}
+	return out.Slice(), nil
 }

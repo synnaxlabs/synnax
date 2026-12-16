@@ -28,15 +28,21 @@ func (us *UnarySink[V]) Flow(ctx signal.Context, opts ...Option) {
 	us.GoRange(ctx, us.Sink, NewOptions(opts).Signal...)
 }
 
-func (us *UnarySink[V]) GoRange(
+// Run calls Sink for each value of its input until the input closes or ctx ends.
+func (us *UnarySink[V]) Run(ctx context.Context) error {
+	return rangeOutlet(ctx, us.In.Outlet(), us.Sink)
+}
+
+type AbstractUnarySink[V Value] struct{ In Outlet[V] }
+
+// GoRange calls f for each value of the input in a routine of ctx.
+func (as *AbstractUnarySink[V]) GoRange(
 	ctx signal.Context,
 	f func(context.Context, V) error,
 	opts ...signal.RoutineOption,
 ) {
-	signal.GoRange(ctx, us.In.Outlet(), f, opts...)
+	signal.GoRange(ctx, as.In.Outlet(), f, opts...)
 }
-
-type AbstractUnarySink[V Value] struct{ In Outlet[V] }
 
 // InFrom implements the Sink interface.
 func (as *AbstractUnarySink[V]) InFrom(outlets ...Outlet[V]) {

@@ -45,6 +45,7 @@ class SeverableProxy:
         self._listener: socket.socket | None = None
         self._severed = False
         self._stalled = False
+        self._replaced: tuple[bytes, bytes] | None = None
         self.port = self._listen(0)
 
     def _listen(self, port: int) -> int:
@@ -70,8 +71,8 @@ class SeverableProxy:
                 live = not self._severed
                 if live:
                     self._sockets.add(downstream)
-            # A sever took its snapshot before this socket was registered, so
-            # nothing else will ever close it.
+            # A sever took its snapshot before this socket was registered, so nothing
+            # else will ever close it.
             if not live:
                 self._drop(downstream)
                 continue
@@ -103,13 +104,19 @@ class SeverableProxy:
             target=self._pump, args=(downstream, upstream), daemon=True
         ).start()
         threading.Thread(
-            target=self._pump, args=(upstream, downstream), daemon=True
+            target=self._pump, args=(upstream, downstream, True), daemon=True
         ).start()
 
-    def _pump(self, src: socket.socket, dst: socket.socket) -> None:
+    def _pump(
+        self, src: socket.socket, dst: socket.socket, replies: bool = False
+    ) -> None:
         try:
             while data := src.recv(65536):
                 self._hold()
+                with self._lock:
+                    replaced = self._replaced
+                if replies and replaced is not None:
+                    data = data.replace(*replaced)
                 dst.sendall(data)
         except OSError:
             pass
@@ -142,6 +149,22 @@ class SeverableProxy:
         with self._resumed:
             self._stalled = False
             self._resumed.notify_all()
+
+    def replace(self, old: bytes, new: bytes) -> None:
+        """Send new in place of each old in the bytes from the target, until keep. The
+        link must not use TLS. An old that arrives in two chunks stays as it is.
+
+        :raises ValueError: If the lengths differ, which would break the framing.
+        """
+        if len(old) != len(new):
+            raise ValueError(f"{old!r} and {new!r} differ in length")
+        with self._lock:
+            self._replaced = (old, new)
+
+    def keep(self) -> None:
+        """Pass the bytes from the target as they are, which ends a replace."""
+        with self._lock:
+            self._replaced = None
 
     def sever(self) -> None:
         """Drop every live connection and refuse new ones, as if the Core died. Ends a

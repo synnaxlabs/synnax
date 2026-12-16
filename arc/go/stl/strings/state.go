@@ -27,11 +27,8 @@ const (
 // also fails a cycle with ErrLimit when its string outputs pass their bound.
 var ErrLimit = errors.New("program made too many strings in one cycle")
 
-// literalHandleBase is the starting value for literal string handles. Literal string
-// handles are stable for the ProgramState lifetime and are never cleared by Clear or
-// Release. Using a high base value ensures they cannot collide with transient string
-// handles, which start at 1, reset back to 1 on every Clear call, and go back to a mark
-// on Release.
+// literalHandleBase is the first literal handle. It sits far above the transient
+// handles, which start at 1, so the two never collide.
 const literalHandleBase uint32 = 1 << 24
 
 // ProgramState manages transient and literal string handles. Transient handles are

@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,18 +47,27 @@ var _ = Describe("Commander", func() {
 		Expect(handler.Ack(ctx, driver.NoCommand, true)).To(Succeed())
 	})
 
-	open := func(
+	openGuarded := func(
+		guard fault.Guard,
 		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
 	) *driver.Commander {
 		GinkgoHelper()
 		c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
-			Status:  handler,
-			Exec:    exec,
-			Message: "Listed files",
+			Status:     handler,
+			Exec:       exec,
+			Message:    "Listed files",
+			FaultGuard: guard,
 		}))
-		DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(c.Stop(ctx)).To(Succeed()) })
 		StartRun(c.Run)
 		return c
+	}
+
+	open := func(
+		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
+	) *driver.Commander {
+		GinkgoHelper()
+		return openGuarded(fault.Guard{}, exec)
 	}
 
 	run := func(ctx context.Context, c *driver.Commander, cmdType string) task.Command {
@@ -76,13 +87,67 @@ var _ = Describe("Commander", func() {
 		return stat
 	}
 
+	// create returns a Commander that no Run runs.
+	create := func(
+		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
+	) *driver.Commander {
+		GinkgoHelper()
+		return MustSucceed(driver.NewCommander(driver.CommanderConfig{
+			Status:  handler,
+			Exec:    exec,
+			Message: "Listed files",
+		}))
+	}
+
 	Describe("Run", func() {
-		It("Should return nil at once", func(ctx SpecContext) {
+		It("Should return nil when ctx ends", func(ctx SpecContext) {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
 				return nil, nil
 			})
-			Expect(c.Run(ctx)).To(Succeed())
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(c.Run(runCtx)).To(Succeed())
 		})
+
+		It("Should run a command that Exec queued before Run started",
+			func(ctx SpecContext) {
+				c := create(
+					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+						return nil, nil
+					},
+				)
+				cmd := run(ctx, c, "list")
+				StartRun(c.Run)
+				Expect(answer(ctx, cmd).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should end the command that runs, with no answer, when its ctx ends",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ended   = make(chan struct{})
+				)
+				c := create(func(
+					ctx context.Context,
+					_ task.Command,
+				) (msgpack.EncodedJSON, error) {
+					close(started)
+					<-ctx.Done()
+					close(ended)
+					return nil, ctx.Err()
+				})
+				before := gleak.Goroutines()
+				stopRun := GoRun(ctx, c.Run)
+				run(ctx, c, "list")
+				Eventually(started).Should(BeClosed())
+				Expect(stopRun()).To(Succeed())
+				Expect(ended).To(BeClosed())
+				Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(before))
+				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			},
+		)
 	})
 
 	Describe("NewCommander", func() {
@@ -161,6 +226,60 @@ var _ = Describe("Commander", func() {
 					To(Equal("The task does not accept the 'restart' command."))
 			})
 
+		Describe("Panic", func() {
+			var exits *ExitRecorder
+			BeforeEach(func() { exits = &ExitRecorder{} })
+
+			// panicExec returns an Exec that panics with value for a "panic" command
+			// and answers any other command.
+			panicExec := func(
+				value any,
+			) func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+				return func(
+					_ context.Context,
+					cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type == "panic" {
+						panic(value)
+					}
+					return nil, nil
+				}
+			}
+
+			It("Should run the command after a panic",
+				func(ctx SpecContext) {
+					c := open(panicExec("decoder broke"))
+					run(ctx, c, "panic")
+					next := run(ctx, c, "list")
+					Expect(answer(ctx, next).Variant).To(Equal(status.VariantSuccess))
+				})
+
+			It("Should answer the panicked command with its panic",
+				func(ctx SpecContext) {
+					c := open(panicExec("decoder broke"))
+					stat := answer(ctx, run(ctx, c, "panic"))
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Message).To(Equal("Failed to execute command"))
+					Expect(stat.Description).
+						To(Equal("command panicked: decoder broke"))
+					Expect(exits.Codes()).To(BeEmpty())
+				})
+
+			It("Should exit on a hardware fault on Windows", func(ctx SpecContext) {
+				c := openGuarded(exits.Guard("windows"), panicExec(HardwareFault))
+				answer(ctx, run(ctx, c, "panic"))
+				Expect(exits.Codes()).To(Equal([]int{2}))
+			})
+
+			It("Should still recover a hardware fault on other OSes",
+				func(ctx SpecContext) {
+					c := openGuarded(exits.Guard("linux"), panicExec(HardwareFault))
+					stat := answer(ctx, run(ctx, c, "panic"))
+					Expect(stat.Description).To(HavePrefix("command panicked"))
+					Expect(exits.Codes()).To(BeEmpty())
+				})
+		})
+
 		It("Should answer a command whose data is over 1 MiB with an error",
 			func(ctx SpecContext) {
 				c := open(
@@ -204,6 +323,32 @@ var _ = Describe("Commander", func() {
 			Expect(overlapped.Load()).To(BeFalse())
 		})
 
+		It("Should run the commands in the order that Exec queued them",
+			func(ctx SpecContext) {
+				var (
+					order   = make(chan string, 3)
+					release = make(chan struct{})
+				)
+				c := open(func(
+					_ context.Context,
+					cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type == "hold" {
+						<-release
+					}
+					order <- cmd.Type
+					return nil, nil
+				})
+				run(ctx, c, "hold")
+				run(ctx, c, "first")
+				last := run(ctx, c, "second")
+				close(release)
+				answer(ctx, last)
+				for _, want := range []string{"hold", "first", "second"} {
+					Eventually(order).Should(Receive(Equal(want)))
+				}
+			})
+
 		It("Should start the time limit of a command at its turn",
 			func(ctx SpecContext) {
 				started, release := make(chan struct{}), make(chan struct{})
@@ -227,7 +372,7 @@ var _ = Describe("Commander", func() {
 				Expect(answer(ctx, next).Variant).To(Equal(status.VariantSuccess))
 			})
 
-		It("Should end a command at the time limit of its context",
+		It("Should end a command at the time limit of its context, and answer it",
 			func(ctx SpecContext) {
 				c := open(func(
 					ctx context.Context,
@@ -258,16 +403,69 @@ var _ = Describe("Commander", func() {
 				})
 				run(ctx, c, "list")
 				Eventually(started).Should(BeClosed())
-				Expect(c.Stop()).To(Succeed())
+				Expect(c.Stop(ctx)).To(Succeed())
 				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 			})
+
+		It("Should cancel the command that runs and drop the queued commands",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ran     atomic.Int32
+				)
+				c := open(func(
+					ctx context.Context,
+					_ task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if ran.Add(1) == 1 {
+						close(started)
+						<-ctx.Done()
+					}
+					return nil, ctx.Err()
+				})
+				run(ctx, c, "list")
+				Eventually(started).Should(BeClosed())
+				run(ctx, c, "list")
+				run(ctx, c, "list")
+				Expect(c.Stop(ctx)).To(Succeed())
+				Consistently(ran.Load, 50*time.Millisecond).Should(BeEquivalentTo(1))
+				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			})
+
+		It("Should not wait for a slow command past its ctx", func(ctx SpecContext) {
+			var (
+				started  = make(chan struct{})
+				release  = make(chan struct{})
+				errLimit = errors.New("out of time")
+			)
+			c := create(
+				func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+					close(started)
+					<-release
+					return nil, nil
+				},
+			)
+			stopRun := GoRun(ctx, c.Run)
+			run(ctx, c, "list")
+			Eventually(started).Should(BeClosed())
+			stopCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errLimit)
+			Expect(c.Stop(stopCtx)).To(MatchError(errLimit))
+			By("Waiting for the command in Run")
+			returned := make(chan error, 1)
+			go func() { returned <- stopRun() }()
+			Consistently(returned, 20*time.Millisecond).ShouldNot(Receive())
+			close(release)
+			Eventually(returned).Should(Receive(Succeed()))
+		})
 
 		It("Should answer commands sent after a stop", func(ctx SpecContext) {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
 				return nil, nil
 			})
-			Expect(c.Stop()).To(Succeed())
+			Expect(c.Stop(ctx)).To(Succeed())
 			Expect(answer(ctx, run(ctx, c, "list")).Variant).
 				To(Equal(status.VariantSuccess))
 		})

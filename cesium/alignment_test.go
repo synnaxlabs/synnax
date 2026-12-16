@@ -194,7 +194,7 @@ var _ = Describe("Alignment", func() {
 							mustWrite(ctx, w, telem.MultiFrame(keys, s))
 							mustCommit(ctx, w)
 						}
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					BeforeAll(func(ctx SpecContext) {
 						ShouldNotLeakGoroutines()
@@ -259,7 +259,7 @@ var _ = Describe("Alignment", func() {
 					})
 					DescribeTable(
 						"Reading",
-						func(r alignmentRead) {
+						func(ctx SpecContext, r alignmentRead) {
 							i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 								Bounds: r.bounds,
 								Channels: append(
@@ -300,17 +300,17 @@ var _ = Describe("Alignment", func() {
 									}
 								}
 							}
-							if seek() {
+							if seek(ctx) {
 								if r.span == cesium.AutoSpan ||
 									r.span == telem.TimeSpanMax {
-									for step(r.span) {
+									for step(ctx, r.span) {
 										collect()
 									}
 								} else {
 									// An empty span returns false, so the read steps
 									// over all of the bounds.
 									for range (r.bounds.Span() + r.span - 1) / r.span {
-										if step(r.span) {
+										if step(ctx, r.span) {
 											collect()
 										}
 									}

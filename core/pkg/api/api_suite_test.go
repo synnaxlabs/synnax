@@ -77,7 +77,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
-		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
+		TS: DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+		),
 	}
 	StartRun(store.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -101,7 +103,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
 	}))
-	exec = bind.WriteRetrievable(binder, apiLayer.Batch.Exec)
+	exec = bind.Write(binder, apiLayer.Batch.Exec)
 	router := MustSucceed(
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 	)
