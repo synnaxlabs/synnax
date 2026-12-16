@@ -175,7 +175,7 @@ func (c CoreConfig) Validate() error {
 		c.driverEnabled() && !lo.Contains(c.authMethods, auth.MethodAPIKey),
 		"must include api_key while the embedded Driver is on",
 	)
-	v.Exec(c.rootCredentials.Validate)
+	v.NotEmptyString("username", c.rootCredentials.Username)
 	v.NonZero("task_op_timeout", c.taskOpTimeout)
 	v.NonZero("task_poll_interval", c.taskPollInterval)
 	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)
@@ -294,7 +294,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFilename = "secrets.key"
+const (
+	secretsKeyFilename   = "secrets.key"
+	rootPasswordFilename = "root-password"
+)
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -621,6 +624,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		Storage:            b.storage,
 		ErrorHandler:       b.faults.Handle,
 		RootCredentials:    b.cfg.rootCredentials,
+		RootPasswordFile:   filepath.Join(b.cfg.dataPath, rootPasswordFilename),
 		FIPS:               b.cfg.fips,
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,

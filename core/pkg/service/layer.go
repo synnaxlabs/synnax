@@ -16,11 +16,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -149,10 +151,17 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to a log of the error by the service that survives it.
 	ErrorHandler func(error)
 	// RootCredentials are the credentials for the root user. If provided, the root
-	// user will be provisioned during service layer initialization.
+	// user will be provisioned during service layer initialization. An empty password
+	// keeps the stored one. When no password holds the username, the layer generates a
+	// random password and writes it to RootPasswordFile.
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
+	// RootPasswordFile is the file that gets the root password that the layer
+	// generates. Only the OS user of the Core can read it.
+	//
+	// [OPTIONAL] - Required when RootCredentials has a username and no password.
+	RootPasswordFile string
 	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -228,6 +237,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
+	c.RootPasswordFile = override.String(c.RootPasswordFile, other.RootPasswordFile)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
 		c.WeakPasswordHashes,
@@ -266,6 +276,13 @@ func (c LayerConfig) Validate() error {
 	v.NotNil("storage", c.Storage)
 	v.NotNil("security", c.Security)
 	v.Ternary("secrets_key", c.SecretsKey == secret.EncryptionKey{}, "required")
+	v.Ternary(
+		"root_password_file",
+		c.RootCredentials.Username != "" &&
+			c.RootCredentials.Password == "" &&
+			c.RootPasswordFile == "",
+		"required when the root credentials have no password",
+	)
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
 	}
@@ -1025,11 +1042,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		rootPasswordChanged bool
 	)
 	if !cfg.RootCredentials.IsZero() {
+		creds := cfg.RootCredentials
+		if creds.Password == "" {
+			if creds.Password, err = generateRootPassword(
+				ctx,
+				l.Password,
+				creds.Username,
+				cfg.RootPasswordFile,
+			); !ok(err, nil) {
+				return nil, err
+			}
+			if creds.Password != "" {
+				cfg.L.Info(
+					"generated the root password. Change it after the first login, "+
+						"then delete the file",
+					zap.String("username", creds.Username),
+					zap.String("file", cfg.RootPasswordFile),
+				)
+			}
+		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
 			ctx,
 			l.User,
 			l.Password,
-			cfg.RootCredentials,
+			creds,
 			roles.Builtin.OwnerKey,
 		); !ok(err, nil) {
 			return nil, err
@@ -2075,4 +2111,26 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 		return nil, errors.Newf("secrets folder %s is not a folder", dir)
 	}
 	return os.DirFS(dir), nil
+}
+
+// generateRootPassword writes a random password to the file at path and returns it,
+// when no password holds username. It returns an empty password when one does.
+func generateRootPassword(
+	ctx context.Context,
+	passwords *password.Service,
+	username string,
+	path string,
+) (string, error) {
+	exists, err := passwords.NewRetrieve().
+		Where(password.MatchUsernames(username)).
+		Exists(ctx, nil)
+	if err != nil || exists {
+		return "", err
+	}
+	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
+	pwd := rand.Text()
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	return pwd, secret.WriteFile(path, pwd)
 }

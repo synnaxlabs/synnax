@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -164,6 +165,33 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		MustSucceed(logIn(ctx, "alpha", "p2"))
 		Expect(logIn(ctx, "alpha", "p1")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should keep the stored password when none is given", func(ctx SpecContext) {
+		before := provision(ctx, "alpha", "p1")
+		hash := storedHash(ctx, "alpha")
+		after, changed := MustSucceed2(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha"},
+			owner,
+		))
+		Expect(changed).To(BeFalse())
+		Expect(after.Key).To(Equal(before.Key))
+		Expect(storedHash(ctx, "alpha")).To(Equal(hash))
+		MustSucceed(logIn(ctx, "alpha", "p1"))
+	})
+	It("Should reject no password when the username holds none", func(
+		ctx SpecContext,
+	) {
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha"},
+			owner,
+		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(rootUsers(ctx)).To(BeEmpty())
 	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
 		_, changed := MustSucceed2(user.ProvisionRoot(
