@@ -512,6 +512,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	var stateErr, logErr error
 	g.Go(func() error {
 		<-ctx.Done()
+		// The orphan pass reads a snapshot from the state, so the state stops after it.
 		<-e.ready
 		e.appends.close()
 		close(e.drained)
