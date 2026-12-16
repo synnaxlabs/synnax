@@ -76,15 +76,28 @@ the outage goes beside it:
   fails silently, such as a pulled cable, it can be all data until the Driver finds the
   loss, about 30 seconds by default.
 - **Data after the spool is full** -> the spool is the folder on the disk of the Driver
-  that holds the data of an outage. When it is full, the Driver fills its queue in
-  memory, then drops new frames. The task status shows the count.
+  that holds the data of an outage. When it is full, or the Driver cannot write it, the
+  Driver fills its queue in memory, then drops new frames. Data in that queue is lost
+  when the task stops. A single frame over 64 MB never fits in the spool.
 - **Data that another writer blocks** -> when another writer holds the time range of the
   outage on a channel, the task shows "Waiting for another writer". After 5 minutes, it
-  drops the blocked frames and shows the count.
-- **The last second before a power loss** -> when the computer of the Driver loses power
-  during the outage, the spool can lose the data that was not yet on the disk.
+  drops the blocked frames.
+- **Data that the Core refuses** -> the Core does not store a frame where the channel
+  already has data at that time, such as data that a script wrote. The Driver drops the
+  frame.
+- **Data of a deleted channel** -> when someone deletes a channel before its data
+  arrives, that data is lost.
+- **The spool of a Core that you replace** -> a Core with a new data folder is a
+  different Core. When the Driver connects to it, the Driver deletes the data that it
+  kept for the old one. See [What to do](#what-to-do).
+- **Damaged spool data** -> when the computer of the Driver loses power during the
+  outage, the spool can lose the last second of data. The Driver sets aside a file that
+  is damaged in another place and does not send the rest of it.
 
-A count shows on the task status as "Dropped frames", with the cause.
+The task status shows "Dropped frames" with a count and the cause. Losses from the spool
+that no running task sends, such as after a restart, show on the Driver status. The
+Driver cannot count all the data that was in transit, or all the data of deleted
+channels.
 
 <Divider.Divider x />
 
@@ -111,6 +124,12 @@ stays on the disk, but the Driver starts no tasks until it reaches the Core. It 
 sends the spool, and starts only the tasks and automations with **Auto start** on. An
 automation starts from its beginning, not from the stage it was in.
 
+A Driver that starts during an outage waits for the Core for 3 hours by default, then
+exits. The Driver service starts again by itself and waits again. A Driver in a
+terminal, or in a container with no restart policy, stays stopped, so its spool does not
+reach the Core until you start it. To wait with no limit, set
+[`startup_timeout`](/reference/enterprise/driver/configuration#parameters) to `0`.
+
 <Divider.Divider x />
 
 ## After a Core update
@@ -132,13 +151,17 @@ Before an outage:
    need on the same Driver.
 2. Make sure that an operator can make the hardware safe without Synnax.
 3. Set the spool size for your longest outage.
+4. [Back up the data folder of the Core](/reference/enterprise/production-checklist#back-up-the-core).
 
 During an outage:
 
 1. To stop an output, use the hardware's own controls.
 2. Leave the Driver on, and get the Core or the network back.
+3. Start the Core with the same data folder. If the folder is lost, restore a backup of
+   it before a Driver connects. With a new, empty folder, the Driver deletes its spool.
 
 After an outage:
 
 1. Make sure that the Driver status is "Driver is running".
-2. Look for "Dropped frames" on each task, and for a warning on the Driver.
+2. Look for "Dropped frames" on each task, and for a warning such as "Dropped spooled
+   frames" on the Driver.
