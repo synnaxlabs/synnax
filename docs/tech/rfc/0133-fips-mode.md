@@ -230,14 +230,12 @@ which does not run in FIPS mode.
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
   the module's default groups and suites. The mode is part of `Target`, so a reused
   upstream connection keeps its mode (`tls_proxy.rs:423`).
-- **FIPS mode**: The Console treats a Core as FIPS when the system is in FIPS mode or
-  the stored Core record has `fips: true`, as it has `cnsa2` (`params.ts`). The connect
-  dialog can set it, and the Console sets it when the Core reports FIPS mode (§2.9).
-  Then analytics are off.
-- **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks a FIPS or
-  `cnsa2` Core and shows the proxy's reason (`console/src/session/core/params.ts:95`).
-  For any other TLS Core, it returns the webview's reach params with a warning, so the
-  normal mode keeps working.
+- **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
+  Core in both modes and shows the proxy's reason
+  (`console/src/session/core/params.ts:95`). No Core traffic falls back to the webview's
+  TLS, so the Console needs no per-Core FIPS flag.
+- **Analytics**: They are off when the system is in FIPS mode or the Core reports FIPS
+  mode (§2.9). They go to our analytics service, not to the Core.
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
   signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
