@@ -218,8 +218,9 @@ func (up *upload) stop() {
 	}
 }
 
-// begin returns a child of ctx that stop ends. The caller must call end.
-func (up *upload) begin(ctx context.Context) context.Context {
+// bound returns a child of ctx that stop ends, already ended when up is stopped. The
+// caller must call the cancel func. One bound ctx is live at a time.
+func (up *upload) bound(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	up.mu.Lock()
 	defer up.mu.Unlock()
@@ -227,13 +228,7 @@ func (up *upload) begin(ctx context.Context) context.Context {
 	if up.stopped {
 		cancel(errUploadStopped)
 	}
-	return ctx
-}
-
-func (up *upload) end() {
-	up.mu.Lock()
-	defer up.mu.Unlock()
-	up.cancel(nil)
+	return ctx, func() { cancel(nil) }
 }
 
 // attach makes stop end the reads of e.
@@ -417,8 +412,7 @@ func (u *uploader) start(ctx context.Context, s UploadStatus) {
 	u.uploads.Go(func() { u.runUpload(ctx, up, s) })
 }
 
-// runUpload runs up, the upload of s. A stop of up ends what transfer runs, but ctx
-// bounds the wait for Sift to confirm what up sent.
+// runUpload runs up, the upload of s, and writes its final status.
 func (u *uploader) runUpload(ctx context.Context, up *upload, s UploadStatus) {
 	defer func() {
 		u.mu.Lock()
@@ -426,31 +420,19 @@ func (u *uploader) runUpload(ctx context.Context, up *upload, s UploadStatus) {
 		u.mu.Unlock()
 		u.signal()
 	}()
-	tr, from := s.Details.TimeRange, fromPositions(s.Details.Positions)
-	u.transfer(up.begin(ctx), up, &s, func(e *ingest.Engine) error {
-		return e.Upload(ctx, tr, from)
-	})
+	err := u.sendRecovered(ctx, up, &s)
+	ctx, cancel := up.bound(ctx)
+	defer cancel()
+	u.finish(ctx, &s, err)
 }
 
-// transfer runs the upload of s on ctx, which a stop of up ends, and writes its final
-// status. send sends the data on the engine.
-func (u *uploader) transfer(
-	ctx context.Context,
-	up *upload,
-	s *UploadStatus,
-	send func(*ingest.Engine) error,
-) {
-	defer up.end()
-	u.finish(ctx, s, u.sendRecovered(ctx, up, s, send))
-}
-
-// sendRecovered connects to the environment of s, sends its data with send, and makes
-// the run of its range. It returns an error for a panic.
+// sendRecovered connects to the environment of s, sends its data, and makes the run of
+// its range. A stop of up ends each of them, but Sift still confirms on ctx what up
+// sent. It returns an error for a panic.
 func (u *uploader) sendRecovered(
 	ctx context.Context,
 	up *upload,
 	s *UploadStatus,
-	send func(*ingest.Engine) error,
 ) (err error) {
 	defer func() {
 		p := recover()
@@ -470,7 +452,9 @@ func (u *uploader) sendRecovered(
 			err = errors.Newf("upload panicked: %v", p)
 		}
 	}()
-	conn, e, err := u.open(ctx, s)
+	stoppable, cancel := up.bound(ctx)
+	defer cancel()
+	conn, e, err := u.open(stoppable, s)
 	if err != nil {
 		return err
 	}
@@ -480,14 +464,18 @@ func (u *uploader) sendRecovered(
 		}
 	}()
 	up.attach(e)
-	if err = send(e); err != nil {
+	if err = e.Upload(
+		ctx,
+		s.Details.TimeRange,
+		fromPositions(s.Details.Positions),
+	); err != nil {
 		return err
 	}
 	// A plain time span makes no run.
 	if s.Details.Range == nil {
 		return nil
 	}
-	return u.setRun(ctx, e, *s.Details.Range, s.Details.TimeRange)
+	return u.setRun(stoppable, e, *s.Details.Range, s.Details.TimeRange)
 }
 
 // finish writes the final status of the upload. A stopped upload keeps its pending
