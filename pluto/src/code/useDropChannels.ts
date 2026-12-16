@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError } from "@synnaxlabs/client";
+import {
+  type channel,
+  DisconnectedError,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { RefObject } from "react";
@@ -37,6 +41,35 @@ const collapsedRange = ({ lineNumber, column }: Monaco.IPosition): Monaco.IRange
   endColumn: column,
 });
 
+// Inserts the names of the channels at the point, which moves with the edits that land
+// while the names load.
+const insertNames = async (
+  client: Client | null,
+  keys: channel.Key[],
+  editor: Monaco.editor.ICodeEditor,
+  model: Monaco.editor.ITextModel,
+  point: Monaco.editor.IEditorDecorationsCollection,
+): Promise<void> => {
+  try {
+    if (client == null)
+      throw new DisconnectedError("Cannot insert channels: no Core connected.");
+    const channels = await client.channels.lookUp(keys);
+    const range = model.isDisposed() ? null : point.getRange(0);
+    if (range == null) return;
+    const text = channels.map((ch) => ch.name).join(CHANNEL_SEPARATOR);
+    const start = range.getStartPosition();
+    editor.pushUndoStop();
+    editor.executeEdits(HAUL_TYPE, [
+      { range: collapsedRange(start), text, forceMoveMarkers: true },
+    ]);
+    editor.pushUndoStop();
+    editor.setPosition(model.getPositionAt(model.getOffsetAt(start) + text.length));
+    editor.focus();
+  } finally {
+    point.clear();
+  }
+};
+
 /**
  * @returns props that make an element a drop target for channels. A drop inserts the
  * names of the channels at the editor position under the pointer, as one undo step. It
@@ -56,7 +89,6 @@ export const useDropChannels = (
       const model = editor?.getModel();
       if (editor == null || model == null || event == null) return [];
       const keys = Channel.filterHaulItems(items).map((item) => item.key);
-      // The drop point moves with the edits that land while the names load.
       const point = editor.createDecorationsCollection([
         {
           range: collapsedRange(positionAt(editor, model, event)),
@@ -66,28 +98,10 @@ export const useDropChannels = (
           },
         },
       ]);
-      handleError(async () => {
-        try {
-          if (client == null)
-            throw new DisconnectedError("Cannot insert channels: no Core connected.");
-          const channels = await client.channels.lookUp(keys);
-          const range = model.isDisposed() ? null : point.getRange(0);
-          if (range == null) return;
-          const text = channels.map((ch) => ch.name).join(CHANNEL_SEPARATOR);
-          const start = range.getStartPosition();
-          editor.pushUndoStop();
-          editor.executeEdits(HAUL_TYPE, [
-            { range: collapsedRange(start), text, forceMoveMarkers: true },
-          ]);
-          editor.pushUndoStop();
-          editor.setPosition(
-            model.getPositionAt(model.getOffsetAt(start) + text.length),
-          );
-          editor.focus();
-        } finally {
-          point.clear();
-        }
-      }, "Failed to insert channels");
+      handleError(
+        async () => await insertNames(client, keys, editor, model, point),
+        "Failed to insert channels",
+      );
       return [];
     },
   });
