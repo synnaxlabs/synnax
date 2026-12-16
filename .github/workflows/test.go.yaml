@@ -752,14 +752,14 @@ jobs:
       # A run that restores the warm cache takes a run of suites in path order, so
       # suites that import the same changed packages share one build of them. The cuts
       # balance the build and run times that the module's file in go-suite-times
-      # records. Other runs restore the cache that only shard 1 saves, so each shard takes
-      # every nth suite in path order, and shard 1 builds most of the packages the
+      # records. Other runs restore the cache that only shard 1 saves, so each shard
+      # takes every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
-      # so its timeout does not count a slow build. ginkgo run strips the symbols of
-      # the binaries it builds, but ginkgo build keeps them unless told. On Linux, a
-      # script runs the same go test -c builds as ginkgo build and records the time of
-      # each, which go-suite-times takes.
+      # so its timeout does not count a slow build. ginkgo run strips the symbols of the
+      # binaries it builds, but ginkgo build keeps them unless told. On Linux, a script
+      # runs the same go test -c builds as ginkgo build and records the time of each,
+      # which go-suite-times takes.
       - name: Build the Ginkgo suites
         id: build
         if: ${{ !inputs.warm }}
