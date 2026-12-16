@@ -126,6 +126,11 @@ on:
         description:
           "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
+      held:
+        description:
+          "When the agent changed .github/workflows, which no agent pushes, the note
+          that names the files and the command that pushes them"
+        value: ${{ jobs.run.outputs.held }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
         required: false
@@ -153,6 +158,7 @@ jobs:
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
       report: ${{ steps.agent.outputs.report }}
+      held: ${{ steps.agent.outputs.held }}
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
@@ -378,6 +384,11 @@ jobs:
           TRANSCRIPT_KEY:
             ${{ inputs.transcript != '' && inputs.recipient == '' &&
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          CHECK_RUN_ID: ${{ job.check_run_id }}
+          # Encrypts the change the wrapper saves, since the artifacts are public.
+          PATCH_KEY:
+            ${{ inputs.recipient == '' && inputs.handoff == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
         run: |
@@ -413,6 +424,11 @@ jobs:
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           fi
+          if [ -n "$PATCH_KEY" ] && [ "$OUTPUT" != report ]; then
+            printf '%s\n' "$PATCH_KEY" > "$RUNNER_TEMP/patch-key.asc"
+            args+=(--patch "$RUNNER_TEMP/change")
+            args+=(--patch-key "$RUNNER_TEMP/patch-key.asc")
+          fi
           # The repository is public, so its artifacts are too.
           if [ -n "$TRANSCRIPT_KEY" ]; then
             printf '%s\n' "$TRANSCRIPT_KEY" > "$RUNNER_TEMP/transcript-key.asc"
@@ -422,6 +438,17 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # The wrapper saves the change, encrypted, when it holds back a workflow file. A
+      # failed push loses no work either. scripts/agent/apply_patch.py reads it.
+      - name: Upload the change
+        if: always() && (steps.agent.outputs.held != '' || failure())
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-change-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/change
+          if-no-files-found: ignore
+          retention-days: 7
 
       # An agent that reaches its time limit can have finished its work before.
       - name: Pack the change
