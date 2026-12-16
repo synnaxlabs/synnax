@@ -221,11 +221,19 @@ which does not run in FIPS mode.
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
   The dev server and a Console in a plain browser keep WebCrypto.
-- **Core traffic**: The desktop Console sends all Core traffic through its TLS proxy in
-  both modes, from the first request, so no Core traffic uses the webview's TLS. The
-  proxy keeps ML-KEM-1024 and AES-256-GCM for `cnsa2` Cores, and uses the module's
-  default groups and suites for the others (`tls_proxy::provider`). Phase 28 measures
-  streaming through the proxy against a direct connection before it merges.
+- **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
+  proxy in both modes, from the first request. A Core with no TLS (`insecure`) stays a
+  direct connection. Phase 28 measures streaming through the proxy against a direct
+  connection before it merges.
+- **Proxy modes**: Today the proxy has one connector, for `cnsa2`
+  (`tls_proxy::provider`). The request path gets the mode,
+  `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
+  the module's default groups and suites. The mode is part of `Target`, so a reused
+  upstream connection keeps its mode (`tls_proxy.rs:423`).
+- **Proxy failure**: When the proxy does not start, FIPS mode refuses every TLS Core and
+  shows the proxy's reason. The normal mode reaches Cores without `cnsa2` through the
+  webview, with a warning. `proxyReasonOf` and `proxyStatusOf`
+  (`console/src/session/core/params.ts:95`) then cover every TLS Core, not only `cnsa2`.
 - **FIPS mode**: When the system is in FIPS mode or a Core reports FIPS mode (§2.9),
   analytics are off.
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
@@ -298,4 +306,4 @@ Driver, before it merges.
 | 25    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
 | 26    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 25            |
 | 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
-| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/session/analytics`                                                                                                                                                                                            | 20, 26, 27    |
+| 28    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core/useConnectModal.tsx`, `console/src/session/analytics`                                                                                                                                           | 20, 26, 27    |
