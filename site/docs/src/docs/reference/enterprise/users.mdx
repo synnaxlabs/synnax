@@ -128,17 +128,24 @@ Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept pa
   <Fragment slot="typescript">
 
 ```typescript
+import { user } from "@synnaxlabs/client";
+
+// The search ranks users by the closest match, so check the result.
 const [jane] = await client.users.retrieve({ searchTerm: "Jane Doe", limit: 1 });
+if (jane == null || jane.name !== "Jane Doe") throw new Error("no user Jane Doe");
 const { token, invite } = await client.auth.oidc.invites.create(jane.key);
 console.log(`Send this code to Jane: ${token}`);
 console.log(`The invite expires at ${invite.expiry.toString()}`);
+
+// To see the live invite of the user:
+const [live] = await client.auth.oidc.invites.retrieve([user.resourceID(jane.key)]);
 
 // To revoke the invite:
 await client.auth.oidc.invites.delete(invite.key);
 ```
 
-The token is the invite code, and `create` returns the only copy. To see the live invite
-of a user, call `client.auth.oidc.invites.retrieve([user.resourceID(jane.key)])`.
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
 
   </Fragment>
 
