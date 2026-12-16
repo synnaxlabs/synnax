@@ -259,10 +259,9 @@ func (u TaskUpdate) Validate() error {
 }
 
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
-// nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// Validate
-// fails, when unbinding a running task, or when setting a task setting of an arc with
-// no task.
+// nil after an unbind. It returns an error wrapping validate.ErrValidation when the
+// update fails Validate, when unbinding a running task, or when setting a task setting
+// of an arc with no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,

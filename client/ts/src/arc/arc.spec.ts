@@ -402,6 +402,21 @@ describe("arc", () => {
       ).rejects.toThrow("cannot set the task settings of an arc with no rack");
     });
 
+    it("rejects a rack of 0", async () => {
+      const created = await client.arcs.create(newTextArc(`rack-0-${id.create()}`));
+      await expect(client.arcs.updateTask(created.key, { rack: 0 })).rejects.toThrow();
+    });
+
+    it("rejects an unbind with a rack", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(
+        newTextArc(`unbind-rack-${id.create()}`),
+      );
+      await expect(
+        client.arcs.updateTask(created.key, { unbind: true, rack: rack.key }),
+      ).rejects.toThrow("must be empty when unbinding");
+    });
+
     it("sets auto start and keeps the performance", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`auto-${id.create()}`));

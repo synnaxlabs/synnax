@@ -410,6 +410,43 @@ var _ = Describe("UpdateTask", func() {
 	})
 })
 
+var _ = DescribeTable(
+	"TaskUpdate.Validate",
+	func(update arc.TaskUpdate, msg string) {
+		if msg == "" {
+			Expect(update.Validate()).To(Succeed())
+			return
+		}
+		Expect(update.Validate()).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(msg)),
+		))
+	},
+	Entry("an empty update", arc.TaskUpdate{}, ""),
+	Entry("a rack", arc.TaskUpdate{Rack: new(rack.Key(1))}, ""),
+	Entry("an unbind", arc.TaskUpdate{Unbind: true}, ""),
+	Entry(
+		"a rack of 0",
+		arc.TaskUpdate{Rack: new(rack.Key(0))},
+		"rack: must be a rack, not 0",
+	),
+	Entry(
+		"an unbind with a rack",
+		arc.TaskUpdate{Unbind: true, Rack: new(rack.Key(1))},
+		"rack: must be empty when unbinding",
+	),
+	Entry(
+		"an unbind with a performance",
+		arc.TaskUpdate{Unbind: true, Performance: new(arctask.PerformanceHigh)},
+		"performance: must be empty when unbinding",
+	),
+	Entry(
+		"an unbind with auto start",
+		arc.TaskUpdate{Unbind: true, AutoStart: new(false)},
+		"auto_start: must be empty when unbinding",
+	),
+)
+
 var _ = Describe("Task sync", func() {
 	var a arc.Arc
 
