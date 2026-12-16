@@ -325,8 +325,8 @@
       "bottom x1": {
         "box": "1 1 162 131",
         "handles": {
-          "1": "left 1.98 12.5",
-          "2": "left 1.98 120.5"
+          "1": "left 2 12.5",
+          "2": "left 2 120.5"
         },
         "shapes": [
           "28 1.5 124 130 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -341,8 +341,8 @@
       "bottom x1 colored": {
         "box": "1 1 162 131",
         "handles": {
-          "1": "left 1.98 12.5",
-          "2": "left 1.98 120.5"
+          "1": "left 2 12.5",
+          "2": "left 2 120.5"
         },
         "shapes": [
           "28 1.5 124 130 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -357,8 +357,8 @@
       "bottom x2": {
         "box": "1 1 324 262",
         "handles": {
-          "1": "left 2.98 24",
-          "2": "left 2.98 240"
+          "1": "left 3 24",
+          "2": "left 3 240"
         },
         "shapes": [
           "55 2 248 260 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -373,8 +373,8 @@
       "bottom x2 colored": {
         "box": "1 1 324 262",
         "handles": {
-          "1": "left 2.98 24",
-          "2": "left 2.98 240"
+          "1": "left 3 24",
+          "2": "left 3 240"
         },
         "shapes": [
           "55 2 248 260 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -453,8 +453,8 @@
       "right x1": {
         "box": "1 1 131 162",
         "handles": {
-          "1": "top 120.5 1.98",
-          "2": "top 12.5 1.98"
+          "1": "top 120.5 2",
+          "2": "top 12.5 2"
         },
         "shapes": [
           "1.5 28 130 124 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -469,8 +469,8 @@
       "right x1 colored": {
         "box": "1 1 131 162",
         "handles": {
-          "1": "top 120.5 1.98",
-          "2": "top 12.5 1.98"
+          "1": "top 120.5 2",
+          "2": "top 12.5 2"
         },
         "shapes": [
           "1.5 28 130 124 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -485,8 +485,8 @@
       "right x2": {
         "box": "1 1 262 324",
         "handles": {
-          "1": "top 240 2.98",
-          "2": "top 24 2.98"
+          "1": "top 240 3",
+          "2": "top 24 3"
         },
         "shapes": [
           "2 55 260 248 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
@@ -501,8 +501,8 @@
       "right x2 colored": {
         "box": "1 1 262 324",
         "handles": {
-          "1": "top 240 2.98",
-          "2": "top 24 2.98"
+          "1": "top 240 3",
+          "2": "top 24 3"
         },
         "shapes": [
           "2 55 260 248 | none | rgb(253, 253, 255) | 2px | butt | none | non-scaling-stroke",
