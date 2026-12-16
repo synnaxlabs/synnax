@@ -250,8 +250,9 @@ password as a secret, never in plain text.
 | Node read timeout  | `connection.read_node_timeout`                 | 20 s              | The longest time to read the details of one node. Code only.                  |
 
 The other timeouts are in the **Advanced** section of the dialog. In code, they are
-`TimeSpan` values, such as `TimeSpan.seconds(5)`. In TypeScript, the fields are in camel
-case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
+`TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
+in TypeScript. In TypeScript, the fields are in camel case, such as `clientCertificate`,
+`serverTrust`, and `clientTimeout`.
 
 ### Security policies
 
