@@ -948,3 +948,28 @@ describe("store", () => {
     });
   });
 });
+
+describe("valueCellConfigZ", () => {
+  const parse = (fields: object) =>
+    table.valueCellConfigZ.safeParse({ variant: "value", ...fields }).success;
+
+  test.each([0, 17])("accepts a precision of %d", (precision) => {
+    expect(parse({ precision })).toBe(true);
+  });
+
+  test.each([-1, 18, 1.5])("rejects a precision of %d", (precision) => {
+    expect(parse({ precision })).toBe(false);
+  });
+
+  test("accepts an absent precision", () => {
+    expect(parse({})).toBe(true);
+  });
+
+  test.each([1, 65535])("accepts a rolling average of %d", (rollingAverage) => {
+    expect(parse({ rollingAverage })).toBe(true);
+  });
+
+  test.each([0, -1, 65536])("rejects a rolling average of %d", (rollingAverage) => {
+    expect(parse({ rollingAverage })).toBe(false);
+  });
+});
