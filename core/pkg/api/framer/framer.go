@@ -1075,6 +1075,13 @@ func (s *Service) openWriter(
 	if err != nil {
 		return nil, err
 	}
+	if req.Command != WriterCommandOpen {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"the first writer request must be an open command, not %s",
+			req.Command,
+		)
+	}
 
 	var clocks channel.Keys
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
