@@ -116,9 +116,18 @@ type shutdownDisk struct {
 type shutdownReads struct {
 	armed          atomic.Bool
 	opened, closed atomic.Int32
-	started        atomic.Bool
-	blocked        string
-	resume         chan struct{}
+	next           atomic.Pointer[blockedRead]
+}
+
+type blockedRead struct {
+	name   string
+	resume chan struct{}
+}
+
+func (r *shutdownReads) hold() *blockedRead {
+	b := &blockedRead{resume: make(chan struct{})}
+	r.next.Store(b)
+	return b
 }
 
 func (d shutdownDisk) Sub(path string) (fs.FS, error) {
@@ -148,10 +157,10 @@ type shutdownSegment struct {
 }
 
 func (s *shutdownSegment) ReadAt(b []byte, off int64) (int, error) {
-	if s.reads.started.CompareAndSwap(false, true) {
-		s.reads.blocked = s.name
+	if pause := s.reads.next.Swap(nil); pause != nil {
+		pause.name = s.name
 		select {
-		case <-s.reads.resume:
+		case <-pause.resume:
 		case <-time.After(5 * time.Second):
 			return 0, context.DeadlineExceeded
 		}
@@ -167,22 +176,38 @@ func (s *shutdownSegment) Close() error {
 	return nil
 }
 
+type shutdownCase struct {
+	db    *cesium.DB
+	reads *shutdownReads
+	stop  func()
+}
+
+func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
+	t.Helper()
+	g := NewWithT(t)
+	disk, err := fs.Default.Sub(dir)
+	g.Expect(err).NotTo(HaveOccurred())
+	db, err := cesium.Open(
+		t.Context(),
+		"",
+		cesium.WithPointerLog(),
+		cesium.WithFS(shutdownDisk{disk, reads}),
+		cesium.WithChunkSize(2),
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+	return db
+}
+
 // synctest needs a testing.T to wait until shutdown blocks on the active read.
-func TestShutdownWaitsForBothChannels(t *testing.T) {
+func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
+	t.Helper()
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		g := NewWithT(t)
 		ctx := t.Context()
-		disk, err := fs.Default.Sub(dir)
-		g.Expect(err).NotTo(HaveOccurred())
-		reads := &shutdownReads{resume: make(chan struct{})}
-		db, err := cesium.Open(
-			ctx,
-			"",
-			cesium.WithPointerLog(),
-			cesium.WithFS(shutdownDisk{disk, reads}),
-		)
-		g.Expect(err).NotTo(HaveOccurred())
+		reads := &shutdownReads{}
+		block := reads.hold()
+		db := openShutdownDB(t, dir, reads)
 		runCtx, cancel := context.WithCancel(ctx)
 		var runErr error
 		var stopped bool
@@ -190,7 +215,7 @@ func TestShutdownWaitsForBothChannels(t *testing.T) {
 			runErr = db.Run(runCtx)
 			stopped = true
 		}()
-		resume := sync.OnceFunc(func() { close(reads.resume) })
+		resume := sync.OnceFunc(func() { close(block.resume) })
 		defer func() {
 			resume()
 			cancel()
@@ -200,7 +225,7 @@ func TestShutdownWaitsForBothChannels(t *testing.T) {
 			g.Expect(db.Close(ctx)).To(Succeed())
 			g.Expect(reads.closed.Load()).To(Equal(reads.opened.Load()))
 		}()
-		stamps, values := writeShutdownPair(t, db)
+		writeShutdownPair(t, db)
 		it, err := db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{2, 1}, Bounds: telem.TimeRangeMax,
 		})
@@ -210,21 +235,146 @@ func TestShutdownWaitsForBothChannels(t *testing.T) {
 		var moved bool
 		go func() { moved = it.Next(ctx, cesium.AutoSpan) }()
 		synctest.Wait()
-		g.Expect(reads.blocked).To(HavePrefix("2/"))
-		cancel()
-		synctest.Wait()
+		g.Expect(block.name).To(HavePrefix("2/"))
+		stop := func() {
+			cancel()
+			synctest.Wait()
+			g.Expect(stopped).To(BeFalse())
+		}
+		if check == nil {
+			stop()
+		} else {
+			check(t, shutdownCase{db, reads, stop})
+		}
 		g.Expect(stopped).To(BeFalse())
 		resume()
 		synctest.Wait()
 		g.Expect(moved).To(BeTrue())
-		g.Expect(it.Value().Get(2).Series[0].Data).To(Equal(values.Data))
-		g.Expect(it.Value().Get(1).Series[0].Data).To(Equal(stamps.Data))
 		g.Expect(it.Close()).To(Succeed())
-		g.Expect(reads.opened.Load()).To(Equal(int32(2)))
+		if check == nil {
+			g.Expect(reads.opened.Load()).To(Equal(int32(2)))
+		}
 	})
 }
 
-func writeShutdownPair(t *testing.T, db *cesium.DB) (telem.Series, telem.Series) {
+func TestShutdownWaitsForBothChannels(t *testing.T) {
+	duringShutdown(t, nil)
+}
+
+func TestShutdownRefusesReads(t *testing.T) {
+	for _, op := range []string{
+		"SeekFirst", "SeekLE", "Next", "Prev", "NextChunks", "PrevChunks", "SetBounds",
+	} {
+		t.Run(op, func(t *testing.T) {
+			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+				t.Helper()
+				g := NewWithT(t)
+				ctx := t.Context()
+				it, err := c.db.OpenIterator(cesium.IteratorConfig{
+					Channels: []cesium.ChannelKey{2}, Bounds: telem.TimeRangeMax,
+				})
+				g.Expect(err).NotTo(HaveOccurred())
+				if strings.HasPrefix(op, "Prev") {
+					g.Expect(it.SeekLast(ctx)).To(BeTrue())
+				} else {
+					g.Expect(it.SeekFirst(ctx)).To(BeTrue())
+				}
+				c.stop()
+				switch op {
+				case "SeekFirst":
+					g.Expect(it.SeekFirst(ctx)).To(BeFalse())
+				case "SeekLE":
+					g.Expect(it.SeekLE(ctx, 12*telem.SecondTS)).To(BeFalse())
+				case "Next", "SetBounds":
+					g.Expect(it.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+				case "Prev":
+					g.Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
+				case "NextChunks", "PrevChunks":
+					read := it.NextChunks
+					if op == "PrevChunks" {
+						read = it.PrevChunks
+					}
+					emits := 0
+					ok, err := read(ctx, 4*telem.Second, func(cesium.Frame) error {
+						emits++
+						return nil
+					})
+					g.Expect(ok).To(BeFalse())
+					g.Expect(err).To(MatchError(cesium.ErrDBClosed))
+					g.Expect(emits).To(BeZero())
+					g.Expect(it.Error()).To(Succeed())
+					g.Expect(it.Close()).To(Succeed())
+					return
+				}
+				g.Expect(it.Error()).To(MatchError(cesium.ErrDBClosed))
+				if op == "SetBounds" {
+					it.SetBounds((10 * telem.SecondTS).SpanRange(4 * telem.Second))
+					g.Expect(it.Error()).To(Succeed())
+					g.Expect(it.Close()).To(Succeed())
+				} else {
+					g.Expect(it.Close()).To(MatchError(cesium.ErrDBClosed))
+				}
+			})
+		})
+	}
+}
+
+func TestShutdownFinishesAllChunks(t *testing.T) {
+	for _, op := range []string{"Next", "Prev", "AutoSpan"} {
+		t.Run(op, func(t *testing.T) {
+			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+				t.Helper()
+				g := NewWithT(t)
+				ctx := t.Context()
+				it, err := c.db.OpenIterator(cesium.IteratorConfig{
+					Channels: []cesium.ChannelKey{2, 1},
+					Bounds:   (10 * telem.SecondTS).SpanRange(4 * telem.Second),
+				})
+				g.Expect(err).NotTo(HaveOccurred())
+				seek, read := it.SeekFirst, it.Next
+				if op == "Prev" {
+					seek, read = it.SeekLast, it.Prev
+				}
+				g.Expect(seek(ctx)).To(BeTrue())
+				block := c.reads.hold()
+				resume := sync.OnceFunc(func() { close(block.resume) })
+				defer resume()
+				var moved bool
+				span := 4 * telem.Second
+				if op == "AutoSpan" {
+					span = cesium.AutoSpan
+				}
+				go func() { moved = read(ctx, span) }()
+				synctest.Wait()
+				g.Expect(block.name).To(HaveSuffix(".seg"))
+				c.stop()
+				resume()
+				synctest.Wait()
+				g.Expect(moved).To(BeTrue())
+				g.Expect(it.Error()).To(Succeed())
+				data, stamps := it.Value().Get(2).Series, it.Value().Get(1).Series
+				if op == "AutoSpan" {
+					values := telem.NewSeriesV[int64](101, 202, 303, 404)
+					times := telem.NewSeriesSecondsTSV(10, 11, 12, 13)
+					g.Expect(data[0].Data).To(Equal(values.Data))
+					g.Expect(stamps[0].Data).To(Equal(times.Data))
+					g.Expect(it.Close()).To(Succeed())
+					return
+				}
+				g.Expect(data).To(HaveLen(4))
+				g.Expect(stamps).To(HaveLen(4))
+				for j, value := range []int64{101, 202, 303, 404} {
+					g.Expect(data[j].Data).To(Equal(telem.NewSeriesV(value).Data))
+					stamp := telem.NewSeriesSecondsTSV(telem.TimeStamp(10 + j))
+					g.Expect(stamps[j].Data).To(Equal(stamp.Data))
+				}
+				g.Expect(it.Close()).To(Succeed())
+			})
+		})
+	}
+}
+
+func writeShutdownPair(t *testing.T, db *cesium.DB) {
 	t.Helper()
 	g := NewWithT(t)
 	ctx := t.Context()
@@ -251,6 +401,4 @@ func writeShutdownPair(t *testing.T, db *cesium.DB) (telem.Series, telem.Series)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(skipped).To(BeFalse())
 	g.Expect(w.Close(ctx)).To(Succeed())
-
-	return stamps, values
 }
