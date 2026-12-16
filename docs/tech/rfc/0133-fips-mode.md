@@ -9,14 +9,15 @@
 
 ## 0 Summary
 
-In FIPS mode, the Core and the Driver do all their cryptography with modules that NIST
-validated under FIPS 140-3. Every customer gets the same Core and Driver. `--fips` turns
-the mode on, and so does an operating system in FIPS mode. `--key-exchange=cnsa2` works
-in both modes.
+In FIPS mode, the Core, the Driver, and the Console app do all their cryptography with
+modules that NIST validated under FIPS 140-3. Every customer gets the same programs.
+`--fips` turns the mode on, and so does an operating system in FIPS mode.
+`--key-exchange=cnsa2` works in both modes.
 
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
-(certificate 5586) or the module of Red Hat Enterprise Linux 9 (certificate 5573).
+(certificate 5586) or the module of Red Hat Enterprise Linux 9 (certificate 5573). The
+desktop Console uses the AWS-LC FIPS module through aws-lc-rs.
 
 ## 1 Motivation
 
@@ -205,7 +206,31 @@ requires `openssl fipsinstall` on each computer, which checks the module and wri
 The Driver ignores system OpenSSL settings, and exits when the module is missing or
 fails its self-test.
 
-### 2.8 Proof for an assessor
+### 2.8 The Console
+
+The Console's Rust side already does TLS, hashing, and random through aws-lc-rs
+(`console/src-tauri/src/tls_proxy.rs:79`). Its webview does the rest with WebCrypto, and
+reaches a Core through the webview's TLS unless the Core uses `cnsa2`
+(`console/src/session/core/params.ts:33`). On Windows that TLS is Chromium's BoringSSL,
+which does not run in FIPS mode.
+
+- **Module**: Every Console build turns on the `fips` feature of aws-lc-rs, so both
+  modes use the AWS-LC FIPS module. It includes ML-KEM-1024, so `cnsa2` still works. The
+  build pins the newest module version that has a NIST certificate.
+- **Webview crypto**: The login challenge (`console/src/platform/core/oidc.ts:28`),
+  token encryption (`token.ts:35`), and random values move to Rust commands in both
+  modes. A Console in a plain browser keeps WebCrypto.
+- **FIPS mode**: The Console turns it on when the system is in FIPS mode or the Core
+  reports FIPS mode (§2.9). Then all Core traffic goes through the TLS proxy, not only
+  `cnsa2` traffic, and analytics are off.
+- **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
+  no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
+  signatures of phase 8 before the plugin's minisign check, which is not relied on.
+
+A Console in a plain browser, and the Python and TypeScript clients, use the
+cryptography of the user's browser, Python, or Node, which we do not choose.
+
+### 2.9 Proof for an assessor
 
 - The Core and the Driver log the mode, what turned it on, and the module's name,
   version, and certificate.
@@ -214,10 +239,10 @@ fails its self-test.
 - The cryptography page lists each use of cryptography and its module. It says "uses a
   validated module", because NIST does not let a product call itself validated.
 
-No assessor has seen this design. The second start in §2.1, the overlay in §2.3, and the
-setup that the Core runs in §2.7 need that review.
+No assessor has seen this design. The second start in §2.1, the overlay in §2.3, the
+setup that the Core runs in §2.7, and the Console's proxy in §2.8 need that review.
 
-### 2.9 Warnings
+### 2.10 Warnings
 
 The release before FIPS mode warns at start when `--fips` is set or the system is in
 FIPS mode. It names the users, license key, certificates, and devices that the next
@@ -227,16 +252,16 @@ both modes.
 
 ## 3 Scope
 
-The Console, the browser, and the Python and TypeScript clients use the cryptography of
-their systems and are not covered.
+A Console in a plain browser, and the Python and TypeScript clients, are not covered
+(§2.8).
 
 ## 4 Implementation phases
 
 Phases 1 to 7 ship in one stable release. Phases 11, 12, 16 to 19, 21, and 23 refuse
 something, so they merge for the next release or later. Phase 24 merges two minor
-releases after phase 3. Phases 8, 9, 10, 14, and 15 can merge at any time. Phase 14 runs
-the Driver's tests on Windows and Linux, and measures the cost on the real Driver,
-before it merges.
+releases after phase 3. Phases 8, 9, 10, 14, 15, and 25 to 27 can merge at any time.
+Phase 14 runs the Driver's tests on Windows and Linux, and measures the cost on the real
+Driver, before it merges.
 
 | Phase | Scope                                             | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
 | ----- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -264,3 +289,7 @@ before it merges.
 | 22    | Document FIPS mode                                | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 20, 21        |
 | 23    | Refuse X25519 alone, ChaCha20, and short RSA keys | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |
 | 24    | Refuse old hashes and license keys in both modes  | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
+| 25    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
+| 26    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 25            |
+| 27    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/updater.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 25         |
+| 28    | Run the Console in FIPS mode                      | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/app/analytics`                                                                                                                                                                                                | 20, 26, 27    |
