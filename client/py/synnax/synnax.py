@@ -177,7 +177,7 @@ def _no_tls_fix(
         # Synnax Desktop runs its Core without TLS and saves that choice in its file.
         if embedded:
             return "restart Synnax Desktop, which saves the options of its Core again"
-        return 'run sy login again and answer y to "Connect without TLS?"'
+        return "run `sy login` again with --insecure"
     return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
 
 

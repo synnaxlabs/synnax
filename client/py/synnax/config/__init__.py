@@ -29,6 +29,7 @@ from synnax.exceptions import ConfigurationError, ValidationError
 from synnax.options import Options, from_stored, warn_deprecated, without_secure
 
 __all__ = [
+    "DEFAULT_PORT",
     "KEYCHAIN_UNAVAILABLE_MSG",
     "OLD_DESKTOP_MSG",
     "Cluster",
