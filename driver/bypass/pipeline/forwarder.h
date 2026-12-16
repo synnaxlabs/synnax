@@ -547,8 +547,8 @@ class Forwarder {
     /// budget then waits for the Core, as without a spool.
     std::atomic<bool> spill_refused = false;
     /// @brief true once the spool refuses a spill while the Core is unreachable. A
-    /// write to a full budget then drops in place of a new spill, until a Core writer
-    /// opens.
+    /// write to a full budget then drops in place of a new spill, until the Core or the
+    /// spool takes the frames that the spill holds.
     std::atomic<bool> spool_refused = false;
     /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
@@ -936,7 +936,8 @@ class Forwarder {
     void set_reachable(const bool value) {
         this->reachable = value;
         if (value) {
-            this->spool_refused = false;
+            // Each loss of the Core could otherwise add a spill that holds frames.
+            if (!this->spill_refused) this->spool_refused = false;
             this->progressed.store(
                 this->clock().time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -1070,7 +1071,10 @@ class Forwarder {
                     }
                     if (err) unspooled++;
                 }
-                if (!refused) this->spill_refused = false;
+                if (!refused && (*run)->refused) {
+                    this->spill_refused = false;
+                    this->spool_refused = false;
+                }
             } else {
                 // The next live writer opens at the authority of the change, and the
                 // backlog writer sends the frames before it.
@@ -1709,16 +1713,17 @@ class Forwarder {
                     refused += this->close_spill_writer(run);
                     continue;
                 }
-                // A reachable Core can take the frame, so the spill keeps it for the
-                // Core, and later writes wait for the Core. Otherwise, later writes
-                // to a full queue drop until a Core writer opens.
-                if (this->reachable) {
+                // The spill keeps the frame in its place for the Core or a later try
+                // of the spool, unless neither can take it. Later writes to a full
+                // queue wait for a reachable Core, and drop without one.
+                const bool live = this->reachable;
+                if (!live && never_spooled(err))
+                    refused++;
+                else {
                     run.unstored.push_back(out->shallow_copy());
                     this->spill_refused = true;
-                } else {
-                    this->spool_refused = true;
-                    refused++;
                 }
+                if (!live) this->spool_refused = true;
                 // Set last, since a write that sees it reads the flags above. With
                 // neither set, the write starts a spill that the spool refuses too.
                 run.refused = true;
@@ -2311,7 +2316,10 @@ class Forwarder {
             if (const auto w_err = writer.write(run.unstored.front())) return w_err;
             run.unstored.pop_front();
         }
-        this->spill_refused = false;
+        if (run.refused) {
+            this->spill_refused = false;
+            this->spool_refused = false;
+        }
         return x::errors::NIL;
     }
 
@@ -2339,6 +2347,8 @@ class Forwarder {
             auto [first, err] = this->peek(run->keys);
             if (err) return {std::nullopt, err};
             start = first;
+            if (!start && this->header && !run->unstored.empty())
+                start = spool::first_timestamp(*this->header, run->unstored.front());
         }
         if (!start || *start == x::telem::Timestamp(0))
             return {std::nullopt, x::errors::NIL};

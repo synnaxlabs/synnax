@@ -3565,7 +3565,8 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
 }
 
 /// @brief it should start no more spills once the spool refuses one while the Core is
-/// unreachable, and count each later write to a full queue as dropped.
+/// unreachable, and count each later write to a full queue as dropped. It should keep
+/// the refused frame until it stops.
 TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOutage) {
     const auto server = std::make_shared<GatedFactory>();
     // The Core refuses the subject, so the queue stays full for the Core.
@@ -3583,16 +3584,116 @@ TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOut
          }}
     );
     // Frames 0 to 3 fill the queue, and frame 4 starts a spill that the spool refuses.
-    for (int i = 0; i < 5; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_EQ(forwarder.dropped().unspooled, 1);
-    for (int i = 5; i < 50; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EQ(forwarder.dropped().full, 45);
+    size_t written = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        static_cast<void>(forwarder.write(frame(static_cast<float>(written++))));
+        return forwarder.dropped().full == 1;
+    }());
+    for (int i = 0; i < 45; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(written++))));
+    ASSERT_EQ(forwarder.dropped().full, 46);
+    ASSERT_EQ(forwarder.dropped().total(), 46);
     ASSERT_LE(budget->used(), 4 * FRAME_SIZE + SPILL_OVERHEAD);
     static_cast<void>(forwarder.close());
-    ASSERT_EQ(forwarder.dropped().unspooled, 1);
-    ASSERT_EQ(forwarder.dropped().total(), 50);
+    ASSERT_EQ(forwarder.dropped().total(), written);
+}
+
+/// @brief it should keep the frames of a spill that the spool refuses while the Core is
+/// unreachable, so the Core later gets every frame before the first drop. It should
+/// start no other spill when the Core comes back and goes away before it takes them.
+TEST_F(ForwarderSpoolTest, KeepsTheFrameThatTheSpoolRefusesDuringAnOutage) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose(x::errors::SUBJECT_TAKEN);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1'000'000); });
+    ASSERT_EVENTUALLY_EQ(server->failed_opens.load(), 1);
+    size_t written = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        static_cast<void>(forwarder.write(frame(static_cast<float>(written++))));
+        return forwarder.dropped().full == 1;
+    }());
+    const auto kept = written - 1;
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+    server->restore();
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose(x::errors::SUBJECT_TAKEN);
+    // A retry does nothing until the forwarder sees the loss.
+    ASSERT_EVENTUALLY_TRUE(forwarder.retry() && server->failed_opens.load() >= 2);
+    ASSERT_NIL(forwarder.write(frame(-1)));
+    ASSERT_EQ(forwarder.dropped().full, 2);
+    server->restore();
+    server->allow(kept);
+    ASSERT_EVENTUALLY_TRUE(forwarder.retry() && server->written.load() >= kept);
+    std::vector<float> want(kept);
+    for (size_t i = 0; i < kept; i++)
+        want[i] = static_cast<float>(i);
+    ASSERT_EQ(server->written_values(), want);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
+/// @brief it should open the Core writer at the first frame that a spill at the front
+/// of the queue holds, when the spool has none of the frames of the spill.
+TEST_F(ForwarderSpoolTest, OpensAtTheFirstRefusedFrameOfASpill) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header =
+             [calls, header = segment_header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0) return header();
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             }}
+    );
+    x::defer::defer release([&server] { server->allow(1'000'000); });
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    // Frames 0 to 3 fill the queue, and frame 4 starts the spill.
+    std::atomic<bool> stop = false;
+    std::atomic<int> written = 0;
+    std::thread writes([&] {
+        while (!stop) {
+            ASSERT_NIL(forwarder.write(stamped(static_cast<float>(written.load()))));
+            ++written;
+        }
+    });
+    ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+    stop = true;
+    forwarder.interrupt();
+    writes.join();
+    server->allow(4);
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 5);
+    server->lose();
+    // A retry does nothing until the forwarder sees the loss.
+    ASSERT_EVENTUALLY_TRUE(forwarder.retry() && server->failed_opens.load() >= 1);
+    server->restore();
+    server->allow(1'000'000);
+    ASSERT_EVENTUALLY_TRUE(
+        forwarder.retry() &&
+        server->written.load() == static_cast<size_t>(written.load())
+    );
+    ASSERT_EQ(server->starts().back(), stamp(4));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should spool the frames of a spill that the spool refused once the Core
