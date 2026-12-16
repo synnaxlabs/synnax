@@ -20,8 +20,7 @@ import (
 // FromChannelOperations returns the record form of ops, the operations of the channel
 // API. A none operation has no record form, a reset channel of 0 is absent, and so is a
 // duration of 0 or less. It returns an error wrapping validate.ErrValidation, at the
-// position of the
-// operation, for an operation whose type is not valid.
+// position of the operation, for an operation whose type is not valid.
 func FromChannelOperations(ops []channel.Operation) ([]Operation, error) {
 	out := make([]Operation, 0, len(ops))
 	for i, op := range ops {
