@@ -14,6 +14,7 @@ import {
   box,
   type color as xcolor,
   type optional,
+  type TimeRange,
   TimeSpan,
   type xy,
 } from "@synnaxlabs/x";
@@ -47,11 +48,14 @@ export interface UseProps
         | "position"
         | "thumb"
         | "dragProgress"
+        | "range"
       >,
       "visible"
     >,
     Aether.ComponentProps {
   channels?: clientLog.ChannelEntry[];
+  /** A range that the scrollbar shades. */
+  range?: TimeRange;
   /** Controlled pause state. When set, the log pauses scrolling while true. */
   hold?: boolean;
   /** Called when the log pauses or resumes itself: a scroll up, a drag past the top,
@@ -100,6 +104,7 @@ export const use = ({
   onHold,
   position,
   onLeave,
+  range,
 }: UseProps): UseReturn => {
   const channels = rawChannels ?? [];
   const { data: retrievedChannels } = Channel.useResultMultiple({
@@ -133,6 +138,13 @@ export const use = ({
     channelDataTypes,
     channelColors,
     channels,
+    range:
+      range == null
+        ? null
+        : {
+            start: range.start.valueOf().toString(),
+            end: range.end.valueOf().toString(),
+          },
   });
 
   // The worker alone pauses and resumes the view, so each change of scrolling it pushes

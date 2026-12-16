@@ -405,6 +405,8 @@ export interface Target {
 export interface Scrollbar {
   y: number;
   height: number;
+  /** A shaded range on the track, if any. */
+  shade: { y: number; height: number } | null;
   /** Maps progress down the track, from 0 to 1, to the bottom of the view. */
   track: (progress: number) => Target;
 }
@@ -422,6 +424,37 @@ const timeAt = (range: TimeRange, progress: number): TimeStamp => {
   const scale = 1_000_000;
   const share = BigInt(Math.round(bounds.clamp(UNIT, progress) * scale));
   return new TimeStamp(start + (span * share) / BigInt(scale));
+};
+
+/** What a user does to the scrollbar. */
+export interface ScrollbarInput {
+  // Where a dragged thumb sits on its track, from 0 to 1, or -1.
+  dragProgress: number;
+  range: { start: string; end: string } | null;
+}
+
+const NO_INPUT: ScrollbarInput = { dragProgress: -1, range: null };
+
+// Returns the part of the track a range shades, or null for a range outside the stored
+// times.
+const shadeOf = (
+  region: box.Box,
+  stored: TimeRange,
+  range: { start: string; end: string },
+  span: number,
+  height: number,
+): { y: number; height: number } | null => {
+  const start = stored.start.valueOf();
+  const end = stored.end.valueOf();
+  const [rangeStart, rangeEnd] = [BigInt(range.start), BigInt(range.end)];
+  if (rangeEnd < start || rangeStart > end) return null;
+  const y = (time: bigint): number => {
+    const share = Number(time - start) / Number(end - start);
+    const progress = bounds.clamp(UNIT, (share - span) / (1 - span));
+    return box.top(region) + height / 2 + progress * (box.height(region) - height);
+  };
+  const top = y(rangeStart);
+  return { y: top, height: Math.max(y(rangeEnd) - top, 2) };
 };
 
 // Returns where the rows sit in the range, from 0 to 1.
@@ -443,14 +476,15 @@ const timeShare = (
  * @returns the thumb of a paused view that shows rows, or null when the view shows
  * nearly every line. When the view spans less than all of the stored times, the thumb
  * places times; else it places entries by count. A drag progress of 0 or more puts the
- * thumb there.
+ * thumb there. A range, as decimal counts of nanoseconds, shades the track where the
+ * middle of a dropped thumb seeks into it, when the thumb places times.
  */
 export const layoutScrollbar = (
   lines: Lines,
   view: Bottom,
   rows: Row[],
   stored: TimeRange | null | undefined,
-  dragProgress: number = -1,
+  { dragProgress, range }: ScrollbarInput = NO_INPUT,
 ): Scrollbar | null => {
   const { entries, region } = lines;
   const regHeight = box.height(region);
@@ -476,7 +510,8 @@ export const layoutScrollbar = (
     const track = (p: number): Target => ({
       time: timeAt(stored, p <= 0 ? 0 : p * (1 - span) + span),
     });
-    return { y: at(progress, height), height, track };
+    const shade = range == null ? null : shadeOf(region, stored, range, span, height);
+    return { y: at(progress, height), height, track, shade };
   }
   const totalHeight = Math.ceil(entries.length * lines.lineHeight);
   if (totalHeight <= 0) return null;
@@ -501,5 +536,5 @@ export const layoutScrollbar = (
       entries[bounds.clamp({ lower: top.offset, upper: entries.length }, end) - 1];
     return { time: entry.timestamp, entry };
   };
-  return { y: at(1 - progress, height), height, track };
+  return { y: at(1 - progress, height), height, track, shade: null };
 };

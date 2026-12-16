@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { log } from "@synnaxlabs/client";
-import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
@@ -33,6 +33,7 @@ export interface LogProps extends Omit<
   | "timestampsHidden"
   | "timestampPrecision"
   | "timeZone"
+  | "drop"
 > {
   /** Whether dropped channels join the log. */
   editable?: boolean;
@@ -63,8 +64,7 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
     );
     return added.flatMap((key) => dropped.find((item) => item.key === key) ?? []);
   };
-  const dropProps = Haul.useDropTarget({
-    type: "channel_log",
+  const drop: BaseProps["drop"] = {
     canDrop: ({ items }) => editable && additionsOf(items).length > 0,
     onDrop: ({ items }) => {
       const additions = additionsOf(items);
@@ -72,10 +72,10 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
         dispatch(additions.map(({ key }) => log.addChannel({ channel: key })));
       return additions;
     },
-  });
+  };
   return (
     <Base
-      {...dropProps}
+      drop={drop}
       telem={telem}
       channels={channels}
       channelNamesHidden={channelNamesHidden}

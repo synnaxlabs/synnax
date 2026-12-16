@@ -12,17 +12,19 @@ import "@/log/Log.css";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { context } from "@synnaxlabs/lyra/context";
 import type { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { bounds, box, strings, type TimeStamp, type xy } from "@synnaxlabs/x";
+import { bounds, box, strings, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
 import type { log } from "@/log/aether";
 import { use, type UseProps } from "@/log/use";
+import { Ranger } from "@/ranger";
 import { Canvas } from "@/vis/canvas";
 
 /** Selects every line of the log. */
@@ -63,6 +65,13 @@ const [NewLinesContext, useNewLines] = context.create({
 });
 export { useNewLines };
 
+// A planned range has no start to go to. A range picker drags a range with no data.
+const startedRanges = (items: Haul.Item[]): Ranger.HaulItem[] =>
+  Ranger.filterHaulItems(items).filter(
+    ({ data }) =>
+      data != null && !new TimeRange(data.timeRange).start.equals(TimeStamp.MAX),
+  );
+
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
 const toTextBlob = (lines: log.Line[]): Blob =>
@@ -96,6 +105,11 @@ export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
    * undo and redo keys run them.
    */
   undoRedo?: Menu.UndoRedoItemsProps;
+  /** When set, a range dropped on the log pauses it at the range start, then calls
+   * this with the range. */
+  onDropRange?: (range: TimeRange) => void;
+  /** Takes the items of a drop on the log that are not ranges. */
+  drop?: Pick<Haul.UseDropProps, "canDrop" | "onDrop">;
 }
 
 export const Base = ({
@@ -117,6 +131,9 @@ export const Base = ({
   onHold,
   position,
   onLeave,
+  range,
+  onDropRange,
+  drop,
   children,
   ...rest
 }: BaseProps): ReactElement | null => {
@@ -135,12 +152,29 @@ export const Base = ({
     onHold,
     position,
     onLeave,
+    range,
   });
 
   const { scrolling, empty, loading, blank, selectionStart, selectionEnd, newLines } =
     state;
 
   const seek = (time: TimeStamp) => methods.seek(time.valueOf().toString());
+
+  const canDropRange: Haul.CanDrop = ({ items }) =>
+    onDropRange != null && startedRanges(items).length > 0;
+  const dropProps = Haul.useDropTarget({
+    type: "log",
+    canDrop: (state) => canDropRange(state) || (drop?.canDrop(state) ?? false),
+    onDrop: (props) => {
+      const taken = drop?.canDrop(props) === true ? drop.onDrop(props) : [];
+      const [range] = startedRanges(props.items);
+      if (range == null || onDropRange == null) return taken;
+      const timeRange = new TimeRange(range.data.timeRange);
+      seek(timeRange.start);
+      onDropRange(timeRange);
+      return [...taken, range];
+    },
+  });
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -324,6 +358,7 @@ export const Base = ({
         role="log"
         tabIndex={-1}
         className={CSS.cls(CSS.B("log"), className)}
+        {...dropProps}
         onWheel={(e) => methods.wheel(e.deltaY)}
         onMouseDown={handleMouseDown}
         onCopy={(e) => {

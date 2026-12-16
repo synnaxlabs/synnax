@@ -107,6 +107,8 @@ export const logStateZ = log.logZ
     thumb: thumbZ.nullable().default(null),
     // Where a dragged thumb sits on its track, from 0 at the top to 1, or -1.
     dragProgress: z.number().default(-1),
+    // The times of a range to shade, as decimal counts of nanoseconds.
+    range: z.object({ start: z.string(), end: z.string() }).nullable().default(null),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
   });
@@ -496,7 +498,7 @@ export class Log
       lines,
       rows,
       scrollbar: scrolling
-        ? layoutScrollbar(lines, view, rows, stored, this.state.dragProgress)
+        ? layoutScrollbar(lines, view, rows, stored, this.state)
         : null,
       position: scrolling ? shown.toString() : "",
     };
@@ -566,7 +568,11 @@ export class Log
     moveView(lines, view, 0);
     if (entries.length === 0) return;
     const reached = time >= entries[0].timestamp.valueOf();
-    if (!reached && this.internal.telem.wrapped.exhausted === false) return;
+    const { wrapped } = this.internal.telem;
+    if (!reached && wrapped.exhausted === false) {
+      if (wrapped.live !== false) wrapped.seek?.(new TimeStamp(time));
+      return;
+    }
     if (reached) {
       const lo = array.partitionPoint(
         entries.length,
