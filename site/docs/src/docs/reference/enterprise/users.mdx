@@ -94,6 +94,20 @@ the **Sign-in** dialog, then click **Create password**.
 Under **Password** in the **Sign-in** dialog, enter the new **Username** and click **Set
 username**.
 
+### Username rules
+
+A username follows the `UsernameCaseMapped` profile of
+[RFC 8265](https://www.rfc-editor.org/rfc/rfc8265):
+
+- It cannot contain spaces, control characters, or invisible characters.
+- It can have at most 64 characters.
+- Letter case does not count. `Alice` and `alice` are the same username, so the Core
+  refuses one when a different user has the other. You can log in with any case.
+
+The Core keeps the case that you type. It checks the rules when you create or change a
+username. A username from before these rules that breaks them still logs in, but only
+when you type it exactly.
+
 ### Set a password
 
 1. In the **Sign-in** dialog, under **Password**, enter the **New password**. For your
