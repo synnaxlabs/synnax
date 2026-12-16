@@ -326,10 +326,14 @@ var _ = Describe("Move", func() {
 		return dead, p, b
 	}
 
+	// allowing returns an Allowed that accepts each record that keep accepts.
+	allowing := func(keep func(resource.ID) bool) func(resource.ID) (bool, error) {
+		return func(id resource.ID) (bool, error) { return keep(id), nil }
+	}
 	// panelsOnly is an Allowed that hides each record that is not a panel.
-	panelsOnly := func(id resource.ID) (bool, error) { return id.Type == "panel", nil }
+	panelsOnly := allowing(func(id resource.ID) bool { return id.Type == "panel" })
 	// everyRecord is an Allowed that accepts each record.
-	everyRecord := func(resource.ID) (bool, error) { return true, nil }
+	everyRecord := allowing(func(resource.ID) bool { return true })
 
 	Describe("PlanMove", func() {
 		It("Should not count a kept holder that the caller cannot retrieve", func(
