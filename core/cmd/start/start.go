@@ -176,6 +176,11 @@ func (c CoreConfig) Validate() error {
 		"must include api_key while the embedded Driver is on",
 	)
 	v.NotEmptyString("username", c.rootCredentials.Username)
+	v.Ternary(
+		"password",
+		c.memBacked != nil && *c.memBacked && c.rootCredentials.Password == "",
+		"required with mem, because an in-memory Core keeps no generated password",
+	)
 	v.NonZero("task_op_timeout", c.taskOpTimeout)
 	v.NonZero("task_poll_interval", c.taskPollInterval)
 	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)

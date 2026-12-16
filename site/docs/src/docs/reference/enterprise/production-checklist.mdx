@@ -27,7 +27,8 @@ the page with the steps.
 3. **TLS** -> the Core serves a certificate for the name that clients use, and every
    client trusts it. See [Set up TLS](/reference/enterprise/tls).
 4. **Root password** -> the root password is not `seldon` or the generated one, and the
-   `root-password` file is deleted. See
+   `root-password` file is deleted. A service installed by an earlier version can have
+   `password: seldon` in its `config.yaml`: change or remove it. See
    [the root user](/reference/enterprise/users#the-root-user).
 5. **Users** -> each person has their own user, with the role that has the fewest
    permissions they need. See [Users](/reference/enterprise/users).

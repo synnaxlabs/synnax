@@ -334,9 +334,10 @@ being root but keeps the **Owner** role and its password. To remove it, delete i
   root user, and the renamed user keeps the **Owner** role.
 </Note.Note>
 
-To change the root password for good, or to recover a forgotten one, restart the Core
-with a new `--password`. See the
-[CLI reference](/reference/enterprise/cli-reference#start).
+Without `--password`, a root password that you [set](#set-a-password) lasts. With
+`--password`, change that setting instead, because each start sets the root password
+back to it. To recover a forgotten root password, restart the Core with a new
+`--password`. See the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Divider.Divider x />
 

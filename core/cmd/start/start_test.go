@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,6 +34,7 @@ var _ = Describe("Core", func() {
 		keyFile := filepath.Join(GinkgoT().TempDir(), "synnax.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagPassword, "test-password")
 		viper.Set(start.FlagSecretsKeyFile, keyFile)
 		core := newCore()
 		Expect(core.Run(ctx)).To(MatchError(
@@ -84,6 +86,7 @@ var _ = Describe("Core", func() {
 			ctx SpecContext,
 		) {
 			viper.Set(start.FlagMem, true)
+			viper.Set(start.FlagPassword, "test-password")
 			core := newCore()
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
@@ -98,18 +101,33 @@ var _ = Describe("Core", func() {
 })
 
 var _ = Describe("Root password", func() {
+	var data string
+	BeforeEach(func() { data = configureCore() })
+
 	It("Should write a generated password for the empty password that a service "+
-		"config file holds", func() {
-		data := GinkgoT().TempDir()
+		"config file holds", func(ctx SpecContext) {
 		config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
 		Expect(os.WriteFile(
 			config,
 			[]byte("username: synnax\npassword: \"\"\n"),
 			xfs.UserRW,
 		)).To(Succeed())
-		session, _, _ := startCore("--config", config, "--data", data)
-		file := filepath.Join(data, "root-password")
-		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
-		Expect(string(session.Out.Contents())).To(ContainSubstring(file))
+		viper.SetConfigFile(config)
+		Expect(viper.ReadInConfig()).To(Succeed())
+		viper.Set(start.FlagMem, false)
+		core := newCore()
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(MustSucceed(os.ReadFile(filepath.Join(data, "root-password")))).
+			To(HaveLen(26))
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	It("Should refuse an in-memory Core with no password", func() {
+		viper.Set(start.FlagMem, true)
+		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+		Expect(start.New(cfg)).Error().
+			To(MatchError(ContainSubstring("required with mem")))
 	})
 })

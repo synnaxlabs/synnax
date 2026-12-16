@@ -2151,7 +2151,15 @@ func warnSharedRootPassword(
 	passwords *password.Service,
 	creds auth.Credentials,
 ) error {
-	if creds.Password != "" && creds.Password != sharedRootPassword {
+	if creds.Password == sharedRootPassword {
+		l.Warn(
+			"the root password in the start settings is the old shared default. Set "+
+				"another --password or password config key",
+			zap.String("username", creds.Username),
+		)
+		return nil
+	}
+	if creds.Password != "" {
 		return nil
 	}
 	creds.Password = sharedRootPassword
