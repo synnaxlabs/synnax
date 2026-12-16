@@ -144,6 +144,10 @@ status::Health spool_lost(
         description += std::string(description.empty() ? "" : " ") +
                        "The Driver deleted " + std::to_string(lost.segments) +
                        " spool segments of another cluster.";
+    if (lost.deleted_samples > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver dropped " + std::to_string(lost.deleted_samples) +
+                       " spooled samples of channels that were deleted from the Core.";
     if (!bad.empty()) {
         description += std::string(description.empty() ? "" : " ") +
                        "The Driver kept the segments that failed their checks in " +

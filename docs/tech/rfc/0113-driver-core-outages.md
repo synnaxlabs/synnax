@@ -260,6 +260,10 @@ marks cannot stop them all.
   backoff.
 - **Commit reaches stored data**: The drainer drops the overlap and counts it.
 - **Segment from another cluster**: The drainer deletes and counts it.
+- **Channel deleted during the outage**: The drainer sends the other channels of the
+  segment, and drops and counts the samples of the deleted channel once their read
+  offset moves. A frame that the Core refuses counts only as a refused frame. The rack
+  status shows the count.
 - **Segment fails its checks**: The spool renames it to `<key>.seg.bad`, keeps it, and
   reports it in a rack status. A read error repeats, so the drainer never skips a frame.
 
