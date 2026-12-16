@@ -366,6 +366,10 @@ it. Only the user that runs the Core can open that folder and its files. On Wind
 SYSTEM and the local Administrators group can too. On Linux and macOS, the folder has
 mode `0700` and each file has mode `0600`.
 
+In the Docker image, the Core runs as the `nonroot` user. The entrypoint creates the
+folder of a path that `--log-file-path` or `SYNNAX_LOG_FILE_PATH` sets, but not of a
+path that a config file sets. Put that path in a folder that `nonroot` can write.
+
 A log file and its old files use up to `--log-file-max-size` ×
 (`--log-file-max-backups` + 1) MB of disk, which is 300 MB with the defaults.
 

@@ -1221,6 +1221,7 @@ log-file-max-size: 50
 				State:      "failed (failed)",
 				ExitStatus: 1,
 				ConfigPath: "/etc/synnax/config.yaml",
+				LogFile:    filepath.Join(GinkgoT().TempDir(), "synnax.log"),
 			})).To(ContainSubstring("Exit:    Status 1"))
 		})
 

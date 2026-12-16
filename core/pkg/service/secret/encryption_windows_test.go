@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -198,6 +199,14 @@ var _ = Describe("CreateDir", func() {
 		Expect(os.WriteFile(file, []byte("entry"), xfs.UserRW)).To(Succeed())
 		_, _, allowed = readDACL(file)
 		Expect(allowed).To(ConsistOf(user, systemSID, adminsSID))
+	})
+
+	It("Should create a folder with a path of 248 characters or more", func() {
+		parent := GinkgoT().TempDir()
+		dir := filepath.Join(parent, strings.Repeat("a", 250-len(parent)-1))
+		Expect(secret.CreateDir(dir)).To(Succeed())
+		protected, _, _ := readDACL(dir)
+		Expect(protected).To(BeTrue())
 	})
 
 	It("Should not change a folder that exists", func() {
