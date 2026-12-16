@@ -252,7 +252,7 @@ public:
     /// client, or the token of the last rotation.
     /// @param deadline the time at which the login gives up. Unset means no limit.
     /// @param canceler ends the login from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the login cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the login to synnax::Config::canceler.
     x::errors::Error authenticate(
         const std::optional<std::chrono::system_clock::time_point> deadline = {},
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr

@@ -107,7 +107,7 @@ public:
     /// (synnax::errors::classify), the control pipeline backs off and retries with no
     /// retry limit. Any other error is permanent, and the pipeline exits.
     /// @param canceler ends an open that waits on the Core, which then returns
-    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the open to synnax::Config::canceler.
     virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
         synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &canceler
