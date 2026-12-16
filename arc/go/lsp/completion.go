@@ -266,10 +266,28 @@ var completions = []completionInfo{
 		Label:        parser.LiteralSEQUENCE,
 		Detail:       "sequence declaration",
 		Doc:          "Declares a sequence (state machine)",
+		Insert:       "sequence ${1:name}() {\n\t$0\n}",
+		Kind:         protocol.CompletionItemKindKeyword,
+		InsertFormat: protocol.InsertTextFormatSnippet,
+		Category:     categoryTopLevelKeyword,
+	},
+	{
+		Label:        parser.LiteralSEQUENCE,
+		Detail:       "sequence declaration",
+		Doc:          "Declares a sequence (state machine)",
 		Insert:       "sequence ${1:name} {\n\t$0\n}",
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatSnippet,
-		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
+		Category:     categorySequenceKeyword | categoryStageKeyword,
+	},
+	{
+		Label:        parser.LiteralSTAGE,
+		Detail:       "stage declaration",
+		Doc:          "Declares a stage within a sequence",
+		Insert:       "stage ${1:name}() {\n\t$0\n}",
+		Kind:         protocol.CompletionItemKindKeyword,
+		InsertFormat: protocol.InsertTextFormatSnippet,
+		Category:     categoryTopLevelKeyword,
 	},
 	{
 		Label:        parser.LiteralSTAGE,
@@ -278,7 +296,7 @@ var completions = []completionInfo{
 		Insert:       "stage ${1:name} {\n\t$0\n}",
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatSnippet,
-		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
+		Category:     categorySequenceKeyword | categoryStageKeyword,
 	},
 	{
 		Label:        parser.LiteralNEXT,
@@ -1011,7 +1029,7 @@ func readImportPath(tokens []antlr.Token, start int) (string, int) {
 // which insert their bare name. The suffix is appended to TextEdit.NewText when set,
 // otherwise to InsertText (falling back to Label when InsertText is empty).
 func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
-	if sym.Kind != symbol.KindFunction && !sym.IsParameterized() {
+	if sym.Kind != symbol.KindFunction && !sym.IsTemplate() {
 		return
 	}
 	suffix := "($0)"
@@ -1202,7 +1220,7 @@ func (s *Server) resolveFunctionType(
 		}
 		sym, err := scope.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil &&
-			(sym.Type.Kind == types.KindFunction || sym.IsParameterized()) {
+			(sym.Type.Kind == types.KindFunction || sym.IsTemplate()) {
 			return sym.Type, true
 		}
 	}

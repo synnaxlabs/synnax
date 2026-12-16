@@ -261,7 +261,7 @@ vent_cmd == 1 => lib.tank_a.vent
 	DescribeTable(
 		"Should complete no member inside a stage",
 		func(ctx SpecContext, declared, typed string) {
-			content := `sequence outer {
+			content := `sequence outer() {
     stage hold {
         sequence inner {
             stage low {
@@ -270,7 +270,7 @@ vent_cmd == 1 => lib.tank_a.vent
         }
     }
 }
-stage monitor {
+stage monitor() {
     stage watch {
         1 -> vent_a_cmd
     }
@@ -282,11 +282,11 @@ stage monitor {
 				Expect(HasCompletion(items, label)).To(BeFalse(), label)
 			}
 		},
-		Entry("of the body of the variable", "m := monitor", "vent_cmd == 1 => m."),
-		Entry("of a stage of a sequence", "a := outer", "vent_cmd == 1 => a.hold."),
+		Entry("of the body of the variable", "m := monitor()", "vent_cmd == 1 => m."),
+		Entry("of a stage of a sequence", "a := outer()", "vent_cmd == 1 => a.hold."),
 		Entry(
 			"two bodies into a stage",
-			"a := outer",
+			"a := outer()",
 			"vent_cmd == 1 => a.hold.inner.",
 		),
 	)
@@ -337,7 +337,7 @@ stage monitor(hf sequence) {
     skip_cmd => hf.s1
     hf
 }
-sequence hotfire {
+sequence hotfire() {
     stage s1 {
         watch(s2)
     }
@@ -345,7 +345,7 @@ sequence hotfire {
         1 -> vent_cmd
     }
 }
-x := hotfire
+x := hotfire()
 start_cmd => monitor(x)
 `
 	var (
@@ -408,7 +408,7 @@ start_cmd => monitor(x)
 				Line:      line,
 				StartChar: char,
 				Length:    2,
-				TokenType: lsp.SemanticTokenTypeFunction,
+				TokenType: tokenTypeStage,
 			}))
 		},
 		Entry("after a flow", uint32(4), uint32(19)),

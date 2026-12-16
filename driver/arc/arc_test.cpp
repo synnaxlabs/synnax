@@ -83,6 +83,26 @@ std::pair<std::shared_ptr<status::Keys>, x::errors::Error> test_keys() {
     };
 }
 
+/// @brief creates the Arc task with status keys in a new temporary file.
+std::unique_ptr<arc::Task> create_task(
+    const synnax::task::Task &task_meta,
+    const std::shared_ptr<task::MockContext> &ctx,
+    const arc::TaskConfig &task_cfg,
+    std::shared_ptr<pipeline::WriterFactory> writer_factory,
+    std::shared_ptr<pipeline::StreamerFactory> streamer_factory
+) {
+    return ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::move(writer_factory),
+            std::move(streamer_factory)
+        )
+    );
+}
+
 /// @brief creates automation in the cluster and assigns its key.
 x::errors::Error create_automation(
     const std::shared_ptr<synnax::Synnax> &client,
@@ -294,16 +314,7 @@ TEST(ArcTests, testCalcDoubling) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -438,7 +449,7 @@ TEST(ArcTests, testBasicSequence) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
                    valve_cmd_name +
@@ -446,7 +457,7 @@ TEST(ArcTests, testBasicSequence) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main\n"
+                   start_cmd_name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -480,16 +491,7 @@ TEST(ArcTests, testBasicSequence) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -545,7 +547,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
         .text = ::arc::text::Text{
             .raw = "import ranges\n"
                    "\n"
-                   "sequence main {\n"
+                   "sequence main() {\n"
                    "    key := ranges.create(\"" +
                    name +
                    "\")\n"
@@ -554,7 +556,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
                    "\n"
                    "}\n"
                    "\n" +
-                   trig_ch.name + " => main\n"
+                   trig_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -582,16 +584,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
         input_frames
     );
     auto ctx = create_context(client);
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -657,7 +650,7 @@ TEST(ArcTests, testOneShotTruthiness) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        42 -> " +
                    valve_cmd_name +
@@ -665,7 +658,7 @@ TEST(ArcTests, testOneShotTruthiness) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main\n"
+                   start_cmd_name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -713,16 +706,7 @@ TEST(ArcTests, testOneShotTruthiness) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -824,7 +808,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage pressurize {\n"
                    "        1 -> " +
                    valve_cmd_name +
@@ -840,7 +824,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main\n"
+                   start_cmd_name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -902,16 +886,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -1030,16 +1005,7 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
@@ -1361,7 +1327,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
             .raw = "import time\n"
-                   "sequence main {\n"
+                   "sequence main() {\n"
                    "    hold := i64 ns(0s)\n"
                    "    stage parked {\n"
                    "        time.wait(duration=hold) -> " +
@@ -1374,7 +1340,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
                    "        time.wait(50ms) => parked\n"
                    "    }\n"
                    "}\n" +
-                   input_ch.name + " => main\n"
+                   input_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1580,16 +1546,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     x::defer::defer stop([&] { task->stop("test_stop_2", true); });
     task->start("test_start_1");
@@ -1673,16 +1630,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     for (int cycle = 0; cycle < 3; cycle++) {
         mock_writer->writes->clear();
@@ -1762,16 +1710,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     // An automatic start has no command key. A second start arrives while the first
     // waits for the command streamer.
@@ -1857,16 +1796,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     synnax::task::Command start_cmd{
         .task = task_meta.key,
@@ -2195,16 +2125,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     for (int i = 0; i < 5; i++) {
         task->start("rapid_start_" + std::to_string(i));
@@ -2256,16 +2177,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->stop("stop_without_start", true);
 
@@ -2393,16 +2305,7 @@ TEST(ArcTests, testChannelConfigParam) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -2552,16 +2455,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -2628,16 +2522,7 @@ TEST(ArcEdgeCases, DoubleStart) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("first_start");
     x::defer::defer stop([&] { task->stop("final_stop", true); });
@@ -2699,16 +2584,7 @@ TEST(ArcTests, testRestartResetsState) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start_1");
     x::defer::defer stop([&] { task->stop("test_stop_2", true); });
@@ -2796,16 +2672,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     ASSERT_TRUE(task_cfg.program.authorities.default_.has_value())
         << "IR AuthorityConfig.default_ should be set from 'authority 200'";
@@ -2917,16 +2784,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -2988,7 +2846,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
                    valve_cmd_name +
@@ -2997,7 +2855,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main\n"
+                   start_cmd_name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3028,16 +2886,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3096,7 +2945,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
                    valve_cmd_name +
@@ -3107,7 +2956,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main\n"
+                   start_cmd_name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3138,16 +2987,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3197,7 +3037,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "sequence main {\n"
+            .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
                    valve_cmd_ch.name +
@@ -3209,7 +3049,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_ch.name + " => main\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3238,16 +3078,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
     );
 
     auto ctx = create_context(client);
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3320,16 +3151,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3403,16 +3225,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3476,16 +3289,7 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     // stopped_with_err stops from the pipeline thread, which does not join it.
@@ -3547,16 +3351,7 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3698,8 +3493,8 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
             .raw = "import status\n\n" + start_cmd_name +
-                   " => main\n"
-                   "sequence main {\n"
+                   " => main()\n"
+                   "sequence main() {\n"
                    "    stage on {\n"
                    "        " +
                    input_name +
@@ -3745,16 +3540,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -3817,16 +3603,7 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
 
     auto ctx = create_context(client);
 
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            mock_streamer
-        )
-    );
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
 
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -4201,7 +3978,7 @@ synnax::arc::task::StatusData data_of(const synnax::task::Status &status) {
 TEST(ArcScopeStatus, ShowsTheActiveStage) {
     const auto r = scope_status::run(
         R"(
-sequence main {
+sequence main() {
     stage pressurize {
         %pt% > 50 => next
     }
@@ -4209,7 +3986,7 @@ sequence main {
         %pt% > 80 => pressurize
     }
 }
-%start% => main
+%start% => main()
 )",
         {10, 60}
     );
@@ -4241,13 +4018,13 @@ TEST(ArcScopeStatus, ShowsIdleAfterTheSequenceEnds) {
         R"(
 import time
 
-sequence main {
+sequence main() {
     stage pressurize {
         time.wait(duration=1500ms) => next
     }
     0 -> %out%
 }
-%start% => main
+%start% => main()
 )",
         {}
     );
@@ -4382,14 +4159,14 @@ protected:
 /// sets.
 TEST_F(ArcExit, StopsFromStage) {
     this->start(
-        "sequence main {\n"
+        "sequence main() {\n"
         "    stage burn {\n"
         "        " +
             this->trig.name +
             " == 2 => program.exit(message=\"Burn complete\", variant=\"info\")\n"
             "    }\n"
             "}\n" +
-            this->trig.name + " == 1 => main\n",
+            this->trig.name + " == 1 => main()\n",
         {1, 2}
     );
     ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
@@ -4402,7 +4179,7 @@ TEST_F(ArcExit, StopsFromStage) {
 /// @brief it should stop the task from a step of a sequence.
 TEST_F(ArcExit, StopsFromSequenceStep) {
     this->start(
-        "sequence main {\n"
+        "sequence main() {\n"
         "    stage hold {\n"
         "        " +
             this->trig.name +
@@ -4410,7 +4187,7 @@ TEST_F(ArcExit, StopsFromSequenceStep) {
             "    }\n"
             "    program.exit(message=\"Sequence done\", variant=\"warning\")\n"
             "}\n" +
-            this->trig.name + " == 1 => main\n",
+            this->trig.name + " == 1 => main()\n",
         {1, 2}
     );
     ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
@@ -4511,13 +4288,13 @@ TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
     const std::string message = "Failed to stream commands to the Arc program";
     this->start(
         "import time\n"
-        "sequence main {\n"
+        "sequence main() {\n"
         "    stage hold {\n"
         "        time.wait(duration=500ms) => next\n"
         "    }\n"
         "    program.exit(message=\"Done\", variant=\"info\")\n"
         "}\n" +
-            this->trig.name + " == 1 => main\n",
+            this->trig.name + " == 1 => main()\n",
         {1},
         nullptr,
         x::errors::Error(x::errors::VALIDATION, "stream lost")
@@ -5366,7 +5143,7 @@ TEST_F(OutageTest, MovesStageOnCalculatedChannel) {
     const auto valve = this->create_channel("valve", x::telem::INT64_T);
     const auto doubled = this->create_calculated("doubled", pressure.name + " * 2");
     const auto task = this->create_task(
-        "sequence main {\n"
+        "sequence main() {\n"
         "    stage pressurize {\n"
         "        1 -> " +
             valve.name + "\n        " + doubled.name + " -> " + doubled.name +
@@ -5374,7 +5151,7 @@ TEST_F(OutageTest, MovesStageOnCalculatedChannel) {
             "    }\n"
             "    stage idle {\n"
             "        0 -> " +
-            valve.name + "\n    }\n}\n" + start.name + " => main\n",
+            valve.name + "\n    }\n}\n" + start.name + " => main()\n",
         {start.key, pressure.key}
     );
     this->start(*task);
@@ -5457,7 +5234,7 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
     const auto valve = this->create_channel("valve", x::telem::INT64_T);
     const auto scaled = this->create_calculated("scaled", pressure.name + " * 2");
     const auto task = this->create_task(
-        "sequence main {\n"
+        "sequence main() {\n"
         "    stage pressurize {\n"
         "        1 -> " +
             valve.name + "\n        " + scaled.name + " -> " + scaled.name +
@@ -5465,7 +5242,7 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
             "    }\n"
             "    stage idle {\n"
             "        0 -> " +
-            valve.name + "\n    }\n}\n" + start.name + " => main\n",
+            valve.name + "\n    }\n}\n" + start.name + " => main()\n",
         {start.key, pressure.key}
     );
     this->start(*task);

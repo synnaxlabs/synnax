@@ -41,12 +41,60 @@ std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> unindexed(
     return {channels, x::errors::NIL};
 }
 
+/// @brief returns the frames of the segments in spool that subject_name wrote.
+std::vector<x::telem::Frame>
+spooled_frames(spool::Spool &spool, const std::string &subject_name) {
+    std::vector<x::telem::Frame> frames;
+    for (const auto &key: spool.segments()) {
+        const auto reader = ASSERT_NIL_P(spool.open_reader(key));
+        if (reader->header.subject.name != subject_name) continue;
+        while (true) {
+            auto next = ASSERT_NIL_P(reader->read());
+            if (!next.has_value()) break;
+            frames.push_back(std::move(next.value()));
+        }
+    }
+    return frames;
+}
+
+/// @brief opens a writer of factory on channel 1 at authority for subject.
+std::unique_ptr<::driver::pipeline::Writer> open_writer(
+    WriterFactory &factory,
+    const x::control::Authority authority,
+    const x::control::Subject &subject
+) {
+    return ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .authorities = {authority}, .subject = subject},
+        nullptr
+    ));
+}
+
 /// @brief returns the error of a Core that cannot be reached.
 std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> unreachable(
     const std::vector<synnax::channel::Key> &,
     const std::shared_ptr<freighter::Canceler> &
 ) {
     return {{}, freighter::UNREACHABLE};
+}
+
+/// @brief returns a writer factory on a Core whose writers are unreachable.
+WriterFactory unreachable_core(
+    const std::shared_ptr<Bus> &bus,
+    const std::shared_ptr<control::States> &states,
+    RetrieveChannels retrieve_channels = unindexed
+) {
+    return WriterFactory(
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+        ),
+        bus,
+        states,
+        0,
+        std::move(retrieve_channels),
+        {.drain_timeout = 10 * x::telem::MILLISECOND,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
 }
 }
 
@@ -271,19 +319,7 @@ TEST(WriterTest, PropagatesOpenError) {
 TEST(WriterTest, OpensWhileTheCoreIsUnreachable) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
-    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
-    );
-    WriterFactory factory(
-        mock_factory,
-        bus,
-        states,
-        0,
-        unindexed,
-        {.drain_timeout = 10 * x::telem::MILLISECOND,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
-    );
+    auto factory = unreachable_core(bus, states);
     auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_NIL(writer->close());
 }
@@ -374,22 +410,8 @@ TEST(WriterTest, SetAuthorityDecreaseHandsOffLocally) {
     const x::control::Subject op{"operator", "op-1"};
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = op,
-        },
-        nullptr
-    ));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = arc,
-        },
-        nullptr
-    ));
+    auto op_writer = open_writer(factory, 150, op);
+    auto arc_writer = open_writer(factory, 200, arc);
     ASSERT_TRUE(states->is_authorized(1, arc));
     ASSERT_NIL(arc_writer->set_authority({.keys = {1}, .authorities = {100}}));
     ASSERT_TRUE(states->is_authorized(1, op));
@@ -406,31 +428,10 @@ TEST(WriterTest, KeepsTheGateOfAReplacementWriter) {
     states->disconnect();
     const x::control::Subject arc{"arc", "arc-1"};
     const x::control::Subject op{"operator", "op-1"};
-    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
-    );
-    WriterFactory factory(
-        mock_factory,
-        bus,
-        states,
-        0,
-        unindexed,
-        {.drain_timeout = 10 * x::telem::MILLISECOND,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
-    );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {150}, .subject = op},
-        nullptr
-    ));
-    auto old_writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {200}, .subject = arc},
-        nullptr
-    ));
-    auto new_writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {200}, .subject = arc},
-        nullptr
-    ));
+    auto factory = unreachable_core(bus, states);
+    auto op_writer = open_writer(factory, 150, op);
+    auto old_writer = open_writer(factory, 200, arc);
+    auto new_writer = open_writer(factory, 200, arc);
     ASSERT_NIL(old_writer->close());
     old_writer.reset();
     ASSERT_TRUE(states->is_authorized(1, arc));
@@ -440,43 +441,17 @@ TEST(WriterTest, KeepsTheGateOfAReplacementWriter) {
     ASSERT_NIL(op_writer->close());
 }
 
-/// @brief it should hand a channel to the next local writer when the holder closes,
-/// with the Core unreachable.
-TEST(WriterTest, CloseHandsOffLocallyWhileTheCoreIsUnreachable) {
+/// @brief checks that a channel goes to the next local writer when the holder closes,
+/// with the Core unreachable and channels retrieved with retrieve_channels.
+void expect_close_hands_off_locally(RetrieveChannels retrieve_channels) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     states->disconnect();
     const x::control::Subject arc{"arc", "arc-1"};
     const x::control::Subject op{"operator", "op-1"};
-    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
-    );
-    WriterFactory factory(
-        mock_factory,
-        bus,
-        states,
-        0,
-        unindexed,
-        {.drain_timeout = 10 * x::telem::MILLISECOND,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
-    );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = op,
-        },
-        nullptr
-    ));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = arc,
-        },
-        nullptr
-    ));
+    auto factory = unreachable_core(bus, states, std::move(retrieve_channels));
+    auto op_writer = open_writer(factory, 150, op);
+    auto arc_writer = open_writer(factory, 200, arc);
     auto sub = bus->subscribe({1});
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(static_cast<float>(1.0)));
@@ -493,55 +468,15 @@ TEST(WriterTest, CloseHandsOffLocallyWhileTheCoreIsUnreachable) {
 }
 
 /// @brief it should hand a channel to the next local writer when the holder closes,
+/// with the Core unreachable.
+TEST(WriterTest, CloseHandsOffLocallyWhileTheCoreIsUnreachable) {
+    expect_close_hands_off_locally(unindexed);
+}
+
+/// @brief it should hand a channel to the next local writer when the holder closes,
 /// while the Core cannot give the channels of either writer.
 TEST(WriterTest, CloseHandsOffLocallyWhileChannelsCannotBeRetrieved) {
-    auto bus = std::make_shared<Bus>();
-    auto states = std::make_shared<control::States>();
-    states->disconnect();
-    const x::control::Subject arc{"arc", "arc-1"};
-    const x::control::Subject op{"operator", "op-1"};
-    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
-    );
-    WriterFactory factory(
-        mock_factory,
-        bus,
-        states,
-        0,
-        unreachable,
-        {.drain_timeout = 10 * x::telem::MILLISECOND,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
-    );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = op,
-        },
-        nullptr
-    ));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = arc,
-        },
-        nullptr
-    ));
-    auto sub = bus->subscribe({1});
-    x::telem::Frame fr;
-    fr.emplace(1, x::telem::Series(static_cast<float>(1.0)));
-    ASSERT_NIL(op_writer->write(fr));
-    ASSERT_FALSE(sub->try_pop(fr));
-    ASSERT_NIL(arc_writer->close());
-    x::telem::Frame fr2;
-    fr2.emplace(1, x::telem::Series(static_cast<float>(2.0)));
-    ASSERT_NIL(op_writer->write(fr2));
-    x::telem::Frame received;
-    ASSERT_TRUE(sub->try_pop(received));
-    ASSERT_NIL(op_writer->close());
-    ASSERT_TRUE(states->is_authorized(1, {"other", "other-1"}));
+    expect_close_hands_off_locally(unreachable);
 }
 
 /// @brief it should hand a channel to the next local writer when the holder is
@@ -552,35 +487,9 @@ TEST(WriterTest, DestroyHandsOffLocallyWhileTheCoreIsUnreachable) {
     states->disconnect();
     const x::control::Subject arc{"arc", "arc-1"};
     const x::control::Subject op{"operator", "op-1"};
-    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
-    );
-    WriterFactory factory(
-        mock_factory,
-        bus,
-        states,
-        0,
-        unindexed,
-        {.drain_timeout = 10 * x::telem::MILLISECOND,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
-    );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = op,
-        },
-        nullptr
-    ));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = arc,
-        },
-        nullptr
-    ));
+    auto factory = unreachable_core(bus, states);
+    auto op_writer = open_writer(factory, 150, op);
+    auto arc_writer = open_writer(factory, 200, arc);
     ASSERT_FALSE(states->is_authorized(1, op));
     arc_writer.reset();
     ASSERT_TRUE(states->is_authorized(1, op));
@@ -622,14 +531,7 @@ TEST(WriterTest, SetAuthorityIncreaseEndToEnd) {
     auto mock_writer_factory = std::make_shared<
         ::driver::pipeline::testutil::WriterFactory>();
     WriterFactory writer_factory(mock_writer_factory, bus, states, 0, unindexed);
-    auto writer = ASSERT_NIL_P(writer_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {100},
-            .subject = abort_sub,
-        },
-        nullptr
-    ));
+    auto writer = open_writer(writer_factory, 100, abort_sub);
 
     x::telem::Frame hotfire_frame;
     hotfire_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
@@ -684,14 +586,7 @@ TEST(WriterTest, WritePublishesNothingToBusWhenFullyUnauthorized) {
     auto sub = bus->subscribe({1});
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {100},
-            .subject = arc,
-        },
-        nullptr
-    ));
+    auto writer = open_writer(factory, 100, arc);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     ASSERT_NIL(writer->write(frame));
@@ -731,22 +626,8 @@ TEST(WriterTest, WriteFilterEndToEnd) {
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
 
-    auto hf_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {100},
-            .subject = hotfire,
-        },
-        nullptr
-    ));
-    auto ab_writer = ASSERT_NIL_P(factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {100},
-            .subject = abort_sub,
-        },
-        nullptr
-    ));
+    auto hf_writer = open_writer(factory, 100, hotfire);
+    auto ab_writer = open_writer(factory, 100, abort_sub);
 
     ASSERT_NIL(hf_writer->set_authority({.keys = {1}, .authorities = {200}}));
 
@@ -1130,14 +1011,8 @@ TEST(WriterTest, MarksAWriterOpenOnTheCore) {
     );
     const x::control::Subject arc{.key = "arc-1", .name = "arc"};
     const x::control::Subject op{.key = "op-1", .name = "operator"};
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {200}, .subject = arc},
-        nullptr
-    ));
-    auto op_writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {100}, .subject = op},
-        nullptr
-    ));
+    auto arc_writer = open_writer(factory, 200, arc);
+    auto op_writer = open_writer(factory, 100, op);
     ASSERT_NIL(arc_writer->set_authority({.keys = {1}, .authorities = {50}}));
     ASSERT_TRUE(states->is_authorized(1, arc));
     ASSERT_NIL(op_writer->close());
@@ -1168,22 +1043,8 @@ TEST(WriterTest, SetKeepsAWriterTheCoreStillLists) {
     auto op_core = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory arc_factory(arc_core, bus, states, 0, unindexed);
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = arc,
-        },
-        nullptr
-    ));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = op,
-        },
-        nullptr
-    ));
+    auto arc_writer = open_writer(arc_factory, 150, arc);
+    auto op_writer = open_writer(op_factory, 200, op);
     states->disconnect();
     states->set({held(op, 200)});
     ASSERT_NIL(op_writer->write(frame(1)));
@@ -1208,22 +1069,8 @@ TEST(WriterTest, SetKeepsAWriterTheCoreDoesNotList) {
     auto op_core = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory arc_factory(arc_core, bus, states, 0, unindexed);
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = arc,
-        },
-        nullptr
-    ));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = op,
-        },
-        nullptr
-    ));
+    auto arc_writer = open_writer(arc_factory, 150, arc);
+    auto op_writer = open_writer(op_factory, 200, op);
     states->disconnect();
     states->set({});
     ASSERT_NIL(op_writer->set_authority({.keys = {1}, .authorities = {100}}));
@@ -1263,22 +1110,8 @@ TEST(WriterTest, HandsOffLocallyForAWriterTheCoreForgot) {
     );
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
     states->set({held(remote, 200)});
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = arc,
-        },
-        nullptr
-    ));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {100},
-            .subject = op,
-        },
-        nullptr
-    ));
+    auto arc_writer = open_writer(arc_factory, 150, arc);
+    auto op_writer = open_writer(op_factory, 100, op);
     ASSERT_TRUE(states->is_authorized(1, remote));
     states->disconnect();
     arc_core->end_stream(freighter::UNREACHABLE);
@@ -1313,22 +1146,8 @@ TEST(WriterTest, KeepsAWriterThatReopenedBeforeTheDisconnect) {
         {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {200},
-            .subject = arc,
-        },
-        nullptr
-    ));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
-        {
-            .channels = {1},
-            .authorities = {150},
-            .subject = op,
-        },
-        nullptr
-    ));
+    auto arc_writer = open_writer(arc_factory, 200, arc);
+    auto op_writer = open_writer(op_factory, 150, op);
     ASSERT_NIL(arc_writer->write(frame(0)));
     ASSERT_EVENTUALLY_EQ(arc_core->writes->size(), 1);
     ASSERT_EQ(arc_core->writer_opens.load(), 2);
@@ -1566,60 +1385,9 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeAChange) {
     server->release();
     ASSERT_NIL(high->close());
     ASSERT_NIL(low->close());
-    std::vector<x::telem::Frame> spooled;
-    for (const auto &key: spool->segments()) {
-        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
-        if (reader->header.subject.name != "high") continue;
-        while (true) {
-            auto next = ASSERT_NIL_P(reader->read());
-            if (!next.has_value()) break;
-            spooled.push_back(std::move(next.value()));
-        }
-    }
+    const auto spooled = spooled_frames(*spool, "high");
     ASSERT_EQ(spooled.size(), 1);
     EXPECT_EQ(spooled[0].size(), 1);
-}
-
-/// @brief it should keep the frames of an outage in its queue, not in the spool, until
-/// it gets the channels of the writer from the Core, and count them as stopped when
-/// the task stops first.
-TEST(WriterTest, KeepsFramesOutOfTheSpoolBeforeItGetsTheChannels) {
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("writer_test_" + x::uuid::create().to_string());
-    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
-    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
-    auto warnings = std::make_shared<x::sync::List<std::string>>();
-    WriterFactory factory(
-        server,
-        std::make_shared<Bus>(),
-        std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{},
-                freighter::UNREACHABLE,
-            };
-        },
-        {.warn =
-             [warnings](const std::string &, const std::string &description) {
-                 warnings->push_back(description);
-             },
-         .breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create()}}
-    );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
-    x::telem::Frame fr;
-    fr.emplace(1, x::telem::Series(1.5f));
-    ASSERT_NIL(writer->write(fr));
-    ASSERT_NIL(writer->close());
-    ASSERT_TRUE(spool->segments().empty());
-    ASSERT_FALSE(warnings->empty());
-    ASSERT_EQ(
-        warnings->at(warnings->size() - 1),
-        "Dropped 1 frame because the task stopped before delivery to the Core."
-    );
 }
 
 /// @brief opens writers whose writes wait until the test loses the Core, then fail as
@@ -1722,18 +1490,103 @@ TEST(WriterTest, SpoolsAFrameWrittenBeforeALaterHandOff) {
     ASSERT_NIL(high->set_authority({.authorities = {250}}));
     ASSERT_NIL(low->close());
     ASSERT_NIL(high->close());
-    std::vector<x::telem::Frame> spooled;
-    for (const auto &key: spool->segments()) {
-        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
-        if (reader->header.subject.name != "low") continue;
-        while (true) {
-            auto next = ASSERT_NIL_P(reader->read());
-            if (!next.has_value()) break;
-            spooled.push_back(std::move(next.value()));
-        }
-    }
+    const auto spooled = spooled_frames(*spool, "low");
     ASSERT_EQ(spooled.size(), 1);
     EXPECT_EQ(spooled[0].size(), 1);
+}
+
+/// @brief it should send the Core the full frame while it is reachable, and spool only
+/// the channels that the writer held at the write.
+TEST(WriterTest, SpoolsTheChannelsItHeldAtALiveWrite) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<StallingFactory>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::FLOAT32_T},
+                    {.key = 2, .data_type = x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto low = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100, 100},
+         .subject = {.key = "low", .name = "low"}},
+        nullptr
+    ));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    fr.emplace(2, x::telem::Series(2.5f));
+    ASSERT_NIL(low->write(fr));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose();
+    ASSERT_NIL(low->close());
+    ASSERT_NIL(high->close());
+    const auto spooled = spooled_frames(*spool, "low");
+    ASSERT_EQ(spooled.size(), 1);
+    ASSERT_EQ(spooled[0].size(), 1);
+    EXPECT_TRUE(spooled[0].contains(1));
+}
+
+/// @brief it should keep the frames of an outage in its queue, not in the spool, until
+/// it gets the channels of the writer from the Core, and count them as stopped when
+/// the task stops first.
+TEST(WriterTest, KeepsFramesOutOfTheSpoolBeforeItGetsTheChannels) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    auto warnings = std::make_shared<x::sync::List<std::string>>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{},
+                freighter::UNREACHABLE,
+            };
+        },
+        {.warn =
+             [warnings](const std::string &, const std::string &description) {
+                 warnings->push_back(description);
+             },
+         .breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create()}}
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    ASSERT_NIL(writer->write(fr));
+    ASSERT_NIL(writer->close());
+    ASSERT_TRUE(spool->segments().empty());
+    ASSERT_FALSE(warnings->empty());
+    ASSERT_EQ(
+        warnings->at(warnings->size() - 1),
+        "Dropped 1 frame because the task stopped before delivery to the Core."
+    );
 }
 
 /// @brief it should spool only the channels that the task held when it wrote a frame,
@@ -1785,16 +1638,7 @@ TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
     server->lose();
     ASSERT_NIL(low->close());
     ASSERT_NIL(high->close());
-    std::vector<x::telem::Frame> spooled;
-    for (const auto &key: spool->segments()) {
-        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
-        if (reader->header.subject.name != "low") continue;
-        while (true) {
-            auto next = ASSERT_NIL_P(reader->read());
-            if (!next.has_value()) break;
-            spooled.push_back(std::move(next.value()));
-        }
-    }
+    const auto spooled = spooled_frames(*spool, "low");
     ASSERT_EQ(spooled.size(), 1);
     ASSERT_EQ(spooled[0].size(), 1);
     EXPECT_EQ(spooled[0].channels->at(0), 1);

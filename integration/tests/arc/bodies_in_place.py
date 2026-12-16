@@ -182,9 +182,9 @@ trigger_1 -> select() -> {
 }
 
 // Each anonymous body writes its outputs, then moves main to the next stage.
-trigger_1 => main
+trigger_1 => main()
 
-sequence main {
+sequence main() {
     stage first_stage {
         1 => stage {
             1 -> sibling_first_a
@@ -230,9 +230,9 @@ select_seq_flag -> select() -> {
 
 // Select sibling transition: a select branch writes an output and advances the
 // enclosing sequence to the next sibling stage.
-trigger_2 => select_main
+trigger_2 => select_main()
 
-sequence select_main {
+sequence select_main() {
     stage sel_first_stage {
         true -> select() -> {
             true: stage {
@@ -259,9 +259,9 @@ sequence select_main {
 }
 
 // Gated select (stage): fires only once trigger_3 activates the named stage.
-trigger_3 => select_gated_stage_main
+trigger_3 => select_gated_stage_main()
 
-stage select_gated_stage_main {
+stage select_gated_stage_main() {
     true -> select() -> {
         true: stage { 1 -> select_gated_stage_out }
     }
@@ -269,9 +269,9 @@ stage select_gated_stage_main {
 
 // Gated select (sequence): fires only once trigger_4 activates the named
 // sequence.
-trigger_4 => select_gated_seq_main
+trigger_4 => select_gated_seq_main()
 
-sequence select_gated_seq_main {
+sequence select_gated_seq_main() {
     true -> select() -> {
         true: sequence { 1 -> select_gated_seq_out }
     }
@@ -287,9 +287,9 @@ sequence select_gated_seq_main {
 // ============================================================================
 
 // An anonymous stage holds the sequence until its condition or its wait ends it.
-trigger_5 => race_main
+trigger_5 => race_main()
 
-sequence race_main {
+sequence race_main() {
     1 -> race_first_out
     stage {
         race_cond < 15 => next
@@ -307,9 +307,9 @@ sequence race_main {
 // ============================================================================
 
 // A new start of fire starts its sequence again, and exit stops when it is left.
-trigger_6 => reentry_main
+trigger_6 => reentry_main()
 
-sequence reentry_main {
+sequence reentry_main() {
     stage fire {
         sequence {
             1 -> reentry_fire_out
@@ -333,17 +333,17 @@ sequence mark_sequence(out chan u8) {
     1 -> out
 }
 
-stage hold_sequence {
+stage hold_sequence() {
     w := mark_sequence(named_in_named_stage_out)
     1 => w
 }
 
-sequence hold_stage {
+sequence hold_stage() {
     1 => next
     mark_stage(named_in_named_seq_out)
 }
 
-stage wait_for_low {
+stage wait_for_low() {
     named_step_cond < 15 => next
 }
 
@@ -358,8 +358,8 @@ trigger_1 => sequence {
 }
 
 // A named body holds a copy of a second named body.
-trigger_1 => hold_sequence
-trigger_1 => hold_stage
+trigger_1 => hold_sequence()
+trigger_1 => hold_stage()
 
 // A select branch is a copy of a named body.
 trigger_1 -> select() -> {
@@ -370,11 +370,11 @@ trigger_1 -> select() -> {
 }
 
 // A named stage is a step that holds its sequence until next ends it.
-trigger_1 => named_step_main
+trigger_1 => named_step_main()
 
-sequence named_step_main {
+sequence named_step_main() {
     1 -> named_step_out
-    wait_for_low
+    wait_for_low()
     0 -> named_step_out
 }
 
@@ -425,7 +425,7 @@ class Use:
     def line(self) -> str:
         """The lines of the holder that run the body in place."""
         text = {
-            "named": self.body,
+            "named": f"{self.body}()",
             "call": f"matrix_mark_{self.kind}({self.channel})",
             "anonymous": f"{self.kind} {_marks(self.kind, self.channel)}",
         }[self.form]
@@ -457,18 +457,18 @@ def _matrix_source() -> str:
         "sequence matrix_mark_sequence(out chan u8) " + _marks("sequence", "out"),
     ]
     parts += [
-        f"{use.kind} {use.body} {_marks(use.kind, use.channel)}"
+        f"{use.kind} {use.body}() {_marks(use.kind, use.channel)}"
         for use in MATRIX
         if use.form == "named"
     ]
     held = "\n".join(use.line for use in MATRIX if use.holder == "stage")
     parts.append(
-        "stage matrix {\nmatrix_probe -> matrix_alive\n"
-        f"{held}\n}}\ntrigger_1 => matrix"
+        "stage matrix() {\nmatrix_probe -> matrix_alive\n"
+        f"{held}\n}}\ntrigger_1 => matrix()"
     )
     parts += [
-        f"sequence holder_{use.key} {{\n{use.line}\n1 -> {use.after}\n}}\n"
-        f"trigger_1 => holder_{use.key}"
+        f"sequence holder_{use.key}() {{\n{use.line}\n1 -> {use.after}\n}}\n"
+        f"trigger_1 => holder_{use.key}()"
         for use in MATRIX
         if use.holder == "sequence"
     ]

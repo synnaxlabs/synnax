@@ -48,10 +48,7 @@ var _ = Describe(
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			pdb = node.DB
-			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        pdb,
-				NameRules: NameRules(),
-			}))
+			groups = OpenGroups(ctx, pdb)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 			statusSvc := MustOpen(
 				status.OpenService(ctx, status.ServiceConfig{DB: pdb}),
@@ -116,7 +113,9 @@ var _ = Describe(
 					Channel:        out,
 					Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 				}))
-				c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+				c := MustOpenContext(
+					calculator.Open(ctx, calculator.Config{Module: mod}),
+				)
 				fr := frame.NewUnary(in.Key(), telem.NewSeriesV[int64](10, 20, 30))
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())

@@ -252,8 +252,10 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    // The form holds its default values until the stored server loads over them.
+    await screen.findByDisplayValue(server.name);
     commitFieldInput(
-      await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
+      screen.getByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
     );
     await screen.findByDisplayValue("524288");

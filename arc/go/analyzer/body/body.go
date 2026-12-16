@@ -14,6 +14,7 @@ package body
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -140,6 +141,11 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsSequenceInput() && sym.Type.Kind != types.KindChan:
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
 			"cannot reassign parameter '%s'", sym.Name))
+	case sym.NamesBodyCopy():
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
+			"cannot assign to '%s', a variable of a %s",
+			sym.Name, flow.BodyNoun(sym.Target),
+		).WithNote("declare a new variable with ':=' to name a different copy"))
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
@@ -216,6 +222,9 @@ func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		decl := parser.DeclarationOf(item)
+		if decl == nil {
+			decl = variableBody(ctx, item.VariableDeclaration())
+		}
 		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
 			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
 		}
@@ -306,6 +315,9 @@ func collectBodies[T antlr.ParserRuleContext](
 ) {
 	for _, item := range parser.BodyItems(body) {
 		decl := parser.DeclarationOf(item)
+		if decl == nil {
+			decl = variableBody(ctx, item.VariableDeclaration())
+		}
 		if nested := collectDecl(ctx, decl, scope); nested != nil {
 			collectBodies(ctx, decl.Body(), nested)
 		}
@@ -325,6 +337,36 @@ func collectDecl[T antlr.ParserRuleContext](
 		return collectSequenceDecl(ctx.Child(decl), parent)
 	}
 	return nil
+}
+
+// variableBody returns the stage or sequence that v declares, and reports a name on it.
+func variableBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	v parser.IVariableDeclarationContext,
+) parser.Declaration {
+	decl := parser.VariableBody(v)
+	if decl == nil || decl.IDENTIFIER() == nil {
+		return decl
+	}
+	ctx.Diagnostics.Add(namedFlowBody(decl))
+	return nil
+}
+
+// AnalyzeVariableDeclaration analyzes ctx and the stage or sequence that it declares.
+func AnalyzeVariableDeclaration(
+	ctx context.Context[parser.IVariableDeclarationContext],
+) {
+	statement.AnalyzeVariableDeclaration(ctx)
+	decl := parser.VariableBody(ctx.AST)
+	if decl == nil || decl.IDENTIFIER() != nil {
+		return
+	}
+	switch decl := decl.(type) {
+	case parser.IStageDeclarationContext:
+		analyzeStage(ctx.Child(decl))
+	case parser.ISequenceDeclarationContext:
+		AnalyzeSequence(ctx.Child(decl))
+	}
 }
 
 // namedFlowBody returns the diagnostic for decl, with the fix that removes its name.
@@ -376,22 +418,54 @@ func parentheses(decl parser.Declaration) (list, withBlanks protocol.Range) {
 	return list, withBlanks
 }
 
-// emptyParameters returns the diagnostic for the empty parentheses of decl.
-func emptyParameters(decl parser.Declaration) diagnostics.Diagnostic {
+// extraParentheses returns the diagnostic for parentheses on decl, which takes none.
+func extraParentheses(
+	decl parser.Declaration,
+	format string,
+	args ...any,
+) diagnostics.Diagnostic {
+	if inputList := decl.InputList(); inputList != nil {
+		return codes.BodyDeclaration.Atf(inputList, format, args...)
+	}
 	list, withBlanks := parentheses(decl)
-	return codes.BodyDeclaration.Atf(decl, "a parameter list cannot be empty").
+	return codes.BodyDeclaration.Atf(decl, format, args...).
 		WithRange(list.Start, list.End).
-		WithNote("add a parameter or remove the parentheses").
+		WithNote("remove the parentheses").
 		WithEdits("Remove the empty parentheses", protocol.TextEdit{Range: withBlanks})
 }
 
-// extraParameters returns the diagnostic for the parameters of decl, which who cannot
-// declare, with the fix that removes them.
+// extraParameters returns the diagnostic for the parentheses of decl, with a fix.
 func extraParameters(decl parser.Declaration, who string) diagnostics.Diagnostic {
-	_, withBlanks := parentheses(decl)
+	list, withBlanks := parentheses(decl)
+	return codes.BodyDeclaration.Atf(decl, "%s cannot declare parameters", who).
+		WithRange(list.Start, list.End).
+		WithEdits("Remove the parentheses", protocol.TextEdit{Range: withBlanks})
+}
+
+// missingParentheses returns the diagnostic for the top-level decl with no parentheses.
+func missingParentheses(
+	decl parser.Declaration,
+	kind, name string,
+) diagnostics.Diagnostic {
+	id := decl.IDENTIFIER().GetSymbol()
+	start := protocol.Position{
+		Line:      uint32(id.GetLine() - 1),
+		Character: uint32(id.GetColumn()),
+	}
+	end := start
+	end.Character += uint32(utf8.RuneCountInString(name))
 	return codes.BodyDeclaration.Atf(
-		decl.InputList(), "%s cannot declare parameters", who,
-	).WithEdits("Remove the parameters", protocol.TextEdit{Range: withBlanks})
+		decl, "a top-level %s needs parentheses after its name", kind,
+	).
+		WithRange(start, end).
+		WithNote("write "+name+"()").
+		WithEdits(
+			"Add the parentheses",
+			protocol.TextEdit{
+				Range:   protocol.Range{Start: end, End: end},
+				NewText: "()",
+			},
+		)
 }
 
 // collectParameters returns the parameters of a named top-level sequence or stage. A
@@ -404,10 +478,9 @@ func collectParameters[T antlr.ParserRuleContext](
 	if decl == nil {
 		return nil
 	}
-	inputList := decl.InputList()
-	if inputList == nil {
-		if decl.LPAREN() != nil {
-			ctx.Diagnostics.Add(emptyParameters(decl))
+	if decl.LPAREN() == nil {
+		if holder == "" && name != "" {
+			ctx.Diagnostics.Add(missingParentheses(decl, kind, name))
 		}
 		return nil
 	}
@@ -416,8 +489,12 @@ func collectParameters[T antlr.ParserRuleContext](
 		return nil
 	}
 	if name == "" {
-		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(inputList,
-			"a %s with parameters needs a name", kind))
+		ctx.Diagnostics.Add(extraParentheses(decl,
+			"a %s with a parameter list needs a name", kind))
+		return nil
+	}
+	inputList := decl.InputList()
+	if inputList == nil {
 		return nil
 	}
 	for _, input := range inputList.AllInput() {
@@ -526,7 +603,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		if varDecl == nil {
 			sawStep = true
 		} else {
-			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			AnalyzeVariableDeclaration(ctx.Child(varDecl))
 			if sawStep {
 				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
 			}

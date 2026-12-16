@@ -385,32 +385,6 @@ var _ = Describe("Sequence parameters", func() {
 		t.Inputs = inputs
 		return t
 	}
-	DescribeTable("IsParameterized",
-		func(sym symbol.Symbol, parameterized bool) {
-			Expect(sym.IsParameterized()).To(Equal(parameterized))
-		},
-		Entry(
-			"a sequence with inputs",
-			symbol.Symbol{
-				Kind: symbol.KindSequence,
-				Type: withInputs(types.Sequence()),
-			},
-			true,
-		),
-		Entry("a sequence with no inputs",
-			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
-			false),
-		Entry("a stage with inputs",
-			symbol.Symbol{Kind: symbol.KindStage, Type: withInputs(types.Stage())},
-			true),
-		Entry("a function with inputs",
-			symbol.Symbol{
-				Kind: symbol.KindFunction,
-				Type: types.Function(types.FunctionProperties{Inputs: inputs}),
-			},
-			false),
-	)
-
 	DescribeTable("NamesBodyCopy",
 		func(sym symbol.Symbol, names bool) {
 			Expect(sym.NamesBodyCopy()).To(Equal(names))
@@ -456,11 +430,11 @@ var _ = Describe("Sequence parameters", func() {
 			}))
 			Expect(sym.IsTemplate()).To(Equal(template))
 		},
-		Entry("a named sequence at the top level", "sequence main {}", false, true),
-		Entry("a named stage at the top level", "stage main {}", false, true),
+		Entry("a named sequence at the top level", "sequence main() {}", false, true),
+		Entry("a named stage at the top level", "stage main() {}", false, true),
 		Entry("an anonymous sequence at the top level", "sequence {}", false, false),
-		Entry("a named sequence inside a sequence", "sequence main {}", true, false),
-		Entry("a named stage inside a sequence", "stage main {}", true, false),
+		Entry("a named sequence inside a sequence", "sequence main() {}", true, false),
+		Entry("a named stage inside a sequence", "stage main() {}", true, false),
 	)
 
 	DescribeTable(

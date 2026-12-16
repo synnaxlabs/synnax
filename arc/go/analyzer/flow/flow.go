@@ -201,6 +201,9 @@ func analyzeNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		parseFunction(ctx.Child(fn), prevNode)
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
@@ -493,7 +496,7 @@ func analyzeIdentifier(
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
 		return
 	}
@@ -681,7 +684,7 @@ func resolveFunc[T antlr.ParserRuleContext](
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
-		ctx.Diagnostics.Add(notCallable(ctx.AST, sym, name))
+		ctx.Diagnostics.Add(NotCallable(ctx.AST, sym, name))
 		return nil, name
 	}
 	return sym, name
@@ -1191,7 +1194,13 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
-		if !checkGoToCall(ctx.Child(fn)) || analyzeBodyCall(ctx.Child(fn)) {
+		if !checkGoToCall(ctx.Child(fn)) {
+			return
+		}
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
+		if analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}
 		fnType, fnName := resolveFunc(ctx, fn)

@@ -794,8 +794,10 @@ func analyzeFlowNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		if body := flow.UsedBody(ctx, fn); body != nil {
+			start := parser.MemberPathName(ctx.AST.MemberPath())
 			return startBody(ctx.Child(fn), shell, func() (ir.Scope, bool) {
-				return lowerUse(ctx.Child(fn), body, kg, shell)
+				scope, ok := lowerUse(ctx.Child(fn), body, kg, shell)
+				return startAt(scope, start), ok
 			})
 		}
 		r, ok := analyzeFunctionNode(ctx.Child(fn), kg, shell, !isFirst)
@@ -838,6 +840,14 @@ func startBody[T antlr.ParserRuleContext](
 	return flowNodeResult{transition: &intent, bodyScope: &scope}, true
 }
 
+// startAt returns scope with its start at the member path start, if one is given.
+func startAt(scope ir.Scope, start string) ir.Scope {
+	if start != "" {
+		scope.Start = strings.Split(start, ".")
+	}
+	return scope
+}
+
 // lowerUse lowers body at the place of ctx. An anonymous body lowers in place. A named
 // body lowers to a copy, with the arguments of a call at ctx bound.
 func lowerUse[T antlr.ParserRuleContext](
@@ -873,7 +883,7 @@ func bindDeclared[T antlr.ParserRuleContext](
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
 	local, ok := variable.AST.(parser.ILocalVariableContext)
-	if !ok {
+	if !ok || local.Expression() == nil {
 		return nil, true
 	}
 	// The arguments resolve where the declaration is, not where the use is.
@@ -1214,6 +1224,16 @@ func copyKey(kg *keyGenerator, body *symbol.Symbol) string {
 	return kg.generate("$"+body.QualifiedName(), "")
 }
 
+// bodyLabel returns the name that a status shows for a copy of body.
+func bodyLabel(body *symbol.Symbol) string {
+	declared := parser.BodyVariable(body.AST)
+	if declared == nil {
+		return body.QualifiedName()
+	}
+	// A body that a variable declares has no name of its own.
+	return body.Parent.FindChild(declared.IDENTIFIER().GetText()).QualifiedName()
+}
+
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
 // bound. step reports whether the copy is a step of a sequence.
 func instantiate[T antlr.ParserRuleContext](
@@ -1233,7 +1253,7 @@ func instantiate[T antlr.ParserRuleContext](
 	if !ok {
 		return ir.Scope{}, false
 	}
-	scope.Key, scope.Label = key, body.QualifiedName()
+	scope.Key, scope.Label = key, bodyLabel(body)
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
 	for _, param := range body.Type.Inputs {
 		if init := args[body.FindChild(param.Name)].init; init != nil {
@@ -1716,6 +1736,14 @@ func lowerVarDecl(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
+	if parser.VariableBody(ctx.AST) != nil {
+		name := ctx.AST.LocalVariable().IDENTIFIER().GetText()
+		sym, err := ctx.Scope.Resolve(ctx, name)
+		if err != nil || !sym.NamesBodyCopy() {
+			return varEntry{}, true
+		}
+		return lowerBodyCopy(ctx, sym, kg, shell)
+	}
 	var (
 		ident string
 		expr  parser.IExpressionContext

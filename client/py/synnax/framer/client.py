@@ -10,7 +10,7 @@
 import asyncio
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from typing import TypeAlias, overload
+from typing import Any, TypeAlias, overload, override
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
@@ -92,6 +92,14 @@ class Client:
             retriever=retriever, file_transport=file_transport, registry=registry
         )
         self.instrumentation = instrumentation
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        raise TypeError(
+            "cannot pickle an object that came from a Synnax client, because it holds "
+            "open connections. Pass its key or name, and retrieve it in the other "
+            "process."
+        )
 
     @deprecate_positional("authorities")
     def open_writer(

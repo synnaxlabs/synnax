@@ -106,6 +106,9 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#function.
 	VisitFunction(ctx *FunctionContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#memberPath.
+	VisitMemberPath(ctx *MemberPathContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#qualifiedIdentifier.
 	VisitQualifiedIdentifier(ctx *QualifiedIdentifierContext) interface{}
 
@@ -135,6 +138,9 @@ type ArcParserVisitor interface {
 
 	// Visit a parse tree produced by ArcParser#localVariable.
 	VisitLocalVariable(ctx *LocalVariableContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#variableBody.
+	VisitVariableBody(ctx *VariableBodyContext) interface{}
 
 	// Visit a parse tree produced by ArcParser#statefulVariable.
 	VisitStatefulVariable(ctx *StatefulVariableContext) interface{}

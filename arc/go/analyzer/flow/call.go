@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // analyzeBodyCall checks a call of a sequence or stage, if ctx is one.
@@ -43,11 +44,10 @@ func checkBodyCall[T antlr.ParserRuleContext](
 	name string,
 	args []symbol.Argument,
 ) {
-	if !body.IsParameterized() {
-		ctx.Diagnostics.Add(
-			codes.TransitionTarget.Atf(ctx.AST, "%s has no parameters", name).
-				WithNote("use " + name + " with no parentheses"),
-		)
+	if !body.IsTemplate() {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			ctx.AST, "%s is not a top-level stage or sequence", name,
+		).WithNote("use " + name + " with no parentheses"))
 		return
 	}
 	var (
@@ -100,9 +100,7 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 		return nil
 	}
 	if call == nil {
-		if body.IsParameterized() {
-			ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
-		}
+		ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
 		return body
 	}
 	args := symbol.CallArguments(call)
@@ -176,11 +174,10 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	switch {
-	case !body.IsTemplate():
-		ctx.Diagnostics.Add(placedAt(ctx.AST, name, body.AST))
-	case body.IsParameterized():
+	if body.IsTemplate() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+	} else {
+		ctx.Diagnostics.Add(placedAt(ctx.AST, name, body.AST))
 	}
 	return true
 }
@@ -283,6 +280,41 @@ func PartialStart(
 	), true
 }
 
+// analyzeMemberStart checks the member path that follows the call fn in a flow.
+func analyzeMemberStart(
+	ctx context.Context[parser.IFlowNodeContext],
+	fn parser.IFunctionContext,
+	path parser.IMemberPathContext,
+) {
+	var (
+		name   = parser.FunctionName(fn)
+		member = parser.MemberPathName(path)
+		body   = UsedBody(ctx, fn)
+	)
+	if body == nil {
+		head, tail := parser.FunctionNameParts(fn)
+		callee, err := ctx.Scope.ResolveCallee(
+			ctx, head, tail, symbol.WithoutUsageTracking,
+		)
+		// Each other callee has an error of its own for the call.
+		if err == nil && callee.Kind == symbol.KindFunction {
+			ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+				path, "'%s' is a function, so no member can follow its call", name,
+			))
+		}
+		return
+	}
+	if body.BodyMember(member) == nil {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			path, "%s '%s' has no stage or sequence '%s'", BodyNoun(body), name, member,
+		))
+		return
+	}
+	if d, ok := PartialStart(path, name+"()", body, member); ok {
+		ctx.Diagnostics.Add(d)
+	}
+}
+
 // reportMemberCall reports a call of a member of a variable of a copy of a body.
 func reportMemberCall[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -294,12 +326,12 @@ func reportMemberCall[T antlr.ParserRuleContext](
 		return false
 	}
 	written := strings.TrimSuffix(name.String(), "."+member)
-	ctx.Diagnostics.Add(notCallable(node, variable, written))
+	ctx.Diagnostics.Add(NotCallable(node, variable, written))
 	return true
 }
 
-// notCallable returns the diagnostic for a call of name, which names sym.
-func notCallable(
+// NotCallable returns the diagnostic for a call of name, which names sym.
+func NotCallable(
 	node antlr.ParserRuleContext,
 	sym *symbol.Symbol,
 	name string,
@@ -323,10 +355,18 @@ func notCallable(
 	)
 }
 
-// needsCall returns the diagnostic for the bare name of a body with parameters.
+// needsCall returns the diagnostic for the bare name of a top-level body.
 func needsCall(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
-	return codes.TransitionTarget.Atf(node, "%s has parameters", name).
-		WithNote("use " + name + "()")
+	end := diagnostics.TokenEnd(node.GetStop())
+	return codes.TransitionTarget.Atf(node, "%s needs parentheses", name).
+		WithNote("use "+name+"()").
+		WithEdits(
+			"Add the parentheses",
+			protocol.TextEdit{
+				Range:   protocol.Range{Start: end, End: end},
+				NewText: "()",
+			},
+		)
 }
 
 // BodyNoun returns the word that names body in a diagnostic: "stage" or "sequence".
@@ -431,11 +471,13 @@ func isBodyType(t types.Type) bool {
 }
 
 // variableNote returns the note that tells the user to pass a variable of body.
-func variableNote(body string, called bool) string {
-	if called {
-		body += "(...)"
+func variableNote(body string, args bool) string {
+	call := "()"
+	if args {
+		call = "(...)"
 	}
-	return "declare a variable, such as x := " + body + ", and pass the variable"
+	return "declare a variable, such as x := " + body + call +
+		", and pass the variable"
 }
 
 // checkPassedBody reports an argument that is not the stage or sequence param takes.
@@ -454,11 +496,12 @@ func checkPassedBody[T antlr.ParserRuleContext](
 		// A copy of a body with no variable has no name for a line to reach or stop.
 		if body.Type.Kind == param.Type.Kind {
 			declared := bodyName.String()
+			args := call != nil && len(symbol.CallArguments(call)) > 0
 			ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
 				"argument for parameter '%s' of %s '%s' cannot be the top-level "+
 					"%s '%s'",
 				param.Name, noun, name, BodyNoun(body), declared,
-			).WithNote(variableNote(declared, call != nil)))
+			).WithNote(variableNote(declared, args)))
 			return false
 		}
 		passed = body.Type

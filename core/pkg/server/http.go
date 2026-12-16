@@ -120,7 +120,8 @@ func (b *SecureHTTPBranch) Serve(ctx BranchContext) error {
 }
 
 // Stop implements Branch. It cancels the requests in flight, waits up to
-// ShutdownTimeout for them to finish, and then ends the open streams.
+// ShutdownTimeout for them to finish, and then stops Router. The caller ends the Run of
+// Router after Stop, so that the streams drain first.
 func (b *SecureHTTPBranch) Stop() {
 	if b.server == nil {
 		return

@@ -19,6 +19,8 @@ import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { renderOnPipe } from "@/schematic/node/symboltest";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -28,8 +30,6 @@ const SynnaxWrapper = createSynnaxWrapper({
   additionalRegistry: symbolNode.REGISTRY,
 });
 const MEDIUM = color.construct("#2bc46b");
-/** WALL is the width of a pipe's wall. */
-const WALL = 1.5;
 
 interface DrawnProps {
   name: string;
@@ -146,61 +146,32 @@ describe("Sensors", () => {
   });
 
   describe("on a pipe", () => {
-    /** Renders the built-in on a pipe of outer width tube, and returns its node. */
-    const onPipe = async (name: string, tube: number): Promise<HTMLElement> => {
-      const SymbolNode = Node.REGISTRY.symbol.Node;
-      const config = Node.createConfig({
-        variant: "symbol",
-        spec: { type: "builtin", name },
-      });
-      const nodeTypes: NodeTypes = {
-        symbol: ({ id }) => (
-          <SymbolNode
-            nodeKey={id}
-            selected={false}
-            config={config}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const occupied = Node.Handle.occupiedOf([
-        {
-          key: "p",
-          source: { node: "s", param: "1" },
-          target: { node: "x", param: "1" },
-          tube: { width: tube, wall: WALL },
-        },
-      ]);
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 400, height: 400 }}>
-            <ReactFlowProvider>
-              <Node.Handle.OccupiedProvider value={occupied}>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={[
-                    {
-                      id: "s",
-                      type: "symbol",
-                      position: { x: 100, y: 100 },
-                      data: {},
-                    },
-                  ]}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </Node.Handle.OccupiedProvider>
-            </ReactFlowProvider>
-          </div>
-        </SynnaxWrapper>,
-      );
-      return await vi.waitUntil(() =>
-        container.querySelector<HTMLElement>(".react-flow__node"),
-      );
-    };
+    it.each([0.35, 0.6, 1, 2])(
+      "should draw a single bend and meet the other handle at scale %d",
+      async (scale) => {
+        const node = await renderOnPipe("differential_pressure_transmitter", 20, scale);
+        const tube = await vi.waitUntil(() =>
+          node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
+        );
+        const left = await find(node, '.react-flow__handle[data-handleid="1"]');
+        const right = await find(node, '.react-flow__handle[data-handleid="2"]');
+        const port = left.getBoundingClientRect();
+        const wall = node.querySelector<SVGPathElement>(".pluto--solid");
+        if (wall == null) throw new Error("expected a bend at the pipe");
+        const frame = node.getBoundingClientRect();
+        const bend = wall.getBoundingClientRect();
+        expect(bend.bottom).toBeCloseTo(port.top + port.height / 2 + 10, 0);
+        expect(bend.right).toBeLessThan(frame.left + frame.width / 2);
+        const handle = right.getBoundingClientRect();
+        expect(tube.getBoundingClientRect().right).toBeCloseTo(
+          handle.left + handle.width / 2,
+          0,
+        );
+      },
+    );
 
     it("should move the reading of a sensor placed on the canvas", async () => {
-      const node = await onPipe("pressure_transmitter", 10);
+      const node = await renderOnPipe("pressure_transmitter", 10);
       const bar = await find(node, ".pluto-sensor__reading");
       await vi.waitFor(() =>
         expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
@@ -222,24 +193,41 @@ describe("Sensors", () => {
       expect(computed(bar, "clip-path")).toBe("none");
     });
 
-    it.each(["pressure_transmitter", "temperature_transmitter", "process_switch"])(
-      "should stand %s on the wall of its pipe at each width",
+    it.each([
+      "pressure_transmitter",
+      "temperature_transmitter",
+      "process_switch",
+      "humidity_transmitter",
+    ])(
+      "should stand %s on the wall of its pipe across widths and scales",
       async (name) => {
-        const heights: number[] = [];
-        for (const tube of [6, 20]) {
-          const node = await onPipe(name, tube);
-          const fitting = await vi.waitUntil(() =>
-            node.querySelector<SVGGraphicsElement>(".pluto--solid"),
-          );
-          const handle = node.querySelector(".react-flow__handle");
-          if (handle == null) throw new Error("expected a handle");
-          const axis = handle.getBoundingClientRect();
-          const top = fitting.getBoundingClientRect().top;
-          heights.push(axis.top + axis.height / 2 - top);
+        for (const scale of [0.6, 1, 2]) {
+          const heights: number[] = [];
+          for (const tube of [6, 20]) {
+            const node = await renderOnPipe(name, tube, scale);
+            const fitting = await vi.waitUntil(() =>
+              node.querySelector<SVGGraphicsElement>(
+                name === "humidity_transmitter"
+                  ? ".pluto-sensor__reading"
+                  : ".pluto--solid",
+              ),
+            );
+            const handle = node.querySelector(".react-flow__handle");
+            if (handle == null) throw new Error("expected a handle");
+            const axis = handle.getBoundingClientRect();
+            const bounds = fitting.getBoundingClientRect();
+            const center = axis.top + axis.height / 2;
+            heights.push(center - bounds.top);
+            if (name === "pressure_transmitter" || name === "process_switch") {
+              const inside = center - tube / 2 + Tube.WALL;
+              const bore = fitting.nextElementSibling!.getBoundingClientRect();
+              expect(bounds.bottom).toBeCloseTo(inside, 1);
+              expect(bore.bottom).toBeGreaterThan(inside);
+            }
+          }
+          // A wider pipe raises the fitting by the change in radius at every scale.
+          expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
         }
-        // The fitting rises from the pipe's wall, so it starts further from the axis on
-        // the wider pipe, by the change in half its width.
-        expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
       },
     );
   });

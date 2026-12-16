@@ -90,13 +90,13 @@ var _ = Describe("Sequence Analyzer", func() {
 	DescribeTable("Valid Sequences",
 		analyzeAndExpectSuccess,
 		Entry("single stage sequence", `
-			sequence main {
+			sequence main() {
 				stage start {
 				}
 			}
 		`),
 		Entry("multiple stages in sequence", `
-			sequence main {
+			sequence main() {
 				stage step1 {
 				}
 				stage step2 {
@@ -106,13 +106,23 @@ var _ = Describe("Sequence Analyzer", func() {
 			}
 		`),
 		Entry("multiple sequences", `
-			sequence main {
+			sequence main() {
 				stage start {
 				}
 			}
-			sequence abort {
+			sequence abort() {
 				stage safed {
 				}
+			}
+		`),
+		Entry("a variable that declares its sequence", `
+			main := sequence {
+				stage start {
+				}
+			}
+		`),
+		Entry("a variable that declares its stage", `
+			hold := stage {
 			}
 		`),
 	)
@@ -121,7 +131,7 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable("Valid Transitions",
 			analyzeAndExpectSuccess,
 			Entry("next transition", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 						1 => next
 					}
@@ -130,7 +140,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("named stage transitions", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 						1 => step2
 					}
@@ -147,14 +157,14 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect(msg).To(Equal(expectedError))
 			},
 			Entry("unknown stage name", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 						1 => unknown_stage
 					}
 				}
 			`, "undefined symbol: unknown_stage"),
 			Entry("unknown sequence name", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 						1 => unknown_sequence
 					}
@@ -170,17 +180,17 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect(msg).To(ContainSubstring(expectedError))
 			},
 			Entry("duplicate sequence names", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 					}
 				}
-				sequence main {
+				sequence main() {
 					stage step1 {
 					}
 				}
 			`, "conflicts with existing sequence"),
 			Entry("duplicate stage names within sequence", `
-				sequence main {
+				sequence main() {
 					stage step1 {
 					}
 					stage step1 {
@@ -188,39 +198,39 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "conflicts with existing stage"),
 			Entry("duplicate top-level stage names", `
-				stage main {
+				stage main() {
 				}
-				stage main {
+				stage main() {
 				}
 			`, "conflicts with existing stage"),
 			Entry("a stage with the name of a sequence above it", `
-				sequence abort {
+				sequence abort() {
 					stage safed {
 					}
 				}
-				sequence main {
+				sequence main() {
 					stage abort {
 					}
 				}
 			`, "name abort conflicts with existing sequence"),
 			Entry("a stage with the name of a sequence below it", `
-				sequence main {
+				sequence main() {
 					stage abort {
 					}
 				}
-				sequence abort {
+				sequence abort() {
 					stage safed {
 					}
 				}
 			`, "name abort conflicts with existing sequence"),
 			Entry("a step of a nested sequence with the name of a stage below it", `
-				sequence main {
+				sequence main() {
 					sequence inner {
 						stage vent {
 						}
 					}
 				}
-				stage vent {
+				stage vent() {
 				}
 			`, "name vent conflicts with existing stage"),
 		)
@@ -231,14 +241,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			"Valid",
 			analyzeAndExpectSuccess,
 			Entry("variable declared in a sequence body", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					stage s1 {
 					}
 				}
 			`),
 			Entry("reassigning a literal variable in a stage", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					stage s1 {
 						counter = 1
@@ -246,7 +256,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("reassigning a literal variable in a sequence body", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					counter = 1
 					stage s1 {
@@ -254,7 +264,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("re-expressing a channel-read variable in a sequence body", `
-				sequence main {
+				sequence main() {
 					r := pressure + 1
 					r = pressure + 2
 					stage s1 {
@@ -262,7 +272,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("re-expressing a channel-read variable in a stage", `
-				sequence main {
+				sequence main() {
 					r := pressure + 1
 					stage s1 {
 						r = pressure + 2
@@ -270,7 +280,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("nested stage reads a variable from the enclosing sequence", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					stage s1 {
 						doubled := counter
@@ -278,7 +288,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("channel read/write declared in a sequence body", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					stage s1 {
 					}
@@ -287,7 +297,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry(
 				"rebinding a channel read/write to a same-type channel in a sequence body",
 				`
-				sequence main {
+				sequence main() {
 					p := pressure
 					p = valve_cmd
 					stage s1 {
@@ -296,7 +306,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			`,
 			),
 			Entry("nested sequence reads a variable from the enclosing sequence", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					sequence inner {
 						doubled := counter
@@ -307,7 +317,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 			Entry("a sequence using a top-level variable declared before it", `
 				greeting := "hi"
-				sequence main {
+				sequence main() {
 					message := greeting
 					stage s1 {
 					}
@@ -323,7 +333,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				).To(ContainSubstring(expectedError))
 			},
 			Entry("shadowing a variable inherited from the enclosing sequence", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					stage s1 {
 						counter := 1
@@ -331,7 +341,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "conflicts with existing variable"),
 			Entry("referencing a variable declared in a sibling stage", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						x := 1
 					}
@@ -341,7 +351,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "undefined symbol: x"),
 			Entry("using a variable before it is declared in the same scope", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						a := b
 						b := 0
@@ -349,7 +359,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "undefined symbol: b"),
 			Entry("a stage using a sequence variable declared after the stage", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						a := counter
 					}
@@ -357,7 +367,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "undefined symbol: counter"),
 			Entry("shadowing an inherited variable in a nested sequence", `
-				sequence main {
+				sequence main() {
 					counter := 0
 					sequence inner {
 						counter := 1
@@ -367,13 +377,13 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "conflicts with existing variable"),
 			Entry("a top-level variable after a sequence that declares it", `
-				sequence main {
+				sequence main() {
 					limit := 1.0
 				}
 				limit := 5.0
 			`, "name limit conflicts with existing variable"),
 			Entry("a top-level variable after a nested stage that declares it", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						limit := 1.0
 					}
@@ -381,13 +391,13 @@ var _ = Describe("Sequence Analyzer", func() {
 				limit := 5.0
 			`, "name limit conflicts with existing variable"),
 			Entry("a top-level variable after a top-level stage that declares it", `
-				stage s1 {
+				stage s1() {
 					limit := 1.0
 				}
 				limit := 5.0
 			`, "name limit conflicts with existing variable"),
 			Entry("a sequence variable after a stage that declares it", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						limit := 1.0
 					}
@@ -395,7 +405,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "name limit conflicts with existing variable"),
 			Entry("a sequence variable after a nested sequence that declares it", `
-				sequence main {
+				sequence main() {
 					sequence inner {
 						limit := 1.0
 					}
@@ -403,7 +413,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "name limit conflicts with existing variable"),
 			Entry("a stage variable after a nested sequence that declares it", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						sequence inner {
 							limit := 1.0
@@ -413,19 +423,19 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "name limit conflicts with existing variable"),
 			Entry("referencing a variable declared in a sibling sequence", `
-				sequence a {
+				sequence a() {
 					x := 1
 					stage s1 {
 					}
 				}
-				sequence b {
+				sequence b() {
 					y := x
 					stage s1 {
 					}
 				}
 			`, "undefined symbol: x"),
 			Entry("rebinding a channel read/write to a different-type channel", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					p = start_cmd
 					stage s1 {
@@ -434,21 +444,21 @@ var _ = Describe("Sequence Analyzer", func() {
 			`, "type mismatch: cannot rebind 'p'"),
 			Entry("rebinding a top-level channel read/write in a stage", `
 				p := pressure
-				sequence main {
+				sequence main() {
 					stage s1 {
 						p = valve_cmd
 					}
 				}
 			`, "cannot reassign top-level variable 'p'"),
 			Entry("reassigning a variable that was never declared", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						missing = 1
 					}
 				}
 			`, "undefined symbol: missing"),
 			Entry("using a variable before it is declared in a sequence body", `
-				sequence main {
+				sequence main() {
 					a := b
 					b := 0
 					stage s1 {
@@ -456,7 +466,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "undefined symbol: b"),
 			Entry("a nested sequence using an enclosing variable declared after it", `
-				sequence main {
+				sequence main() {
 					sequence inner {
 						a := counter
 						stage s1 {
@@ -466,7 +476,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "undefined symbol: counter"),
 			Entry("a sequence using a top-level variable declared after it", `
-				sequence main {
+				sequence main() {
 					message := greeting
 					stage s1 {
 					}
@@ -474,7 +484,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				greeting := "hi"
 			`, "undefined symbol: greeting"),
 			Entry("compound assignment to a scoped variable is unsupported", `
-				sequence main {
+				sequence main() {
 					level f64 := 0
 					level += 1
 					stage s1 {
@@ -482,14 +492,14 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "compound assignment to a variable is not supported"),
 			Entry("reassigning a bare channel with '='", `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						pressure = 1.0
 					}
 				}
 			`, "use '<value> -> pressure' to write to 'pressure'"),
 			Entry("rebinding a channel read/write to a literal", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					p = 5.0
 					stage s1 {
@@ -497,7 +507,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "use '<value> -> p' to write to 'p'"),
 			Entry("rebinding a channel read/write to a value variable", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					level f64 := 0
 					p = level
@@ -506,7 +516,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "use '<value> -> p' to write to 'p'"),
 			Entry("rebinding a channel read/write to an undefined name", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					p = mystery
 					stage s1 {
@@ -520,7 +530,7 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable("Valid",
 			analyzeAndExpectSuccess,
 			Entry("channel read/write drives a transition condition", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					stage s1 {
 						p > 0.0 => s2
@@ -530,7 +540,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("value variable is the sink of a flow", `
-				sequence main {
+				sequence main() {
 					level f64 := 0
 					stage s1 {
 						pressure -> level
@@ -538,7 +548,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("value variable is a standalone flow source", `
-				sequence main {
+				sequence main() {
 					level f64 := 0
 					stage s1 {
 						level -> valve_cmd
@@ -546,7 +556,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("channel read/write is a flow source", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					stage s1 {
 						p -> valve_cmd
@@ -554,7 +564,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("rebinding a channel read/write to a same-type channel", `
-				sequence main {
+				sequence main() {
 					p := pressure
 					p = valve_cmd
 					stage s1 {
@@ -562,7 +572,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("value variable read in a transition condition", `
-				sequence main {
+				sequence main() {
 					threshold f64 := 10
 					stage s1 {
 						pressure > threshold => s2
@@ -580,7 +590,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				).To(ContainSubstring(expectedError))
 			},
 			Entry("type mismatch feeding an expression into a variable sink", `
-				sequence main {
+				sequence main() {
 					level f64 := 0
 					stage s1 {
 						"hello" -> level
@@ -588,7 +598,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, "does not match"),
 			Entry("writing a flow into a reactive variable", `
-				sequence main {
+				sequence main() {
 					r := pressure + 1
 					stage s1 {
 						pressure -> r
@@ -601,8 +611,8 @@ var _ = Describe("Sequence Analyzer", func() {
 	Describe("Top-Level Transitions", func() {
 		It("Should validate top-level entry points", func(bCtx SpecContext) {
 			analyzeAndExpectSuccess(bCtx, `
-				start_cmd => main
-				sequence main {
+				start_cmd => main()
+				sequence main() {
 					stage step1 {
 					}
 				}
@@ -619,7 +629,7 @@ var _ = Describe("Sequence Analyzer", func() {
 
 	Describe("Top-Level Stages", func() {
 		It("Should record a top-level stage as a stage", func(bCtx SpecContext) {
-			ast := MustSucceed(parser.Parse(`stage main {}`))
+			ast := MustSucceed(parser.Parse(`stage main() {}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
 			main := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
@@ -631,7 +641,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			"Valid Top-Level Stages",
 			analyzeAndExpectSuccess,
 			Entry("named top-level stage", `
-				stage main {
+				stage main() {
 					true -> start_cmd
 				}
 			`),
@@ -641,7 +651,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("top-level stage with anonymous routing case body", `
-				stage main {
+				stage main() {
 					start_cmd -> select() -> {
 						true: stage { 1 -> abort_btn },
 						false: stage { 1 -> abort_btn }
@@ -651,7 +661,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry(
 				"top-level stage containing a nested sequence with anonymous routing",
 				`
-				stage main {
+				stage main() {
 					sequence inner {
 						start_cmd -> select() -> {
 							true: stage { 1 -> abort_btn }
@@ -661,14 +671,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			`,
 			),
 			Entry("top-level stage with anonymous flow target", `
-				stage main {
+				stage main() {
 					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
 			Entry(
 				"top-level stage containing a nested sequence with anonymous flow target",
 				`
-				stage main {
+				stage main() {
 					sequence inner {
 						start_cmd => stage { 1 -> abort_btn }
 					}
@@ -682,7 +692,7 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable("Valid Anonymous Routing",
 			analyzeAndExpectSuccess,
 			Entry("anonymous stage in routing case body (stage context)", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: stage { 1 -> abort_btn }
@@ -691,7 +701,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous sequence in routing case body (stage context)", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: sequence {
@@ -702,14 +712,14 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous routing directly in sequence body", `
-				sequence main {
+				sequence main() {
 					start_cmd -> select() -> {
 						true: stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("anonymous routing inside nested sequence", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						sequence inner {
 							start_cmd -> select() -> {
@@ -720,7 +730,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("empty anonymous stage body", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: stage { },
@@ -730,7 +740,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("empty anonymous sequence body", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: sequence { },
@@ -745,7 +755,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			"Should give a named anonymous routing case body its code",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: stage my_stage { 1 -> abort_btn }
@@ -767,7 +777,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect(msg).To(ContainSubstring(expectedError))
 			},
 			Entry("named anonymous stage", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: stage my_stage { 1 -> abort_btn }
@@ -776,7 +786,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`, `a stage or sequence cannot have a name here`),
 			Entry("named anonymous sequence", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
 							true: sequence my_seq { 1 -> abort_btn }
@@ -788,7 +798,7 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable(
 			"Should give a fix that removes the name of an anonymous routing case body",
 			func(bCtx SpecContext, body, fixed string) {
-				const format = "sequence main {\n    stage hold {\n" +
+				const format = "sequence main() {\n    stage hold {\n" +
 					"        start_cmd -> select() -> { true: %s }\n    }\n}\n"
 				source := fmt.Sprintf(format, body)
 				ctx := context.NewRoot(
@@ -827,14 +837,14 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable("Valid Anonymous Flow Targets",
 			analyzeAndExpectSuccess,
 			Entry("anonymous stage as flow target (stage context)", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("anonymous sequence as flow target (stage context)", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => sequence {
 							1 -> abort_btn
@@ -843,7 +853,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous flow target directly in sequence body", `
-				sequence main {
+				sequence main() {
 					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
@@ -868,7 +878,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous flow target inside nested sequence", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						sequence inner {
 							start_cmd => stage { 1 -> abort_btn }
@@ -877,14 +887,14 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("empty anonymous stage flow target", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => stage { }
 					}
 				}
 			`),
 			Entry("empty anonymous sequence flow target", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => sequence { }
 					}
@@ -898,17 +908,21 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect(msg).To(ContainSubstring(expectedError))
 			},
 			Entry("named anonymous stage", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => stage my_stage { 1 -> abort_btn }
 					}
 				}
 			`, `a stage or sequence cannot have a name here`),
 			Entry("named anonymous sequence", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						start_cmd => sequence my_seq { 1 -> abort_btn }
 					}
+				}
+			`, `a stage or sequence cannot have a name here`),
+			Entry("named stage that a variable declares", `
+				hold := stage my_stage {
 				}
 			`, `a stage or sequence cannot have a name here`),
 		)
@@ -916,14 +930,14 @@ var _ = Describe("Sequence Analyzer", func() {
 		DescribeTable("Should accept an item with no name",
 			analyzeAndExpectSuccess,
 			Entry("an anonymous stage", `
-				sequence main {
+				sequence main() {
 					stage hold {
 						stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("an anonymous sequence", `
-				stage hold {
+				stage hold() {
 					sequence { 1 -> abort_btn }
 				}
 			`),
@@ -931,19 +945,19 @@ var _ = Describe("Sequence Analyzer", func() {
 
 		DescribeTable("Should accept an external stage alone on a line",
 			analyzeAndExpectSuccess,
-			Entry("the name", `
-				stage safe {
+			Entry("a call with no arguments", `
+				stage safe() {
 					0.0 -> valve_cmd
 				}
-				stage hold {
-					safe
+				stage hold() {
+					safe()
 				}
 			`),
-			Entry("a call", `
+			Entry("a call with an argument", `
 				stage vent(target f64) {
 					target -> valve_cmd
 				}
-				stage hold {
+				stage hold() {
 					vent(1.0)
 				}
 			`),
@@ -1137,13 +1151,13 @@ var _ = Describe("Sequence Analyzer", func() {
 			},
 			Entry(
 				"channel in a stage",
-				"sequence main {\n    stage s1 {\n        %s\n    }\n}\n",
+				"sequence main() {\n    stage s1 {\n        %s\n    }\n}\n",
 				"pressure = 1.0",
 				"1.0 -> pressure",
 			),
 			Entry(
 				"channel alias in a sequence",
-				"sequence main {\n    p := pressure\n    %s\n    stage s {\n    }\n}\n",
+				"sequence main() {\n    p := pressure\n    %s\n    stage s {\n    }\n}\n",
 				"p = 5.0",
 				"5.0 -> p",
 			),
@@ -1155,25 +1169,25 @@ var _ = Describe("Sequence Analyzer", func() {
 			),
 			Entry(
 				"compound assignment to a variable in a stage",
-				"sequence main {\n    v f64 := 1.0\n    stage s1 {\n        %s\n    }\n}\n",
+				"sequence main() {\n    v f64 := 1.0\n    stage s1 {\n        %s\n    }\n}\n",
 				"v += 1.0",
 				"v + 1.0 -> v",
 			),
 			Entry(
 				"compound assignment to a variable in a sequence",
-				"sequence main {\n    v f64 := 1.0\n    %s\n    stage s {\n    }\n}\n",
+				"sequence main() {\n    v f64 := 1.0\n    %s\n    stage s {\n    }\n}\n",
 				"v *= v + 1.0",
 				"v * (v + 1.0) -> v",
 			),
 			Entry(
 				"compound assignment to a stateful variable",
-				"sequence main {\n    v $= 0\n    stage s {\n        %s\n    }\n}\n",
+				"sequence main() {\n    v $= 0\n    stage s {\n        %s\n    }\n}\n",
 				"v += 1",
 				"v + 1 -> v",
 			),
 			Entry(
 				"modulo of a variable with an integer literal",
-				"sequence main {\n    v := 1\n    stage s {\n        %s\n    }\n}\n",
+				"sequence main() {\n    v := 1\n    stage s {\n        %s\n    }\n}\n",
 				"v %= 2",
 				"v % 2 -> v",
 			),
@@ -1195,32 +1209,32 @@ var _ = Describe("Sequence Analyzer", func() {
 			},
 			Entry(
 				"compound assignment to a variable",
-				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				"sequence main() {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
 				"compound assignment to a variable",
 			),
 			Entry(
 				"compound assignment to a channel",
-				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				"sequence main() {\nstage s {\npressure += 1.0\n}\n}\n",
 				"compound assignment to a channel",
 			),
 			Entry(
 				"compound assignment to a channel alias",
-				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				"sequence main() {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
 				"compound assignment to a channel",
 			),
 			Entry(
 				"indexed assignment to a variable",
-				"sequence main {\nv f64 := 1.0\nstage s {\nv[0] = 1.0\n}\n}\n",
+				"sequence main() {\nv f64 := 1.0\nstage s {\nv[0] = 1.0\n}\n}\n",
 				"indexed assignment to a variable",
 			),
 			Entry(
 				"indexed assignment to a channel",
-				"sequence main {\nstage s {\npressure[0] = 1.0\n}\n}\n",
+				"sequence main() {\nstage s {\npressure[0] = 1.0\n}\n}\n",
 				"indexed assignment to a channel",
 			),
 			Entry(
 				"indexed compound assignment to a channel",
-				"sequence main {\nstage s {\npressure[0] += 1.0\n}\n}\n",
+				"sequence main() {\nstage s {\npressure[0] += 1.0\n}\n}\n",
 				"indexed assignment to a channel",
 			),
 		)
@@ -1242,33 +1256,33 @@ var _ = Describe("Sequence Analyzer", func() {
 			},
 			Entry(
 				"channel",
-				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				"sequence main() {\nstage s {\npressure += 1.0\n}\n}\n",
 				false,
 			),
 			Entry(
 				"channel alias",
-				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				"sequence main() {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
 				false,
 			),
 			Entry("channel at the top level", "pressure -= 1.0\n", false),
 			Entry(
 				"variable in a module",
-				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				"sequence main() {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
 				true,
 			),
 			Entry(
 				"modulo of a float variable",
-				"sequence main {\nv f64 := 1.0\nstage s {\nv %= 2.0\n}\n}\n",
+				"sequence main() {\nv f64 := 1.0\nstage s {\nv %= 2.0\n}\n}\n",
 				false,
 			),
 			Entry(
 				"modulo of a variable with a float literal",
-				"sequence main {\nv := 1.5\nstage s {\nv %= 2.0\n}\n}\n",
+				"sequence main() {\nv := 1.5\nstage s {\nv %= 2.0\n}\n}\n",
 				false,
 			),
 			Entry(
 				"series variable",
-				"sequence main {\nv series f64 := [1.0]\nstage s {\nv += 1.0\n}\n}\n",
+				"sequence main() {\nv series f64 := [1.0]\nstage s {\nv += 1.0\n}\n}\n",
 				false,
 			),
 		)
@@ -1278,8 +1292,8 @@ var _ = Describe("Sequence Analyzer", func() {
 var _ = Describe("Stage reassignment types", func() {
 	DescribeTable("Should give a reassigned expression the variable's type",
 		func(bCtx SpecContext, decl, value string, expected types.Type) {
-			ast := MustSucceed(parser.Parse("sequence main {\n" + decl +
-				"\nstage a {\nv = " + value + "\n}\n}\ngo => main"))
+			ast := MustSucceed(parser.Parse("sequence main() {\n" + decl +
+				"\nstage a {\nv = " + value + "\n}\n}\ngo => main()"))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, symbol.Symbol{
 				Name: "go",
 				Kind: symbol.KindChannel,
@@ -1309,8 +1323,8 @@ var _ = Describe("Stage reassignment types", func() {
 		bCtx SpecContext,
 	) {
 		ast := MustSucceed(
-			parser.Parse("sequence main {\nv := sensor + 1.0\nstage a {\n" +
-				"v = 1.0 + 2.0\n}\n}\ngo => main"),
+			parser.Parse("sequence main() {\nv := sensor + 1.0\nstage a {\n" +
+				"v = 1.0 + 2.0\n}\n}\ngo => main()"),
 		)
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, symbol.Symbol{
 			Name: "go", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 1,
@@ -1431,6 +1445,33 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`),
+		Entry("an empty parameter list on a sequence", `
+			sequence main() {
+				stage press {
+				}
+			}
+		`),
+		Entry("an empty parameter list on a stage", `
+			stage hold() {
+			}
+		`),
+		Entry("spaces in the parentheses of a sequence", `
+			sequence main(    ) {
+				stage press {
+				}
+			}
+		`),
+		Entry("a new line in the parentheses of a stage", `
+			stage hold(
+			) {
+			}
+		`),
+		Entry("a space before the empty parentheses of a sequence", `
+			sequence main () {
+				stage press {
+				}
+			}
+		`),
 	)
 
 	DescribeTable("Invalid",
@@ -1440,19 +1481,19 @@ var _ = Describe("Parameters", func() {
 			).To(ContainSubstring(expectedError))
 		},
 		Entry("a parameter list on a stage in a sequence", `
-			sequence main {
+			sequence main() {
 				stage press(limit f64) {
 				}
 			}
 		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("a parameter list on a stage in a stage", `
-			stage main {
+			stage main() {
 				stage inner(limit f64) {
 				}
 			}
 		`, "invalid stage or sequence declaration: stage members cannot declare parameters"),
 		Entry("a parameter list on a sequence in a sequence", `
-			sequence main {
+			sequence main() {
 				sequence inner(limit f64) {
 					0.0 -> valve_cmd
 				}
@@ -1467,77 +1508,54 @@ var _ = Describe("Parameters", func() {
 			sequence(limit f64) {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: a sequence with parameters needs a name"),
+		`, "invalid stage or sequence declaration: a sequence with a parameter list needs a name"),
 		Entry("a parameter list on a stage with no name", `
 			stage(limit f64) {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: a stage with parameters needs a name"),
-		Entry("an empty parameter list on a sequence", `
-			sequence main() {
+		`, "invalid stage or sequence declaration: a stage with a parameter list needs a name"),
+		Entry("no parentheses on a top-level sequence", `
+			sequence main {
 				stage press {
 				}
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("an empty parameter list on a stage", `
-			stage hold() {
+		`, "invalid stage or sequence declaration: a top-level sequence needs "+
+			"parentheses after its name"),
+		Entry("no parentheses on a top-level stage", `
+			stage hold {
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
+		`, "invalid stage or sequence declaration: a top-level stage needs "+
+			"parentheses after its name"),
 		Entry("an empty parameter list on a stage in a sequence", `
-			sequence main {
+			sequence main() {
 				stage press() {
 				}
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("an empty parameter list on a sequence in a sequence", `
-			sequence main {
+			sequence main() {
 				sequence inner() {
 					0.0 -> valve_cmd
 				}
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("an empty parameter list on an anonymous stage", `
 			start_cmd => stage() {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
+		`, "invalid stage or sequence declaration: a stage in a flow cannot declare parameters"),
 		Entry("an empty parameter list on a sequence with no name", `
 			sequence() {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("spaces in the parentheses of a sequence", `
-			sequence main(    ) {
-				stage press {
+		`, "invalid stage or sequence declaration: a sequence with a parameter list "+
+			"needs a name"),
+		Entry("spaces in the parentheses of a stage in a sequence", `
+			sequence main() {
+				stage press(    ) {
 				}
 			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("spaces in the parentheses of a stage", `
-			stage hold(    ) {
-			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("a new line in the parentheses of a sequence", `
-			sequence main(
-			) {
-				stage press {
-				}
-			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("a new line in the parentheses of a stage", `
-			stage hold(
-			) {
-			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("a space before the empty parentheses of a sequence", `
-			sequence main () {
-				stage press {
-				}
-			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
-		Entry("a space before the empty parentheses of a stage", `
-			stage hold () {
-			}
-		`, "invalid stage or sequence declaration: a parameter list cannot be empty"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("a default of the wrong type", `
 			sequence main(limit f64 = "high") {
 				stage press {
@@ -1606,6 +1624,15 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: cannot reassign parameter 'limit'"),
+		Entry("an assignment to a variable that declares its stage", `
+			sequence main() {
+				hold := stage {
+				}
+				stage press {
+					hold = 1.0
+				}
+			}
+		`, "invalid assignment: cannot assign to 'hold', a variable of a stage"),
 		Entry("a flow into a value parameter", `
 			sequence main(limit f64) {
 				stage press {
@@ -1672,7 +1699,7 @@ var _ = Describe("Parameters", func() {
 				stage press {
 				}
 			}
-			sequence abort {
+			sequence abort() {
 				stage safed {
 				}
 			}
@@ -1696,7 +1723,7 @@ var _ = Describe("Parameters", func() {
 					start_cmd => main
 				}
 			}
-		`, "invalid transition target: main has parameters"),
+		`, "invalid transition target: main needs parentheses"),
 		Entry("a member of its own sequence by qualified name", `
 			sequence main(limit f64) {
 				stage press {

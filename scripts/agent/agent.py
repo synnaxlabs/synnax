@@ -18,7 +18,8 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
-             --pr, behave as comment.
+             --pr, behave as comment. When the agent names an open PR with the same
+             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
     report   Write the report to stdout, the step summary, and the `report` step
@@ -319,10 +320,18 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.output == "pr":
         lines += [
+            "Before you start, and again before you commit, look for an open PR that"
+            " changes the same files: `gh pr list --limit 200 --json number,files --jq"
+            """ '.[] | select(any(.files[]; .path == "<file>")) | .number'`."""
+            " When one makes the same change, write its number to"
+            f" `{out}/duplicate.txt` and stop: the wrapper then opens no PR.",
             "Commit your work on the current branch with short messages.",
             f"Write a PR title to `{out}/title.txt` (`SY-####: Sentence case`).",
             f"Write the PR description to `{out}/description.md`: what changed and"
             " why, short.",
+            f"Write the text of its Performance section to `{out}/performance.md`: the"
+            " measured cost on the changed paths, or why no runtime code path changes."
+            " Leave it out of the description.",
             f"Write the Linear issue key (SY-####), if any, to `{out}/issue.txt`.",
             f"Write one review tier label (see CONTRIBUTING.md) to `{out}/labels.txt`.",
         ]
@@ -395,14 +404,24 @@ def agent_command(
 
 
 def render_body(
-    template: str, *, issue: str, description: str, labels: list[str]
+    template: str, *, issue: str, description: str, performance: str, labels: list[str]
 ) -> str:
     body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
-    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
+    # A level 1 or 2 heading in the text would end the section.
+    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
+    performance = re.sub(r"^#{1,2}(?=\s)", "###", performance, flags=re.MULTILINE)
+    # The rules check reads the first section with this name.
+    description = re.sub(
+        r"^## Performance\s*$", "### Performance\n", description, flags=re.MULTILINE
+    )
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
+    # From the last section to the first, so each heading found is the template's, not
+    # one in the agent's text.
     body = body.replace("## Review tier\n", f"## Review tier\n\n{tiers}\n", 1)
+    body = body.replace("## Performance\n", f"## Performance\n\n{performance}\n", 1)
+    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
@@ -1206,6 +1225,11 @@ def deliver(argv: Sequence[str]) -> int:
 
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
 
+    duplicate = read(out / "duplicate.txt")
+    if opts.output == "pr" and opts.pr is None and duplicate:
+        print(f"An open PR already makes this change: {duplicate}\n\n{message}")
+        return 0
+
     if opts.output != "report":
         if r.run(["git", "status", "--porcelain"]):
             r.run(["git", "add", "--all"])
@@ -1242,7 +1266,11 @@ def deliver(argv: Sequence[str]) -> int:
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
         issue = read(out / "issue.txt")
         body = render_body(
-            TEMPLATE.read_text(), issue=issue, description=description, labels=labels
+            TEMPLATE.read_text(),
+            issue=issue,
+            description=description,
+            performance=read(out / "performance.md"),
+            labels=labels,
         )
         body_file = out / "body.md"
         body_file.write_text(body)

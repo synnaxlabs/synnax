@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import override
+import json
+from functools import partial
+from typing import Any, override
 
 from x.exceptions import Error, ExceptionPayload, Provider
 
@@ -31,11 +33,56 @@ class Unreachable(Error):
     def __str__(self) -> str:
         return self.message
 
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return partial(type(self), target=self.target, message=self.message), ()
+
 
 class NoTLS(Unreachable):
     """Raised when a client that uses TLS reaches a target that does not."""
 
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "no_tls"
+
+
+class HTTPStatusError(Error):
+    """Raised when a target answers with an HTTP status that carries no error that the
+    client decodes. status is the HTTP status, such as 502 from a proxy that cannot
+    reach the target. An HTTP 413 gives a RequestTooLarge.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_TYPE + "http_status"
+
+    status: int
+
+    def __init__(self, message: str, status: int):
+        self.status = status
+        super().__init__(message)
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (str(self), self.status)
+
+
+class RequestTooLarge(Error):
+    """Raised when a request body is larger than its target takes: by the client
+    before it sends the request, with size and limit set, or for the target's HTTP
+    413, with neither set. size is the size of the body in bytes, and limit the
+    largest body in bytes that the client sends.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_TYPE + "request_too_large"
+
+    size: int | None
+    limit: int | None
+
+    def __init__(self, message: str, size: int | None = None, limit: int | None = None):
+        self.size = size
+        self.limit = limit
+        super().__init__(message)
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (str(self), self.size, self.limit)
 
 
 class Timeout(Error):
@@ -79,6 +126,15 @@ def _freighter_encode(exc: Exception) -> ExceptionPayload | None:
         return ExceptionPayload(type=NoTLS.TYPE, data=exc.message)
     if isinstance(exc, Unreachable):
         return ExceptionPayload(type=Unreachable.TYPE, data=exc.message)
+    if isinstance(exc, HTTPStatusError):
+        data = json.dumps({"message": str(exc), "status": exc.status})
+        return ExceptionPayload(type=HTTPStatusError.TYPE, data=data)
+    if isinstance(exc, RequestTooLarge):
+        sizes = {"size": exc.size, "limit": exc.limit}
+        fields = {"message": str(exc)} | {
+            k: v for k, v in sizes.items() if v is not None
+        }
+        return ExceptionPayload(type=RequestTooLarge.TYPE, data=json.dumps(fields))
     if isinstance(exc, Timeout):
         return ExceptionPayload(type=Timeout.TYPE, data=str(exc))
     if isinstance(exc, Interrupted):
@@ -95,6 +151,12 @@ def _freighter_decode(exc: ExceptionPayload) -> Exception | None:
         return Unreachable(message=exc.data) if exc.data is not None else Unreachable()
     if exc.type == NoTLS.TYPE:
         return NoTLS(message=exc.data) if exc.data is not None else NoTLS()
+    if exc.type == HTTPStatusError.TYPE and exc.data is not None:
+        data = json.loads(exc.data)
+        return HTTPStatusError(data["message"], data["status"])
+    if exc.type == RequestTooLarge.TYPE and exc.data is not None:
+        data = json.loads(exc.data)
+        return RequestTooLarge(data["message"], data.get("size"), data.get("limit"))
     if exc.type == Timeout.TYPE:
         return Timeout(exc.data) if exc.data is not None else Timeout()
     if exc.type == Interrupted.TYPE:

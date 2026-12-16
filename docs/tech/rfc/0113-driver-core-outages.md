@@ -98,6 +98,10 @@ do not reach Core streamers. A Core error on either writer closes both.
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
   default, with the task status "Waiting for another writer", then drops and counts its
   frames.
+- **Order across tasks**: When another running task spooled earlier frames of a channel,
+  the backlog writer waits for them, with the task status "Waiting for frames from
+  another task". The live writer never waits. The backlog writer does not wait for the
+  drainer, as the Core refuses the drainer while the live writer holds the channels.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
@@ -217,10 +221,17 @@ The spool's own drainer thread sends the segments that no forwarder holds whenev
 Core is reachable (§3.0), so a segment survives its task stopping, a config change, a
 second outage, and a restart. For each segment it opens a `PersistOnly` writer at the
 segment's first timestamp with auto commit off (`client/cpp/framer/framer.h:282-325`),
-and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). It
-sends the segments in the order of their next frames. A spill segment has a smaller key
+and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). When
+segments share a channel, the drainer sends their frames in time order. It reads the
+next frame of each segment from disk, and where their times cross, it commits, closes
+the writer, and opens the writer of the other segment. A spill segment has a smaller key
 than the outage segment of its run but newer frames, so the drainer sends the older
 segment first, and a task that claims its run during the drain gets only the newer one.
+The drainer also stops before the frames that are later than the earliest mark of a
+running forwarder on the same channels. Only the drainer waits: a forwarder does not
+wait for the drainer. Between two forwarders, each one waits only for an earlier mark,
+and when two wait for each other, the one with the earlier frame goes first, so crossed
+marks cannot stop them all.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
   the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
@@ -339,24 +350,25 @@ restart, a Core kill, and a proxy stall. Only the outage length is a `hold`.
 
 - **`cores.Process`**: Adds `kill`, `stop`, and `start(binary)`. Tests set
   `persisted=True`, and `stop` and `kill` keep the data directory.
-- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory, and
-  takes the `outage` settings.
+- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory and
+  returns false if it had to kill the Driver. Takes the `outage` settings.
 - **`SeverableProxy`**: Adds a bind address, `stall`, and `resume`. A stall holds old
   and new connections, forwards no byte, and passes no close. `resume` sends held
-  chunks.
+  chunks. `replace` changes bytes in the replies of the Core, such as its version, until
+  `keep`.
 
 Per §3.3, an outage may leave one gap at its start, ending when the Driver finds the
 fault (about 30 s for a stall). The reported loss is at most the gap. No other gap or
 repeat is allowed.
 
-| Test                       | Fault and setup                                                                               | Checks                                                                      |
-| -------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                      | All counts and samples arrive, less the gap                                 |
-| `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                     | The coil follows the second; the Core gets the commands of both in order    |
-| `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                       | The stage moves; the status and range arrive with outage times; no loss     |
-| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Missing samples equal the frames the task status counts as dropped          |
-| `driver/outage_restart`    | Driver restart during the outage                                                              | No task runs until the Core returns; the spool and outbox drain             |
-| `driver/outage_new_minor`  | Release-stamped Driver on the dev Core, then a Core one minor up on the same data             | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
+| Test                       | Fault and setup                                                                                       | Checks                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                              | All counts and samples arrive, less the gap                                 |
+| `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                             | The coil follows the second; the Core gets the commands of both in order    |
+| `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                               | The stage moves; the status and range arrive with outage times; no loss     |
+| `driver/outage_spool_full` | Spool 150 kB, its segments 64 kB, sync 16 kB, queue 32 kB; counter at 10 ms; outage 70 s              | Missing samples equal the frames the task status counts as dropped          |
+| `driver/outage_restart`    | Driver restart during the outage                                                                      | No task runs until the Core returns; the spool and outbox drain             |
+| `driver/outage_new_minor`  | Release-stamped Driver on a Core that a proxy shows as its minor; then its real version, one minor up | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
 
 `outage_new_minor` never starts an older Core, which refuses newer data. The swap
 restarts the counter at 1: the old span drains with no gap, and the gap before the new

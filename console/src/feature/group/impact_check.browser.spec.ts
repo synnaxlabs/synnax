@@ -23,7 +23,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton, pressEscape } from "@/platform/modals/testutil";
+import { findLastEnabledButton, pressEscape } from "@/platform/modals/testutil";
 import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -118,17 +118,6 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
   const { token } = await client.impact.plan(change);
   await client.impact.apply(change, { token });
   return deleted;
-};
-
-/** Waits until the dialog's button named verb takes a click, then returns it. */
-const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
-  let button: HTMLButtonElement | null = null;
-  await waitFor(() => {
-    button = findLastButton(verb);
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-  });
-  assertDefined(button);
-  return button;
 };
 
 /** Expects that the Core still holds folder. The cache of client can be behind. */
@@ -250,7 +239,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     const folder = await createFolder(parent);
     await createDeleted(folder);
     await pressDelete(folder, parent);
-    const remove = await findEnabled("Delete");
+    const remove = await findLastEnabledButton("Delete");
     const applySpy = vi.spyOn(client.impact, "apply");
     onTestFinished(() => applySpy.mockRestore());
     await waitFor(async () => {
@@ -319,7 +308,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     expect(list.textContent).toContain(
       [parent.name, folder.name, created.deleted.name].join("."),
     );
-    await findEnabled("Delete");
+    await findLastEnabledButton("Delete");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);

@@ -329,13 +329,13 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 
 	It("Should compile a one-stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx,
-			`sequence seg {
+			`sequence seg() {
     stage init {
         1 -> output
     }
 }
 stage {
-    seg
+    seg()
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -449,9 +449,9 @@ stage {
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_vlv_cmd
         press_pt > 50 => next
@@ -514,7 +514,7 @@ sequence main {
 
 	It("Should correctly generate strata for a loop", func(ctx SpecContext) {
 		mod := compile(ctx, `
-		start_seq_cmd => main
+		start_seq_cmd => main()
 
 		func expr() {in f32} bool {
 		    return in > 2
@@ -524,7 +524,7 @@ sequence main {
 		    return in < 0.3
 		}
 
-		sequence main {
+		sequence main() {
 		    stage press {
 		        1 -> press_vlv_cmd
 		        press_pt -> expr() => next
@@ -588,14 +588,14 @@ sequence main {
 
 	It("Should correctly compile a node with a unit literal", func(ctx SpecContext) {
 		mod := compile(ctx, `
-			sequence main {
+			sequence main() {
 			    stage initial {
 			        wait(duration=5s) => next
 			    }
 			    stage end {}
 			}
 			stage {
-			    main
+			    main()
 			}`)
 		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
@@ -703,9 +703,9 @@ flag -> select() => {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_a
     1 -> valve_b
 }
@@ -746,9 +746,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -780,9 +780,9 @@ sequence main {
 			mod := compile(
 				ctx,
 				`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -834,9 +834,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }
@@ -874,17 +874,17 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage fire {
-        a := abort
+        a := abort()
         1 -> engine_cmd
         abort_btn => a
     }
 }
 
-stage abort {
+stage abort() {
     0 -> engine_cmd
     1 -> vent_cmd
 }
@@ -931,9 +931,9 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -974,9 +974,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -1029,9 +1029,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }

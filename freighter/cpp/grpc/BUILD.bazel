@@ -34,6 +34,10 @@ cc_test(
     name = "grpc_test",
     size = "small",
     srcs = ["grpc_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
     deps = [
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",

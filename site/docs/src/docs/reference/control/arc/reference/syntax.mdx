@@ -232,13 +232,13 @@ func over() {p f64} u8 {
 
 tank_pt -> over() -> high_alarm
 
-sequence press {
+sequence press() {
     1 -> press_vlv_cmd
     time.wait(duration=5s)
     0 -> press_vlv_cmd
 }
 
-start_cmd == 1 => press
+start_cmd == 1 => press()
 ```
 
 You cannot reassign a top-level variable. To change a value, declare it in a function,

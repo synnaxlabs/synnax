@@ -83,6 +83,30 @@ const silentStreamer = (): framer.Streamer => {
 
 const newCache = () => new query.Cache({ openStreamer: async () => silentStreamer() });
 
+/**
+ * @returns a table of things, and a single space that fetches the thing whose key
+ * keyOf reads from a query.
+ */
+const createSingleSpace = (
+  cache: query.Cache,
+  fetchKeys: (keys: string[]) => Promise<Thing[]>,
+  keyOf: (q: string) => string = (q) => q,
+) => {
+  const store = cache.createTable<string, Thing>({ name: "things", fetch: fetchKeys });
+  const single = cache.queries<string, Thing, string, Thing>({
+    name: "thing",
+    table: store,
+    fetch: async (q) => {
+      const records = await fetchKeys([keyOf(q)]);
+      store.ingest(records);
+      return records.map((r) => r.key);
+    },
+    compose: (records) => records[0],
+    single: true,
+  });
+  return { store, single };
+};
+
 class Client extends query.Retriever<typeof paramsZ, string, Thing> {
   constructor(
     cache: query.Cache,
@@ -629,21 +653,9 @@ describe("Retriever", () => {
       NameOrKey
     > {
       constructor(cache: query.Cache, fetchKeys: (keys: string[]) => Promise<Thing[]>) {
-        const store = cache.createTable<string, Thing>({
-          name: "things",
-          fetch: fetchKeys,
-        });
-        const single = cache.queries<string, Thing, string, Thing>({
-          name: "thing",
-          table: store,
-          fetch: async (name) => {
-            const records = await fetchKeys([name.replace("name:", "")]);
-            store.ingest(records);
-            return records.map((r) => r.key);
-          },
-          compose: (records) => records[0],
-          single: true,
-        });
+        const { store, single } = createSingleSpace(cache, fetchKeys, (name) =>
+          name.replace("name:", ""),
+        );
         super(cache, {
           name: "thing",
           table: store,
@@ -674,21 +686,7 @@ describe("Retriever", () => {
           fetchKeys: (keys: string[]) => Promise<Thing[]>,
           fetchRequest: (req: Request) => Promise<Thing[]>,
         ) {
-          const store = cache.createTable<string, Thing>({
-            name: "things",
-            fetch: fetchKeys,
-          });
-          const single = cache.queries<string, Thing, string, Thing>({
-            name: "thing",
-            table: store,
-            fetch: async (key) => {
-              const records = await fetchKeys([key]);
-              store.ingest(records);
-              return records.map((r) => r.key);
-            },
-            compose: (records) => records[0],
-            single: true,
-          });
+          const { store, single } = createSingleSpace(cache, fetchKeys);
           super(cache, {
             name: "thing",
             table: store,
@@ -768,21 +766,7 @@ describe("Retriever", () => {
             fetchKeys: (keys: string[]) => Promise<Thing[]>,
             fetchRequest: (req: Request) => Promise<Thing[]>,
           ) {
-            const store = cache.createTable<string, Thing>({
-              name: "things",
-              fetch: fetchKeys,
-            });
-            const single = cache.queries<string, Thing, string, Thing>({
-              name: "thing",
-              table: store,
-              fetch: async (key) => {
-                const records = await fetchKeys([key]);
-                store.ingest(records);
-                return records.map((r) => r.key);
-              },
-              compose: (records) => records[0],
-              single: true,
-            });
+            const { store, single } = createSingleSpace(cache, fetchKeys);
             super(cache, {
               name: "thing",
               table: store,

@@ -14,8 +14,8 @@ from tests.arc.arc import ArcCase
 ARC_TRANSITION_ARROWS_SOURCE = """
 authority 200
 
-sequence main {
-    a := abort
+sequence main() {
+    a := abort()
     stage armed {
         1 -> ta_state
         ta_abort_cmd == 1 => a
@@ -23,11 +23,11 @@ sequence main {
     a
 }
 
-sequence abort {
+sequence abort() {
     2 -> ta_state
 }
 
-ta_start_cmd == 1 => main
+ta_start_cmd == 1 => main()
 """
 
 

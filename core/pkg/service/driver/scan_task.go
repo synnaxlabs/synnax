@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Scanner is the integration half of a ScanTask, which checks resources of type R.
@@ -97,11 +98,17 @@ type Resource[K gorp.Key] interface {
 	ResourceID() resource.ID
 }
 
+// Pointer is a pointer to a Resource, the entry type of the table that stores it.
+type Pointer[K gorp.Key, R any] interface {
+	*R
+	gorp.Entry[K]
+}
+
 // Resources gives a ScanTask the stored resources of type R that it checks, and the
 // status details D of each.
-type Resources[K gorp.Key, R Resource[K], D any] struct {
+type Resources[K gorp.Key, R Resource[K], P Pointer[K, R], D any] struct {
 	// Observe reports changes to stored resources.
-	Observe observe.Observable[gorp.TxReader[K, R]]
+	Observe observe.Observable[gorp.TxReader[K, P]]
 	// Retrieve returns the resources that the task checks.
 	Retrieve func(context.Context, gorp.Snapshot) ([]R, error)
 	// Owns reports whether the task checks r.
@@ -117,7 +124,7 @@ type Resources[K gorp.Key, R Resource[K], D any] struct {
 
 // ScanTaskConfig is the configuration for a ScanTask that checks resources of type R,
 // keyed by K, with status details D.
-type ScanTaskConfig[K gorp.Key, R Resource[K], D any] struct {
+type ScanTaskConfig[K gorp.Key, R Resource[K], P Pointer[K, R], D any] struct {
 	// Scanner checks resources and runs commands.
 	//
 	// [REQUIRED]
@@ -137,7 +144,7 @@ type ScanTaskConfig[K gorp.Key, R Resource[K], D any] struct {
 	// Resources retrieves and observes the resources to check.
 	//
 	// [REQUIRED]
-	Resources Resources[K, R, D]
+	Resources Resources[K, R, P, D]
 	alamos.Instrumentation
 	// ReachableMessage is the status message of a resource that passes its check.
 	//
@@ -169,9 +176,9 @@ const (
 )
 
 // Override implements config.Config.
-func (c ScanTaskConfig[K, R, D]) Override(
-	other ScanTaskConfig[K, R, D],
-) ScanTaskConfig[K, R, D] {
+func (c ScanTaskConfig[K, R, P, D]) Override(
+	other ScanTaskConfig[K, R, P, D],
+) ScanTaskConfig[K, R, P, D] {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Scanner = override.Nil(c.Scanner, other.Scanner)
 	c.DB = override.Nil(c.DB, other.DB)
@@ -198,8 +205,8 @@ func (c ScanTaskConfig[K, R, D]) Override(
 }
 
 // Validate implements config.Config.
-func (c ScanTaskConfig[K, R, D]) Validate() error {
-	v := validate.New("driver.scan_task")
+func (c ScanTaskConfig[K, R, P, D]) Validate() error {
+	v := validate.New()
 	v.NotNil("scanner", c.Scanner)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
@@ -229,10 +236,10 @@ type ScanTask struct {
 var _ Task = (*ScanTask)(nil)
 
 // NewScanTask validates the configuration and returns a stopped ScanTask.
-func NewScanTask[K gorp.Key, R Resource[K], D any](
-	cfgs ...ScanTaskConfig[K, R, D],
+func NewScanTask[K gorp.Key, R Resource[K], P Pointer[K, R], D any](
+	cfgs ...ScanTaskConfig[K, R, P, D],
 ) (*ScanTask, error) {
-	cfg, err := config.New(ScanTaskConfig[K, R, D]{
+	cfg, err := config.New(ScanTaskConfig[K, R, P, D]{
 		Interval:     defaultScanInterval,
 		CheckTimeout: defaultScanCheckTimeout,
 	}, cfgs...)
@@ -240,7 +247,7 @@ func NewScanTask[K gorp.Key, R Resource[K], D any](
 		return nil, err
 	}
 	var (
-		s = &resourceScan[K, R, D]{cfg: cfg}
+		s = &resourceScan[K, R, P, D]{cfg: cfg}
 		t = &ScanTask{}
 	)
 	t.Runner, err = NewRunner(RunnerConfig{
@@ -269,10 +276,10 @@ func NewScanTask[K gorp.Key, R Resource[K], D any](
 }
 
 // Exec implements Task. A command other than start and stop goes to the Scanner in the
-// background, and Exec returns at once. Commands take turns in no fixed order. The
-// result of the Scanner answers the command, within the time limit of ctx, which starts
-// when the command gets its turn. A command that the Scanner does not support gets an
-// error.
+// background, and Exec returns at once. The commands run in the order that Exec gets
+// them. The result of the Scanner answers the command, within the time limit of ctx,
+// which starts when the command gets its turn. A command that the Scanner does not
+// support gets an error.
 func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 	if cmd.Type == startCommandType || cmd.Type == stopCommandType {
 		return t.Runner.Exec(ctx, cmd)
@@ -280,10 +287,18 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 	return t.commands.Exec(ctx, cmd)
 }
 
+// Run implements Task. It also runs the commands of the Scanner until ctx ends.
+func (t *ScanTask) Run(ctx context.Context) error {
+	var g errgroup.Group
+	g.Go(func() error { return t.Runner.Run(ctx) })
+	g.Go(func() error { return t.commands.Run(ctx) })
+	return g.Wait()
+}
+
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them
 // to return.
-func (t *ScanTask) Stop() error {
-	return errors.Combine(t.Runner.Stop(), t.commands.Stop())
+func (t *ScanTask) Stop(ctx context.Context) error {
+	return errors.Combine(t.Runner.Stop(ctx), t.commands.Stop(ctx))
 }
 
 // health is the part of a resource status that a check decides.
@@ -295,22 +310,22 @@ type health struct {
 }
 
 // resourceScan is the part of a ScanTask that depends on the type of its resources.
-type resourceScan[K gorp.Key, R Resource[K], D any] struct {
-	cfg ScanTaskConfig[K, R, D]
+type resourceScan[K gorp.Key, R Resource[K], P Pointer[K, R], D any] struct {
+	cfg ScanTaskConfig[K, R, P, D]
 	// report sets the status of the task after each round of checks.
 	report func(ctx context.Context, message string, err error)
 }
 
 // open subscribes to resource changes before the run starts, so the subscription
 // exists when Start returns.
-func (t *resourceScan[K, R, D]) open() func(context.Context) error {
+func (t *resourceScan[K, R, P, D]) open() func(context.Context) error {
 	changed := make(chan struct{}, 1)
 	disconnect := t.cfg.Resources.Observe.OnChange(func(
 		_ context.Context,
-		r gorp.TxReader[K, R],
+		r gorp.TxReader[K, P],
 	) {
 		for ch := range r {
-			if ch.Kind == gorp.ChangeDelete || !t.cfg.Resources.Owns(ch.Value) {
+			if ch.Kind == gorp.ChangeDelete || !t.cfg.Resources.Owns(*ch.Value) {
 				continue
 			}
 			select {
@@ -326,7 +341,7 @@ func (t *resourceScan[K, R, D]) open() func(context.Context) error {
 	}
 }
 
-func (t *resourceScan[K, R, D]) run(
+func (t *resourceScan[K, R, P, D]) run(
 	ctx context.Context,
 	changed <-chan struct{},
 ) error {
@@ -350,7 +365,7 @@ func (t *resourceScan[K, R, D]) run(
 // scan checks every owned resource and updates each stored status that differs from
 // the result. A resource write can store an older status after a scan, so the next scan
 // compares against storage.
-func (t *resourceScan[K, R, D]) scan(ctx context.Context) error {
+func (t *resourceScan[K, R, P, D]) scan(ctx context.Context) error {
 	var resources []R
 	if err := t.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var err error
@@ -375,7 +390,7 @@ func (t *resourceScan[K, R, D]) scan(ctx context.Context) error {
 
 // check checks each resource concurrently and returns the health of each, in the order
 // of resources.
-func (t *resourceScan[K, R, D]) check(ctx context.Context, resources []R) []health {
+func (t *resourceScan[K, R, P, D]) check(ctx context.Context, resources []R) []health {
 	results := make([]health, len(resources))
 	checkCtx, cancel := context.WithTimeout(ctx, t.cfg.CheckTimeout)
 	defer cancel()
@@ -405,7 +420,7 @@ func (t *resourceScan[K, R, D]) check(ctx context.Context, resources []R) []heal
 // its result in results. It takes the name and details of each resource from storage,
 // so a resource changed during the checks keeps its new fields. It returns the number
 // of statuses it wrote.
-func (t *resourceScan[K, R, D]) updateStatuses(
+func (t *resourceScan[K, R, P, D]) updateStatuses(
 	ctx context.Context,
 	checked []R,
 	results []health,
@@ -460,7 +475,7 @@ func (t *resourceScan[K, R, D]) updateStatuses(
 
 // storedHealth returns the health in the stored status of each resource, by resource
 // ID. A resource with no stored status has no entry.
-func (t *resourceScan[K, R, D]) storedHealth(
+func (t *resourceScan[K, R, P, D]) storedHealth(
 	ctx context.Context,
 	tx gorp.Tx,
 	resources []R,

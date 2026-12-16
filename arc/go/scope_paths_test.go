@@ -21,7 +21,7 @@ import (
 
 var _ = Describe("Scope paths", func() {
 	const source = `
-	sequence main {
+	sequence main() {
 	    stage first {
 	        go_cmd == 1 => next
 	    }
@@ -30,7 +30,7 @@ var _ = Describe("Scope paths", func() {
 	    }
 	    1 -> out
 	}
-	start_cmd => main`
+	start_cmd => main()`
 
 	var (
 		h       *runtimeHarness
@@ -151,7 +151,50 @@ var _ = Describe("Scope paths", func() {
 			}
 			Expect(got).To(Equal(expected))
 		},
-		Entry("one line with no number", `sequence main {
+		Entry("one line with no number", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two lines with the line of each", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main()
+b == 1 => main()`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[9]", "first"}},
+				{{"main[9]", "first"}, {"main[10]", "first"}},
+				{{"main[9]", "second"}, {"main[10]", "second"}},
+			},
+		),
+		Entry("one variable with no name", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main()
+a == 1 => x`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("a variable that declares its sequence with the name of the variable",
+			`main := sequence {
     stage first {
         go == 1 => next
     }
@@ -163,24 +206,19 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
 		),
-		Entry("two lines with the line of each", `sequence main {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
+		Entry("two variables that declare a stage with the name of each",
+			`x := stage {
+    go == 1 => next
 }
-a == 1 => main
-b == 1 => main`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"main[9]", "first"}},
-				{{"main[9]", "first"}, {"main[10]", "first"}},
-				{{"main[9]", "second"}, {"main[10]", "second"}},
-			},
+y := stage {
+    go == 2 => next
+}
+a == 1 => x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{{{"x"}}, {{"x"}, {"y"}}},
 		),
-		Entry("one variable with no name", `sequence main {
+		Entry("a line that starts at a stage", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -188,12 +226,11 @@ b == 1 => main`,
         go == 2 => next
     }
 }
-x := main
-a == 1 => x`,
-			[]write{{a, 1}, {g, 1}},
-			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+a == 1 => main().second`,
+			[]write{{a, 1}},
+			[][][]string{{{"main", "second"}}},
 		),
-		Entry("two variables with the name of each", `sequence main {
+		Entry("two variables with the name of each", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -201,8 +238,8 @@ a == 1 => x`,
         go == 2 => next
     }
 }
-x := main
-y := main
+x := main()
+y := main()
 a == 1 => x
 b == 1 => y`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
@@ -212,7 +249,7 @@ b == 1 => y`,
 				{{"main[x]", "second"}, {"main[y]", "second"}},
 			},
 		),
-		Entry("a variable with its name and a line with its line", `sequence main {
+		Entry("a variable with its name and a line with its line", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -220,9 +257,9 @@ b == 1 => y`,
         go == 2 => next
     }
 }
-x := main
+x := main()
 a == 1 => x
-b == 1 => main`,
+b == 1 => main()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"main[x]", "first"}},
@@ -230,7 +267,7 @@ b == 1 => main`,
 				{{"main[x]", "second"}, {"main[11]", "second"}},
 			},
 		),
-		Entry("a variable that starts at a stage", `sequence main {
+		Entry("a variable that starts at a stage", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -238,7 +275,7 @@ b == 1 => main`,
         go == 2 => next
     }
 }
-x := main
+x := main()
 a == 1 => x.second
 b == 1 => x.first`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
@@ -248,7 +285,7 @@ b == 1 => x.first`,
 				{{"main", "second"}},
 			},
 		),
-		Entry("a variable that a stage declares, under the stage", `sequence main {
+		Entry("a variable that a stage declares, under the stage", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -256,11 +293,11 @@ b == 1 => x.first`,
         go == 2 => next
     }
 }
-stage arm {
-    x := main
+stage arm() {
+    x := main()
     b == 1 => x
 }
-a == 1 => arm`,
+a == 1 => arm()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"arm"}},
@@ -269,7 +306,7 @@ a == 1 => arm`,
 			},
 		),
 		Entry("two variables of one body in a stage with the name of each",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -277,13 +314,13 @@ a == 1 => arm`,
         go == 2 => next
     }
 }
-stage arm {
-    x := main
-    y := main
+stage arm() {
+    x := main()
+    y := main()
     b == 1 => x
     b == 2 => y
 }
-a == 1 => arm`,
+a == 1 => arm()`,
 			[]write{{a, 1}, {b, 1}, {b, 2}},
 			[][][]string{
 				{{"arm"}},
@@ -291,7 +328,7 @@ a == 1 => arm`,
 				{{"arm", "main[x]", "first"}, {"arm", "main[y]", "first"}},
 			},
 		),
-		Entry("a variable that a sequence declares, as a step", `sequence main {
+		Entry("a variable that a sequence declares, as a step", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -299,14 +336,14 @@ a == 1 => arm`,
         go == 2 => next
     }
 }
-sequence holder {
-    x := main
+sequence holder() {
+    x := main()
     stage idle {
         b == 1 => x
     }
     x
 }
-a == 1 => holder`,
+a == 1 => holder()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"holder", "idle"}},
@@ -315,7 +352,7 @@ a == 1 => holder`,
 			},
 		),
 		Entry("a variable that a stage declares, next to a top-level variable",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -323,12 +360,12 @@ a == 1 => holder`,
         go == 2 => next
     }
 }
-y := main
-stage arm {
-    x := main
+y := main()
+stage arm() {
+    x := main()
     b == 1 => x
 }
-a == 1 => arm
+a == 1 => arm()
 a == 1 => y`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
@@ -338,7 +375,7 @@ a == 1 => y`,
 			},
 		),
 		Entry("a variable in each of two copies of a stage with the line of each",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -347,7 +384,7 @@ a == 1 => y`,
     }
 }
 stage arm(t chan u8) {
-    x := main
+    x := main()
     t == 1 => x
 }
 a == 1 => arm(b)
@@ -360,7 +397,7 @@ a == 1 => arm(go)`,
 			},
 		),
 		Entry("a variable in each of two copies of a stage with the variable of each",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -369,7 +406,7 @@ a == 1 => arm(go)`,
     }
 }
 stage arm(t chan u8) {
-    x := main
+    x := main()
     t == 1 => x
 }
 y := arm(b)
@@ -384,7 +421,7 @@ a == 1 => z`,
 			},
 		),
 		Entry("a variable of one name in each of two stages, under its stage",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -392,16 +429,16 @@ a == 1 => z`,
         go == 2 => next
     }
 }
-stage arm {
-    x := main
+stage arm() {
+    x := main()
     b == 1 => x
 }
-stage disarm {
-    x := main
+stage disarm() {
+    x := main()
     b == 1 => x
 }
-a == 1 => arm
-a == 1 => disarm`,
+a == 1 => arm()
+a == 1 => disarm()`,
 			[]write{{a, 1}, {b, 1}},
 			[][][]string{
 				{{"arm"}, {"disarm"}},
@@ -410,7 +447,7 @@ a == 1 => disarm`,
 		),
 		Entry(
 			"a variable of one name in each of two stages of a sequence, under its stage",
-			`sequence main {
+			`sequence main() {
     stage first {
         go == 1 => next
     }
@@ -418,18 +455,18 @@ a == 1 => disarm`,
         go == 2 => next
     }
 }
-sequence holder {
+sequence holder() {
     stage one {
-        x := main
+        x := main()
         b == 1 => x
         b == 2 => next
     }
     stage two {
-        x := main
+        x := main()
         b == 3 => x
     }
 }
-a == 1 => holder`,
+a == 1 => holder()`,
 			[]write{{a, 1}, {b, 2}, {b, 3}},
 			[][][]string{
 				{{"holder", "one"}},
@@ -437,7 +474,7 @@ a == 1 => holder`,
 				{{"holder", "two", "main", "first"}},
 			},
 		),
-		Entry("a variable that a call passes", `sequence main {
+		Entry("a variable that a call passes", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -445,7 +482,7 @@ a == 1 => holder`,
         go == 2 => next
     }
 }
-y := main
+y := main()
 stage monitor(hf sequence) {
     b == 1 => hf
 }
@@ -457,46 +494,46 @@ a == 1 => monitor(y)`,
 				{{"monitor"}, {"main", "second"}},
 			},
 		),
-		Entry("a copy as a step", `stage watch {
+		Entry("a copy as a step", `stage watch() {
     go == 1 => next
 }
-sequence main {
-    watch
+sequence main() {
+    watch()
     stage last {
         go == 2 => next
     }
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
 		Entry(
 			"a step of a body that a variable also names, with its line",
-			`stage vent {
+			`stage vent() {
 }
-sequence main {
-    abort := vent
+sequence main() {
+    abort := vent()
     stage hold {
         b == 1 => abort
         go == 1 => next
     }
-    vent
+    vent()
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "hold"}}, {{"main", "vent[9]"}}},
 		),
-		Entry("a variable of a body that is also a step, with its name", `stage vent {
+		Entry("a variable of a body that is also a step, with its name", `stage vent() {
 }
-sequence main {
-    abort := vent
+sequence main() {
+    abort := vent()
     stage hold {
         b == 1 => abort
         go == 1 => next
     }
-    vent
+    vent()
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {b, 1}},
 			[][][]string{{{"main", "hold"}}, {{"main", "vent[abort]"}}},
 		),
@@ -506,11 +543,11 @@ a == 1 => main`,
         go == n => next
     }
 }
-sequence main {
+sequence main() {
     fill(1)
     fill(2)
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "fill[7]", "open"}}, {{"main", "fill[8]", "open"}}},
 		),
@@ -520,30 +557,30 @@ a == 1 => main`,
         go == n => next
     }
 }
-sequence main {
+sequence main() {
     x := fill(1)
     y := fill(2)
     x
     y
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "fill[x]", "open"}}, {{"main", "fill[y]", "open"}}},
 		),
-		Entry("a name alone on a line as a step", `stage watch {
+		Entry("a name alone on a line as a step", `stage watch() {
     go == 1 => next
 }
-sequence main {
-    watch
+sequence main() {
+    watch()
     stage last {
         go == 2 => next
     }
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
-		Entry("a variable at its place as a step", `sequence main {
+		Entry("a variable at its place as a step", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -551,14 +588,14 @@ a == 1 => main`,
         go == 2 => next
     }
 }
-sequence holder {
-    x := main
+sequence holder() {
+    x := main()
     stage idle {
         b == 1 => next
     }
     x
 }
-a == 1 => holder`,
+a == 1 => holder()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"holder", "idle"}},
@@ -566,7 +603,7 @@ a == 1 => holder`,
 				{{"holder", "main", "second"}},
 			},
 		),
-		Entry("what a parameter names at its place as a step", `sequence main {
+		Entry("what a parameter names at its place as a step", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -580,7 +617,7 @@ sequence holder(last sequence) {
     }
     last
 }
-x := main
+x := main()
 a == 1 => holder(x)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
@@ -598,7 +635,7 @@ a == 1 => holder(x)`,
 				ctx,
 				"import lib\n"+source,
 				map[string]string{"lib": `
-export sequence fill {
+export sequence fill() {
     stage first {
         go == 1 => next
     }
@@ -606,7 +643,7 @@ export sequence fill {
         go == 2 => next
     }
 }
-export x := fill
+export x := fill()
 `},
 				channelSymbols(map[string]channelDef{
 					"a":  {types.U8(), int(a)},
@@ -633,7 +670,7 @@ export x := fill
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"lib.fill", "first"}}, {{"lib.fill", "second"}}},
 		),
-		Entry("with the name of the module and the variable", `y := lib.fill
+		Entry("with the name of the module and the variable", `y := lib.fill()
 a == 1 => lib.x
 b == 1 => y`,
 			[]write{{a, 1}, {b, 1}},
@@ -645,7 +682,7 @@ b == 1 => y`,
 		Entry(
 			"after a start at a stage, next to a line with its line",
 			`a == 1 => lib.x.second
-b == 1 => lib.fill`,
+b == 1 => lib.fill()`,
 			[]write{{a, 1}, {b, 1}},
 			[][][]string{
 				{{"lib.fill[lib.x]", "second"}},

@@ -45,7 +45,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("color")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	return v.Error()
@@ -62,7 +62,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service stores named colors.
 type Service struct {
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Named]
+	table   *gorp.Table[Key, *Named]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -80,7 +80,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Named]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Named]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -102,7 +102,7 @@ func (s *Service) Close() error { return s.closer.Close() }
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to named colors.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Named] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Named] {
 	return s.table.Changes(c)
 }
 

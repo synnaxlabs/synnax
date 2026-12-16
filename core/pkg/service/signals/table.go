@@ -113,7 +113,7 @@ func (c TableConfig[K, E]) Override(other TableConfig[K, E]) TableConfig[K, E] {
 
 // Validate implements config.Config.
 func (c TableConfig[K, E]) Validate() error {
-	v := validate.New("signals.table_config")
+	v := validate.New()
 	v.NotNil("changes", c.Changes)
 	v.NotNil("resource", c.Resource)
 	v.NotEmptyString("delete_name", c.DeleteName)

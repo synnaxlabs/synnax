@@ -151,7 +151,7 @@ var _ = Describe("Check: a commit that reveals the staged domain of another writ
 								telem.NewSeriesV(stamps...),
 							), nil))
 							MustSucceed2(cw.Commit(ctx, nil))
-							Expect(cw.Close()).To(Succeed())
+							Expect(cw.Close(ctx)).To(Succeed())
 							all := []cesium.ChannelKey{index, data, data2}
 							lw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: all,
@@ -166,7 +166,7 @@ var _ = Describe("Check: a commit that reveals the staged domain of another writ
 								}), nil),
 							)
 							MustSucceed2(lw.Commit(ctx, nil))
-							Expect(lw.Close()).To(Succeed())
+							Expect(lw.Close(ctx)).To(Succeed())
 							pair := []cesium.ChannelKey{data, data2}
 							a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: pair,
@@ -216,8 +216,8 @@ var _ = Describe("Check: a commit that reveals the staged domain of another writ
 							if !first {
 								open()
 								Eventually(aDone).Should(Receive(Succeed()))
-								Expect(a.Close()).To(Succeed())
-								Expect(b.Close()).To(Succeed())
+								Expect(a.Close(ctx)).To(Succeed())
+								Expect(b.Close(ctx)).To(Succeed())
 								return false
 							}
 							var (
@@ -255,7 +255,7 @@ var _ = Describe("Check: a commit that reveals the staged domain of another writ
 											); err == nil {
 												_, _, err = o.Commit(ctx, nil)
 											}
-											return xerrors.Join(err, o.Close())
+											return xerrors.Join(err, o.Close(ctx))
 										}()
 									}()
 									select {
@@ -280,8 +280,8 @@ var _ = Describe("Check: a commit that reveals the staged domain of another writ
 							Eventually(bDone, 10*time.Second).Should(Receive(Succeed()))
 							open()
 							Eventually(aDone).Should(Receive(Succeed()))
-							Expect(a.Close()).To(Succeed())
-							Expect(b.Close()).To(Succeed())
+							Expect(a.Close(ctx)).To(Succeed())
+							Expect(b.Close(ctx)).To(Succeed())
 							disconnect()
 							Expect(fired.Load()).To(BeTrue())
 							Eventually(finished).Should(BeClosed())

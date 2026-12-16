@@ -106,7 +106,7 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
-	v := validate.New("cesium.writer_config")
+	v := validate.New()
 	v.NotEmptySlice("channels", c.Channels)
 	v.Ternary("clock", c.Clock == 0, "must be set")
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
@@ -249,7 +249,7 @@ func openClockWriter(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, idx.Close())
+			err = errors.Combine(err, idx.Close(ctx))
 		}
 	}()
 	// The clock opens first, so that it holds its claim before its channels do.

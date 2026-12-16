@@ -125,7 +125,7 @@ var _ config.Config[Config] = (*Config)(nil)
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp.transport.freighter")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("stream", c.Stream)
 	v.Positive("max_content_length", c.MaxContentLength)
@@ -140,6 +140,11 @@ func (c Config) Override(other Config) Config {
 	return c
 }
 
+// errConnClosed is the cause of a Server run that ends with its connection.
+var errConnClosed = errors.New("lsp connection closed")
+
+// ServeFreighter serves cfg.Server over cfg.Stream until the connection ends. It runs
+// the Server for the life of the connection.
 func ServeFreighter(ctx context.Context, cfgs ...Config) (err error) {
 	cfg, err := config.New(Config{MaxContentLength: DefaultMaxContentLength}, cfgs...)
 	if err != nil {
@@ -155,12 +160,18 @@ func ServeFreighter(ctx context.Context, cfgs ...Config) (err error) {
 		err = errors.Combine(err, conn.Close())
 	}()
 	cfg.Server.SetClient(client)
+	runCtx, stop := context.WithCancelCause(ctx)
+	runErr := make(chan error, 1)
+	go func() { runErr <- cfg.Server.Run(runCtx) }()
 	close(adapter.ready)
 	<-conn.Done()
+	// No analysis publishes after Run returns.
+	stop(errConnClosed)
+	err = <-runErr
 	// Fence the adapter before returning: Freighter writes its own close frames
 	// after the handler exits, and a republish notification still in flight would
 	// race them on the WebSocket. Shutdown then stops the external change observer
 	// and drains the republish goroutine, whose writes now fail fast at the fence.
-	err = errors.Combine(conn.Err(), adapter.Close())
+	err = errors.Combine(errors.Combine(err, conn.Err()), adapter.Close())
 	return errors.Combine(err, cfg.Server.Shutdown(ctx))
 }

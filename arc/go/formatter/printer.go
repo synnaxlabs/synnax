@@ -1111,10 +1111,10 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
-	// A stage or sequence after an arrow or a routing key stays on its line.
+	// A stage or sequence after an arrow, a routing key, or := stays on its line.
 	switch p.lastTokenType {
 	case parser.ArcLexerEXPORT, parser.ArcLexerTRANSITION, parser.ArcLexerARROW,
-		parser.ArcLexerCOLON:
+		parser.ArcLexerCOLON, parser.ArcLexerDECLARE:
 		return false
 	}
 	// In a parameter list, stage and sequence are the type of a parameter.

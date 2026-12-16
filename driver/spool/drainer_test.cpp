@@ -176,12 +176,68 @@ TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
     ASSERT_EQ(drainer->lost().frames, 3);
 }
 
+/// @brief it should drain the next segments after a remove that deleted a segment file
+/// and then failed.
+TEST_F(DrainerTest, DrainsPastASegmentWhoseRemoveFailed) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    this->write_segment({start});
+    this->write_segment({start + x::telem::SECOND});
+    this->spool = nullptr;
+    auto failed = std::make_shared<std::atomic<bool>>(false);
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [failed](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (path.extension() != ".seg" || failed->exchange(true))
+                        return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_TRUE(failed->load());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
 /// @brief it should delete and count a segment of another cluster.
 TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().segments, 1);
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should count a segment of another cluster whose file a failed remove
+/// deleted.
+TEST_F(DrainerTest, CountsASegmentOfAnotherClusterWhoseRemoveFailed) {
+    this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (path.extension() != ".seg") return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EVENTUALLY_EQ(drainer->lost().segments, 1);
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
@@ -250,6 +306,162 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
     ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
     ASSERT_EQ(this->spool->segments().front(), held);
     ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should write the frames of two segments that pass a channel back and
+/// forth in time order, also after a restart, so the Core stores all of them.
+TEST_F(DrainerTest, DrainsInterleavedSegmentsInTimeOrderAfterARestart) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    auto giver = this->header(this->cluster);
+    giver.task = x::uuid::create();
+    auto taker = this->header(this->cluster);
+    taker.task = x::uuid::create();
+    this->write_segment({at(0), at(1), at(4), at(5)}, giver);
+    this->write_segment({at(2), at(3)}, taker);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(Spool::open({.dir = this->dir}));
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 6);
+}
+
+/// @brief it should hold back a segment at the next frame of a segment that a live
+/// writer holds and that shares a channel with it, and move its marks to that frame.
+TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    const auto create = [this](const std::string &name) {
+        return ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            x::telem::FLOAT32_T,
+            this->index.key,
+            false
+        ));
+    };
+    const auto first_only = create("first_only");
+    const auto second_only = create("second_only");
+    const auto write = [&](const synnax::channel::Channel &own,
+                           const std::vector<x::telem::Timestamp> &times) {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer({
+            .cluster = this->cluster,
+            .channels = {this->index.key, this->data.key, own.key},
+            .indexes = {this->index.key, this->index.key, this->index.key},
+            .data_types =
+                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+            .subject = {.key = own.name, .name = own.name},
+        }));
+        for (const auto &t: times) {
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(t));
+            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            fr.emplace(own.key, x::telem::Series(2.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    };
+    write(first_only, {at(0), at(1), at(4), at(5)});
+    write(second_only, {at(2), at(3)});
+    auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {second_only.key},
+        .start = at(2),
+        .authorities = {1},
+        .subject = {.key = "holder", .name = "holder"},
+    }));
+    const auto drainer = this->drainer();
+    const auto other = this->spool->order().owner();
+    // The first segment sends t0 and t1, then waits at t4 for the second at t2.
+    ASSERT_EVENTUALLY_FALSE(
+        this->spool->order().blocked(other, {first_only.key}, at(3), true)
+    );
+    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5), true));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    ASSERT_EQ(this->spool->segments().size(), 2);
+    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 6);
+}
+
+/// @brief it should hold back the newer frames of a stopped task until a forwarder
+/// that waits for its turn sends its older frames of the same channels.
+TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    this->write_segment({at(2), at(3), at(4), at(5)});
+    auto &order = this->spool->order();
+    const auto forwarder = order.owner();
+    order.mark_segment(1000, forwarder, this->data.key, at(0));
+    order.set_waiting(forwarder, at(0));
+    std::atomic<int> peeks = 0;
+    const auto drainer = std::make_unique<Drainer>(DrainerConfig{
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_peek = [&](std::uint64_t) { ++peeks; },
+    });
+    // Two passes saw the segment and held it back.
+    ASSERT_EVENTUALLY_GE(peeks.load(), 2);
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    ASSERT_FALSE(order.blocked(forwarder, {this->data.key}, at(0)));
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {this->index.key, this->data.key},
+        .start = at(0),
+        .subject = {.key = "forwarder", .name = "forwarder"},
+        .enable_auto_commit = false,
+    }));
+    for (const auto t: {at(0), at(1)}) {
+        x::telem::Frame fr;
+        fr.emplace(this->index.key, x::telem::Series(t));
+        fr.emplace(this->data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer.write(fr));
+    }
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    order.set_done(forwarder);
+    order.remove_segment(1000);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should wait for a forwarder whose earliest mark comes first while its
+/// later mark on another channel crosses the segment of the drainer, and then drain.
+TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    this->write_segment({at(2), at(3)});
+    const auto key = this->spool->segments().at(0);
+    auto &order = this->spool->order();
+    order.mark_segment(key, Order::DRAINER, this->index.key, at(2));
+    order.mark_segment(key, Order::DRAINER, this->data.key, at(2));
+    const auto forwarder = order.owner();
+    order.mark_segment(1000, forwarder, this->index.key, at(1));
+    order.mark_segment(1001, forwarder, this->data.key, at(4));
+    std::atomic<int> peeks = 0;
+    const auto drainer = std::make_unique<Drainer>(DrainerConfig{
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_peek = [&](std::uint64_t) { ++peeks; },
+    });
+    ASSERT_EVENTUALLY_GE(peeks.load(), 2);
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    // The forwarder goes first, and the drainer finishes once it has sent.
+    ASSERT_FALSE(order.blocked(forwarder, {this->index.key}, at(1)));
+    order.remove_segment(1000);
+    order.remove_segment(1001);
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
 }

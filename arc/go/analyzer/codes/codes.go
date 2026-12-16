@@ -365,7 +365,7 @@ time.interval(period=0ms) -> valve_cmd`,
     }
 }
 
-sequence main {
+sequence main() {
     stage run {
         count += 1
     }
@@ -619,18 +619,18 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "empty sequence",
 		Problem:  "A sequence has no steps.",
-		Example: `sequence main {
+		Example: `sequence main() {
 }
 
-sensor > 10 => main`,
+sensor > 10 => main()`,
 	}
 	// NamedFlowBody is a named stage or sequence written in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem:  "A stage or sequence that is written in a flow has a name.",
-		Example: `sequence main {
+		Problem:  "A stage or sequence that is written after `:=` or in a flow has a name.",
+		Example: `sequence main() {
     stage a {
         sensor -> select() -> {
             true: stage my_stage { 1 -> valve_cmd }
@@ -641,7 +641,7 @@ sensor > 10 => main`,
     }
 }
 
-sensor > 1 => main`,
+sensor > 1 => main()`,
 	}
 	// TriggerBinding is a function input with two sources or a missing parameter.
 	TriggerBinding = diagnostics.Kind{
@@ -670,7 +670,7 @@ sensor -> math.nan`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "read-only write",
 		Problem:  "The code writes to a name that is read-only.",
-		Example: `sequence main {
+		Example: `sequence main() {
     stage first {
         v := sensor * 2.0
         1.0 -> v
@@ -738,9 +738,10 @@ sensor -> split() -> {
 		Code:     "E5017",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid stage or sequence declaration",
-		Problem: "Only a named top-level stage or sequence can have parameters. " +
-			"A parameter list cannot be empty.",
-		Example: `sequence main {
+		Problem: "A stage or sequence at the top level needs parentheses after its " +
+			"name, such as `sequence main()`. A stage or sequence inside another " +
+			"one, or one with no name, has no parentheses.",
+		Example: `sequence main() {
     stage hold(limit f64) {
     }
 }`,
@@ -752,7 +753,7 @@ sensor -> split() -> {
 		Message:  "partial start of a stage",
 		Problem: "A line names a member inside a stage. Sequence steps can be " +
 			"reached at any depth, but a stage must start as a whole.",
-		Example: `sequence main {
+		Example: `sequence main() {
     stage hold {
         sensor -> sensor_avg
         stage watch {
@@ -761,7 +762,7 @@ sensor -> split() -> {
     }
 }
 
-m := main
+m := main()
 sensor > 10 => m.hold.watch`,
 	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
@@ -773,7 +774,7 @@ sensor > 10 => m.hold.watch`,
 			"steps. Declare each variable before the first step.",
 		Example: `import time
 
-sequence main {
+sequence main() {
     stage a {
         true => next
     }
@@ -783,7 +784,7 @@ sequence main {
     }
 }
 
-true => main`,
+true => main()`,
 	}
 	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
 	PossibleFlowLoop = diagnostics.Kind{
@@ -792,11 +793,11 @@ true => main`,
 		Message:  "possible flow loop",
 		Problem: "A flow triggers itself through flows in other stages or steps. " +
 			"If they run at the same time, it runs with no end.",
-		Example: `stage fill {
+		Example: `stage fill() {
     sensor -> sensor_avg
 }
 
-stage drain {
+stage drain() {
     sensor_avg -> sensor
 }`,
 	}

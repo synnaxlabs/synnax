@@ -29,5 +29,5 @@ if [ -n "$PUBLISHED" ]; then
 fi
 
 for ID in $(jq .id <<< "$HOLDERS"); do
-    gh api "$API/$ID" --method DELETE
+    "$(dirname "$0")/gh_delete.sh" "$API/$ID"
 done

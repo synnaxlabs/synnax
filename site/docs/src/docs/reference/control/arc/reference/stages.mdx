@@ -20,7 +20,7 @@ stage = "stage" name? ("(" params ")")? "{" item* "}"
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"
 import time
 
-sequence press {
+sequence press() {
     stage pressurize {
         abort_cmd => abort
         tank_pt > 500 => abort
@@ -45,7 +45,7 @@ stage monitor(pressure chan f32, limit f32, alarm chan bool) {
     pressure > limit -> alarm
 }
 
-start_cmd => press
+start_cmd => press()
 start_cmd => monitor(tank_pt, 450, tank_alarm)
 ```
 
@@ -90,8 +90,9 @@ and go to it. It then stops when this stage stops.
 
 ## Top-level stages
 
-A named top-level stage runs only after a `=> name` starts it. A stage with no name at
-the top level runs for as long as the automation runs. A named top-level stage can take
+A named top-level stage has `()` after its name and runs only after a `=> name()` starts
+it. A stage with no name at the top level runs for as long as the automation runs. A
+named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
 ```arc channels="tank_pt, alarm_cmd" bodies="alarm"

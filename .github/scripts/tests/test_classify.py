@@ -43,7 +43,7 @@ ALL_SAME = [same(n) for n in ("oracle", "client-ts", "client-py", "core", "drive
 
 def pull(head_repo: str = "synnaxlabs/synnax") -> dict[str, Any]:
     return {
-        "head": {"repo": {"full_name": head_repo}},
+        "head": {"repo": {"full_name": head_repo}, "ref": "fix"},
         "base": {"repo": {"full_name": "synnaxlabs/synnax"}},
     }
 
@@ -288,6 +288,7 @@ class FakeGH:
         self.files = ["core/main.go"]
         self.labels: list[str] = []
         self.author = "User"
+        self.ref = "fix"
         self.comments: list[dict[str, Any]] = []
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[tuple[str, ...], str | None]] = []
@@ -298,11 +299,16 @@ class FakeGH:
             self.reads.append(args[2])
         if args == ("api", f"repos/{REPO}/pulls/5"):
             same = {"repo": {"full_name": REPO}}
-            head = {**same, "sha": self.heads.pop(0)}
+            head = {**same, "sha": self.heads.pop(0), "ref": self.ref}
             labels = [{"name": n} for n in self.labels]
             user = {"type": self.author}
             return json.dumps(
-                {"head": head, "base": same, "labels": labels, "user": user}
+                {
+                    "head": head,
+                    "base": same,
+                    "labels": labels,
+                    "user": user,
+                }
             )
         if args[:3] == ("api", "--paginate", f"{TIMELINE}?per_page=100"):
             jq = args[args.index("--jq") + 1]
@@ -352,6 +358,13 @@ class TestMain:
         monkeypatch.setenv("HEAD_SHA", "abc")
         monkeypatch.setenv("PR", "5")
         return fake
+
+    def test_raises_the_pull_request_of_an_issue_agent(self, gh: FakeGH) -> None:
+        gh.author, gh.labels, gh.ref = "Bot", [BOT], "agent/issue-1630-7-1"
+        classify.main()
+        assert ("api", "-X", "POST", LABELS, "-f", f"labels[]={HUMAN}") in [
+            args for args, _ in gh.writes
+        ]
 
     def test_keeps_the_tier_of_a_branch_older_than_a_report(
         self, gh: FakeGH, tmp_path: Path

@@ -264,7 +264,10 @@ export const Provider = memo(
     const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
       const key = id.create();
       ref.current = { key, source, items, onSuccessfulDrop };
-      setDragging({ key, source, items });
+      const next = { key, source, items };
+      // A drop target's handler for the event that started the drag must see it.
+      stateRef.current = next;
+      setDragging(next);
     };
 
     const finish = (key: string, result: OnSuccessfulDropProps | null) => {

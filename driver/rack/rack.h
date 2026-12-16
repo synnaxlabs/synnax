@@ -9,6 +9,7 @@
 
 #pragma once
 #include "driver/arc/arc.h"
+#include "driver/rack/key/key.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -18,18 +19,21 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/telem/size.h"
@@ -62,11 +66,22 @@ namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
 /// when either is a symbolic link.
 inline const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
-/// @brief the Core is now another cluster, or became compatible or incompatible with
-/// this Driver. The Driver must start again to load it.
+/// @brief the Core is now another cluster, or became compatible with this Driver. The
+/// Driver must start again to load it.
 inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
     "core_changed"
 );
+/// @brief the Core now runs another minor than this Driver, which started on a
+/// compatible Core.
+inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
+    "needs_update"
+);
+
+/// @brief the message of the rack status while the Core runs another minor.
+const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
+
+/// @brief returns true when this Driver can work with a Core of the given version.
+using Compatible = std::function<bool(const std::string &core_version)>;
 
 /// @brief the directory in the state directory that holds OPC UA certificates. The
 /// Linux service user owns it.
@@ -223,6 +238,51 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
+/// @brief checks the integrations that field of parser names. A value that is no
+/// integration binds an error that lists the valid values. An integration that this
+/// build does not run binds an error that lists the supported ones, unless
+/// ignore_unbuilt is true: then it is left out, with a warning if warn is true. Returns
+/// the values that this build runs.
+template<typename Parser>
+std::vector<std::string> check_integrations(
+    Parser &parser,
+    const std::string &field,
+    const std::vector<std::string> &values,
+    const bool ignore_unbuilt = false,
+    const bool warn = true
+) {
+    const auto built = built_integrations();
+    const auto join = [](const auto &list) {
+        std::string joined;
+        for (const auto &i: list) {
+            if (!joined.empty()) joined += ", ";
+            joined += i;
+        }
+        return joined;
+    };
+    std::vector<std::string> runs;
+    for (const auto &v: values)
+        if (!::synnax::rack::is_integration(v))
+            parser.field_err(
+                field,
+                "\"" + v + "\" is not an integration. Valid: " +
+                    join(::synnax::rack::INTEGRATION_VALUES)
+            );
+        else if (std::ranges::find(built, v) != built.end())
+            runs.push_back(v);
+        else if (ignore_unbuilt) {
+            if (warn)
+                LOG(WARNING) << "[driver] ignoring the " << v << " integration in "
+                             << field << ", which this Driver does not support";
+        } else
+            parser.field_err(
+                field,
+                "this Driver does not support the \"" + v +
+                    "\" integration. Supported: " + join(built)
+            );
+    return runs;
+}
+
 /// @brief the configuration information necessary for running the driver. See
 /// resolve for the sources it loads, in increasing order of priority.
 struct Config {
@@ -253,6 +313,11 @@ struct Config {
     std::uint64_t spool_commit_size = spool::DEFAULT_COMMIT_BYTES;
     /// @brief the most status names whose key the Driver keeps across restarts.
     std::size_t status_keys = arc::status::DEFAULT_MAX_KEYS;
+    /// @brief whether the API key in connection came from the persisted state, where
+    /// the Driver can save the key that replaces it.
+    bool api_key_persisted = false;
+    /// @brief settings for the renewal of the API key.
+    key::Config key_renewal;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
     /// @brief the state directory of the Driver. Integrations keep their own files,
@@ -270,6 +335,9 @@ struct Config {
     /// @brief the warning of a spool that failed to open or lost frames, which the
     /// rack status reports.
     std::shared_ptr<status::Alert> spool_alert = std::make_shared<status::Alert>();
+    /// @brief what the rack status needs while the rack holds the Core calls of tasks.
+    /// Rack::run sets its client.
+    status::Hold hold;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
     /// @brief the warning of an outbox that holds calls a failed write left only in
@@ -279,6 +347,9 @@ struct Config {
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an API key that expires soon or failed to renew, which
+    /// the rack status reports.
+    std::shared_ptr<status::Alert> api_key_alert = std::make_shared<status::Alert>();
     /// @brief the keys of resolved Arc status sets, or the error that kept them from
     /// loading. Set by open_outbox, which removes their temp files only once it holds
     /// the outbox lock.
@@ -316,6 +387,7 @@ struct Config {
            << ": " << cfg.outbox.send_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox stuck after" << x::log::RESET() << ": "
            << cfg.outbox.stuck_after.seconds() << "s\n"
+           << cfg.key_renewal << "\n"
            << "  " << x::log::SHALE() << "spool size" << x::log::RESET() << ": "
            << cfg.spool.cap << " bytes\n"
            << cfg.outage << "\n"
@@ -345,6 +417,9 @@ struct Config {
         };
         VLOG(1) << "loading configuration from persisted state";
         if (const auto err = cfg.load_persisted_state(parser)) return {cfg, err};
+        // A key from a later source wins, and the Driver cannot save a new key there.
+        const auto persisted_key = cfg.connection.api_key;
+        cfg.connection.api_key.clear();
         VLOG(1) << "loading configuration from config file";
         if (const auto err = cfg.load_config_file(parser, breaker)) return {cfg, err};
         VLOG(1) << "loading configuration from environment";
@@ -352,6 +427,10 @@ struct Config {
         VLOG(1) << "loading configuration from command line";
         if (const auto err = cfg.load_args(parser)) return {cfg, err};
         if (const auto err = cfg.validate_outbox()) return {cfg, err};
+        if (cfg.connection.api_key.empty() && !persisted_key.empty()) {
+            cfg.connection.api_key = persisted_key;
+            cfg.api_key_persisted = true;
+        }
         cfg.resolve_credentials(breaker.retry_count() == 0);
         return {cfg, x::errors::NIL};
     }
@@ -388,6 +467,7 @@ struct Config {
                 return {cfg, err};
             else {
                 if (err = save_api_key(parser, cfg.connection); err) return {cfg, err};
+                cfg.api_key_persisted = true;
                 LOG(INFO) << x::log::GREEN() << "enrolled rack " << cfg.rack.name
                           << " and saved its API key" << x::log::RESET();
             }
@@ -601,10 +681,14 @@ struct Config {
     /// Driver's version and integrations, and records an incompatible Core version.
     [[nodiscard]] x::errors::Error load_remote();
 
-    /// @brief checks the Core again, after the Driver lost it.
-    /// @returns CORE_CHANGED when the Core is now another cluster, or became compatible
-    /// or incompatible with this Driver, or the error of a check that failed.
-    [[nodiscard]] x::errors::Error check_core() const;
+    /// @brief checks the Core again with client, after the Driver lost it.
+    /// @param compatible returns true when this Driver can work with a Core of the
+    /// given version.
+    /// @returns NEEDS_UPDATE when the Core became incompatible,
+    /// CORE_CHANGED when the Core is now another cluster or became compatible, or the
+    /// error of a check that failed.
+    [[nodiscard]] x::errors::Error
+    check_core(const synnax::Synnax &client, const Compatible &compatible) const;
 };
 
 /// @brief clears the persisted state file, removing all cached information.
@@ -670,6 +754,10 @@ class Rack {
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
+    /// @brief checks the version of the Core at each check of the Core.
+    const Compatible compatible;
+    /// @brief the time between two checks of a Core on another minor.
+    const x::telem::TimeSpan update_check_interval;
     /// @brief the warning that the rack status shows while the task manager waits.
     WaitWarning wait_warning{task::DEFAULT_CORE_WARNING_DELAY};
 
@@ -698,18 +786,24 @@ class Rack {
 public:
     /// @brief creates a rack that backs off from transient Core errors with
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit.
+    /// config. After that, it waits with no limit. Tasks reach the Core again only
+    /// after the rack does, so the default waits no longer than a task pipeline.
     explicit Rack(
-        const x::breaker::Config &breaker_config =
-            {
-                .name = "driver",
-                .base_interval = x::telem::SECOND,
-                .max_retries = x::breaker::RETRY_INFINITELY,
-                .scale = 1.1f,
-                .max_interval = x::telem::MINUTE,
-            }
-    ):
-        breaker(breaker_config) {}
+        const x::breaker::Config &breaker_config = {
+            .name = "driver",
+            .base_interval = x::telem::SECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1.1f,
+            .max_interval = 5 * x::telem::SECOND,
+        }
+    );
+
+    /// @brief creates a rack as above that checks the version of the Core with
+    /// compatible after each loss of the Core.
+    Rack(const x::breaker::Config &breaker_config, Compatible compatible):
+        breaker(breaker_config),
+        compatible(std::move(compatible)),
+        update_check_interval(breaker_config.max_interval) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();

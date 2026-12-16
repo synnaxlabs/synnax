@@ -72,8 +72,14 @@ describe("channel", () => {
         actions: ["retrieve"],
       });
       const hidden = await userClient.channels.retrieve(calculated.key);
-      expect(channel.isCalculated(hidden.payload)).toBe(true);
+      expect(hidden.calculated).toBe(true);
       expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
+      expect(
+        await userClient.calculations.retrieve({
+          output: calculated.key,
+          includeStatus: true,
+        }),
+      ).toEqual([]);
       const shown = await client.channels.retrieve(calculated.key);
       expect(channel.isCalculationReadable(shown.payload)).toBe(true);
     });

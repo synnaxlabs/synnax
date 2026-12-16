@@ -209,6 +209,12 @@ func (s *BaseArcParserListener) EnterFunction(ctx *FunctionContext) {}
 // ExitFunction is called when production function is exited.
 func (s *BaseArcParserListener) ExitFunction(ctx *FunctionContext) {}
 
+// EnterMemberPath is called when production memberPath is entered.
+func (s *BaseArcParserListener) EnterMemberPath(ctx *MemberPathContext) {}
+
+// ExitMemberPath is called when production memberPath is exited.
+func (s *BaseArcParserListener) ExitMemberPath(ctx *MemberPathContext) {}
+
 // EnterQualifiedIdentifier is called when production qualifiedIdentifier is entered.
 func (s *BaseArcParserListener) EnterQualifiedIdentifier(ctx *QualifiedIdentifierContext) {}
 
@@ -268,6 +274,12 @@ func (s *BaseArcParserListener) EnterLocalVariable(ctx *LocalVariableContext) {}
 
 // ExitLocalVariable is called when production localVariable is exited.
 func (s *BaseArcParserListener) ExitLocalVariable(ctx *LocalVariableContext) {}
+
+// EnterVariableBody is called when production variableBody is entered.
+func (s *BaseArcParserListener) EnterVariableBody(ctx *VariableBodyContext) {}
+
+// ExitVariableBody is called when production variableBody is exited.
+func (s *BaseArcParserListener) ExitVariableBody(ctx *VariableBodyContext) {}
 
 // EnterStatefulVariable is called when production statefulVariable is entered.
 func (s *BaseArcParserListener) EnterStatefulVariable(ctx *StatefulVariableContext) {}
