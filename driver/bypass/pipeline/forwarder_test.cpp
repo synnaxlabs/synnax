@@ -856,12 +856,13 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
 /// went to the Core, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
-    Forwarder forwarder(server, {.channels = {1, 2}});
+    // A commit after each frame confirms that the Core took it.
+    Forwarder forwarder(server, {.channels = {1, 2}}, {.commit_frames = 1});
     auto fr = frame(0);
     ASSERT_NIL(forwarder.write(fr));
     ASSERT_EQ(fr.size(), 0);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
-    // The forwarder thread gives back a sent frame after the Core takes it, so a
+    // The forwarder thread gives back a sent frame after the Core confirms it, so a
     // write can come before that and get an empty frame.
     int written = 1;
     const auto write = [&] {
@@ -5014,6 +5015,47 @@ TEST_F(ForwarderSpoolTest, KeepsTheSentFramesWhenTheSpoolIsFullAtAnOverlap) {
     server->auto_commit = true;
     server->overlap_late = 2;
     server->hold({0}, stamp(0));
+    // The writes of frames 0 to 3, which report the overlap of frame 0 at frame 3.
+    server->allow(4);
+    const auto full = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [full] {
+             if (full->load())
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return segment_header()();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    *full = true;
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    // The next writer sends the kept frames again, and waits for the Core.
+    server->await_started(5);
+    *full = false;
+    server->allow(1000);
+    // The overlap repeats, and the spool takes the frames, so a retry ends the backoff.
+    const auto stored = [&] {
+        static_cast<void>(forwarder.retry());
+        return server->persisted_values().size();
+    };
+    ASSERT_EVENTUALLY_EQ(stored(), 4);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should drop and count the frames that it sent since the last commit when
+/// the spool refuses them at a repeated live overlap, so the next writer does not
+/// send them again and the frames after them go on.
+TEST_F(ForwarderSpoolTest, DropsTheSentFramesThatAFullSpoolRefusesAtARepeatedOverlap) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->auto_commit = true;
+    server->overlap_late = 2;
+    server->hold({0}, stamp(0));
     server->allow(1000);
     const auto full = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
@@ -5031,18 +5073,15 @@ TEST_F(ForwarderSpoolTest, KeepsTheSentFramesWhenTheSpoolIsFullAtAnOverlap) {
     *full = true;
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    // The next writer sends the kept frames again, so the overlap repeats and backs
-    // off.
-    ASSERT_EVENTUALLY_GE(server->starts().size(), 2);
-    *full = false;
-    const auto stored = [&] {
+    // The second writer sends frames 0 to 2 again, and the Core reports frame 0 again.
+    const auto written = [&] {
         static_cast<void>(forwarder.retry());
-        return server->persisted_values().size();
+        return server->written_values();
     };
-    ASSERT_EVENTUALLY_EQ(stored(), 4);
+    ASSERT_EVENTUALLY_EQ(written().size(), 3);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
-    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().unspooled, 3);
 }
 
 /// @brief it should commit the frames that it sent once commit_interval passes after

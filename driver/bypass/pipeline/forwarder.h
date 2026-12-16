@@ -1359,8 +1359,11 @@ class Forwarder {
     /// segment of the outage, before the queue. The backlog writer then skips the
     /// frames that the Core holds and sends the rest. Drops and counts the frames that
     /// the spool can never take. When the spool cannot take a frame now, as when it is
-    /// full, it puts that frame and the ops after it back at the front of the queue.
-    void spool_sent() {
+    /// full, it puts that frame and the ops after it back at the front of the queue
+    /// when requeued, or drops and counts them.
+    /// @param requeued is false once the Core reports a sent frame again, so the next
+    /// writer does not send it again.
+    void spool_sent(const bool requeued) {
         const auto kept = this->kept_frames(this->unconfirmed);
         size_t unspooled = 0;
         size_t i = 0;
@@ -1375,7 +1378,7 @@ class Forwarder {
             }
             if (kept[i].empty()) continue;
             const auto err = this->spool_frame(kept[i]);
-            if (never_spooled(err))
+            if (never_spooled(err) || (err && !requeued))
                 unspooled++;
             else if (err)
                 break;
@@ -2729,7 +2732,7 @@ class Forwarder {
                     std::lock_guard lock(this->mu);
                     this->err = err;
                 }
-                this->spool_sent();
+                this->spool_sent(true);
                 this->stop_queue(true);
                 this->settle();
                 return false;
@@ -2737,7 +2740,7 @@ class Forwarder {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " spools its queue, since the Core holds a frame: " << err;
             this->settle();
-            this->spool_sent();
+            this->spool_sent(!repeated);
             if (!repeated) {
                 this->spool_queue();
                 return true;
@@ -2767,7 +2770,7 @@ class Forwarder {
                 this->refused_err = err;
                 this->refused_at = now;
                 this->settle();
-                this->spool_sent();
+                this->spool_sent(false);
                 this->spool_queue();
                 return true;
             }
@@ -2777,7 +2780,7 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->err = err;
             }
-            this->spool_sent();
+            this->spool_sent(true);
             this->stop_queue(true);
             this->settle();
             return false;
