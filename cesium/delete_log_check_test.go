@@ -36,7 +36,7 @@ var _ = Describe("Pointer log delete check", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -100,7 +100,7 @@ var _ = Describe("Pointer log delete check", func() {
 				Should(Equal(1), "segment files of key %d", k)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		for _, k := range keys {
 			Expect(segments(k)).To(Equal(1), "segment files of key %d after a "+

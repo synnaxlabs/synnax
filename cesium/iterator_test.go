@@ -1808,14 +1808,14 @@ var _ = Describe("Iterator Behavior", func() {
 							Bounds:   telem.TimeRangeMax,
 							Channels: []cesium.ChannelKey{dataKey},
 						}))
-						Expect(refusing.Close()).To(MatchError(cesium.ErrOpen))
+						Expect(refusing.Close(ctx)).To(MatchError(cesium.ErrOpen))
 						Expect(i.SeekFirst()).To(BeTrue())
 						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
 						Expect(
 							i.Value().Get(dataKey).Series[0],
 						).To(MatchSeriesDataV[int64](1, 2, 3))
 						Expect(i.Close()).To(Succeed())
-						Expect(refusing.Close()).To(Succeed())
+						Expect(refusing.Close(ctx)).To(Succeed())
 						Expect(faulty.OpenFiles()).To(BeZero())
 					},
 				)
@@ -1847,7 +1847,7 @@ var _ = Describe("Iterator Behavior", func() {
 							Bounds:   telem.TimeRangeMax,
 							Channels: []cesium.ChannelKey{dataKey, missingKey},
 						})).Error().To(MatchError(cesium.ErrChannelNotFound))
-						Expect(closing.Close()).To(Succeed())
+						Expect(closing.Close(ctx)).To(Succeed())
 					},
 				)
 
@@ -2046,7 +2046,7 @@ var _ = Describe("Iterator Behavior", func() {
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 						Expect(subDB.OpenIterator(
 							cesium.IteratorConfig{
 								Bounds:   telem.TimeRangeMax,
@@ -2067,7 +2067,7 @@ var _ = Describe("Iterator Behavior", func() {
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
-					Expect(subDB.Close()).To(Succeed())
+					Expect(subDB.Close(ctx)).To(Succeed())
 					Expect(
 						subDB.Read(ctx, telem.TimeRangeMax, key),
 					).Error().

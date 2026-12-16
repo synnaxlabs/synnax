@@ -71,6 +71,6 @@ var _ = It(
 			MatchError(ContainSubstring("write conflict")),
 		))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	},
 )

@@ -63,7 +63,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 	It("Should refuse a read of a block whose bytes changed on disk, and name its key",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),
@@ -140,11 +140,11 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		flip(fs, data, 2*65_536+100)
 		// A new database has no offsets of the segment, so the read of the first sample
 		// scans the whole pointer for them before it reads the sample.
-		db = MustOpen(open())
+		db = MustOpenContext(open())
 		StartRun(db.Run)
 		tr := telem.TimeRange{Start: stamps[0], End: stamps[0] + 1}
 		Expect(db.Read(ctx, tr, data)).Error().To(MatchError(place.ErrCorrupt))
@@ -158,7 +158,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			"and delete nothing",
 		func(ctx SpecContext, variable bool) {
 			fs := xfs.NewMem()
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),
@@ -224,7 +224,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 	It("Should refuse the read as corrupt, name the file, and read other keys on",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),

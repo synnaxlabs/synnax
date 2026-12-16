@@ -97,7 +97,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		if len(stopped) > 0 {
 			closed = SatisfyAll(stopped...)
 		}
-		DeferCleanup(func() { Expect(d.Close()).To(closed) })
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(closed) })
 		db, stop = d, StartRun(d.Run, stopped...)
 	}
 	create := func(ctx context.Context, dt telem.DataType) {
@@ -320,7 +320,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			failing.Store(false)
 			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx, fs, capped)
 			check(ctx, sealed)
 		})
