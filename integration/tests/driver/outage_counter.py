@@ -36,50 +36,78 @@ def running(status: sy.task.Status) -> bool:
 
 def check_run(
     channel: str, times: np.ndarray, counts: np.ndarray, *, outage: Outage
-) -> None:
+) -> int:
     """Checks that the counts of one run of a task miss none but the ones at the start
     of outage.
 
+    :returns: The counts missing at the start of outage.
     :raises AssertionError: If the counts break the rule.
     """
     check_gap(channel, times, outage=outage, spacing=SPACING)
     steps = np.diff(counts)
     jumps = np.flatnonzero(steps != 1)
     if len(jumps) == 0:
-        return
+        return 0
     at = sy.Timestamp(int(times[jumps[0]]))
     if len(jumps) > 1 or not at_start(at, outage, SPACING):
         raise AssertionError(f"{channel} skips or repeats counts at {jumps.tolist()}")
-    loss(int(steps[jumps[0]]) - 1, outage=outage, period=PERIOD)
+    return loss(int(steps[jumps[0]]) - 1, outage=outage, period=PERIOD)
 
 
-class CounterCase(OutageCase):
-    def start_counter(self, channel: str, *, auto_start: bool = False) -> sy.Task:
-        """Starts an Arc that writes 1, 2, 3 and so on to a new channel, one count each
-        PERIOD, and waits until its first samples reach the Core."""
-        index = create_time_index(self.core, f"{channel}_time")
-        self.core.channels.create(
-            name=channel, data_type=sy.DataType.INT64, index=index.key
-        )
-        source = f"""
+def start_counter(
+    client: sy.Synnax,
+    rack: sy.rack.Key,
+    channel: str,
+    *,
+    auto_start: bool = False,
+    body: str = "",
+) -> tuple[sy.Arc, sy.Task]:
+    """Starts an Arc on rack that writes 1, 2, 3 and so on to a new channel, one count
+    each PERIOD, and waits until its first samples reach the Core.
+
+    :param body: More statements of the function that counts, which reads the count as
+        `count`.
+    :returns: The Arc and its task.
+    """
+    index = create_time_index(client, f"{channel}_time")
+    client.channels.create(name=channel, data_type=sy.DataType.INT64, index=index.key)
+    source = f"""
 func tick() {{
     count i64 $= 0
     count = count + 1
     {channel} = count
+{body}
 }}
 
 interval({PERIOD.milliseconds_int}ms) -> tick()
 """
-        arc = self.core.arcs.create(name=channel, text=sy.Text(raw=source), mode="text")
-        task = self.core.arcs.update_task(
-            arc.key, rack=self.rack.key, auto_start=auto_start
-        )
-        assert task is not None
-        start = sy.Timestamp.now()
-        task.execute_command("start")
-        wait.task(self.core, task.key, running, since=start, timeout=STATUS_TIMEOUT)
-        wait.samples(
-            self.core, channel, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT
+    arc = client.arcs.create(name=channel, text=sy.Text(raw=source), mode="text")
+    task = client.arcs.update_task(arc.key, rack=rack, auto_start=auto_start)
+    assert task is not None
+    start = sy.Timestamp.now()
+    task.execute_command("start")
+    wait.task(client, task.key, running, since=start, timeout=STATUS_TIMEOUT)
+    wait.samples(client, channel, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT)
+    return arc, task
+
+
+def read_counts(
+    client: sy.Synnax, channel: str, window: sy.TimeRange
+) -> tuple[np.ndarray, np.ndarray]:
+    """Returns the times and the counts of channel, whose index is `<channel>_time`, in
+    window."""
+    frame = client.read(window, [f"{channel}_time", channel])
+    return (
+        frame[f"{channel}_time"].to_numpy().astype(np.int64),
+        frame[channel].to_numpy().astype(np.int64),
+    )
+
+
+class CounterCase(OutageCase):
+    def start_counter(self, channel: str, *, auto_start: bool = False) -> sy.Task:
+        """Starts an Arc as start_counter does, on the rack of the case."""
+        _, task = start_counter(
+            self.core, self.rack.key, channel, auto_start=auto_start
         )
         return task
 
@@ -87,8 +115,4 @@ interval({PERIOD.milliseconds_int}ms) -> tick()
         self, channel: str, window: sy.TimeRange
     ) -> tuple[np.ndarray, np.ndarray]:
         """Returns the times and the counts of channel in window."""
-        frame = self.core.read(window, [f"{channel}_time", channel])
-        return (
-            frame[f"{channel}_time"].to_numpy().astype(np.int64),
-            frame[channel].to_numpy().astype(np.int64),
-        )
+        return read_counts(self.core, channel, window)
