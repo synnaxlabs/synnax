@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, semver, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -132,14 +132,27 @@ const isCompatible = (nodeVersion: string, clientVersion: string): boolean =>
 // at the threshold does not flip the flag on every check.
 const CLOCK_SKEW_CLEAR_FRACTION = 0.5;
 
-const isSkewExceeded = (prev: Status, info: Info, config: Config): boolean => {
+type SkewFacts = Pick<StatusDetails, "clockSkew" | "clockSkewExceeded">;
+
+const NO_SKEW: SkewFacts = { clockSkew: TimeSpan.ZERO, clockSkewExceeded: false };
+
+// The skew is off by up to half the round trip. A check too slow to tell whether the
+// skew is excessive keeps the last skew, unless the two differ by more than the
+// round trip.
+const skewFacts = (prev: Status, info: Info, config: Config): SkewFacts => {
+  const { clockSkew, clockSkewExceeded } =
+    prev.details.clusterKey === info.clusterKey ? prev.details : NO_SKEW;
+  const limit = clockSkewExceeded
+    ? config.clockSkewThreshold.mult(CLOCK_SKEW_CLEAR_FRACTION)
+    : config.clockSkewThreshold;
+  const error = info.roundTrip.div(2);
   const skew = info.clockSkew.abs();
-  const { clockSkewThreshold } = config;
-  const { clockSkewExceeded, clusterKey } = prev.details;
-  if (clockSkewExceeded && clusterKey === info.clusterKey)
-    return !skew.lessThan(clockSkewThreshold.mult(CLOCK_SKEW_CLEAR_FRACTION));
-  // A slow round trip is not skew, so only skew beyond its error bound counts.
-  return skew.greaterThan(clockSkewThreshold.add(info.roundTrip.div(2)));
+  const exceeded = skew.greaterThan(limit.add(error));
+  const inSync = skew.add(error).lessThanOrEqual(limit);
+  const changed = info.clockSkew.sub(clockSkew).abs().greaterThan(info.roundTrip);
+  if (exceeded || inSync || changed)
+    return { clockSkew: info.clockSkew, clockSkewExceeded: exceeded };
+  return { clockSkew, clockSkewExceeded };
 };
 
 const checkFacts = (
@@ -152,8 +165,7 @@ const checkFacts = (
   nodeKey: info.nodeKey,
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
-  clockSkew: info.clockSkew,
-  clockSkewExceeded: isSkewExceeded(prev, info, config),
+  ...skewFacts(prev, info, config),
   clientServerCompatible: isCompatible(info.nodeVersion, config.clientVersion),
   license: info.license,
 });

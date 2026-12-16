@@ -45,6 +45,7 @@
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
 #include "client/cpp/websocket/client.h"
+#include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
@@ -109,7 +110,8 @@ struct Config {
     /// certificate. When both it and secure are unset, the Synnax constructor reads
     /// SYNNAX_CLIENT_CA_CERT. See tls.
     std::string ca_cert;
-    /// @brief sets the clock skew threshold at which a warning will be logged.
+    /// @brief sets the clock skew threshold at which a warning will be logged. A slow
+    /// connection raises it by half the round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
     /// @brief sets the maximum number of login retries before giving up.
     std::uint32_t max_retries = 5;
@@ -118,6 +120,11 @@ struct Config {
     std::string api_key;
     /// @brief how the client finds a Core that stops answering while calls run.
     freighter::grpc::Keepalive keepalive;
+    /// @brief ends the calls and streams of the client from another thread, except
+    /// those given a canceler of their own. This includes the login, the logout, and
+    /// the connectivity check. They then return x::errors::CANCELLED. Null means that
+    /// nothing ends them.
+    std::shared_ptr<freighter::Canceler> canceler;
 
     /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
     /// parser that sets either one replaces both.

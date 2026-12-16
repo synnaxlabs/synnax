@@ -7,16 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type FileOptions,
-  type FileTransport,
-  RequestTooLarge,
-  type UnaryClient,
-} from "@synnaxlabs/freighter";
-import { caseconv, errors } from "@synnaxlabs/x";
+import type { FileOptions, FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import { type PlanChangedError, TooLargeError, ValidationError } from "@/errors";
+import { type PlanChangedError, sizeChecked, ValidationError } from "@/errors";
 import type { group } from "@/group";
 import {
   applyRequestZ,
@@ -64,35 +59,6 @@ export interface ApplyOptions extends PlanOptions {
  * in the URL of its upload, and the Core takes at most 100 kB of request headers.
  */
 export const MAX_IMPORT_PICKS = 2_000;
-
-// subject is what the body of a request holds: the change, or the file of an import,
-// which is the whole body.
-type Subject = "change" | "file";
-
-const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
-  if (size == null || limit == null)
-    return `the Core or a proxy on the way refused the ${subject} as too large`;
-  if (subject === "change")
-    return "the change is larger than the Core takes in one request";
-  return (
-    `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
-    `${limit.toLocaleString("en-US")}`
-  );
-};
-
-/**
- * Returns what send returns, and throws a {@link TooLargeError} that names subject
- * when the request is larger than the Core or a proxy on the way takes.
- */
-const sizeChecked = async <T>(send: () => Promise<T>, subject: Subject): Promise<T> => {
-  try {
-    return await send();
-  } catch (e) {
-    if (e instanceof RequestTooLarge)
-      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
-    throw errors.fromUnknown(e);
-  }
-};
 
 const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   const byRecord: Record<string, Effect> = {};
@@ -150,7 +116,7 @@ export class Client {
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the request is larger
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
    * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
    * on the way refuses it as too large, and an `AccessDeniedError` that names no record
    * when the plan holds a record that the caller cannot retrieve.
@@ -188,7 +154,7 @@ export class Client {
    * attempt, with no retry, so a caller waits for at most one request, and an ungroup
    * first fetches each folder that it names and the cache does not hold. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the request is larger
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
    * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
    * on the way refuses it as too large, and an `AccessDeniedError` that names no
    * record, and writes nothing, when the plan holds a record that the caller cannot

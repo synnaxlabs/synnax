@@ -122,6 +122,17 @@ TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
     ASSERT_EQ(create->deadlines[0], deadline);
 }
 
+/// @brief it should log in by the deadline of a request that also has a canceler.
+TEST(TestAuth, LoginUsesTheDeadlineOfACancellableRequest) {
+    auto mock_create_client = login_client();
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    const auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(10);
+    ASSERT_NIL(mw->authenticate(deadline, std::make_shared<freighter::Canceler>()));
+    ASSERT_EQ(create->deadlines.size(), 1);
+    ASSERT_EQ(create->deadlines[0], deadline);
+}
+
 /// @brief it should not send the login of a request whose canceler cancelled.
 TEST(TestAuth, LoginCancelledWithRequest) {
     auto mock_create_client = login_client();
