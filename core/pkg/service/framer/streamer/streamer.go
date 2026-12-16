@@ -77,11 +77,14 @@ var _ config.Config[Config] = Config{}
 // Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New()
-	if !v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0) {
-		v.Ternary(
+	if !v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0) && c.ThrottleRate > 0 {
+		period := float64(telem.Second) / float64(c.ThrottleRate)
+		v.Ternary("throttle_rate", period < 1, "must have a period of at least 1ns")
+		v.Ternaryf(
 			"throttle_rate",
-			c.ThrottleRate > 0 && c.ThrottleRate.Period() <= 0,
-			"must have a period of at least 1ns",
+			period >= float64(telem.TimeSpanMax),
+			"must have a period of at most %s",
+			telem.TimeSpanMax,
 		)
 	}
 	if c.KeepAlive != 0 {
