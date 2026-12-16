@@ -78,8 +78,9 @@ const renderGuard = async (
   secure: boolean = false,
   client: Synnax | null = null,
   location: Version.GuardProps["location"] = ELSEWHERE,
+  coreHost: string = CONNECTION_PARAMS.host,
 ): Promise<StatusHarness> => {
-  const core = createCore(CORE_NAME, { insecure: !secure });
+  const core = createCore(CORE_NAME, { host: coreHost, insecure: !secure });
   return await renderWithStatus(
     <PlatformVersion.Provider>
       <Auth.Guard>
@@ -142,6 +143,13 @@ describe("Version.Guard", () => {
     await renderGuard(INCOMPATIBLE_STATUS, true);
     expect(getLink(/Open in browser/).getAttribute("href")).toBe(
       `https://${host}:${port}`,
+    );
+  });
+
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    await renderGuard(INCOMPATIBLE_STATUS, false, null, ELSEWHERE, "::1");
+    expect(getLink(/Open in browser/).getAttribute("href")).toBe(
+      `http://[::1]:${port}`,
     );
   });
 
