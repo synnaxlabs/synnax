@@ -108,6 +108,21 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	return k, nil
 }
 
+// CreateDir creates the folder at path and its missing parents. Only the user of this
+// process can open the folder at path or the files that it holds. On Windows, SYSTEM
+// and the local Administrators group can too. CreateDir does not change a folder that
+// exists.
+func CreateDir(path string) error {
+	path = filepath.Clean(path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := mkdirPrivate(path); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
+}
+
 // createExclusive creates a file at path that holds data and that only its owner can
 // read. It returns an error that wraps os.ErrExist when the file exists. The file
 // appears with all of data, so a reader never sees it partly written, and it is on disk

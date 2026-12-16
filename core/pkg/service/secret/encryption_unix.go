@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // createTemp creates a new file in dir whose name starts with prefix. Only its owner
@@ -24,6 +25,8 @@ import (
 func createTemp(dir, prefix string) (*os.File, error) {
 	return os.CreateTemp(dir, prefix+"*.tmp")
 }
+
+func mkdirPrivate(path string) error { return os.Mkdir(path, xfs.UserRWX) }
 
 func restrictToOwner(alamos.Instrumentation, string) {}
 

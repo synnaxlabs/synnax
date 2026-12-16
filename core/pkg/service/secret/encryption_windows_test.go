@@ -183,3 +183,28 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(allowed).To(ConsistOf(user))
 	})
 })
+
+var _ = Describe("CreateDir", func() {
+	It("Should create a folder whose files only trusted accounts can open", func() {
+		parent := GinkgoT().TempDir()
+		setDACL(parent, "D:(A;OICI;FA;;;WD)", 0)
+		dir := filepath.Join(parent, "logs")
+		Expect(secret.CreateDir(dir)).To(Succeed())
+		user := processUserSID()
+		protected, _, allowed := readDACL(dir)
+		Expect(protected).To(BeTrue())
+		Expect(allowed).To(ConsistOf(user, systemSID, adminsSID))
+		file := filepath.Join(dir, "synnax.log")
+		Expect(os.WriteFile(file, []byte("entry"), xfs.UserRW)).To(Succeed())
+		_, _, allowed = readDACL(file)
+		Expect(allowed).To(ConsistOf(user, systemSID, adminsSID))
+	})
+
+	It("Should not change a folder that exists", func() {
+		dir := GinkgoT().TempDir()
+		setDACL(dir, "D:(A;OICI;FA;;;WD)", 0)
+		Expect(secret.CreateDir(dir)).To(Succeed())
+		_, _, allowed := readDACL(dir)
+		Expect(allowed).To(ContainElement(everyoneSID))
+	})
+})
