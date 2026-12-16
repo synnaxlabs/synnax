@@ -31,6 +31,7 @@ TEST(BudgetTest, WakesAWaiterOnceItsBytesFit) {
         });
     });
     ASSERT_EVENTUALLY_EQ(checks.load(), 1);
+    ASSERT_EQ(budget.waiting(), 1);
     budget.release(2);
     ASSERT_EQ(
         waiter.wait_for(std::chrono::milliseconds(50)),
@@ -40,5 +41,6 @@ TEST(BudgetTest, WakesAWaiterOnceItsBytesFit) {
     budget.release(1);
     ASSERT_EQ(waiter.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     ASSERT_EQ(budget.used(), 10);
+    ASSERT_EQ(budget.waiting(), 0);
 }
 }

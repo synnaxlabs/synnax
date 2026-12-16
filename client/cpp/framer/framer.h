@@ -477,10 +477,11 @@ struct WriterConfig {
     /// @brief The channels to write to.
     std::vector<channel::Key> channels;
 
-    /// @brief sets where the writer's control region begins. Defaults to the time the
-    /// writer opens on the Core. A writer fails to open when stored data on any of its
-    /// channels holds start. A writer that writes data channels without their index
-    /// needs a start, and it must be a sample of that index.
+    /// @brief sets where the time range that the writer claims begins. The claim keeps
+    /// late data and deletes of other callers out. With no start, the writer claims no
+    /// time until its first write, in every mode. A writer fails to open when stored
+    /// data on any of its channels holds start. A writer that writes data channels
+    /// without their index needs a start, and it must be a sample of that index.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of

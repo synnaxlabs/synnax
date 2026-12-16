@@ -553,6 +553,7 @@ func (m move) add(
 		return cfg, "the channel has no index"
 	}
 	cfg.Reads = append(slices.Clip(cfg.Reads), server.Read{
+		Key:      b.channel.String(),
 		Location: b.location(o),
 		Index:    index,
 		Channel:  b.channel,
@@ -621,7 +622,7 @@ func (b binding) location(o taskOverride) server.Location {
 
 func (b binding) write(o taskOverride) server.Write {
 	base := server.BaseLocation{Address: b.loc.address}
-	out := server.Write{Channel: b.channel}
+	out := server.Write{Key: b.channel.String(), Channel: b.channel}
 	if b.loc.table == server.CoilLocationType {
 		out.Location.Variant = server.CoilWriteLocation{BaseLocation: base}
 		return out
