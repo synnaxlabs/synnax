@@ -10,11 +10,13 @@
 from freighter import UnaryClient
 from synnax.access import policy, role
 from synnax.access.action import Action
+from synnax.access.granted import Granted, allow_request
 
 
 class Client:
     policies: policy.Client
     roles: role.Client
+    granted: Granted
 
     def __init__(
         self,
@@ -22,9 +24,12 @@ class Client:
     ):
         self.policies = policy.Client(client=transport)
         self.roles = role.Client(client=transport)
+        self.granted = Granted(self.policies)
 
 
 __all__ = [
     "Action",
     "Client",
+    "Granted",
+    "allow_request",
 ]
