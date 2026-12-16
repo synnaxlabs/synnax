@@ -36,6 +36,10 @@ class _Env:
         parent = sy.project.resource_id(self.project.key)
         return self.client.groups.create(str(uuid4()), parent=parent).key
 
+    def rack_group(self) -> sy.group.Key:
+        parent = sy.rack.resource_id(self.rack.key)
+        return self.client.groups.create(str(uuid4()), parent=parent).key
+
     def scoped_group(self, scope: sy.resource.Type) -> sy.group.Key:
         return self.client.groups.create(str(uuid4()), scope=scope).key
 
@@ -55,7 +59,7 @@ def _device(
         sub = e.client
         for part in name.split("."):
             sub = getattr(sub, part)
-        return sub, create(e), e.scoped_group("device")
+        return sub, create(e), e.rack_group()
 
     return build
 
@@ -156,6 +160,23 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
     ),
 }
 
+DEVICES = {
+    "ethercat_master",
+    "http_server",
+    "kafka_cluster",
+    "labjack_device",
+    "modbus_server",
+    "mqtt_broker",
+    "ni_chassis",
+    "ni_device",
+    "opcua_server",
+    "serial_port",
+    "sift_environment",
+    "tcp_server",
+    "udp_socket",
+    "websocket_server",
+}
+
 
 @pytest.mark.group
 class TestSetGroup:
@@ -163,10 +184,12 @@ class TestSetGroup:
     def test_set_group(self, client: sy.Synnax, member: str) -> None:
         """Should move a record into a group and back out of it."""
         sub, record, group = MEMBERS[member](_Env(client))
+        # Device clients take the key as a positional argument only.
+        get = sub.retrieve if member in DEVICES else lambda k: sub.retrieve(key=k)
         sub.set_group(record.key, group)
-        assert sub.retrieve(key=record.key).group == group
+        assert get(record.key).group == group
         sub.set_group([record.key])
-        assert sub.retrieve(key=record.key).group is None
+        assert get(record.key).group is None
 
     def test_set_group_many(self, client: sy.Synnax) -> None:
         """Should move several records into a group in one call."""
