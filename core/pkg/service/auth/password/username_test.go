@@ -42,6 +42,7 @@ var _ = Describe("Username", func() {
 		})
 	}
 	rename := func(ctx SpecContext, subject resource.ID, username string) error {
+		GinkgoHelper()
 		var p password.Password
 		Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
 			Exec(ctx, db)).To(Succeed())
@@ -52,6 +53,7 @@ var _ = Describe("Username", func() {
 		})
 	}
 	stored := func(ctx SpecContext, subject resource.ID) string {
+		GinkgoHelper()
 		var p password.Password
 		Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
 			Exec(ctx, db)).To(Succeed())

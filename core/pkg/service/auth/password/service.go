@@ -125,10 +125,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-// Authenticate implements [auth.Authenticator]. It checks the password whose username
-// equals the proof's, or else the one password whose username differs from it only in
-// case. An unknown username and a wrong password both return
-// [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
+// Authenticate implements [auth.Authenticator]. It checks the password that Find
+// returns for the proof's username. An unknown username and a wrong password both
+// return [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
 // accept also fails with it, and names the algorithm. A password whose hash is not
 // current, or has weaker parameters than a current hash, is stored again with the
 // current algorithm.
@@ -183,27 +182,37 @@ func (s *Service) find(
 	if err := creds.Validate(); err != nil {
 		return Password{}, err
 	}
+	p, err := s.Find(ctx, snap, creds.Username)
+	if errors.Is(err, query.ErrNotFound) {
+		return Password{}, auth.ErrInvalidCredentials
+	}
+	return p, err
+}
+
+// Find returns the password whose username equals username, or else the one password
+// whose username differs from it only in case. It returns an error wrapping
+// query.ErrNotFound when no password matches, or when several match only in case.
+func (s *Service) Find(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	username string,
+) (Password, error) {
 	var p Password
-	err := s.NewRetrieve().
-		Where(MatchUsernames(creds.Username)).
-		Entry(&p).
-		Exec(ctx, snap)
+	err := s.NewRetrieve().Where(MatchUsernames(username)).Entry(&p).Exec(ctx, snap)
 	if !errors.Is(err, query.ErrNotFound) {
 		return p, err
 	}
-	key := foldUsername(creds.Username)
-	if key == "" {
-		return Password{}, auth.ErrInvalidCredentials
-	}
 	var matches []Password
-	if err = s.NewRetrieve().
-		Where(s.matchFolded(key)).
-		Entries(&matches).
-		Exec(ctx, snap); err != nil {
-		return Password{}, err
+	if key := foldUsername(username); key != "" {
+		if err = s.NewRetrieve().
+			Where(s.matchFolded(key)).
+			Entries(&matches).
+			Exec(ctx, snap); err != nil {
+			return Password{}, err
+		}
 	}
 	if len(matches) != 1 {
-		return Password{}, auth.ErrInvalidCredentials
+		return Password{}, errors.Wrapf(query.ErrNotFound, "username %s", username)
 	}
 	return matches[0], nil
 }

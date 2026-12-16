@@ -7,25 +7,99 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package password
+package password_test
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"uuid"
 
-// BenchmarkEnforceUsername measures the rule a create or rename applies.
-func BenchmarkEnforceUsername(b *testing.B) {
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+// openBench opens a service with weak hashes and stores one password for "Alice".
+func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
+	b.Helper()
+	ctx := context.Background()
+	msgpack.RegisterUUID()
+	db := gorp.Wrap(memkv.New())
+	b.Cleanup(func() { _ = db.Close() })
+	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
+		DB:   db,
+		Name: string(resource.TypeUser),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = users.Close() })
+	svc, err := password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = svc.Close() })
+	u := user.User{Key: uuid.New(), Name: "alice"}
+	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	h, err := svc.Hash("p")
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Set(ctx, u.ResourceID(), "Alice", h)
+	}); err != nil {
+		b.Fatal(err)
+	}
+	var p password.Password
+	if err = svc.NewRetrieve().
+		Where(password.MatchSubjects(u.ResourceID())).
+		Entry(&p).
+		Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	return svc, db, p.Key
+}
+
+func BenchmarkRename(b *testing.B) {
+	svc, db, key := openBench(b)
+	ctx := context.Background()
+	names := [2]string{"Alice-Operator", "Alice"}
+	i := 0
 	for b.Loop() {
-		if _, err := enforceUsername("Alice-Operator"); err != nil {
+		act := password.NewSetUsernameAction(
+			password.SetUsernamePayload{Username: names[i%2]},
+		)
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, key, act)
+		}); err != nil {
 			b.Fatal(err)
 		}
+		i++
 	}
 }
 
-// BenchmarkFoldUsername measures the fold that a login without an exact match and each
-// write of the folded index apply.
-func BenchmarkFoldUsername(b *testing.B) {
-	for b.Loop() {
-		if foldUsername("Alice-Operator") == "" {
-			b.Fatal("fold refused a valid username")
-		}
+func BenchmarkAuthenticate(b *testing.B) {
+	for _, username := range []string{"Alice", "ALICE"} {
+		b.Run(username, func(b *testing.B) {
+			svc, _, _ := openBench(b)
+			ctx := context.Background()
+			proof := auth.Proof{Variant: auth.PasswordProof{
+				Credentials: auth.Credentials{Username: username, Password: "p"},
+			}}
+			for b.Loop() {
+				if _, err := svc.Authenticate(ctx, proof); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
