@@ -46,7 +46,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 
 func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
-	db := DeferClose(openDBOnFS(ctx, fs, opts...))
+	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
 }

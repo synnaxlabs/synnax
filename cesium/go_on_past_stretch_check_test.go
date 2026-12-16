@@ -55,13 +55,13 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 	finish := func(ctx SpecContext, w *cesium.Writer) {
 		GinkgoHelper()
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// refuse checks that the commit of w fails as a conflict with another writer.
 	refuse := func(ctx SpecContext, w *cesium.Writer) {
 		GinkgoHelper()
 		Expect(w.Commit(ctx, nil)).Error().To(MatchError(validate.ErrValidation))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	}
 	stored := func(ctx SpecContext) (values []uint8) {
 		GinkgoHelper()
@@ -87,7 +87,7 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		body()
 		Expect(stored(ctx)).To(Equal(want))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, opts...)
 		Expect(stored(ctx)).To(Equal(want))
 	}

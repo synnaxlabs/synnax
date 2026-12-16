@@ -526,7 +526,7 @@ func configureBenchTask(
 	}
 	t := newTask(ctx, kafka.ReadTaskType, cfg)
 	dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-	DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+	DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 	StartRun(dt.Run)
 	startTask := func() {
 		GinkgoHelper()

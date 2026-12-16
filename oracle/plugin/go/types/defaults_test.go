@@ -75,7 +75,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		ExpectContent(resp, "types.gen.go").ToContain(
 			`"github.com/synnaxlabs/x/validate"`,
 			"func (c Cfg) Validate() error {",
-			`validate.New("Cfg")`,
+			`validate.New()`,
 			"!c.Level.IsValid()",
 		)
 	})
@@ -283,7 +283,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			resp := MustGenerate(source, "x", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (vo Volume) Validate() error {",
-				`v := validate.New("Volume")`,
+				`v := validate.New()`,
 				"!vo.Level.IsValid()",
 			)
 		},
@@ -564,6 +564,28 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				)
 			},
 		)
+
+		It("Should set a component that the struct inherits", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Parent struct {
+					p int32
+				}
+
+				Child struct extends Parent {
+					c int32
+				}
+
+				Holder struct {
+					x Child = { p = 5, c = 3 }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (h *Holder) SetDefaults() {\n\th.X.P = 5\n\th.X.C = 3\n}",
+			)
+		})
 
 		It("Should ignore an all-zero struct default", func() {
 			source := `
@@ -2257,7 +2279,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				resp := MustGenerate(source, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
 					"func (u Window) Validate() error {\n" +
-						"\tv := validate.New(\"Window\")\n" +
+						"\tv := validate.New()\n" +
 						"\tv.Ternary(\"variant\", u.Variant == nil, \"required\")\n" +
 						"\treturn v.Error()\n}",
 				)
@@ -2517,6 +2539,81 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					"v0.Meta = &Meta{}",
 					`v0.Meta.Name = "m"`,
 					"l.Range.Variant = v0",
+				)
+			},
+		)
+
+		It(
+			"Should set the defaults of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Tab struct {
+					name string
+					size int64 = 5
+				}
+
+				Node union on variant {
+					leaf {
+						meta Tab?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root Node  = { variant = "leaf", meta = { name = "m" } }
+					tabs Tab[] = [{ name = "a" }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Meta = &Tab{}\n\t\tv0.Meta.SetDefaults()\n"+
+						"\t\tv0.Meta.Name = \"m\"",
+					"v0 := Tab{}\n\t\tv0.SetDefaults()\n\t\tv0.Name = \"a\"",
+				)
+			},
+		)
+
+		It(
+			"Should fill the default groups of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Bounds struct {
+					lower float64  = 0 { @default group "range" }
+					upper float64  = 1 { @default group "range" }
+					tags  string[] = ["t"]
+				}
+
+				Node union on variant {
+					leaf {
+						bounds Bounds?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root   Node     = { variant = "leaf", bounds = { lower = 2 } }
+					bounds Bounds[] = [{ upper = 3, tags = [] }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Bounds = &Bounds{}\n"+
+						"\t\tv0.Bounds.SetUngroupedDefaults()\n"+
+						"\t\tv0.Bounds.Lower = 2\n"+
+						"\t\tv0.Bounds.DefaultGroups()\n",
+					"v0 := Bounds{}\n"+
+						"\t\tv0.SetUngroupedDefaults()\n"+
+						"\t\tv0.Upper = 3\n"+
+						"\t\tv0.Tags = nil\n"+
+						"\t\tv0.DefaultGroups()\n",
 				)
 			},
 		)

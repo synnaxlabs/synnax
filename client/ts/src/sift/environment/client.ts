@@ -44,11 +44,7 @@ export const DELETE_CHANNEL_NAME = "sy_sift_environment_delete";
 
 type Stored = Omit<Environment, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -92,12 +88,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...environment }: Environment): Stored => environment,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       createUnkeyed: true,
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

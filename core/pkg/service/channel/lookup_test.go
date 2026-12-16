@@ -40,7 +40,7 @@ var _ = Describe("KeysByPaths", func() {
 			Name:  UniqueChannelName(),
 			Scope: resource.TypeChannel,
 		}
-		Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(ctx, g)).To(Succeed())
+		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
 		return g
 	}
 	create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
@@ -57,7 +57,7 @@ var _ = Describe("KeysByPaths", func() {
 		// The name index holds one channel of a name, so the channels of one name are
 		// stored as a v0.62 Core left them.
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 		return ch
 	}

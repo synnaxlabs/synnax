@@ -185,7 +185,7 @@ func (t *Table[K, E]) links(
 	}
 	var out []Link
 	for _, r := range t.references {
-		out = r.links(out, &e)
+		out = r.links(out, e)
 	}
 	return out, nil
 }
@@ -201,7 +201,7 @@ func (t *Table[K, E]) deleteKeys(ctx context.Context, tx Tx, keys []string) erro
 	if err = w.Delete(ctx, pks...); err != nil || !t.idempotencyData {
 		return err
 	}
-	return t.Idempotency().clearData(ctx, tx, pks)
+	return t.Idempotency().ClearData(ctx, tx, pks)
 }
 
 // issues implements registeredTable.
@@ -242,20 +242,20 @@ func (t *Table[K, E]) detach(
 		var call string
 		switch {
 		case op.drop:
-			ref.dropTarget(&e, op.target)
+			ref.dropTarget(e, op.target)
 			call = "Drop"
 		case ref.onDeletePolicy() == Inline:
-			if err = ref.inlineTarget(ctx, tx, &e, op.target); err != nil {
+			if err = ref.inlineTarget(ctx, tx, e, op.target); err != nil {
 				return err
 			}
 			continue
 		default:
-			ref.detachTarget(&e, op.target)
+			ref.detachTarget(e, op.target)
 			call = "Detach"
 		}
 		// An earlier op can remove the target too, so this checks the link, not a
 		// change.
-		if slices.Contains(ref.targets(&e), op.target) {
+		if slices.Contains(ref.targets(e), op.target) {
 			return errors.Newf(
 				"[gorp] - %s %s still holds %s %s through %s after its %s",
 				t.name,
@@ -299,7 +299,7 @@ func (t *Table[K, E]) delete(
 	for i, e := range entries {
 		keys[i] = e.GorpKey()
 	}
-	return t.Idempotency().clearData(ctx, tx, keys)
+	return t.Idempotency().ClearData(ctx, tx, keys)
 }
 
 // applyOnDelete applies the OnDelete of every reference that points at entries, from
@@ -529,7 +529,7 @@ func (t *Table[K, E]) DependentsEach(
 
 // Targets returns each target that e holds through the references of the table, in the
 // order of the references.
-func (t *Table[K, E]) Targets(e *E) []Target {
+func (t *Table[K, E]) Targets(e E) []Target {
 	targets := make([]Target, 0, len(t.references))
 	for _, r := range t.references {
 		targets = append(targets, r.targets(e)...)
@@ -543,7 +543,7 @@ func (t *Table[K, E]) Targets(e *E) []Target {
 func (t *Table[K, E]) check(
 	ctx context.Context,
 	tx Tx,
-	e *E,
+	e E,
 	relations bool,
 ) (bool, error) {
 	current := true

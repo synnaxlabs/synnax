@@ -615,7 +615,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		}))
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		// The Arcs the Arc fixtures run.
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entries(&[]arc.Arc{
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entries(&[]*arc.Arc{
 			{Variant: arc.AutomationArc{Base: arc.Base{
 				Key:    uuid.MustParse("3f5b0f65-40f5-4b2e-9c3a-8f4de1c07a42"),
 				Name:   "arc",

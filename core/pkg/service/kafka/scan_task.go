@@ -88,6 +88,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		cluster.Key,
 		cluster.Cluster,
+		*cluster.Cluster,
 		cluster.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),

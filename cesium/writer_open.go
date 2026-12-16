@@ -42,11 +42,11 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Clock channel.Key
-	// Start marks the start of the writer's claim. When Start is zero, the claim starts
-	// at the time the writer opens. If a sample exists for any channel at a non-zero
-	// Start, the writer fails to open. The domains of the clock start at the first
-	// timestamp written to it, not at Start. The region moves back to a domain that
-	// starts before it.
+	// Start marks the start of the writer's claim. When Start is zero, the writer
+	// claims no time until its first write. If a sample exists for any channel at a
+	// non-zero Start, the writer fails to open. The domains of the clock start at the
+	// first timestamp written to it, not at Start. The claim moves back to a domain
+	// that starts before it.
 	//
 	// A writer that writes channels without their clock needs a Start that is a sample
 	// of the clock.
@@ -54,8 +54,8 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Bounded limits the writer's claim to the time it has committed, so that it can
-	// write behind a live writer. The writer fails to open when another writer holds
-	// its Start, and a commit fails when it reaches another writer's claim.
+	// write behind a live writer. The writer fails to open when another writer holds a
+	// non-zero Start, and a commit fails when it reaches another writer's claim.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
@@ -249,7 +249,7 @@ func openClockWriter(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, idx.Close())
+			err = errors.Combine(err, idx.Close(ctx))
 		}
 	}()
 	// The clock opens first, so that it holds its claim before its channels do.

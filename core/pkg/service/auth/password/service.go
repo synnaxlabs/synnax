@@ -74,7 +74,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores passwords and checks proofs of them.
 type Service struct {
 	cfg      ServiceConfig
-	table    *gorp.Table[Key, Password]
+	table    *gorp.Table[Key, *Password]
 	indexes  indexes
 	current  hasher
 	accepted []verifier
@@ -93,7 +93,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}
 	s := &Service{cfg: cfg, indexes: newIndexes()}
 	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Password]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -291,8 +291,8 @@ func (s *Service) rehash(
 	}
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Password](key)).
-			Change(func(_ gorp.Context, p Password) Password {
+			Where(gorp.MatchKeys[Key, *Password](key)).
+			Change(func(_ gorp.Context, p *Password) *Password {
 				if bytes.Equal(p.Hash, checked) {
 					p.Hash = hash
 				}

@@ -56,7 +56,7 @@ var _ = Describe("Check: a root that lost log 1 or each head", func() {
 			Expect(commit(second)).To(Succeed())
 		}
 		Expect(commit(second)).To(Succeed())
-		Expect(errors.Join(w.Close(), stop(), db.Close())).To(Succeed())
+		Expect(errors.Join(w.Close(ctx), stop(), db.Close(ctx))).To(Succeed())
 	}
 	// files returns the bytes of each file of the root, by path.
 	files := func() map[string][]byte {

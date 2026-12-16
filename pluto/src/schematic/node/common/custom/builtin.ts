@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
+import { color, type location } from "@synnaxlabs/x";
 
 import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -219,6 +219,19 @@ export type Tubes = ReadonlyMap<string, number>;
 export const widest = (tubes?: Tubes): number | undefined =>
   tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
 
+/** Dimension describes one adjustable length in the unturned frame at unit scale. */
+export interface Dimension {
+  key: "shaftLength" | "impellerDiameter" | "impellerSpacing" | "probeDepth";
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  at: { x: number; y: number };
+  axis: "x" | "y";
+  /** Length added by moving the grip one pixel along its axis. */
+  multiplier: number;
+}
+
 /**
  * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
  * before, so the positions schematics stored keep their meaning. Most draw for the
@@ -230,8 +243,26 @@ export interface Sized {
    * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
    * at scale.
    */
-  draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
+  draw: (
+    tubes?: Tubes,
+    scale?: number,
+    config?: schematic.SymbolNodeConfig,
+  ) => schematic.symbol.Spec;
+  dimensions?: (config: schematic.SymbolNodeConfig) => Dimension[];
 }
+
+// Selection padding belongs to the built-in. Keep it non-enumerable so copying the
+// spec into a custom symbol takes only the symbol data.
+const PADDING = Symbol("padding");
+type Padding = Record<location.Outer, number> & {
+  /** A valve keeps its full frame as a drag target while editing. */
+  keepFrame?: boolean;
+  /** Effects can reach beyond the body, so labels stay outside the full drawing. */
+  effects?: boolean;
+};
+type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
+
+export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
 
 export interface BuiltinParams
   extends
@@ -239,6 +270,8 @@ export interface BuiltinParams
     Partial<
       Pick<schematic.symbol.Spec, "parts" | "states" | "looks" | "interactions">
     > {
+  /** padding is the space in the drawing used only to center it on its pipe. */
+  padding?: Padding;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -263,16 +296,21 @@ export const createBuiltin = ({
   family,
   parts = [],
   scale = 1,
+  padding,
   ...overrides
-}: BuiltinParams): schematic.symbol.Spec => ({
-  drawing: {
-    type: "svg",
-    markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),
-  },
-  parts,
-  handles,
-  ...(family == null ? STATIC : createBehavior(family)),
-  ...overrides,
-  scale: Primitive.BASE_SCALE * scale,
-  strokeScaled: false,
-});
+}: BuiltinParams): Builtin => {
+  const spec: Builtin = {
+    drawing: {
+      type: "svg",
+      markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),
+    },
+    parts,
+    handles,
+    ...(family == null ? STATIC : createBehavior(family)),
+    ...overrides,
+    scale: Primitive.BASE_SCALE * scale,
+    strokeScaled: false,
+  };
+  if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
+  return spec;
+};

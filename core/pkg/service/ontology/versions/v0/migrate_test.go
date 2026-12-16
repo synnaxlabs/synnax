@@ -53,9 +53,10 @@ var _ = Describe("Migrate", func() {
 			)
 			Expect(v0.Migrate(ctx, db, alamos.Instrumentation{})).To(Succeed())
 			var resources []v0.Resource
-			Expect(gorp.NewRetrieve[string, v0.Resource]().
-				Entries(&resources).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[string, *v0.Resource](), &resources).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(resources).To(ConsistOf(res))
 			Expect(v0.RetrieveRelationships(
 				ctx,

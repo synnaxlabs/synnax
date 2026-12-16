@@ -175,6 +175,13 @@ class TestPerformance:
     def test_needs_the_heading_on_its_own_line(self) -> None:
         assert performance_problem("No ## Performance here.\n") is not None
 
+    def test_skips_a_heading_in_a_code_block(self) -> None:
+        body = (
+            "## Description\n\n```\n## Performance\n\nQuoted.\n```\n\n"
+            "## Performance\n\n```\n## Not a heading\n```\n\nReal.\n\n## Review tier\n"
+        )
+        assert performance_text(body) == "```\n## Not a heading\n```\n\nReal."
+
 
 class TestProblems:
     """Tests that every broken rule is reported."""

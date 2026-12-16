@@ -50,11 +50,7 @@ export const ACTION_CHANNEL_NAME = "sy_calculation_action_set";
 
 type Stored = Omit<Calculation, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -112,7 +108,6 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...calc }: Calculation): Stored => calc,
       request: {
         list: { cursor, compare: compareCursors },
         matches: (c, req) => matches(c, req.where),
