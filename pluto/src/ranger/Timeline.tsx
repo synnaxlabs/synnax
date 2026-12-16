@@ -233,10 +233,8 @@ export const Timeline = ({
   const ended = end < UNSET;
   const resolution = rangeResolution(range, now);
 
-  const handleStart = (next: number): void =>
-    onChange(moveStart(range, new TimeStamp(next)).numeric);
-  const handleEnd = (next: number): void =>
-    onChange(moveEnd(range, new TimeStamp(next)).numeric);
+  const handleStart = (next: number): void => onChange(moveStart(range, next).numeric);
+  const handleEnd = (next: number): void => onChange(moveEnd(range, next).numeric);
   const handleSpan = (span: number): void => onChange({ start, end: start + span });
 
   const effectOf = (next: TimeRange, editing: Input.Bound): ReactElement | null => {
@@ -245,9 +243,9 @@ export const Timeline = ({
     return <TimelineEffect changes={changes} resolution={resolution} />;
   };
   const startEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveStart(range, new TimeStamp(candidate)), "start");
+    effectOf(moveStart(range, candidate), "start");
   const endEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveEnd(range, new TimeStamp(candidate)), "end");
+    effectOf(moveEnd(range, candidate), "end");
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };

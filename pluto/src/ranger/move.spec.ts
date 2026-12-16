@@ -66,3 +66,13 @@ describe("exact bounds", () => {
     expect(next.span.valueOf()).toBe(range.span.valueOf());
   });
 });
+
+describe("crude inputs", () => {
+  it("should move the start of a range of bigints to a bigint", () => {
+    expect(Ranger.moveStart({ start: 100n, end: 200n }, 150n)).toEqual(tr(150, 200));
+  });
+
+  it("should move the end of a range of numbers to a number", () => {
+    expect(Ranger.moveEnd({ start: 100, end: 200 }, 150)).toEqual(tr(100, 150));
+  });
+});
