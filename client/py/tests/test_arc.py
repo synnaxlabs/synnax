@@ -459,12 +459,12 @@ class TestArcTask:
         assert config.hash != ""
 
     def test_update_task_unbinds(self, client: sy.Synnax) -> None:
-        """Should delete the task and return None for a rack of 0."""
+        """Should delete the task and return None for an unbind."""
         arc = client.arcs.create(name=f"test-arc-unbind-{uuid4()}", mode="text")
         rack = client.racks.create(name=f"test-arc-unbind-{uuid4()}")
         task = client.arcs.update_task(arc.key, rack=rack.key)
         assert task is not None
-        assert client.arcs.update_task(arc.key, rack=0) is None
+        assert client.arcs.update_task(arc.key, unbind=True) is None
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 

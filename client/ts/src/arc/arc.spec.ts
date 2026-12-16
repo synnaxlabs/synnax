@@ -342,12 +342,12 @@ describe("arc", () => {
       expect(second?.config.hash).not.toEqual(first?.config.hash);
     });
 
-    it("clears the rack by deleting the task", async () => {
+    it("unbinds the Arc by deleting its task", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`clear-rack-${id.create()}`));
       const tsk = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (tsk == null) throw new Error("expected a deployment task");
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       // The task cache may briefly serve the deleted task until the delete signal
       // lands, so poll for the rejection.
       await expect
@@ -371,7 +371,7 @@ describe("arc", () => {
       // Caching both the task and its status arms the cached fast-path, so a
       // retrieve after the rack is cleared answers locally instead of asking the Core.
       await client.tasks.retrieve(tsk.key);
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow();
     });
 

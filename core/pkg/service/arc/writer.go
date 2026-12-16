@@ -228,9 +228,10 @@ func retrieveTaskKeys(
 
 // TaskUpdate holds the fields of an arc's task to change. A nil field stays as it is.
 type TaskUpdate struct {
-	// Rack binds the arc to the rack, creating its task or moving the existing one. A
-	// zero rack unbinds the arc, deleting its task.
+	// Rack binds the arc to the rack, creating its task or moving the existing one.
 	Rack *rack.Key
+	// Unbind removes the arc from its rack, deleting its task.
+	Unbind bool
 	// Performance sets how closely the task's runtime holds timer deadlines.
 	Performance *taskversions.Performance
 	// AutoStart sets whether the task starts when its Driver starts.
@@ -241,26 +242,40 @@ type TaskUpdate struct {
 	Build Build
 }
 
+// Validate returns an error wrapping validate.ErrValidation when Rack is zero, or when
+// the update both unbinds the arc and sets a task field.
+func (u TaskUpdate) Validate() error {
+	v := validate.New()
+	if u.Rack != nil {
+		v.Ternary("rack", *u.Rack == 0, "must be a rack, not 0")
+	}
+	if u.Unbind {
+		const msg = "must be empty when unbinding"
+		v.Ternary("rack", u.Rack != nil, msg)
+		v.Ternary("performance", u.Performance != nil, msg)
+		v.Ternary("auto_start", u.AutoStart != nil, msg)
+	}
+	return v.Error()
+}
+
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
 // nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// unbinding a running task, when unbinding and setting a task setting in one update, or
-// when setting a task setting of an arc with no task.
+// Validate
+// fails, when unbinding a running task, or when setting a task setting of an arc with
+// no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,
 	update TaskUpdate,
 ) (*task.Task, error) {
+	if err := update.Validate(); err != nil {
+		return nil, err
+	}
 	existing, err := retrieveTaskKeys(ctx, w.tasks, w.tx, w.matchTasks(key))
 	if err != nil {
 		return nil, err
 	}
-	if update.Rack != nil && *update.Rack == 0 {
-		if update.Performance != nil || update.AutoStart != nil {
-			return nil, errors.Wrap(
-				validate.ErrValidation,
-				"cannot set the task settings of an arc while unbinding it",
-			)
-		}
+	if update.Unbind {
 		return nil, w.clearRack(ctx, existing)
 	}
 	a, err := w.retrieveBindable(ctx, key)
