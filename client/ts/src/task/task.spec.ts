@@ -1389,6 +1389,19 @@ describe("Task", async () => {
       });
     };
 
+    it("should return no replies for an empty batch", async () => {
+      const wait = client.tasks.executeCommandSync({
+        commands: [],
+        timeout: TimeSpan.milliseconds(100),
+        statusDataZ: z.unknown(),
+      });
+      const ended = await Promise.race([
+        wait,
+        sleep.sleep(TimeSpan.seconds(1)).then(() => "waiting"),
+      ]);
+      expect(ended).toEqual([]);
+    });
+
     it("should end the wait when the Driver of the task goes down", async () => {
       const dying = await createRunningRack(client);
       const t = await dying.createTask({
@@ -1568,19 +1581,6 @@ describe("Task", async () => {
       await expect(wait).rejects.toThrow(
         new Error(`Command to ${t.name} timed out after ${final.span.toString()}`),
       );
-    });
-
-    it("should return no replies for an empty batch", async () => {
-      const wait = client.tasks.executeCommandSync({
-        commands: [],
-        timeout: TimeSpan.milliseconds(100),
-        statusDataZ: z.unknown(),
-      });
-      const ended = await Promise.race([
-        wait,
-        sleep.sleep(TimeSpan.seconds(1)).then(() => "waiting"),
-      ]);
-      expect(ended).toEqual([]);
     });
 
     it("should restart the wait for the final status on each loading reply", async () => {
