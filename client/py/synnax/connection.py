@@ -236,8 +236,8 @@ class Checker:
             self.replayable.update(res.replayable_hash, res.replayable_routes)
             with self._lock:
                 # The skew is off by up to half the round trip. A check too slow to tell
-                # whether the skew is excessive keeps the last skew, unless the two differ
-                # by more than the round trip.
+                # whether the skew is excessive keeps the last skew, unless the two
+                # differ by more than the round trip.
                 threshold = int(self._clock_skew_threshold)
                 skew = int(skew_calc.skew)
                 round_trip = int(skew_calc.round_trip)

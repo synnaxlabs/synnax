@@ -103,7 +103,7 @@ class _StalledClient(MockUnaryClient):
     skew."""
 
     def __init__(
-        self, *, delay: TimeSpan = TimeSpan(0), skew: TimeSpan = TimeSpan(0)
+        self, *, delay: TimeSpan = TimeSpan.ZERO, skew: TimeSpan = TimeSpan.ZERO
     ) -> None:
         super().__init__()
         self.delay = delay
