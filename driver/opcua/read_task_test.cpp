@@ -906,6 +906,26 @@ TEST_F(TestReadTask, testEmptyChannelList) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST_F(TestReadTask, testReadSizeCountsEnabledChannels) {
+    auto cfg = task_cfg_json;
+    cfg["sample_rate"] = 60'000'000;
+    cfg["stream_rate"] = 1;
+    cfg["channels"] = x::json::json::array({cfg["channels"][0], cfg["channels"][1]});
+
+    auto over = x::json::Parser(cfg);
+    const auto over_cfg = std::make_unique<ReadTaskConfig>(ctx->client, over);
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    const auto errs = over.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "sample_rate");
+
+    cfg["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(cfg);
+    const auto under_cfg = std::make_unique<ReadTaskConfig>(ctx->client, under);
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should return error when all channels are disabled.
 TEST_F(TestReadTask, testDisabledChannels) {
     const auto disabled_cfg = this->create_cfg(

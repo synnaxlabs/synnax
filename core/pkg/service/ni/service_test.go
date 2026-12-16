@@ -600,6 +600,29 @@ var _ = Describe("Service", func() {
 		),
 	)
 
+	It("Should bound the samples in one read across the channels", func(
+		ctx SpecContext,
+	) {
+		cfg := func(n int) msgpack.EncodedJSON {
+			channels := make([]any, n)
+			for i := range channels {
+				channels[i] = map[string]any{"type": "ai_voltage", "port": i}
+			}
+			return msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels":    channels,
+			}
+		}
+		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(1))).
+			Error().ToNot(HaveOccurred())
+		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(2))).
+			Error().To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100000000 times the stream rate, " +
+				"divided by the number of channels",
+		)))
+	})
+
 	DescribeTable("Should reject a write config whose state rate is not positive",
 		func(ctx SpecContext, rate float64) {
 			for _, store := range []config.Store{svc.AnalogWrite, svc.DigitalWrite} {
