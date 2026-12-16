@@ -27,8 +27,9 @@
 extern "C" {
 #endif
 
-/// @brief connects to a Synnax Core and verifies connectivity. secure=0 connects in
-/// plaintext; secure!=0 uses TLS and verifies the Core against the system trust store.
+/// @brief connects to a Synnax Core and verifies connectivity. insecure=0 uses TLS and
+/// verifies the Core against the system trust store; insecure!=0 connects without TLS,
+/// as to a Core that runs with --insecure.
 /// max_retries=0 and clock_skew_threshold<=0 take the Config defaults. NULL host falls
 /// back to localhost, port 0 to 9090. A non-empty api_key logs in with that key, and a
 /// username or password given with it is a validation error. Without a key, NULL
@@ -40,7 +41,7 @@ SYNNAX_EXPORT int32_t synnax_client_open(
     const char *username,
     const char *password,
     const char *api_key,
-    int32_t secure,
+    int32_t insecure,
     uint32_t max_retries,
     int64_t clock_skew_threshold,
     SynnaxClient **out_client,

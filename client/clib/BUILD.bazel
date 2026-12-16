@@ -50,6 +50,7 @@ cc_test(
         ":clib",
         "//client/clib/testutil",
         "//client/cpp/testutil",
+        "//freighter/cpp/grpc/testutil:server",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

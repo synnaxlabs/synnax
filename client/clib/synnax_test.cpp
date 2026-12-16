@@ -18,6 +18,7 @@
 #include "client/clib/synnax.h"
 #include "client/clib/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/grpc/testutil/server.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::clib {
@@ -116,7 +117,7 @@ TEST(ClibClient, testConnectsToLocalCluster) {
         "synnax",
         "seldon",
         nullptr,
-        0,
+        1,
         0,
         0,
         &client,
@@ -125,6 +126,29 @@ TEST(ClibClient, testConnectsToLocalCluster) {
     ASSERT_EQ(code, OK) << err.message;
     ASSERT_NE(client, nullptr);
     synnax_client_close(client);
+}
+
+/// @brief it should use TLS when insecure is 0, so it fails with the no_tls error
+/// against a Core without TLS.
+TEST(ClibClient, OpenUsesTLSByDefault) {
+    const freighter::grpc::testutil::Server server;
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    const int32_t code = synnax_client_open(
+        "127.0.0.1",
+        server.port,
+        "synnax",
+        "seldon",
+        nullptr,
+        0,
+        0,
+        0,
+        &client,
+        &err
+    );
+    EXPECT_NE(code, OK);
+    EXPECT_EQ(client, nullptr);
+    EXPECT_STREQ(err.type, "freighter.unreachable.no_tls");
 }
 
 /// @brief it should connect with an API key in place of a username and password.
@@ -140,7 +164,7 @@ TEST(ClibClient, ConnectsWithAPIKey) {
         nullptr,
         nullptr,
         created.token.c_str(),
-        0,
+        1,
         0,
         0,
         &client,

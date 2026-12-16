@@ -40,7 +40,7 @@ SYNNAX_EXPORT int32_t synnax_client_open(
     const char *username,
     const char *password,
     const char *api_key,
-    int32_t secure,
+    int32_t insecure,
     uint32_t max_retries,
     int64_t clock_skew_threshold,
     SynnaxClient *out_client,

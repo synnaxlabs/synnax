@@ -30,7 +30,7 @@ inline SynnaxClient *open_test_client(SynnaxError *err) {
         "synnax",
         "seldon",
         nullptr,
-        0,
+        1,
         0,
         0,
         &client,
