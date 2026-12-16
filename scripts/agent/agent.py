@@ -13,13 +13,15 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
-    [--transcript PATH --transcript-key KEY]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--workflows]
+    [--resume-minutes N] [--transcript PATH --transcript-key KEY] [--patch PATH]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
              --pr, behave as comment. When the agent names an open PR with the same
-             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing.
+             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing. A PR
+             that changes a file under CI_PATHS gets review/human in place of any
+             other review tier.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
     report   Write the report to stdout, the step summary, and the `report` step
@@ -64,7 +66,12 @@ Unix seconds, as the `login-broken` step output and exits with REJECTED.
 descriptor to read its private key from. The wrapper mints an installation token at
 start and every 45 minutes while the agent runs, so a run can outlast the hour a token
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
-logins.
+logins. --workflows adds the workflows write permission to each token, so the push can
+change `.github/workflows/`. It needs --app and --output pr without --pr, and the App's
+installation must hold that permission, or the wrapper fails before the agent starts.
+
+--patch, for pr and comment, writes the agent's change as a `git apply` patch to PATH
+before the push, so a refused push loses no work.
 
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
 the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
@@ -123,11 +130,21 @@ PERMISSIONS = {
     "issues": "write",
     "pull_requests": "write",
 }
+# The permission that --workflows adds, which a push that changes a workflow needs.
+WORKFLOWS = {"workflows": "write"}
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
 MAX_RESUMES = 3
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
 ATTRIBUTION = {"commit": "", "pr": ""}
+HUMAN = "review/human"
+# A change here runs with the secrets of CI or steers its agents, so a person reads it.
+CI_PATHS = (
+    ".github/workflows/",
+    ".github/actions/",
+    ".github/scripts/",
+    ".github/agents/",
+)
 # The sandbox confines shell commands only, so the tools that write or reach the network
 # on their own are off.
 UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
@@ -166,9 +183,11 @@ class Options:
     add_dirs: list[Path] = field(default_factory=list)
     app: str | None = None
     app_key_fd: int | None = None
+    workflows: bool = False
     resume_minutes: int | None = None
     transcript: Path | None = None
     transcript_key: Path | None = None
+    patch: Path | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -199,6 +218,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     )
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
+    p.add_argument("--workflows", action="store_true")
+    p.add_argument("--patch", type=Path, help="file for the change, before the push")
     p.add_argument("--resume-minutes", type=int)
     p.add_argument("--transcript", type=Path, help="file for the encrypted output")
     p.add_argument("--transcript-key", type=Path, help="GPG public key file")
@@ -229,6 +250,10 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--transcript takes no --recipient: a private agent keeps no output")
     if a.app is not None and a.recipient is not None:
         p.error("--recipient takes no --app: a private agent gets no token")
+    if a.workflows and (a.app is None or a.output != "pr" or a.pr is not None):
+        p.error("--workflows needs --app and --output pr without --pr")
+    if a.patch is not None and a.output == "report":
+        p.error("--patch needs --output pr or comment")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
@@ -254,14 +279,24 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         add_dirs=[path.resolve() for path in a.add_dir],
         app=a.app,
         app_key_fd=a.app_key_fd,
+        workflows=a.workflows,
         resume_minutes=a.resume_minutes,
         transcript=a.transcript.resolve() if a.transcript else None,
         transcript_key=a.transcript_key.resolve() if a.transcript_key else None,
+        patch=a.patch.resolve() if a.patch else None,
     )
 
 
 def split_labels(raw: str) -> list[str]:
     return [label.strip() for label in re.split(r"[,\n]", raw) if label.strip()]
+
+
+def tier_labels(labels: list[str], *, files: Iterable[str]) -> list[str]:
+    """Returns labels with review/human as the only review tier when a file is under
+    CI_PATHS, and labels as they are otherwise."""
+    if not any(f.startswith(CI_PATHS) for f in files):
+        return labels
+    return [*(label for label in labels if not label.startswith("review/")), HUMAN]
 
 
 def slug(text: str, *, words: int = 6) -> str:
@@ -971,13 +1006,16 @@ class App:
     key: bytes
     repo: str
     api: str = GITHUB_API
+    permissions: dict[str, str] = field(default_factory=lambda: dict(PERMISSIONS))
 
     def mint(self) -> str:
-        """Returns a new installation token for repo alone, with PERMISSIONS. Raises
-        HTTPError when GitHub rejects the App."""
+        """Returns a new installation token for repo alone, with permissions. Raises
+        HTTPError when GitHub rejects the App, such as with 422 when the installation
+        lacks one of the permissions."""
         jwt = app_jwt(self.client_id, key=self.key, now=int(time.time()))
         installation = self._call(f"/repos/{self.repo}/installation", jwt=jwt)["id"]
-        body = {"repositories": [self.repo.split("/")[1]], "permissions": PERMISSIONS}
+        repos = [self.repo.split("/")[1]]
+        body = {"repositories": repos, "permissions": self.permissions}
         path = f"/app/installations/{installation}/access_tokens"
         return str(self._call(path, jwt=jwt, body=body)["token"])
 
@@ -1122,12 +1160,24 @@ def deliver(argv: Sequence[str]) -> int:
         with open(opts.app_key_fd, "rb") as f:
             key = f.read()
         api = env.get("GITHUB_API_URL", GITHUB_API)
-        app = App(client_id=opts.app, key=key, repo=repo, api=api)
+        permissions = {**PERMISSIONS, **(WORKFLOWS if opts.workflows else {})}
+        app = App(
+            client_id=opts.app, key=key, repo=repo, api=api, permissions=permissions
+        )
         # Apart from out, which the agent knows.
         app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
         token_file = app_dir / "token"
         masked = env.get("GITHUB_ACTIONS") == "true"
-        stop_refresh = keep_token(app, path=token_file, masked=masked)
+        try:
+            stop_refresh = keep_token(app, path=token_file, masked=masked)
+        except urllib.error.HTTPError as e:
+            if not opts.workflows or e.code != 422:
+                raise
+            sys.exit(
+                "The GitHub App installation lacks the Workflows permission (read and"
+                " write) that --workflows asks for. A maintainer must grant it in the"
+                f" settings of the App. GitHub answered: {e.code} {e.reason}"
+            )
         gh_env = gh_auth(env, token=token_file)
         git_env = git_auth(gh_env, token=token_file)
     r = Runner(dry_run=opts.dry_run, env=git_env)
@@ -1239,6 +1289,11 @@ def deliver(argv: Sequence[str]) -> int:
         if not changed and opts.pr is None:
             print(f"The agent made no changes.\n\n{message}")
             return 0
+        if changed and opts.patch is not None:
+            diff = ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv"]
+            opts.patch.parent.mkdir(parents=True, exist_ok=True)
+            with opts.patch.open("wb") as f:
+                subprocess.run([*diff, start, "HEAD"], check=True, stdout=f, env=r.env)
         if changed:
             r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
 
@@ -1264,6 +1319,8 @@ def deliver(argv: Sequence[str]) -> int:
         description = read(out / "description.md") or message
         description = "\n\n".join(p for p in (description, pictures, footer) if p)
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
+        files = r.run(["git", "diff", "--name-only", start, "HEAD"]).splitlines()
+        labels = list(dict.fromkeys(tier_labels(labels, files=files)))
         issue = read(out / "issue.txt")
         body = render_body(
             TEMPLATE.read_text(),

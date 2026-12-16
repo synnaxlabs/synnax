@@ -110,6 +110,13 @@ on:
           as this artifact for 7 days. A private agent keeps no transcript."
         type: string
         default: ""
+      workflows:
+        description:
+          "Whether the App token that the agent's work is pushed with can change
+          .github/workflows. Only a caller that runs a task a maintainer wrote sets it.
+          Needs output pr, and no pr, handoff, or recipient."
+        type: boolean
+        default: false
       posthog:
         description:
           "Repository Python script that reads PostHog into the directory in its first
@@ -355,10 +362,15 @@ jobs:
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
+          WORKFLOWS: ${{ inputs.workflows }}
         run: |
           # With no recipient, the report would reach the public log.
           if [ "$PRIVATE" = true ] && [ -z "$RECIPIENT" ]; then
             echo "::error::The report is private, but the recipient key is empty."
+            exit 1
+          fi
+          if [ "$WORKFLOWS" = true ] && [ -n "$RECIPIENT$AGENT_HANDOFF" ]; then
+            echo "::error::workflows takes no recipient and no handoff."
             exit 1
           fi
           # Off the command line, where a pkill -f in another job matches it.
@@ -387,6 +399,10 @@ jobs:
             mkdir -p "$AGENT_HANDOFF"
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
+            if [ "$WORKFLOWS" = true ]; then args+=(--workflows); fi
+            if [ "$OUTPUT" != report ]; then
+              args+=(--patch "$RUNNER_TEMP/change/change.patch")
+            fi
           fi
           # The repository is public, so its artifacts are too.
           if [ -n "$TRANSCRIPT_KEY" ]; then
@@ -397,6 +413,17 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # GitHub can refuse the push, such as a change to a workflow from a token without
+      # the workflows permission. `git apply` takes the patch.
+      - name: Upload the change
+        if: failure() && inputs.handoff == '' && inputs.recipient == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-change-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/change/change.patch
+          if-no-files-found: ignore
+          retention-days: 7
 
       # An agent that reaches its time limit can have finished its work before.
       - name: Pack the change

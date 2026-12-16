@@ -31,6 +31,7 @@ from agent.agent import (
     MAX_RESUMES,
     PERMISSIONS,
     REJECTED,
+    WORKFLOWS,
     App,
     Options,
     agent_command,
@@ -169,6 +170,25 @@ class TestParse:
     def test_should_reject_a_directory_without_the_sandbox(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "claude", "--add-dir", "d"], env={})
+
+    @pytest.mark.parametrize(
+        "flags",
+        [
+            [],
+            ["--app", "c", "--app-key-fd", "3", "--output", "report"],
+            ["--app", "c", "--app-key-fd", "3", "--pr", "7"],
+        ],
+    )
+    def test_should_take_workflows_only_for_a_new_pr_as_the_app(
+        self, flags: list[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--workflows", *flags], env={})
+
+    def test_should_take_workflows_for_a_new_pr_as_the_app(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--workflows"]
+        argv += ["--app", "c", "--app-key-fd", "3"]
+        assert parse(argv, env={}).workflows
 
     def test_should_split_labels(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--labels", "a, b,,c"]
@@ -1656,3 +1676,143 @@ class TestAppToken:
         git_auth = "password=ghs_1" if pushes else ""
         out = capsys.readouterr().out
         assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"
+
+
+def ci_agent(tmp_path: Path, name: str) -> list[str]:
+    """A fake Claude Code that changes the file name and picks review/bot."""
+    fake = tmp_path / "ci-agent"
+    fake.write_text(
+        FAKE_AGENT.replace(
+            'pathlib.Path("fixed.txt").write_text("fixed")',
+            f"path = pathlib.Path({name!r})\n"
+            "path.parent.mkdir(parents=True, exist_ok=True)\n"
+            'path.write_text("fixed")',
+        )
+    )
+    fake.chmod(0o755)
+    return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+class TestWorkflowChange:
+    """Tests for a change that a push can be refused for, or that needs a person."""
+
+    def app_argv(self, key: Path) -> list[str]:
+        read_end, write_end = os.pipe()
+        os.write(write_end, key.read_bytes())
+        os.close(write_end)
+        return ["--app", "c", "--app-key-fd", str(read_end)]
+
+    @pytest.fixture
+    def app_env(
+        self, repo: Path, github: FakeGitHub, tmp_path: Path, monkeypatch: Any
+    ) -> FakeGH:
+        gh = FakeGH(tmp_path)
+        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("GITHUB_API_URL", github.url)
+        monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+        return gh
+
+    @pytest.mark.parametrize(
+        ("flags", "permissions"),
+        [([], PERMISSIONS), (["--workflows"], {**PERMISSIONS, **WORKFLOWS})],
+    )
+    def test_should_ask_for_workflows_write_only_with_the_flag(
+        self,
+        key: Path,
+        github: FakeGitHub,
+        app_env: FakeGH,
+        tmp_path: Path,
+        flags: list[str],
+        permissions: dict[str, str],
+    ) -> None:
+        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--dry-run", *flags]
+        assert main(argv) == 0
+        [(_, _, _, body)] = [req for req in github.requests if req[0] == "POST"]
+        assert body["permissions"] == permissions
+
+    def test_should_ask_for_workflows_write_on_each_refresh(
+        self, key: Path, github: FakeGitHub, tmp_path: Path
+    ) -> None:
+        permissions = {**PERMISSIONS, **WORKFLOWS}
+        app = App(
+            client_id="c",
+            key=key.read_bytes(),
+            repo="o/r",
+            api=github.url,
+            permissions=permissions,
+        )
+        stop = keep_token(
+            app, path=tmp_path / "token", masked=False, refresh=0.01, retry=0.01
+        )
+        github.wait_minted(3)
+        stop()
+        bodies = [req[3] for req in github.requests if req[0] == "POST"]
+        assert len(bodies) >= 3
+        assert all(body["permissions"] == permissions for body in bodies)
+
+    def test_should_say_what_is_missing_when_the_app_lacks_workflows(
+        self, repo: Path, key: Path, github: FakeGitHub, app_env: FakeGH, tmp_path: Path
+    ) -> None:
+        github.failures = [200, 422]
+        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--workflows"]
+        with pytest.raises(SystemExit, match="lacks the Workflows permission"):
+            main(argv)
+        assert not (repo / "fixed.txt").exists()
+
+    @pytest.mark.parametrize(
+        ("name", "tier"),
+        [
+            (".github/workflows/ci.yaml", "review/human"),
+            (".github/actions/setup/action.yaml", "review/human"),
+            (".github/scripts/gh.py", "review/human"),
+            (".github/agents/setup.sh", "review/human"),
+            (".github/dependabot.yml", "review/bot"),
+            ("fixed.txt", "review/bot"),
+        ],
+    )
+    def test_should_ask_a_person_to_review_a_change_to_ci(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        blob: FakeBlob,
+        name: str,
+        tier: str,
+    ) -> None:
+        origin = tmp_path / "origin.git"
+        git(tmp_path, "init", "--quiet", "--bare", str(origin))
+        git(repo, "remote", "add", "origin", str(origin))
+        gh = FakeGH(tmp_path)
+        gh.serve("pr create", "https://github.com/synnaxlabs/synnax/pull/1")
+        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("VERCEL_BLOB_API_URL", blob.url)
+        argv = [*ci_agent(tmp_path, name), "--labels", "bug,review/bot"]
+        assert main(argv) == 0
+        call = gh.calls()[-1]
+        labels = [call[i + 1] for i, arg in enumerate(call) if arg == "--label"]
+        assert labels == ["bug", tier]
+        body = Path(call[call.index("--body-file") + 1]).read_text()
+        assert f"## Review tier\n\n`{tier}`\n" in body
+
+    def test_should_keep_the_change_as_a_patch_when_the_push_is_refused(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        origin = tmp_path / "origin.git"
+        git(tmp_path, "init", "--quiet", "--bare", str(origin))
+        hook = origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho 'refusing to update workflow' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        git(repo, "remote", "add", "origin", str(origin))
+        start = git(repo, "rev-parse", "HEAD")
+        patch = tmp_path / "change" / "change.patch"
+        argv = [*ci_agent(tmp_path, ".github/workflows/ci.yaml")]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*argv, "--patch", str(patch)])
+        assert git(origin, "branch", "--list") == ""
+        clone = tmp_path / "clone"
+        git(tmp_path, "clone", "--quiet", str(repo), str(clone))
+        git(clone, "checkout", "--quiet", start)
+        git(clone, "apply", str(patch))
+        assert (clone / ".github/workflows/ci.yaml").read_text() == "fixed"

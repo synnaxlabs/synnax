@@ -55,6 +55,12 @@ jobs:
         ${{ github.event.client_payload.agent || inputs.agent != 'default' &&
         inputs.agent || '' }}
       output: ${{ github.event.client_payload.output || inputs.output || 'pr' }}
+      # Only a person with write access sends this dispatch or runs it by hand. A bot,
+      # such as another agent's App or a workflow's token, can send it too, so its
+      # task gets no workflows permission.
+      workflows:
+        ${{ (github.event.client_payload.output || inputs.output || 'pr') == 'pr' &&
+        !endsWith(github.actor, '[bot]') }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
       CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
