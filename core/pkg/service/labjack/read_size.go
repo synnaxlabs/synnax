@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/x/set"
 )
 
 // deviceCJCSource is the CJC source that reads the temperature sensor of the device.
@@ -25,7 +26,7 @@ const deviceCJCSource = "TEMPERATURE_DEVICE_K"
 func readRegisters(c ReadConfig, model device.Model) int {
 	var (
 		count int
-		read  = make(map[string]struct{})
+		read  = make(set.Set[string])
 		cjcs  []string
 	)
 	for _, ch := range c.Channels {
@@ -33,14 +34,14 @@ func readRegisters(c ReadConfig, model device.Model) int {
 			continue
 		}
 		count++
-		read[ch.Base().Port] = struct{}{}
+		read.Add(ch.Base().Port)
 		if tc, ok := ch.Variant.(ThermocoupleReadChannel); ok {
 			cjcs = append(cjcs, cjcRegister(tc, model))
 		}
 	}
 	for _, cjc := range cjcs {
-		if _, ok := read[cjc]; !ok {
-			read[cjc] = struct{}{}
+		if !read.Contains(cjc) {
+			read.Add(cjc)
 			count++
 		}
 	}

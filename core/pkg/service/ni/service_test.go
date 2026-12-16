@@ -644,20 +644,20 @@ var _ = Describe("Service", func() {
 	DescribeTable("Should leave disabled counter and digital channels out of the "+
 		"read-size bound",
 		func(ctx SpecContext, store func() config.Store, ch map[string]any) {
-			prepare := func(disabled bool) error {
+			cfg := func(disabled bool) msgpack.EncodedJSON {
 				second := maps.Clone(ch)
 				second["port"], second["disabled"] = 1, disabled
-				_, err := store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				return msgpack.EncodedJSON{
 					"sample_rate": 6e7,
 					"stream_rate": 1.0,
 					"channels":    []any{ch, second},
-				})
-				return err
+				}
 			}
-			Expect(prepare(false)).To(MatchError(ContainSubstring(
+			Expect(store().Prepare(ctx, db, uuid.New(), "", cfg(false))).
+				Error().To(MatchError(ContainSubstring(
 				"sample_rate: must be at most 100000000 times the stream rate",
 			)))
-			Expect(prepare(true)).To(Succeed())
+			MustSucceed(store().Prepare(ctx, db, uuid.New(), "", cfg(true)))
 		},
 		Entry("counter read",
 			func() config.Store { return svc.CounterRead },

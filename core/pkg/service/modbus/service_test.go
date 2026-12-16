@@ -617,19 +617,20 @@ var _ = Describe("Service", func() {
 		func(ctx SpecContext, disabled bool) {
 			second := register(map[string]any{"key": "b", "address": 1})
 			second["disabled"] = disabled
-			_, err := svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			cfg := msgpack.EncodedJSON{
 				"sample_rate": 6e7,
 				"stream_rate": 1.0,
 				"channels": []any{
 					register(map[string]any{"key": "a", "address": 0}),
 					second,
 				},
-			})
+			}
 			if disabled {
-				Expect(err).ToNot(HaveOccurred())
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg))
 				return
 			}
-			Expect(err).To(MatchError(ContainSubstring(
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().To(MatchError(ContainSubstring(
 				"sample_rate: must be at most 100000000 times the stream rate",
 			)))
 		},
