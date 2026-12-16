@@ -865,8 +865,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 						Expect(w1.Close()).To(Succeed())
 						// The reader can take the place of w1, and then the writer
-						// needs
-						// the place of held.
+						// needs the place of held.
 						Expect(held.Close()).To(Succeed())
 						var w3 *domain.Writer
 						Eventually(opened, watchdog).Should(Receive(&w3))
