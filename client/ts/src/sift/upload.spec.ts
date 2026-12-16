@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { NotFoundError } from "@/index";
-import { sift } from "@/sift";
+import { NotFoundError, UploadRejectedError } from "@/index";
 import { createTestClient, newIndexedPair } from "@/testutil";
 
 const client = createTestClient();
@@ -56,7 +55,7 @@ describe("sift.upload", async () => {
   it("should reject an upload that names no data", async () => {
     await expect(
       client.sift.upload(env, { asset: "Stand 1", channels: [data.key] }),
-    ).rejects.toThrow(sift.UploadRejectedError);
+    ).rejects.toThrow(UploadRejectedError);
   });
 
   it("should send the time range, which the Core rejects in the future", async () => {
@@ -68,6 +67,18 @@ describe("sift.upload", async () => {
         timeRange: new TimeRange(start, start.add(TimeSpan.SECOND)),
       }),
     ).rejects.toThrow(/starts in the future/);
+  });
+
+  it("should keep a rejection matchable across an encode and decode", async () => {
+    const err = await client.sift
+      .upload(env, { asset: "Stand 1", channels: [data.key] })
+      .catch((e: unknown) => e);
+    const decoded = errors.decode(errors.encode(err));
+    expect(UploadRejectedError.matches(decoded)).toBe(true);
+    expect(decoded).toHaveProperty(
+      "description",
+      (err as UploadRejectedError).description,
+    );
   });
 
   it("should throw when the rack of the environment runs no scan task", async () => {

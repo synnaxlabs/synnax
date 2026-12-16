@@ -102,7 +102,7 @@ An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
 
 ## Upload data
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 Open the upload dialog from one of these places. The Sift items show in these menus only
@@ -151,6 +151,25 @@ print(client.statuses.retrieve(key=upload).message)
 
 `upload` returns the key of the status of the upload. To upload a time span with no
 range, pass `time_range=sy.TimeRange(start, end)` in place of `range_key`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rng = await client.ranges.retrieve("Hotfire 12");
+const pressure = await client.channels.retrieve("pressure");
+
+const upload = await client.sift.upload(sift, {
+  asset: "Test stand 1",
+  channels: [pressure.key],
+  rangeKey: rng.key,
+});
+console.log((await client.statuses.retrieve({ key: upload })).message);
+```
+
+`upload` returns the key of the status of the upload. To upload a time span with no
+range, pass `timeRange: new TimeRange(start, end)` in place of `rangeKey`. A refused
+upload throws an `UploadRejectedError`.
 
   </Fragment>
 </Client.Tabs>

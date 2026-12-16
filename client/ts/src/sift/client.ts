@@ -16,6 +16,7 @@ import {
 import * as z from "zod";
 
 import type { channel } from "@/channel";
+import { UploadRejectedError } from "@/errors";
 import type { ranger } from "@/ranger";
 import { siftEnvironment } from "@/sift/environment";
 import type { status } from "@/status";
@@ -31,22 +32,6 @@ const scanSchemas = {
 } as const satisfies task.Schemas;
 
 const uploadDataZ = z.object({ status: z.string() });
-
-/** The scan task of the environment's rack refused the upload. */
-export class UploadRejectedError extends Error {
-  /** The reply of the scan task. */
-  readonly status: status.Status;
-
-  constructor(reply: status.Status) {
-    super(
-      reply.description === ""
-        ? reply.message
-        : `${reply.message}: ${reply.description}`,
-    );
-    this.name = "UploadRejectedError";
-    this.status = reply;
-  }
-}
 
 export interface UploadParams {
   /** The name of the Sift asset that receives the data. */
@@ -114,7 +99,8 @@ export class Client {
       args,
       timeout,
     });
-    if (reply.variant === "error") throw new UploadRejectedError(reply);
+    if (reply.variant === "error")
+      throw new UploadRejectedError(reply.message, reply.description);
     const data = uploadDataZ.safeParse(reply.details.data);
     if (!data.success)
       throw new Error("The Core queued the upload without naming its status");

@@ -13,8 +13,9 @@ import {
   channel,
   DisconnectedError,
   type ranger,
-  sift,
+  type sift,
   type status,
+  UploadRejectedError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -69,9 +70,11 @@ const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to upload",
 };
 
+type Rejection = Pick<status.Status, "message" | "description">;
+
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
-  onRejection: (rejection: status.Status | null) => void;
+  onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
@@ -95,7 +98,7 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
           await client.sift.upload(env, { asset, channels, ...from });
         } catch (e) {
           // The reply of the scan task notifies a rejection on its own.
-          if (e instanceof sift.UploadRejectedError) return onRejection(e.status);
+          if (e instanceof UploadRejectedError) return onRejection(e.toStatus());
           throw errors.fromUnknown(e);
         }
         addStatus({
@@ -131,7 +134,7 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
     schema: formSchema,
     values: { rack: 0, config: { device, asset: "", channels: [] } },
   });
-  const [rejection, setRejection] = useState<status.Status | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
   return (
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("sift-upload")}>

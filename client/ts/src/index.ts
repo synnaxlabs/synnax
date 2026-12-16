@@ -69,6 +69,7 @@ export {
   UnexpectedError,
   UnsupportedError,
   UnsupportedRuntimeError,
+  UploadRejectedError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
