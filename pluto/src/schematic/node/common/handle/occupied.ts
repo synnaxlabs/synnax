@@ -13,28 +13,19 @@ import { xy } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 
 import { port } from "@/schematic/port";
+import type { Tube } from "@/schematic/tube";
 import { Diagram } from "@/vis/diagram";
-
-/** Tube is the tube of a pipe, as the symbol it meets sees it. */
-export interface Tube {
-  /** width is the outer width of the tube. */
-  width: number;
-  /** wall is the width of each of the tube's two walls. */
-  wall: number;
-  /** inner is the outer width of the tube inside a jacket, absent with no jacket. */
-  inner?: number;
-}
 
 /** Held is the line that holds a handle. */
 export interface Held {
   key: string;
   /** tube is the line's tube, absent for a line with no tube, such as a wire. */
-  tube?: Tube;
+  tube?: Tube.Tube;
 }
 
 /** HeldLine is a line and the handles at its two ends. */
 export interface HeldLine extends Pick<schematic.Edge, "key" | "source" | "target"> {
-  tube?: Tube;
+  tube?: Tube.Tube;
 }
 
 /** Occupied holds, by node key and then handle key, the line that holds each handle. */

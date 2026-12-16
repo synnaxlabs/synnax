@@ -283,6 +283,55 @@ var _ = Describe("Router", func() {
 			),
 		)
 
+		// The TypeScript and Python HTTP clients refuse a body larger than this default
+		// before they send it: REQUEST_SIZE_LIMIT in freighter/ts/src/http.ts and
+		// freighter/py/freighter/http.py.
+		DescribeTable("should read a body of at most 4 MiB by default",
+			func(size int, declared bool, status int) {
+				router := MustSucceed(fhttp.NewRouter(
+					GinkgoT().Context(),
+					fhttp.RouterConfig{Errors: errorCodec()},
+				))
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+					BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+				const msg = `"id":1}`
+				body := "{" + strings.Repeat(" ", size-len(msg)-1) + msg
+				Expect(body).To(HaveLen(size))
+				req := httptest.NewRequest(
+					http.MethodPost,
+					"/echo",
+					io.MultiReader(strings.NewReader(body)),
+				)
+				req.ContentLength = -1
+				if declared {
+					req.ContentLength = int64(size)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				Expect(rec.Code).To(Equal(status), rec.Body.String())
+			},
+			Entry("of a declared length", 4<<20, true, http.StatusOK),
+			Entry(
+				"refusing a declared length one byte past",
+				4<<20+1,
+				true,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry("of unknown length", 4<<20, false, http.StatusOK),
+			Entry(
+				"refusing an unknown length one byte past",
+				4<<20+1,
+				false,
+				http.StatusRequestEntityTooLarge,
+			),
+		)
+
 		It("should read a declared body larger than the first buffer", func() {
 			router := MustSucceed(fhttp.NewRouter(
 				GinkgoT().Context(),

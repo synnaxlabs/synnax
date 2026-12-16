@@ -1089,10 +1089,13 @@ describe("Dialog", () => {
         expect(onVisibleChange).toHaveBeenCalledWith(false);
       });
 
-      it("should close on a click on the page while pending", async () => {
-        const { onVisibleChange } = await openPending();
+      it("should stay open through a click on the page while pending", async () => {
+        const { dialog, settle, onVisibleChange } = await openPending();
         await userEvent.click(document.body, { force: true });
-        expect(onVisibleChange).toHaveBeenCalledWith(false);
+        expect(onVisibleChange).not.toHaveBeenCalled();
+        expect(dialog.matches(":modal")).toBe(true);
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
       });
     });
 

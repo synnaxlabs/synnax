@@ -729,6 +729,7 @@ export default class Synnax extends framer.Client {
     this.impact = new impact.Client({
       unary,
       unaryNoRetry: this.transport.unaryNoRetry,
+      file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
     this.racks = new rack.Client({

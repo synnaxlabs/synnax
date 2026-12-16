@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Connector, HTTPClient } from "@synnaxlabs/freighter";
+import {
+  type Connector,
+  HTTPClient,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
+} from "@synnaxlabs/freighter";
 import { binary, errors, url } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { impact } from "@/impact";
-import { PlanChangedError, ValidationError } from "@/index";
+import { PlanChangedError, TooLargeError, ValidationError } from "@/index";
 import { Transport } from "@/transport";
 
 // A transport registers the decoders of every error the Core sends.
@@ -60,7 +65,10 @@ const fakeCore = (
     codec: new binary.JSONCodec(),
     connector,
   });
-  return { client: new impact.Client({ unary: http, unaryNoRetry: http }), sent };
+  return {
+    client: new impact.Client({ unary: http, unaryNoRetry: http, file: http }),
+    sent,
+  };
 };
 
 const change: impact.Change = impact.deleteChannels([1048577]);
@@ -134,4 +142,73 @@ describe("impact breaker", () => {
     const { client } = fakeCore({ status: 200, body: CHANGED_PLAN });
     expect((await client.plan(change)).token).toEqual("0123456789abcdef");
   });
+});
+
+describe("impact too large", () => {
+  const file = new TextEncoder().encode('{"version":2,"type":"log","channels":[]}');
+  const imported = impact.importFile(file, { filename: "Pressures.json" });
+  const changeMessage =
+    "the Core or a proxy on the way refused the change as too large";
+  const fileMessage = "the Core or a proxy on the way refused the file as too large";
+  it.each([
+    {
+      name: "a plan",
+      send: (c: impact.Client) => c.plan(change),
+      message: changeMessage,
+    },
+    {
+      name: "an apply",
+      send: (c: impact.Client) => c.apply(change),
+      message: changeMessage,
+    },
+    {
+      name: "the plan of an import",
+      send: (c: impact.Client) => c.plan(imported),
+      message: fileMessage,
+    },
+    {
+      name: "the apply of an import",
+      send: (c: impact.Client) => c.apply(imported),
+      message: fileMessage,
+    },
+  ])(
+    "should throw a TooLargeError with the HTTP 413 as its cause for $name",
+    async ({ send, message }) => {
+      const { client, sent } = fakeCore({ status: 413, body: "" });
+      const err = await send(client).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(TooLargeError);
+      expect(err).toHaveProperty("message", message);
+      expect(err).toHaveProperty("cause", expect.any(RequestTooLarge));
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  const large = impact.renameChannel(1048577, "a".repeat(REQUEST_SIZE_LIMIT));
+  it.each([
+    { name: "a plan", send: (c: impact.Client) => c.plan(large) },
+    { name: "an apply", send: (c: impact.Client) => c.apply(large) },
+  ])(
+    "should throw a TooLargeError before it sends $name of a change larger than the " +
+      "Core takes",
+    async ({ send }) => {
+      const { client, sent } = fakeCore();
+      const err = await send(client).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(TooLargeError);
+      expect(err).toHaveProperty(
+        "message",
+        "the change is larger than the Core takes in one request",
+      );
+      expect(err).toHaveProperty(
+        "cause",
+        expect.objectContaining({ limit: REQUEST_SIZE_LIMIT }),
+      );
+      expect(sent).toEqual([]);
+    },
+  );
 });

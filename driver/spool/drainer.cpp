@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -41,6 +43,26 @@ constexpr x::control::Authority DRAIN_AUTHORITY = 0;
 bool retries(const x::errors::Error &err) {
     return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
            err.matches(x::errors::UNAUTHORIZED) || err.matches(synnax::auth::ERR);
+}
+
+/// @returns the earliest next frame time of the segments in heads other than key that
+/// share a channel with key.
+template<typename Heads>
+std::optional<x::telem::Timestamp>
+earliest_other(const Heads &heads, const std::uint64_t key) {
+    std::optional<x::telem::Timestamp> earliest;
+    const auto self = heads.find(key);
+    if (self == heads.end()) return earliest;
+    for (const auto &[other, head]: heads) {
+        if (other == key || !head.next) continue;
+        if (earliest && !(*head.next < *earliest)) continue;
+        const bool shared = std::ranges::any_of(head.channels, [&](const auto ch) {
+            return std::ranges::find(self->second.channels, ch) !=
+                   self->second.channels.end();
+        });
+        if (shared) earliest = head.next;
+    }
+    return earliest;
 }
 
 /// @brief removes from fr the series of the channels that prune removed from header.
@@ -93,21 +115,56 @@ void Drainer::run() {
     auto reported_cut = this->cfg.spool->cut();
     while (true) {
         x::errors::Error err;
-        auto keys = this->cfg.spool->segments();
-        bool sorted = keys.size() < 2;
-        for (std::size_t i = 0; i < keys.size(); i++) {
-            auto seg_err = this->check_cluster();
-            // The heads wait for a reachable Core, so an outage reads no files.
-            if (!seg_err && !sorted) {
-                this->sort(keys.begin() + static_cast<std::ptrdiff_t>(i), keys.end());
-                sorted = true;
+        const auto keys = this->cfg.spool->segments();
+        std::map<std::uint64_t, Head> heads;
+        auto &order = this->cfg.spool->order();
+        // One segment needs its head only to compare it with the marks of forwarders.
+        bool peeked = keys.size() < 2 && order.empty();
+        std::set<std::uint64_t> done;
+        bool moved = true;
+        bool stop = false;
+        while (moved && !stop) {
+            moved = false;
+            for (const auto key: keys) {
+                if (done.contains(key)) continue;
+                auto seg_err = this->check_cluster();
+                // The heads wait for a reachable Core, so an outage reads no files.
+                if (!seg_err && !peeked) {
+                    heads = this->heads(keys);
+                    peeked = true;
+                }
+                auto bound = earliest_other(heads, key);
+                const auto head = heads.find(key);
+                // A forwarder with an earlier mark on these channels goes first.
+                if (head != heads.end())
+                    if (const auto fwd = order.first_forwarder(head->second.channels);
+                        fwd && (!bound || *fwd < *bound))
+                        bound = fwd;
+                if (!seg_err && bound && head != heads.end() && head->second.next &&
+                    *bound < *head->second.next)
+                    continue;
+                std::optional<x::telem::Timestamp> paused;
+                if (!seg_err) seg_err = this->drain(key, bound, paused);
+                if (!seg_err && paused) {
+                    head->second.next = paused;
+                    moved = true;
+                    continue;
+                }
+                done.insert(key);
+                if (!seg_err) {
+                    heads.erase(key);
+                    moved = true;
+                    continue;
+                }
+                err = seg_err;
+                // A live writer that holds the channels of one segment leaves the
+                // segments of other tasks free to drain. Its head still bounds the
+                // segments that share a channel with it.
+                if (!seg_err.matches(x::errors::UNAUTHORIZED)) {
+                    stop = true;
+                    break;
+                }
             }
-            if (!seg_err) seg_err = this->drain(keys[i]);
-            if (!seg_err) continue;
-            err = seg_err;
-            // A live writer that holds the channels of one segment leaves the
-            // segments of other tasks free to drain.
-            if (!seg_err.matches(x::errors::UNAUTHORIZED)) break;
         }
         const auto lost = this->lost();
         const auto bad = this->cfg.spool->bad_segments();
@@ -140,27 +197,12 @@ Drainer::heads(const std::vector<std::uint64_t> &keys) const {
         auto [reader, err] = this->cfg.spool->open_peek_reader(key);
         if (err) continue;
         this->cfg.on_peek(key);
-        Head head;
+        Head head{.channels = reader->header.channels};
         if (auto [fr, read_err] = reader->read(); !read_err && fr)
             head.next = first_timestamp(reader->header, *fr);
-        heads.emplace(key, head);
+        heads.emplace(key, std::move(head));
     }
     return heads;
-}
-
-void Drainer::sort(
-    const std::vector<std::uint64_t>::iterator first,
-    const std::vector<std::uint64_t>::iterator last
-) const {
-    const auto heads = this->heads({first, last});
-    const auto next = [&heads](const std::uint64_t key) {
-        const auto it = heads.find(key);
-        if (it == heads.end() || !it->second.next) return x::telem::Timestamp(0);
-        return *it->second.next;
-    };
-    std::stable_sort(first, last, [&next](const auto a, const auto b) {
-        return next(a) < next(b);
-    });
 }
 
 x::errors::Error Drainer::check_cluster() const {
@@ -306,7 +348,11 @@ x::errors::Error Drainer::flush(
     return this->flush_each(header, frames, ends, reader);
 }
 
-x::errors::Error Drainer::drain(const std::uint64_t key) {
+x::errors::Error Drainer::drain(
+    const std::uint64_t key,
+    const std::optional<x::telem::Timestamp> bound,
+    std::optional<x::telem::Timestamp> &paused
+) {
     auto [reader, err] = this->cfg.spool->open_shared_reader(key);
     // A running task claimed or removed the segment after the drainer listed it.
     if (err.matches({HELD, NOT_FOUND})) return x::errors::NIL;
@@ -365,6 +411,19 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
             return this->cfg.spool->set_aside(key, read_err);
         }
         if (!fr) break;
+        if (const auto time = bound ? first_timestamp(header, *fr) : std::nullopt;
+            time && *bound < *time) {
+            if (const auto
+                    flush_err = this->flush(header, writer, frames, ends, *reader))
+                return finish(flush_err);
+            if (!ends.empty())
+                if (const auto commit_err = reader->commit(ends.back()))
+                    return finish(commit_err);
+            if (const auto close_err = finish(x::errors::NIL)) return close_err;
+            this->cfg.spool->order().advance(key, *time);
+            paused = time;
+            return x::errors::NIL;
+        }
         bytes += byte_size(*fr);
         frames.push_back(std::move(*fr));
         ends.push_back(reader->offset());
