@@ -89,8 +89,10 @@ func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
 // created, as one frame, until Close or until ctx ends. The committing goroutine writes
 // the frame, and waits while the writer is full. A commit before Run starts, or after
 // Run returns, writes nothing. On Close, Run writes the frames it holds before it
-// returns. When ctx ends first, Run drops them. Run returns the error of a failed
-// writer. A second Run, or a Run after Close, returns an error.
+// returns. When ctx ends first, Run drops them. Run also runs each pipeline of
+// PublishFromObservable, and stops and waits for all of them before it returns. Run
+// returns the error of a failed writer. A second Run, or a Run after Close, returns an
+// error.
 func (p *Provider) Run(ctx context.Context) (err error) {
 	defer p.markReady()
 	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
@@ -130,6 +132,12 @@ func (p *Provider) run(ctx context.Context) error {
 		return err
 	}
 	defer p.end()
+	var observers sync.WaitGroup
+	observers.Go(func() { p.runObserved(commitsCtx) })
+	defer func() {
+		stop(nil)
+		observers.Wait()
+	}()
 	if len(p.feeds) == 0 {
 		p.markReady()
 		<-commitsCtx.Done()
@@ -204,11 +212,13 @@ func (p *Provider) writeCommits(ctx context.Context, w *changeWriter) {
 	w.close()
 }
 
-// Close makes a running Run write the frames it holds and return, and waits for it.
-// Close is safe to call concurrently with Run.
+// Close makes a running Run write the frames it holds and return, and waits for it. A
+// pipeline of PublishFromObservable that Run has not started drops its changes. Close
+// is safe to call concurrently with Run.
 func (p *Provider) Close() error {
 	p.mu.Lock()
 	p.mu.closed = true
+	p.endObservedLocked()
 	if p.mu.stop != nil {
 		p.mu.stop(errors.New("signals provider closed"))
 	}
