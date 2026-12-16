@@ -56,10 +56,10 @@ var _ = Describe("Create", Ordered, func() {
 	})
 	Context("Single entry", func() {
 		It("Should create the entry in the db", func(ctx SpecContext) {
-			e := new(&entry{
+			e := &entry{
 				ID:   42,
 				Data: "The answer to life, the universe, and everything",
-			})
+			}
 			Expect(gorp.NewCreate[int32, *entry]().Entry(e).Exec(ctx, tx)).To(Succeed())
 			Expect(
 				gorp.NewRetrieve[int32, *entry]().Where(gorp.MatchKeys[int32, *entry](42)).
@@ -92,7 +92,7 @@ var _ = Describe("Create", Ordered, func() {
 		create := func(ctx SpecContext, data string) error {
 			return gorp.NewCreate[int32, *entry]().
 				Exclusive().
-				Entry(new(&entry{ID: 7, Data: data})).
+				Entry(&entry{ID: 7, Data: data}).
 				Exec(ctx, tx)
 		}
 		stored := func(ctx SpecContext) *entry {
@@ -125,7 +125,7 @@ var _ = Describe("Create", Ordered, func() {
 			next := DeferClose(db.OpenTx())
 			Expect(gorp.NewCreate[int32, *entry]().
 				Exclusive().
-				Entry(new(&entry{ID: 7, Data: "second"})).
+				Entry(&entry{ID: 7, Data: "second"}).
 				Exec(ctx, next)).To(exists)
 			Expect(next.Close()).To(Succeed())
 			Expect(gorp.NewDelete[int32, *entry]().
@@ -153,7 +153,7 @@ var _ = Describe("Create", Ordered, func() {
 		It("Should overwrite an entry without the option", func(ctx SpecContext) {
 			Expect(create(ctx, "first")).To(Succeed())
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 7, Data: "second"})).
+				Entry(&entry{ID: 7, Data: "second"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(stored(ctx).Data).To(Equal("second"))
 		})

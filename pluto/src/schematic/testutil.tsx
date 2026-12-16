@@ -30,3 +30,13 @@ export const PartsMenu = (): ReactElement => (
     <SchematicMenu.DeleteItem />
   </>
 );
+
+// srgb returns a CSS color as the 8-bit sRGB channels that a canvas draws, so that an
+// oklch() and an rgb() value compare.
+export const srgb = (css: string): number[] => {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+  if (ctx == null) throw new Error("no 2D canvas context");
+  ctx.fillStyle = css;
+  ctx.fillRect(0, 0, 1, 1);
+  return [...ctx.getImageData(0, 0, 1, 1).data];
+};

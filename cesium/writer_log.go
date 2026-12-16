@@ -83,9 +83,9 @@ type logWriter struct {
 	// and next the index of the next sample in it.
 	number, next uint32
 	// last is the last stamp of the clock that w wrote or that the clock kept. step is
-	// the time to last from the stamp before it, or zero when that time is unknown or
-	// was a break. known is true when the time from last to the next stamp may become
-	// the step.
+	// the smallest time between two stamps that follow each other in the stretch, or
+	// zero when that is unknown. known is true when the time from last to the next
+	// stamp may become the step.
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool
@@ -436,7 +436,7 @@ func (w *logWriter) write(
 		}
 		return fr.ExcludeKeys(w.excluded), true, nil
 	}
-	first, last, err := w.checkOrder(clock)
+	first, last, step, err := w.checkOrder(clock)
 	if err != nil {
 		return fr, false, err
 	}
@@ -475,7 +475,7 @@ func (w *logWriter) write(
 		w.from, w.first = w.next, first
 	}
 	w.end = last
-	w.advance(clock, n, first, last)
+	w.advance(first, last, step)
 	w.samples += uint32(n)
 	w.next += uint32(n)
 	if !w.unstored {
@@ -519,14 +519,21 @@ func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error 
 	return nil
 }
 
-// advance makes last, the last of the n stamps of clock from first, the last stamp of
-// w, and sets the step of w from the stamp before it.
-func (w *logWriter) advance(clock telem.Series, n int64, first, last telem.TimeStamp) {
-	if n > 1 {
-		w.step = telem.TimeSpan(last - clock.ValueAt[telem.TimeStamp](int(n)-2))
-	} else if w.known {
-		w.step = telem.TimeSpan(first - w.last)
+// smallerStep returns the smaller of two steps, of which zero is an unknown one.
+func smallerStep(a, b telem.TimeSpan) telem.TimeSpan {
+	if a == 0 || (b != 0 && b < a) {
+		return b
 	}
+	return a
+}
+
+// advance makes last the last stamp of w after a write of stamps from first, of which
+// step is the smallest time between two, or zero for one stamp.
+func (w *logWriter) advance(first, last telem.TimeStamp, step telem.TimeSpan) {
+	if w.known {
+		step = smallerStep(step, telem.TimeSpan(first-w.last))
+	}
+	w.step = smallerStep(w.step, step)
 	w.last, w.known = last, true
 }
 
@@ -542,10 +549,9 @@ func (w *logWriter) stretch(
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
-		if _, refused, err := w.commit(ctx, skip); err != nil || refused {
+		if refused, err := w.endStretch(ctx, skip); err != nil || refused {
 			return refused, err
 		}
-		w.number = 0
 	}
 	if w.number != 0 {
 		return false, nil
@@ -558,12 +564,12 @@ func (w *logWriter) stretch(
 	}
 	if w.fresh {
 		w.fresh = false
-		kept, continues, err := w.st.Continue(first)
+		kept, continues, err := w.st.Continue(first, n)
 		if err != nil {
 			return false, err
 		}
-		w.follow(kept, continues)
-		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
+		w.follow(kept, continues, first)
+		if continues {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
 			return false, nil
 		}
@@ -574,10 +580,11 @@ func (w *logWriter) stretch(
 }
 
 // follow takes the last stamp and step of kept, the stretch that the clock kept, when
-// it has one. A gap that the step of kept judged a break, when continues is false,
-// never becomes a step.
-func (w *logWriter) follow(kept state.Stretch, continues bool) {
-	if kept.Number == 0 {
+// it has one and first, the first stamp of the session, comes after its last stamp. A
+// gap that the step of kept judged a break, when continues is false, never becomes a
+// step.
+func (w *logWriter) follow(kept state.Stretch, continues bool, first telem.TimeStamp) {
+	if kept.Number == 0 || first <= kept.Last {
 		return
 	}
 	w.last, w.step, w.known = kept.Last, kept.Step, true
@@ -654,16 +661,18 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
-// checkOrder returns the first and last stamps of the clock series s. For a writer that
-// stores samples, they must rise strictly, from after the last stamp of the stretch.
+// checkOrder returns the first and last stamps of the clock series s, and the smallest
+// time between two of them that follow each other, or zero when s has one stamp. For a
+// writer that stores samples, the stamps must rise strictly, from after the last stamp
+// of the stretch.
 func (w *logWriter) checkOrder(
 	s telem.Series,
-) (first, last telem.TimeStamp, err error) {
+) (first, last telem.TimeStamp, step telem.TimeSpan, err error) {
 	prev := w.last
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
 		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
-			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
 				"index out of order: timestamp %v at sample %d must be after %v",
 				stamp,
@@ -673,7 +682,7 @@ func (w *logWriter) checkOrder(
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {
-			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
 				"stamp %v must be before %v",
 				stamp,
@@ -682,10 +691,12 @@ func (w *logWriter) checkOrder(
 		}
 		if i == 0 {
 			first = stamp
+		} else {
+			step = smallerStep(step, telem.TimeSpan(stamp-prev))
 		}
 		prev = stamp
 	}
-	return first, prev, nil
+	return first, prev, step, nil
 }
 
 // append appends p to the open segment of lk, which it creates first when lk has none.
@@ -780,10 +791,8 @@ func (w *logWriter) putBack() {
 		}
 		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
-	w.samples, w.number = 0, 0
-	if !w.unstored {
-		w.st.Publish(0)
-	}
+	w.samples = 0
+	w.resetStretch()
 }
 
 // commit makes uncommitted samples visible, and returns the end of the last commit of
@@ -1204,11 +1213,15 @@ func (w *logWriter) endStretch(
 // break from becoming a step. A writer that has not written drops the stretch that the
 // clock kept.
 func (w *logWriter) breakStretch() error {
-	w.number, w.step, w.known = 0, 0, false
+	w.resetStretch()
+	return w.dropKept()
+}
+
+func (w *logWriter) resetStretch() {
+	w.number, w.last, w.step, w.known = 0, 0, 0, false
 	if !w.unstored {
 		w.st.Publish(0)
 	}
-	return w.dropKept()
 }
 
 // checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
@@ -1350,7 +1363,7 @@ func (w *logWriter) dropKept() error {
 		return nil
 	}
 	w.fresh = false
-	_, _, err := w.st.Continue(0)
+	_, _, err := w.st.Continue(0, 0)
 	return err
 }
 
@@ -1524,8 +1537,8 @@ func (w *logWriter) flush() error {
 // starts to close, close only closes the files, and returns ErrDBClosed. After a sync
 // with every sample committed, the clock keeps the stretch of w for the next session. A
 // writer that is not broken and does not write its clock first commits the samples that
-// its last commit asked to store.
-func (w *logWriter) close(broken bool) error {
+// its last commit asked to store. It reports its history changes on ctx.
+func (w *logWriter) close(ctx context.Context, broken bool) error {
 	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
@@ -1535,10 +1548,10 @@ func (w *logWriter) close(broken bool) error {
 	}
 	err := w.failed
 	if err == nil && !broken && w.stamps != nil {
-		err = w.commitAsked()
+		err = w.commitAsked(ctx)
 	}
 	err = errors.Join(err, w.sealEmpty())
-	err = errors.Join(err, w.syncWith(context.Background(), false))
+	err = errors.Join(err, w.syncWith(ctx, false))
 	// A writer that does not write its clock has no stretch to keep.
 	var kept state.Stretch
 	if err == nil && w.samples == 0 && w.stamps == nil {
@@ -1554,7 +1567,7 @@ func (w *logWriter) close(broken bool) error {
 // far as the clock stamps them, for a writer that does not write its clock. Its sync
 // does not wait for the stamps of the clock. It then drops every other sample, and
 // reports the asked samples that it drops.
-func (w *logWriter) commitAsked() error {
+func (w *logWriter) commitAsked(ctx context.Context) error {
 	asks := false
 	for _, lk := range w.keys {
 		lk.ranges = lk.ranges[:lk.asked]
@@ -1562,7 +1575,7 @@ func (w *logWriter) commitAsked() error {
 	}
 	var err error
 	if asks {
-		_, _, err = w.commitWith(context.Background(), nil, false)
+		_, _, err = w.commitWith(ctx, nil, false)
 	}
 	w.dropHeld()
 	return err

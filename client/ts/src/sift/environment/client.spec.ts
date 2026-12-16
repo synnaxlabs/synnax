@@ -227,6 +227,44 @@ describe("Sift environment", async () => {
       await expect.poll(apiKeyOf).toBe(apiKey.key);
     });
 
+    it("should set and clear the port of the address in both sessions", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const local = client.sift.environments.watch(e.key);
+      const remote = other.sift.environments.watch(e.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: e.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const e = await create();
+        const live = client.sift.environments.watch(e.key);
+        const sent = client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+      },
+    );
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(

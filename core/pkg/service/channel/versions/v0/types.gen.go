@@ -70,7 +70,7 @@ type Operation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Operation) Validate() error {
-	v := validate.New("Operation")
+	v := validate.New()
 	v.Ternaryf("type", !o.Type.IsValid(), "invalid type: %v", o.Type)
 	return v.Error()
 }
@@ -112,7 +112,7 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	for i := range c.Operations {

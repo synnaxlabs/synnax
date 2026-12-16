@@ -311,7 +311,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 				b.Reads, b.Writes = nil, nil
 				a.SetBase(b)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+					return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 				})).To(Succeed())
 				Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 				started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
@@ -343,7 +343,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 			b.Writes = []channel.Key{0}
 			a.SetBase(b)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+				return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 			})).To(Succeed())
 			deploy(ctx, key)
 			Expect(lists(ctx, key)()).To(Equal(want))

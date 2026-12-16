@@ -116,6 +116,16 @@ describe("version Provider", () => {
     );
   });
 
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const ipc = mockUpdater({ served: "1.4.0" });
+    await renderCheck({ host: "::1" });
+    await waitFor(() =>
+      expect(callsOf(ipc, "updater_check")[0]?.[1]).toMatchObject({
+        endpoint: expect.stringMatching(/^http:\/\/\[::1\]:\d+\//),
+      }),
+    );
+  });
+
   it("should check the manifest of a CNSA 2.0 Core through the proxy", async () => {
     const ipc = mockUpdater({ served: "1.4.0" });
     await renderCheck({ coreVersion: "1.4.2", secure: true, cnsa2: true });

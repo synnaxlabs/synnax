@@ -12,7 +12,9 @@ import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
@@ -20,9 +22,8 @@ type Point = [x: number, y: number];
 const TAP = 9.5;
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
-/** TUBE is the outer width of the pipe a sensor on a line draws for when none holds
- * it. */
-const TUBE = 10;
+export const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
+const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
 /** TRAVEL is how far a displacement sensor's core moves each way from its middle. */
@@ -146,25 +147,12 @@ const square = (y: number): string => {
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
-type LineKind = (a: number) => Sketch.Sketch;
-
-/** impulse draws two impulse tubes through legs, from the pipe's wall up to a
- * transmitter, in the color of the node. Each bore opens into the pipe's. */
-const impulse = (a: number, legs: Point[][]): string => {
-  const walls = legs.map((pts) => Sketch.curve(pts, 3)).join("");
-  const bores = legs
-    .map(([[x], ...rest]) => Sketch.curve([[x, -a + 1.3], ...rest], 3))
-    .join("");
-  return (
-    Sketch.stroke(walls, Sketch.COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
-    Sketch.stroke(bores, Sketch.GROUND, 1.2, { cap: "butt" })
-  );
-};
+type LineKind = (a: number, px: number, depth?: number) => Sketch.Sketch;
 
 const LINE = {
   /** pressure draws a transmitter on an instrument tap. */
-  pressure: (a) => {
-    const tap = Part.shapesOf("tap", a);
+  pressure: (a, px) => {
+    const tap = Part.shapesOf("tap", a, px);
     const y = -a - TAP;
     return {
       shapes: tap.shapes + Sketch.head(0, y, READING),
@@ -174,36 +162,10 @@ const LINE = {
       y1: a,
     };
   },
-  /**
-   * differential draws a transmitter on two impulse tubes from taps 18 either side of
-   * its center, as the flowmeters' differential pressure kinds do.
-   */
-  differential: (a) => {
-    const [xs, xi] = [18, 6];
-    const y0 = -a - 7;
-    const y1 = y0 - (xs - xi);
-    const yb = y1 - 4;
-    const leg = (s: number): Point[] => [
-      [s * xs, -a + 0.6],
-      [s * xs, y0],
-      [s * xi, y1],
-      [s * xi, yb + 1],
-    ];
-    return {
-      shapes:
-        impulse(a, [leg(-1), leg(1)]) +
-        F(Sketch.plate(-xi - 3.5, yb - 5, 2 * xi + 7, 5, 1)) +
-        Sketch.head(0, yb - 5, READING),
-      x0: -xs - 1.7,
-      x1: xs + 1.7,
-      y0: yb - 5 - Sketch.HEAD - 0.5,
-      y1: a,
-    };
-  },
   /** temperature draws a transmitter on an extension neck and a union, on a
    * thermowell. */
-  temperature: (a) => {
-    const well = Part.shapesOf("well", a);
+  temperature: (a, _, depth) => {
+    const well = Part.well(a, depth == null ? undefined : depth - a);
     const y0 = -a - WELL;
     const top = y0 - 10;
     return {
@@ -215,16 +177,16 @@ const LINE = {
       x0: -8,
       x1: 8,
       y0: top - Sketch.HEAD - 0.5,
-      y1: a,
+      y1: depth == null ? a : Math.max(a, depth - a),
     };
   },
   /**
    * humidity draws a transmitter whose probe passes through a gland into the gas, with
    * a sintered filter at its tip.
    */
-  humidity: (a) => {
+  humidity: (a, _, depth) => {
     const top = -a - 9;
-    const tip = 1.5;
+    const tip = (depth == null ? PROBE_TIP.humidity : depth - a) - 0.2;
     const slots = [4.2, 2.6, 1].map((d) => `M-1.3 ${n(tip - d)}H1.3`).join("");
     return {
       shapes:
@@ -240,8 +202,8 @@ const LINE = {
     };
   },
   /** process draws a switch on an instrument tap. */
-  process: (a) => {
-    const tap = Part.shapesOf("tap", a);
+  process: (a, px) => {
+    const tap = Part.shapesOf("tap", a, px);
     const y = -a - TAP;
     return {
       shapes: tap.shapes + square(y),
@@ -885,6 +847,67 @@ const build = (
     ...looksOf(shapes, laid.width),
   });
 
+/** Each impulse tube ends at its own handle. A pipe meets the bend at full width,
+ * then narrows to the tube as the bend turns up. A connection meets the tube as is. */
+export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
+  const [edge, xi, shoulder] = [20.7, 6, 3.5];
+  const draw = (tubes?: Custom.Tubes, scale?: number): schematic.symbol.Spec => {
+    const tube = Custom.widest(tubes);
+    const px = Primitive.resolveScale(scale);
+    const a = tube == null ? Tube.DEFAULT_WIDTH / 2 : tube / (2 * px);
+    const y = -a - 19;
+    const base = y - 4;
+    const { outer, inner } = Tube.impulse(2 * shoulder * px);
+    let legs = "";
+    let walls = "";
+    let bores = "";
+    for (const side of [-1, 1]) {
+      const width = tubes?.get(side < 0 ? "1" : "2");
+      const x = width == null ? 15 : Math.max(11, Math.min(15, edge - 6 / px));
+      const start: Point[] = [];
+      if (width == null) start.push([side * edge, 0], [side * x, 0]);
+      else {
+        const top = -width / (2 * px) - 3;
+        const taper = (half: number, radius: number, overlap: number): string => {
+          const left = n(side * (x - radius / px));
+          const right = n(side * (x + radius / px));
+          const port = n(side * edge);
+          const lap = n(side * (edge + overlap / px));
+          const h = n(half / px);
+          return (
+            `M${lap} ${-h}H${port}Q${right} ${-h} ${right} ${n(top)}` +
+            `v-1H${left}v1Q${left} ${h} ${port} ${h}H${lap}Z`
+          );
+        };
+        // Carry the bore past the wall so antialiasing leaves no seam across the pipe.
+        walls += taper(width / 2, outer / 2, 0.5);
+        bores += taper(width / 2 - Tube.WALL, inner / 2, 1);
+        start.push([side * x, top]);
+      }
+      legs += Sketch.curve(
+        [...start, [side * x, y + x - xi], [side * xi, y], [side * xi, base - 1]],
+        3,
+      );
+    }
+    const shapes =
+      (walls && Sketch.fill(walls, Sketch.COLOR, Custom.SOLID)) +
+      Sketch.stroke(legs, Sketch.COLOR, outer, { cap: "butt", className: TUBE_CLASS }) +
+      (bores && Sketch.fill(bores, Sketch.GROUND)) +
+      Sketch.stroke(legs, Sketch.GROUND, inner, { cap: "butt" }) +
+      F(Sketch.plate(-xi - shoulder, base - 5, 2 * (xi + shoulder), 5, 1)) +
+      Sketch.head(0, base - 5, READING);
+    const sketch = {
+      shapes,
+      x0: MARGIN - edge,
+      x1: edge - MARGIN,
+      y0: base - 5 - Sketch.HEAD - 0.5,
+      y1: tube == null ? outer / (2 * px) : a,
+    };
+    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), shapes, "reading");
+  };
+  return { frame: { dimensions: { width: 2 * edge, height: 108 } }, draw };
+};
+
 /**
  * drawOnLine returns a sensor of kind that stands on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under the
@@ -894,10 +917,13 @@ export const drawOnLine = (
   kind: LineKindName,
   ports: readonly Sketch.Port[],
   behavior: Behavior,
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
+  scale?: number,
+  depth?: number,
 ): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2);
-  return build(Sketch.layoutOnLine(sketch, ports, 1), sketch.shapes, behavior);
+  const px = kind === "level" ? 1 : Primitive.resolveScale(scale);
+  const sketch = LINE[kind](tube / (2 * px), px, depth);
+  return build(Sketch.layoutOnLine(sketch, ports, MARGIN), sketch.shapes, behavior);
 };
 
 /** drawFixed returns a sensor of kind, which keeps one size. */

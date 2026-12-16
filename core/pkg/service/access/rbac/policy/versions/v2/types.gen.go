@@ -45,7 +45,7 @@ type Policy struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Policy) Validate() error {
-	v := validate.New("Policy")
+	v := validate.New()
 	v.NotEmptyString("name", p.Name)
 	for i := range p.Objects {
 		v.Exec(func() error { return validate.PathedError(p.Objects[i].Validate(), "objects", strconv.Itoa(i)) })

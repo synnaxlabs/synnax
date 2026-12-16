@@ -248,7 +248,7 @@ func (u Target) Type() TargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Target) Validate() error {
-	v := validate.New("Target")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -268,7 +268,7 @@ type Transition struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Transition) Validate() error {
-	v := validate.New("Transition")
+	v := validate.New()
 	v.Ternaryf("kind", !t.Kind.IsValid(), "invalid kind: %v", t.Kind)
 	v.Exec(func() error { return validate.PathedError(t.Target.Validate(), "target") })
 	return v.Error()
@@ -288,7 +288,7 @@ type Activation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Activation) Validate() error {
-	v := validate.New("Activation")
+	v := validate.New()
 	v.Ternaryf("kind", !a.Kind.IsValid(), "invalid kind: %v", a.Kind)
 	return v.Error()
 }
@@ -307,7 +307,7 @@ type Member struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m Member) Validate() error {
-	v := validate.New("Member")
+	v := validate.New()
 	if m.Scope != nil {
 		v.Exec(func() error { return validate.PathedError(m.Scope.Validate(), "scope") })
 	}
@@ -349,7 +349,7 @@ type Scope struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Scope) Validate() error {
-	v := validate.New("Scope")
+	v := validate.New()
 	v.Ternaryf("mode", !s.Mode.IsValid(), "invalid mode: %v", s.Mode)
 	v.Ternaryf("liveness", !s.Liveness.IsValid(), "invalid liveness: %v", s.Liveness)
 	for i := range s.Activations {
@@ -388,7 +388,7 @@ type Node struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Node) Validate() error {
-	v := validate.New("Node")
+	v := validate.New()
 	for i := range n.Inputs {
 		v.Exec(func() error { return validate.PathedError(n.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}
@@ -432,7 +432,7 @@ type IR struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ir IR) Validate() error {
-	v := validate.New("IR")
+	v := validate.New()
 	for i := range ir.Functions {
 		v.Exec(func() error { return validate.PathedError(ir.Functions[i].Validate(), "functions", strconv.Itoa(i)) })
 	}

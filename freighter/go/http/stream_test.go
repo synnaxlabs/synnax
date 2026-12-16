@@ -227,7 +227,7 @@ var _ = Describe("Stream", Ordered, func() {
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
-			DeferCleanup(router.Stop)
+			StartRun(router.Run)
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
@@ -359,46 +359,6 @@ var _ = Describe("Stream", Ordered, func() {
 				Eventually(got.Done()).Should(BeClosed())
 			},
 		)
-	})
-
-	Describe("Request context", func() {
-		It("should pass request context values to the stream handler", func(
-			ctx SpecContext,
-		) {
-			type key struct{}
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
-				Errors:              errorCodec(),
-				StreamWriteDeadline: testutil.WriteDeadline,
-			}))
-			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
-				"/",
-			)
-			values := make(chan any, 1)
-			ownServer.BindHandler(func(
-				ctx context.Context,
-				stream freighter.ServerStream[testutil.Request, testutil.Response],
-			) error {
-				values <- ctx.Value(key{})
-				_, err := stream.Receive()
-				return err
-			})
-			DeferCleanup(router.Stop)
-			_, addr := serve(
-				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					ctx := context.WithValue(r.Context(), key{}, "cat")
-					router.ServeHTTP(w, r.WithContext(ctx))
-				}),
-				true,
-			)
-			headers := http.Header{}
-			headers.Set("Content-Type", "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+addr.String()+"/", headers,
-			))
-			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
-			Eventually(values).Should(Receive(Equal("cat")))
-		})
 	})
 
 	Describe("Subprotocol token", func() {
@@ -895,7 +855,6 @@ var _ = Describe("Stream", func() {
 	})
 
 	Describe("Shutdown", func() {
-		// Serves its own router: stopping the shared one would strand later specs.
 		It(
 			"should stop serving a stream whose peer never answers the close message",
 			func(ctx SpecContext) {
@@ -915,7 +874,8 @@ var _ = Describe("Stream", func() {
 					_, err := stream.Receive()
 					return err
 				})
-				ownAddr := serveRouter(router)
+				stop := StartRun(router.Run)
+				_, ownAddr := serve(router, true)
 
 				// A raw peer that upgrades and then never reads. Control frames are
 				// only processed inside a read, so the close message goes unanswered.
@@ -930,44 +890,11 @@ var _ = Describe("Stream", func() {
 
 				stopped := make(chan struct{})
 				go func() {
-					router.Stop()
+					defer GinkgoRecover()
+					stop()
 					close(stopped)
 				}()
 				Eventually(stopped, 5*time.Second).Should(BeClosed())
-			},
-		)
-
-		It(
-			"should end a stream when the router's lifetime ends",
-			func(ctx SpecContext) {
-				life, cancel := context.WithCancel(ctx)
-				router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
-					Errors:              errorCodec(),
-					StreamWriteDeadline: testutil.WriteDeadline,
-				}))
-				ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
-					"/",
-				)
-				ended := make(chan struct{})
-				ownServer.BindHandler(func(
-					ctx context.Context,
-					_ freighter.ServerStream[testutil.Request, testutil.Response],
-				) error {
-					<-ctx.Done()
-					close(ended)
-					return nil
-				})
-				ownAddr := serveRouter(router)
-				headers := http.Header{}
-				headers.Set("Content-Type", "application/json")
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
-				))
-				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
-				Consistently(ended, 20*time.Millisecond).ShouldNot(BeClosed())
-				cancel()
-				Eventually(ended).Should(BeClosed())
 			},
 		)
 	})

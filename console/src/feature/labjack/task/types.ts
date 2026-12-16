@@ -42,11 +42,11 @@ export const createReadChannel = <T extends ReadChannelType>(
 
 export type WriteChannel = labjack.WriteChannel;
 export type WriteChannelType = labjack.WriteChannelType;
-const WRITE_CHANNEL_SCHEMAS = labjack.WRITE_CHANNEL_SCHEMAS;
 
 export const createWriteChannel = <T extends WriteChannelType>(
   type: T,
-): Extract<WriteChannel, { type: T }> => WRITE_CHANNEL_SCHEMAS[type].parse({ type });
+): Extract<WriteChannel, { type: T }> =>
+  labjack.WRITE_CHANNEL_SCHEMAS[type].parse({ type });
 
 export type Channel = ReadChannel | WriteChannel;
 

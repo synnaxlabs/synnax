@@ -43,7 +43,7 @@ var _ = Describe("Session sync and errors", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -64,7 +64,7 @@ var _ = Describe("Session sync and errors", func() {
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
 		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
-		defer func() { Expect(probe.Close()).To(Succeed()) }()
+		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}

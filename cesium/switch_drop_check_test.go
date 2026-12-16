@@ -104,7 +104,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			}, opts...)...))
 			stop := GoRun(ctx, db.Run)
 			shut := sync.OnceValue(func() error {
-				return errors.Join(stop(), db.Close())
+				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
 			return db, shut
@@ -143,7 +143,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 
 		// The removal of data asks the state for the claims, then waits in the sync of
 		// the directory, before it logs the Drop.

@@ -498,8 +498,15 @@ jobs:
           SHARD: ${{ matrix.shard }}
         # Each shard runs other spec files, so it keeps its own shaders. Mesa keys each
         # shader by its source, so a shard with no cache can use the cache of another.
+        # A shader can use any instruction of the CPU that compiled it, and Mesa's key
+        # misses some, such as GFNI. Another CPU then crashes the page, so each CPU type
+        # keeps its own: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16888
         run: |
-          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
+          lscpu | grep 'Model name'
+          fields='vendor_id|cpu family|model|flags|CPU [a-z]+|Features'
+          cpu=$(grep -E "^($fields)[[:space:]]*:" /proc/cpuinfo | sort -u \
+            | sha256sum | cut -c1-12)
+          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$cpu-$PACKAGE-
           shard_prefix=$package_prefix$SHARD-
           {
             echo "package_prefix=$package_prefix"
@@ -715,6 +722,15 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
         run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:next
+
+      # Alpine uses musl and BusyBox. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package on Alpine
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:alpine
 
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core

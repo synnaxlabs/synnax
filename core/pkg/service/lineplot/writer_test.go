@@ -1706,7 +1706,7 @@ var _ = Describe("Range compare", func() {
 			TimeRange: telem.TimeRange{Start: 1, End: 2},
 			Color:     c,
 		}
-		Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+		Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 			Entry(&r).Exec(ctx, db)).To(Succeed())
 		return ranger.Ref{Variant: ranger.KeyRef{Key: r.Key}}
 	}

@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -231,6 +232,8 @@ class Synnax {
     details::Transport t;
     /// @brief the routes that the Core can safely replay, by its last answered check.
     std::shared_ptr<connection::Replayable> replayable;
+    /// @brief true when auth belongs to another client, which ends the session.
+    bool shares_login;
 
 public:
     /// @brief Client for creating and retrieving channels from the Core.
@@ -290,7 +293,16 @@ public:
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
-    explicit Synnax(const Config &cfg):
+    /// @param middleware runs, in order, before authentication on each call except
+    /// login, logout, API key rotation, and the connectivity check.
+    /// @param login the auth of another client to the same Core, whose session and
+    /// credentials this client shares. This client then ignores the credentials in cfg
+    /// and leaves the session open when it closes. Null logs in with cfg.
+    explicit Synnax(
+        const Config &cfg,
+        const std::vector<std::shared_ptr<freighter::Middleware>> &middleware = {},
+        const std::shared_ptr<auth::Middleware> &login = nullptr
+    ):
         versions(std::make_shared<connection::Versions>(synnax::version::get())),
         t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         replayable([&] {
@@ -308,13 +320,21 @@ public:
             );
             return r;
         }()),
+        shares_login(login != nullptr),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
+            for (const auto &m: middleware)
+                this->t.use(m);
+            if (login != nullptr) {
+                this->t.use(login);
+                return login;
+            }
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key)
+                                    : auth::api_key_proof(cfg.api_key),
+                std::move(this->t.auth_api_key_rotate)
             );
             this->t.use(mw);
             return mw;
@@ -474,7 +494,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->log_out();
+        if (this->auth && !this->shares_login) this->auth->log_out();
     }
 };
 }

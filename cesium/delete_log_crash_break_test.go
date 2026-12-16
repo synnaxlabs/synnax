@@ -43,7 +43,7 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	stop := StartRun(db.Run)
 	return db, func() {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 }
 
@@ -64,7 +64,7 @@ func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) 
 		telem.NewSeries(values),
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 func breakValues(ctx context.Context, db *cesium.DB) []int64 {

@@ -74,7 +74,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Device]
+	table   *gorp.Table[Key, *Device]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -101,7 +101,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			resource.TypeNIDevice,
 		),
 	)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Migrations:      migrations,

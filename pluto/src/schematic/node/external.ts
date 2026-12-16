@@ -34,6 +34,12 @@ export * from "@/schematic/node/group";
 export * from "@/schematic/node/groupBox";
 export * from "@/schematic/node/registry";
 export * from "@/schematic/node/spec";
+export { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
+export {
+  type Dimension,
+  type DimensionKey,
+  dimensionsOf,
+} from "@/schematic/node/symbol/dimensions";
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/valves";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";

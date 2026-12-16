@@ -70,12 +70,12 @@ var _ = Describe("Keys", func() {
 			Expect(xfs.WriteFile(dir, "1.domain", []byte("12345"))).To(Succeed())
 			db := openDBOnFS(ctx, mem, cesium.WithErrorHandler(func(error) {}))
 			Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped, Size: 5}}))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 
 	It("Should return ErrDBClosed once the DB is closed", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, xfs.NewMem())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(db.Keys()).Error().To(MatchError(cesium.ErrDBClosed))
 	})
 })
