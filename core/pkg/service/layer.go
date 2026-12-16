@@ -2123,8 +2123,8 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword writes a random password to the file at path and returns it,
-// when no password holds username. It returns an empty password when one does.
+// generateRootPassword returns a random password when no password holds username, and
+// an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
