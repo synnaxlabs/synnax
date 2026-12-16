@@ -25,7 +25,9 @@ const windowZSchema = z.object({
    * duration is the interval at which the window resets. Absent when no timer resets
    * it.
    */
-  duration: telem.timeSpanZ.check(z.gt(0)).optional(),
+  duration: telem.timeSpanZ
+    .refine((v) => v.valueOf() > 0, "must be greater than 0")
+    .optional(),
 });
 type WindowZSchema = typeof windowZSchema;
 export interface WindowZ extends WindowZSchema {}

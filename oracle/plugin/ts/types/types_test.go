@@ -634,19 +634,19 @@ var _ = Describe("TS Types Plugin", func() {
 				source := `
 				@ts output "out"
 
-				Rate float64 {
+				Gain float64 {
 					@ts hand
-					@ts include "out/rate"
+					@ts include "out/gain"
 					@validate max 100
 				}
 
 				Config struct {
-					rate Rate
+					gain Gain
 				}
 			`
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain("rate: rateZ.check(z.lte(100))")
+					ToContain("gain: gainZ.check(z.lte(100))")
 			},
 		)
 
@@ -3820,6 +3820,34 @@ var _ = Describe("TS Types Plugin", func() {
 						ToContain(`sampleRate: z.number().default(10)`)
 				},
 			)
+
+			It("Should compare the value of a telem instance with its bounds", func() {
+				source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						period telem.TimeSpan? {
+							@validate gt 0
+						}
+						rate   telem.Rate {
+							@validate min 1
+							@validate max 10
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(
+						`period: telem.timeSpanZ.refine((v) => v.valueOf() > 0, `+
+							`"must be greater than 0").optional()`,
+						`rate: telem.rateZ.refine((v) => v.valueOf() >= 1, `+
+							`"must be at least 1").refine((v) => v.valueOf() <= 10, `+
+							`"must be at most 10")`,
+					).
+					ToNotContain("z.gt(", "z.gte(", "z.lte(")
+			})
 		})
 
 		Context("enum variant defaults", func() {
