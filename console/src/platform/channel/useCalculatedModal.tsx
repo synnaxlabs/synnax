@@ -269,11 +269,7 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
-          <Form.Field
-            path={path.primary}
-            label="Primary input"
-            helpText="Times each output sample. It must be a channel that the expression reads."
-          >
+          <Form.Field path={path.primary} label="Primary input">
             {({ value, onChange }) => (
               <Channel.SelectSingle
                 value={value}

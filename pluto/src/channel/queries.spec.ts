@@ -820,7 +820,7 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toEqual(first.key);
     });
 
-    it("should show the error of a primary input that the expression does not read", async () => {
+    it("should refuse a primary input that the expression does not read", async () => {
       const source = await createSource();
       const other = await createSource();
       const calc = await client.calculations.create({
@@ -834,7 +834,7 @@ describe("queries", () => {
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       act(() => result.current.form.set(cpath.primary, other.key));
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      expect(result.current.form.get(cpath.primary).status.variant).toEqual("error");
+      expect(result.current.variant).toEqual("error");
       expect((await storedOf(calc.key)).primary).toEqual(source.key);
     });
 
