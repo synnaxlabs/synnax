@@ -272,6 +272,7 @@ describe("HTTP server", async () => {
         await createRead("/api/sensorData", "/sensorData/maxTemp"),
         await createRead("/api/sensor_data", "/sensor_data/max_temp"),
       ];
+      await waitForStreamLive(other.connection);
       await client.http.servers.dispatch(
         s.key,
         http.server.set({ path: ["reads"], value: reads }),

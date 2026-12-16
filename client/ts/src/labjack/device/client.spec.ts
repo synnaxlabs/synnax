@@ -73,6 +73,7 @@ describe("LabJack device", async () => {
       const list = client.labjack.devices.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const d = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))

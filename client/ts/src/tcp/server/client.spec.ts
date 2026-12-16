@@ -238,6 +238,7 @@ describe("TCP server", async () => {
       const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.tcp.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
       const sent = client.tcp.servers.dispatch(s.key, [
         tcp.server.set({ path: ["reads"], value: reads }),
         tcp.server.set({ path: ["writes"], value: writes }),

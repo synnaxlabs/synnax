@@ -91,6 +91,7 @@ describe("NI device", async () => {
       const list = client.ni.devices.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const d = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))

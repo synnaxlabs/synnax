@@ -99,6 +99,7 @@ describe("NI chassis", async () => {
       const list = client.ni.chassis.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const c = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))
