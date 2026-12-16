@@ -381,7 +381,7 @@ const createCalculation = async (
   } catch (e) {
     if (PathError.matchExact(e) && e.path[0] === "calculations")
       throw new PathError(e.path.slice(2), e.error);
-    throw e;
+    throw errors.fromUnknown(e);
   }
 };
 
