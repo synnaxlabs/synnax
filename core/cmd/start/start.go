@@ -629,7 +629,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			"",
 			filepath.Join(b.cfg.dataPath, rootPasswordFilename),
 		),
-		RootPasswordOutput: os.Stderr,
+		ReportRootPassword: b.reportRootPassword,
 		FIPS:               b.cfg.fips,
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,
@@ -652,6 +652,20 @@ func (b *boot) openService(ctx context.Context) (err error) {
 
 // serve serves clients until ctx ends or a component fails. It closes ready once
 // clients can connect.
+// reportRootPassword prints the root password that an in-memory Core generates. It
+// skips the logger, which also writes the log file.
+func (b *boot) reportRootPassword(password string) error {
+	_, err := fmt.Fprintf(
+		os.Stderr,
+		"generated root password for %s: %s\n"+
+			"The Core keeps its data in memory, so this password is lost when it "+
+			"stops. Use --password to set a fixed password.\n",
+		b.cfg.rootCredentials.Username,
+		password,
+	)
+	return err
+}
+
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.

@@ -19,7 +19,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
-	"io"
 	"io/fs"
 	nethttp "net/http"
 	"os"
@@ -154,21 +153,22 @@ type LayerConfig struct {
 	// RootCredentials are the credentials for the root user. If provided, the root
 	// user will be provisioned during service layer initialization. An empty password
 	// keeps the stored one. When no password holds the username, the layer generates a
-	// random password and writes it to RootPasswordFile or RootPasswordOutput.
+	// random password and gives it to RootPasswordFile or ReportRootPassword.
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
 	// generates. Only the OS user of the Core can read it.
 	//
-	// [OPTIONAL] - RootPasswordFile or RootPasswordOutput is required when
+	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
 	// RootCredentials has a username and no password.
 	RootPasswordFile string
-	// RootPasswordOutput gets the root password that the layer generates, as text for
-	// a person to read. The layer uses it only when RootPasswordFile is empty.
+	// ReportRootPassword gets the root password that the layer generates. The layer
+	// calls it only when RootPasswordFile is empty, and fails to open when it returns
+	// an error.
 	//
 	// [OPTIONAL]
-	RootPasswordOutput io.Writer
+	ReportRootPassword func(password string) error
 	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -245,7 +245,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
 	c.RootPasswordFile = override.String(c.RootPasswordFile, other.RootPasswordFile)
-	c.RootPasswordOutput = override.Nil(c.RootPasswordOutput, other.RootPasswordOutput)
+	c.ReportRootPassword = override.Nil(c.ReportRootPassword, other.ReportRootPassword)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
 		c.WeakPasswordHashes,
@@ -289,9 +289,9 @@ func (c LayerConfig) Validate() error {
 		c.RootCredentials.Username != "" &&
 			c.RootCredentials.Password == "" &&
 			c.RootPasswordFile == "" &&
-			c.RootPasswordOutput == nil,
+			c.ReportRootPassword == nil,
 		"required when the root credentials have no password and there is no "+
-			"root_password_output",
+			"report_root_password",
 	)
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -2142,18 +2142,10 @@ func generateRootPassword(
 }
 
 // publishRootPassword writes a generated root password to the owner-only
-// RootPasswordFile, or prints it to RootPasswordOutput when there is no file.
+// RootPasswordFile, or reports it to ReportRootPassword when there is no file.
 func publishRootPassword(cfg LayerConfig, creds auth.Credentials) error {
 	if cfg.RootPasswordFile == "" {
-		_, err := fmt.Fprintf(
-			cfg.RootPasswordOutput,
-			"generated root password for %s: %s\n"+
-				"The Core keeps its data in memory, so this password is lost when it "+
-				"stops. Use --password to set a fixed password.\n",
-			creds.Username,
-			creds.Password,
-		)
-		return err
+		return cfg.ReportRootPassword(creds.Password)
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.RootPasswordFile), 0o700); err != nil {
 		return err

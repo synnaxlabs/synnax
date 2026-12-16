@@ -10,13 +10,11 @@
 package service_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"time"
 	"uuid"
@@ -1445,19 +1443,20 @@ var _ = Describe("Layer", func() {
 			}))
 			Expect(l.Close(ctx)).To(Succeed())
 		})
-		It("Should print the password to the output when there is no file", func(
+		It("Should report the password when there is no file", func(
 			ctx SpecContext,
 		) {
-			var out bytes.Buffer
+			var reported []string
 			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
-				RootCredentials:    auth.Credentials{Username: "root"},
-				RootPasswordOutput: &out,
+				RootCredentials: auth.Credentials{Username: "root"},
+				ReportRootPassword: func(pwd string) error {
+					reported = append(reported, pwd)
+					return nil
+				},
 			}))
-			match := regexp.MustCompile(`for root: ([A-Z2-7]{26})\n`).
-				FindStringSubmatch(out.String())
-			Expect(match).To(HaveLen(2))
-			Expect(out.String()).To(ContainSubstring("--password"))
-			Expect(logIn(ctx, l, match[1])).To(Succeed())
+			Expect(reported).To(HaveLen(1))
+			Expect(reported[0]).To(MatchRegexp(`^[A-Z2-7]{26}$`))
+			Expect(logIn(ctx, l, reported[0])).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should require the file when no password is given", func(
