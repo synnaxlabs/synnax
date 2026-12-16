@@ -3320,11 +3320,10 @@ func applyNumberRules(
 			casing.Label(fieldName),
 		)
 	}
-	if rules.Min != nil && union {
-		zodType = fmt.Sprintf(
-			"%s.check(z.gte(%s%s))", zodType, boundLiteral(*rules.Min), suffix,
-		)
-	} else if rules.Min != nil {
+	if union {
+		return applyUnionBoundChecks(zodType, rules, suffix)
+	}
+	if rules.Min != nil {
 		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
 	}
 	if rules.GT != nil {
@@ -3337,6 +3336,33 @@ func applyNumberRules(
 		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf, suffix)
 	}
 	return zodType
+}
+
+// applyUnionBoundChecks appends the numeric bounds of rules as zod checks, for a
+// schema that is a union and so has no number methods. suffix follows each bound, such
+// as "n" for a bigint.
+func applyUnionBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	suffix string,
+) string {
+	var checks []string
+	add := func(check string, n *validation.Number) {
+		if n != nil {
+			checks = append(
+				checks,
+				fmt.Sprintf("z.%s(%s%s)", check, boundLiteral(*n), suffix),
+			)
+		}
+	}
+	add("gte", rules.Min)
+	add("gt", rules.GT)
+	add("lte", rules.Max)
+	add("multipleOf", rules.MultipleOf)
+	if len(checks) == 0 {
+		return zodType
+	}
+	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
 }
 
 // numberBoundCall appends a call to the zod number method with the bound n. suffix
