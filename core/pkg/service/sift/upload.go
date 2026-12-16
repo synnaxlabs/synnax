@@ -28,9 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -169,17 +169,22 @@ func uploadSpan(
 type uploader struct {
 	cfg        FactoryConfig
 	rack       rack.Key
-	sCtx       signal.Context
-	cancel     context.CancelFunc
 	disconnect observe.Disconnect
 	unwatch    observe.Disconnect
 	wake       chan struct{}
-	mu         sync.Mutex
+	// closed closes when Close stops the uploads, so that run returns.
+	closed chan struct{}
+	// done closes when run returns, or when run can no longer start.
+	done chan struct{}
+	mu   sync.Mutex
 	// running holds the upload in progress on each environment.
 	running map[environment.Key]*upload
 	// closing is set once Close stops the uploads. No upload starts after that.
 	closing bool
-	// uploads tracks the uploads in progress.
+	// started is set once run starts. ended is set once run can no longer start.
+	started bool
+	ended   bool
+	// uploads tracks the uploads in progress. Only run adds to it.
 	uploads sync.WaitGroup
 }
 
@@ -187,45 +192,113 @@ type uploader struct {
 // stops.
 var errUploadStopped = errors.New("upload stopped")
 
+// upload is an upload in progress. stop and the goroutine of the upload share it.
 type upload struct {
 	key status.Key
-	// stop asks the upload to save how far Sift confirmed it, then to end.
-	stop context.CancelCauseFunc
+	mu  sync.Mutex
+	// stopped is set once stop is called.
+	stopped bool
+	// cancel ends the connection setup, the reads, and the run creation.
+	cancel context.CancelCauseFunc
+	// engine sends the data, once it opens.
+	engine *ingest.Engine
 }
 
-// openUploader starts the uploader of rk. The caller must close it.
+// stop ends the connection setup, the reads, and the run creation of up. Sift still
+// confirms what up sent, and up then keeps its pending status, so that it resumes.
+func (up *upload) stop() {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	up.stopped = true
+	if up.cancel != nil {
+		up.cancel(errUploadStopped)
+	}
+	if up.engine != nil {
+		up.engine.Stop()
+	}
+}
+
+// begin returns a child of ctx that stop ends. The caller must call end.
+func (up *upload) begin(ctx context.Context) context.Context {
+	ctx, cancel := context.WithCancelCause(ctx)
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	up.cancel = cancel
+	if up.stopped {
+		cancel(errUploadStopped)
+	}
+	return ctx
+}
+
+func (up *upload) end() {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	up.cancel(nil)
+}
+
+// attach makes stop end the reads of e.
+func (up *upload) attach(e *ingest.Engine) {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	up.engine = e
+	if up.stopped {
+		e.Stop()
+	}
+}
+
+// openUploader opens the uploader of rk. Its run starts the uploads. The caller must
+// close it.
 func openUploader(cfg FactoryConfig, rk rack.Key) *uploader {
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
 	u := &uploader{
 		cfg:     cfg,
 		rack:    rk,
-		sCtx:    sCtx,
-		cancel:  cancel,
 		wake:    make(chan struct{}, 1),
+		closed:  make(chan struct{}),
+		done:    make(chan struct{}),
 		running: make(map[environment.Key]*upload),
 	}
 	u.disconnect = cfg.Status.Observe().OnChange(u.observe)
 	u.unwatch = cfg.Environments.Observe().OnChange(u.observeEnvironments)
 	u.signal()
-	sCtx.Go(u.run, signal.RecoverWithErrOnPanic())
 	return u
 }
 
-// Close stops every upload in progress. Each one saves how far Sift confirmed it, and
+// Close stops every upload in progress, and waits until Sift confirms what each one
+// sent, or until the ctx of run ends. Each upload saves how far Sift confirmed it, and
 // the next uploader of the rack resumes it from there.
-func (u *uploader) Close() error {
+func (u *uploader) Close() {
 	u.disconnect()
 	u.unwatch()
 	u.mu.Lock()
 	u.closing = true
+	close(u.closed)
 	for _, up := range u.running {
-		up.stop(errUploadStopped)
+		up.stop()
 	}
 	u.mu.Unlock()
-	// Each upload needs its ctx until Sift confirms what it sent.
-	u.uploads.Wait()
-	u.cancel()
-	return errors.Skip(u.sCtx.Wait(), context.Canceled)
+	u.abandon()
+	<-u.done
+}
+
+// begin marks run started. It returns false when run must not start.
+func (u *uploader) begin() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.ended {
+		return false
+	}
+	u.started = true
+	return true
+}
+
+// abandon makes a run that has not started never start.
+func (u *uploader) abandon() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.started && !u.ended {
+		u.ended = true
+		close(u.done)
+	}
 }
 
 func (u *uploader) signal() {
@@ -259,18 +332,27 @@ func (u *uploader) observe(
 		u.mu.Lock()
 		for _, up := range u.running {
 			if up.key == c.Key {
-				up.stop(errUploadStopped)
+				up.stop()
 			}
 		}
 		u.mu.Unlock()
 	}
 }
 
-func (u *uploader) run(ctx context.Context) error {
+// run starts the pending uploads of the rack until ctx ends or Close is called, and
+// then waits for the uploads to end.
+func (u *uploader) run(ctx context.Context) {
+	if !u.begin() {
+		return
+	}
+	defer close(u.done)
+	defer u.uploads.Wait()
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
+		case <-u.closed:
+			return
 		case <-u.wake:
 		}
 		if err := u.schedule(ctx); err != nil && ctx.Err() == nil {
@@ -323,44 +405,89 @@ func (u *uploader) schedule(ctx context.Context) error {
 		if rk, ok := racks[env]; ok && rk != u.rack {
 			continue
 		}
-		u.start(s)
+		u.start(ctx, s)
 	}
 	return nil
 }
 
-// start runs the upload of s. u.mu must be held.
-func (u *uploader) start(s UploadStatus) {
-	runCtx, stop := context.WithCancelCause(u.sCtx)
-	u.running[s.Details.Device] = &upload{key: s.Key, stop: stop}
-	u.uploads.Add(1)
-	u.sCtx.Go(func(ctx context.Context) error {
-		defer u.uploads.Done()
-		defer func() {
-			stop(nil)
-			u.mu.Lock()
-			delete(u.running, s.Details.Device)
-			u.mu.Unlock()
-			u.signal()
-		}()
-		conn, e, err := u.open(runCtx, &s)
-		if err == nil {
-			defer func() {
-				if err := conn.Close(); err != nil {
-					u.cfg.L.Warn("failed to close connection", zap.Error(err))
-				}
-			}()
-			// The end of runCtx only stops the reads. Sift still confirms on ctx.
-			release := context.AfterFunc(runCtx, e.Stop)
-			err = e.Upload(ctx, s.Details.TimeRange, fromPositions(s.Details.Positions))
-			release()
-			// A plain time span makes no run.
-			if err == nil && s.Details.Range != nil {
-				err = u.setRun(runCtx, e, *s.Details.Range, s.Details.TimeRange)
-			}
+// start runs the upload of s on ctx. u.mu must be held.
+func (u *uploader) start(ctx context.Context, s UploadStatus) {
+	up := &upload{key: s.Key}
+	u.running[s.Details.Device] = up
+	u.uploads.Go(func() { u.runUpload(ctx, up, s) })
+}
+
+// runUpload runs up, the upload of s. A stop of up ends what transfer runs, but ctx
+// bounds the wait for Sift to confirm what up sent.
+func (u *uploader) runUpload(ctx context.Context, up *upload, s UploadStatus) {
+	defer func() {
+		u.mu.Lock()
+		delete(u.running, s.Details.Device)
+		u.mu.Unlock()
+		u.signal()
+	}()
+	tr, from := s.Details.TimeRange, fromPositions(s.Details.Positions)
+	u.transfer(up.begin(ctx), up, &s, func(e *ingest.Engine) error {
+		return e.Upload(ctx, tr, from)
+	})
+}
+
+// transfer runs the upload of s on ctx, which a stop of up ends, and writes its final
+// status. send sends the data on the engine.
+func (u *uploader) transfer(
+	ctx context.Context,
+	up *upload,
+	s *UploadStatus,
+	send func(*ingest.Engine) error,
+) {
+	defer up.end()
+	u.finish(ctx, s, u.sendRecovered(ctx, up, s, send))
+}
+
+// sendRecovered connects to the environment of s, sends its data with send, and makes
+// the run of its range. It returns an error for a panic.
+func (u *uploader) sendRecovered(
+	ctx context.Context,
+	up *upload,
+	s *UploadStatus,
+	send func(*ingest.Engine) error,
+) (err error) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
 		}
-		u.finish(runCtx, &s, err)
+		u.cfg.L.Error(
+			"upload panicked",
+			zap.String("status", s.Key),
+			zap.Any("panic", p),
+			zap.Stack("stack"),
+		)
+		fault.Guard{}.Check(p)
+		if pErr, ok := p.(error); ok {
+			err = errors.Wrap(pErr, "upload panicked")
+		} else {
+			err = errors.Newf("upload panicked: %v", p)
+		}
+	}()
+	conn, e, err := u.open(ctx, s)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			u.cfg.L.Warn("failed to close connection", zap.Error(err))
+		}
+	}()
+	up.attach(e)
+	if err = send(e); err != nil {
+		return err
+	}
+	// A plain time span makes no run.
+	if s.Details.Range == nil {
 		return nil
-	}, signal.WithKeyf("upload-%s", s.Key), signal.RecoverWithErrOnPanic())
+	}
+	return u.setRun(ctx, e, *s.Details.Range, s.Details.TimeRange)
 }
 
 // finish writes the final status of the upload. A stopped upload keeps its pending

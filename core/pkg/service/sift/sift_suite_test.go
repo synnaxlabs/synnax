@@ -200,6 +200,14 @@ func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 	return cfg
 }
 
+// openFactory opens a factory with cfg, and runs it until the spec ends.
+func openFactory(cfg sift.FactoryConfig) *sift.Factory {
+	GinkgoHelper()
+	f := MustOpen(sift.OpenFactory(cfg))
+	StartRun(f.Run)
+	return f
+}
+
 // advancing returns check after a move of clock by an hour, so each retry that waits
 // on clock runs before check.
 func advancing(clock *timetestutil.Clock, check func(g Gomega)) func(g Gomega) {

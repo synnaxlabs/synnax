@@ -66,14 +66,14 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		Expect(dt.Stop(ctx)).To(Succeed())
 		clock := timetestutil.NewClock(time.Now())
-		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+		f = openFactory(heldRetryConfig(clock))
 		configure(ctx)
 		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		return clock
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		configure(ctx)
@@ -763,4 +763,127 @@ var _ = Describe("Upload", func() {
 			}
 		}, "has no time span to upload"),
 	)
+
+	Describe("Factory Run", func() {
+		// idle stops the scan task and opens a factory that does not run yet.
+		idle := func(ctx context.Context) *sift.Factory {
+			GinkgoHelper()
+			Expect(dt.Stop(ctx)).To(Succeed())
+			idle := MustOpen(sift.OpenFactory(factoryConfig()))
+			f = idle
+			return idle
+		}
+
+		// claim configures the scan task t on f, and stops it when the spec ends.
+		claim := func(ctx context.Context) {
+			GinkgoHelper()
+			configure(ctx)
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		}
+
+		waiting := func(ctx context.Context, key status.Key) {
+			GinkgoHelper()
+			Consistently(func() (sift.UploadStatus, error) {
+				return uploadStatus(ctx, key)
+			}, 100*time.Millisecond).Should(SatisfyAll(
+				HaveField("Variant", status.VariantLoading),
+				HaveField("Message", "Waiting to upload to Sift"),
+			))
+		}
+
+		It("Should run the uploads of a claim made before Run", func(ctx SpecContext) {
+			run := idle(ctx)
+			claim(ctx)
+			key := upload(ctx)
+			waiting(ctx, key)
+			StartRun(run.Run)
+			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		})
+
+		It(
+			"Should run the uploads of a claim made while Run runs",
+			func(ctx SpecContext) {
+				StartRun(idle(ctx).Run)
+				claim(ctx)
+				key := upload(ctx)
+				statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+				Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			},
+		)
+
+		It("Should wait in the last release until Sift confirms what was sent",
+			func(ctx SpecContext) {
+				server.Pause()
+				DeferCleanup(server.Resume)
+				key := upload(ctx)
+				Eventually(server.Streams).Should(Equal(1))
+				stopped := make(chan error, 1)
+				go func() { stopped <- dt.Stop(ctx) }()
+				Consistently(stopped, 100*time.Millisecond).ShouldNot(Receive())
+				server.Resume()
+				Eventually(stopped).WithTimeout(10 * time.Second).
+					Should(Receive(Succeed()))
+				Expect(uploadStatus(ctx, key)).To(HaveField(
+					"Variant",
+					BeElementOf(status.VariantLoading, status.VariantWarning),
+				))
+			})
+
+		It("Should end the last release when Run never starts", func(ctx SpecContext) {
+			idle(ctx)
+			claim(ctx)
+			key := upload(ctx)
+			stopped := make(chan error, 1)
+			go func() { stopped <- dt.Stop(ctx) }()
+			Eventually(stopped).Should(Receive(Succeed()))
+			waiting(ctx, key)
+		})
+
+		It("Should resume a stopped upload in the next claim of the rack",
+			func(ctx SpecContext) {
+				// The upload cannot finish before the stop: Sift holds its run.
+				server.PauseRuns()
+				key := upload(ctx)
+				statusOf(
+					ctx,
+					key,
+				).Should(HaveField("Details.Samples", BeEquivalentTo(4)))
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(uploadStatus(ctx, key)).
+					To(HaveField("Variant", status.VariantLoading))
+				server.ResumeRuns()
+				t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+				claim(ctx)
+				statusOf(ctx, key).Should(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", "Sent 4 samples to asset stand."),
+				))
+				Expect(server.Runs()).To(HaveLen(1))
+			})
+
+		It(
+			"Should end its uploads and return when its ctx ends",
+			func(ctx SpecContext) {
+				run := idle(ctx)
+				stopRun := StartRun(run.Run)
+				claim(ctx)
+				server.Pause()
+				DeferCleanup(server.Resume)
+				key := upload(ctx)
+				Eventually(server.Streams).Should(Equal(1))
+				stopRun()
+				Expect(uploadStatus(ctx, key)).To(HaveField(
+					"Variant",
+					BeElementOf(status.VariantLoading, status.VariantWarning),
+				))
+				stopped := make(chan error, 1)
+				go func() { stopped <- dt.Stop(ctx) }()
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(
+					run.Run(ctx),
+				).To(MatchError(ContainSubstring("run called twice")))
+			},
+		)
+	})
 })
