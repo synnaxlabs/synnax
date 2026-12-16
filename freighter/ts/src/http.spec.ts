@@ -1278,7 +1278,7 @@ describe("http", () => {
       const c = await nativeClient();
       await expect(
         c.download("/echo", {}, messageZ, { encoding: "JSON" }),
-      ).rejects.toThrow("set globalThis.fetch to the fetch of expo/fetch");
+      ).rejects.toThrow("do not set EXPO_PUBLIC_USE_RN_FETCH");
     });
   });
 

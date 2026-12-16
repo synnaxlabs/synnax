@@ -285,7 +285,8 @@ const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
 
 const NO_RESPONSE_STREAM =
   "[freighter] the fetch of this runtime cannot stream a response, so it cannot " +
-  "download. In React Native, set globalThis.fetch to the fetch of expo/fetch";
+  "download. In an Expo app, do not set EXPO_PUBLIC_USE_RN_FETCH, so the app keeps " +
+  "the fetch of Expo";
 
 /** Configures an {@link HTTPClient}. */
 export interface HTTPClientConfig {

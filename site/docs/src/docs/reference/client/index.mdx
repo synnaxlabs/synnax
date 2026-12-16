@@ -228,7 +228,9 @@ The TypeScript client supports:
 The client has best-effort support in React Native apps built with Expo 58 or later. No
 test runs on a phone, and we fix problems that users report. Install
 `react-native-get-random-values`, and import it before you create the client. Without
-it, the constructor throws `UnsupportedRuntimeError`.
+it, the constructor throws `UnsupportedRuntimeError`. Do not set
+`EXPO_PUBLIC_USE_RN_FETCH`: the client reads stored data through the `fetch` of Expo,
+which Expo installs by default.
 
 We test the client on these platforms. Each pull request that changes the client or the
 Core runs the tests in the second column. A nightly run also runs the tests in the third
