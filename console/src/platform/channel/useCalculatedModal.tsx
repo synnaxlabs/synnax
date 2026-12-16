@@ -93,13 +93,20 @@ interface ExpressionEditorProps
   extends Input.Control<string>, Pick<Code.EditorProps, "resource"> {
   /** stored is true when the form edits a calculation that the Core stores. */
   stored: boolean;
+  /** Called with the names of the channels that the expression reads as typed. */
+  onReadsChange: (names: string[]) => void;
 }
+
+const readsOf = (tokens: Code.SemanticToken[]): string[] => [
+  ...new Set(tokens.filter(({ type }) => type === "channel").map(({ text }) => text)),
+];
 
 const ExpressionEditor = ({
   value,
   onChange,
   stored,
   resource,
+  onReadsChange,
 }: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
@@ -117,6 +124,7 @@ const ExpressionEditor = ({
         // that text here, so the language server must not edit it too.
         stored={stored}
         onValueChange={onChange}
+        onSemanticTokensChange={(tokens) => onReadsChange(readsOf(tokens))}
         extraMenuItems={EXTRA_MENU_ITEMS}
         isBlock
         resource={resource}
@@ -170,10 +178,15 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
-  const reads = Form.useFieldValue(path.reads, { ctx: form });
-  // Before its first save, a calculation reads no channels that the Console knows of,
-  // so the picker lists them all and the Core refuses a channel the expression skips.
-  const primaryQuery = reads.length > 0 ? { where: { key: { in: reads } } } : undefined;
+  const storedReads = Form.useFieldValue(path.reads, { ctx: form });
+  // The language server names the channels that the expression reads as the user
+  // types. Until its first answer, the picker lists the reads of the stored expression.
+  const [typedReads, setTypedReads] = useState<string[] | null>(null);
+  let primaryQuery: Channel.ListQuery | null = null;
+  if (typedReads != null) {
+    if (typedReads.length > 0) primaryQuery = { where: { name: { in: typedReads } } };
+  } else if (storedReads.length > 0)
+    primaryQuery = { where: { key: { in: storedReads } } };
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -223,6 +236,7 @@ const Calculated = ({
                 onChange={onChange}
                 stored={isEdit}
                 resource={resource}
+                onReadsChange={setTypedReads}
               />
             )}
           </Form.Field>

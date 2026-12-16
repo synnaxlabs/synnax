@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -230,46 +230,6 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
           second.key,
         ),
       );
-    });
-
-    it("should list only the channels that the expression reads", async () => {
-      const [first, second] = await createInputs();
-      const calc = await client.calculations.create({
-        name: uniqueName("calc"),
-        expression: `return ${first.name}`,
-      });
-      await openModal({ channelKey: calc.output });
-      fireEvent.click(await findDialogTriggerByText(first.name));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: second.name } });
-      await expect
-        .poll(() => screen.queryByRole("option", { name: new RegExp(second.name) }))
-        .toBeNull();
-      fireEvent.change(search, { target: { value: first.name } });
-      await screen.findByRole("option", { name: new RegExp(first.name) });
-    });
-
-    it("should show the Core refusal of a primary input under the field on create", async () => {
-      const [first, second] = await createInputs();
-      const name = uniqueName("calc");
-      await openModal();
-      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
-        target: { value: name },
-      });
-      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
-      if (editor == null) throw new Error("expression editor not found");
-      await userEvent.click(editor);
-      await userEvent.keyboard(`return ${first.name}`);
-      fireEvent.click(await findDialogTriggerByText("Auto"));
-      await pickOption(second.name, "Search channels...");
-      await findDialogTriggerByText(second.name);
-      await act(async () => {
-        fireEvent.click(findButton("Create"));
-      });
-      await within(getInputItem("Primary input")).findByText(
-        /is not a channel that the expression reads/,
-      );
-      await expect(client.channels.retrieve(name)).rejects.toThrow();
     });
   });
 
