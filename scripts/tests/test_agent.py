@@ -32,6 +32,7 @@ from agent.agent import (
     PERMISSIONS,
     REJECTED,
     WORKFLOWS,
+    WORKFLOWS_HINT,
     App,
     Options,
     agent_command,
@@ -1752,14 +1753,93 @@ class TestWorkflowChange:
         assert len(bodies) >= 3
         assert all(body["permissions"] == permissions for body in bodies)
 
-    def test_should_say_what_is_missing_when_the_app_lacks_workflows(
-        self, repo: Path, key: Path, github: FakeGitHub, app_env: FakeGH, tmp_path: Path
+    def test_should_warn_and_run_without_workflows_when_the_app_lacks_it(
+        self,
+        repo: Path,
+        key: Path,
+        github: FakeGitHub,
+        app_env: FakeGH,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         github.failures = [200, 422]
         argv = [*fake_agent(tmp_path), *self.app_argv(key), "--workflows"]
-        with pytest.raises(SystemExit, match="lacks the Workflows permission"):
+        assert main([*argv, "--dry-run"]) == 0
+        bodies = [req[3] for req in github.requests if req[0] == "POST"]
+        assert [body["permissions"] for body in bodies] == [
+            {**PERMISSIONS, **WORKFLOWS},
+            PERMISSIONS,
+        ]
+        assert f"::warning::{WORKFLOWS_HINT}\n" in capsys.readouterr().out
+        assert git(repo, "show", "HEAD:fixed.txt") == "fixed"
+
+    def test_should_drop_workflows_on_a_refresh_that_github_refuses(
+        self,
+        key: Path,
+        github: FakeGitHub,
+        tmp_path: Path,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        app = App(
+            client_id="c",
+            key=key.read_bytes(),
+            repo="o/r",
+            api=github.url,
+            permissions={**PERMISSIONS, **WORKFLOWS},
+        )
+        github.failures = [200, 200, 200, 422]
+        stop = keep_token(
+            app, path=tmp_path / "token", masked=False, refresh=0.01, retry=0.01
+        )
+        github.wait_minted(3)
+        stop()
+        bodies = [req[3]["permissions"] for req in github.requests if req[0] == "POST"]
+        assert bodies[:3] == [{**PERMISSIONS, **WORKFLOWS}] * 2 + [PERMISSIONS]
+        assert all(body == PERMISSIONS for body in bodies[2:])
+        assert not app.workflows
+        assert capfd.readouterr().out.count(f"::warning::{WORKFLOWS_HINT}") == 1
+
+    @pytest.mark.parametrize("failure", [401, 403, 500])
+    def test_should_stop_on_any_other_failed_mint(
+        self,
+        repo: Path,
+        key: Path,
+        github: FakeGitHub,
+        app_env: FakeGH,
+        tmp_path: Path,
+        failure: int,
+    ) -> None:
+        github.failures = [200, failure]
+        argv = [*fake_agent(tmp_path), *self.app_argv(key), "--workflows"]
+        with pytest.raises(urllib.error.HTTPError, match=str(failure)):
             main(argv)
         assert not (repo / "fixed.txt").exists()
+
+    def test_should_keep_the_patch_and_repeat_the_hint_when_a_push_is_refused(
+        self,
+        repo: Path,
+        key: Path,
+        github: FakeGitHub,
+        app_env: FakeGH,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        origin = tmp_path / "origin.git"
+        git(tmp_path, "init", "--quiet", "--bare", str(origin))
+        hook = origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho 'refusing to update workflow' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        git(repo, "remote", "add", "origin", str(origin))
+        github.failures = [200, 422]
+        patch = tmp_path / "change" / "change.patch"
+        argv = [*ci_agent(tmp_path, ".github/workflows/ci.yaml"), "--workflows"]
+        argv += [*self.app_argv(key), "--patch", str(patch)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main(argv)
+        out = capsys.readouterr().out
+        assert f"::warning::{WORKFLOWS_HINT}\n" in out
+        assert f"::error::{WORKFLOWS_HINT}\n" in out
+        assert "+fixed" in patch.read_text()
 
     @pytest.mark.parametrize(
         ("name", "tier"),

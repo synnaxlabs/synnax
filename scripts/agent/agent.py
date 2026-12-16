@@ -67,8 +67,9 @@ descriptor to read its private key from. The wrapper mints an installation token
 start and every 45 minutes while the agent runs, so a run can outlast the hour a token
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
 logins. --workflows adds the workflows write permission to each token, so the push can
-change `.github/workflows/`. It needs --app and --output pr without --pr, and the App's
-installation must hold that permission, or the wrapper fails before the agent starts.
+change `.github/workflows/`. It needs --app and --output pr without --pr. When the App's
+installation lacks the permission, the wrapper warns, mints tokens without it, and runs
+the agent: only a push that changes a workflow then fails.
 
 --patch, for pr and comment, writes the agent's change as a `git apply` patch to PATH
 before the push, so a refused push loses no work.
@@ -132,6 +133,11 @@ PERMISSIONS = {
 }
 # The permission that --workflows adds, which a push that changes a workflow needs.
 WORKFLOWS = {"workflows": "write"}
+WORKFLOWS_HINT = (
+    "The GitHub App installation lacks the Workflows permission (read and write), so"
+    " the agent cannot push a change to .github/workflows/. A maintainer must grant it"
+    " in the settings of the App."
+)
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
 MAX_RESUMES = 3
@@ -1009,14 +1015,32 @@ class App:
     permissions: dict[str, str] = field(default_factory=lambda: dict(PERMISSIONS))
 
     def mint(self) -> str:
-        """Returns a new installation token for repo alone, with permissions. Raises
-        HTTPError when GitHub rejects the App, such as with 422 when the installation
-        lacks one of the permissions."""
+        """Returns a new installation token for repo alone, with permissions. When
+        GitHub refuses the workflows permission with 422, prints a warning, drops the
+        permission from this and later tokens, and mints again. Raises HTTPError when
+        GitHub rejects the App."""
         jwt = app_jwt(self.client_id, key=self.key, now=int(time.time()))
         installation = self._call(f"/repos/{self.repo}/installation", jwt=jwt)["id"]
+        path = f"/app/installations/{installation}/access_tokens"
+        try:
+            return self._mint(path, jwt=jwt)
+        except urllib.error.HTTPError as e:
+            if e.code != 422 or "workflows" not in self.permissions:
+                raise
+        self.permissions = {
+            k: v for k, v in self.permissions.items() if k != "workflows"
+        }
+        print(f"::warning::{WORKFLOWS_HINT}", flush=True)
+        return self._mint(path, jwt=jwt)
+
+    @property
+    def workflows(self) -> bool:
+        """Whether the tokens can change workflows."""
+        return "workflows" in self.permissions
+
+    def _mint(self, path: str, *, jwt: str) -> str:
         repos = [self.repo.split("/")[1]]
         body = {"repositories": repos, "permissions": self.permissions}
-        path = f"/app/installations/{installation}/access_tokens"
         return str(self._call(path, jwt=jwt, body=body)["token"])
 
     def _call(self, path: str, *, jwt: str, body: Any = None) -> Any:
@@ -1156,6 +1180,7 @@ def deliver(argv: Sequence[str]) -> int:
     repo = env.get("GITHUB_REPOSITORY", "synnaxlabs/synnax")
     gh_env = git_env = env
     stop_refresh: Callable[[], None] | None = None
+    app: App | None = None
     if opts.app is not None and opts.app_key_fd is not None:
         with open(opts.app_key_fd, "rb") as f:
             key = f.read()
@@ -1168,16 +1193,7 @@ def deliver(argv: Sequence[str]) -> int:
         app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
         token_file = app_dir / "token"
         masked = env.get("GITHUB_ACTIONS") == "true"
-        try:
-            stop_refresh = keep_token(app, path=token_file, masked=masked)
-        except urllib.error.HTTPError as e:
-            if not opts.workflows or e.code != 422:
-                raise
-            sys.exit(
-                "The GitHub App installation lacks the Workflows permission (read and"
-                " write) that --workflows asks for. A maintainer must grant it in the"
-                f" settings of the App. GitHub answered: {e.code} {e.reason}"
-            )
+        stop_refresh = keep_token(app, path=token_file, masked=masked)
         gh_env = gh_auth(env, token=token_file)
         git_env = git_auth(gh_env, token=token_file)
     r = Runner(dry_run=opts.dry_run, env=git_env)
@@ -1292,10 +1308,21 @@ def deliver(argv: Sequence[str]) -> int:
         if changed and opts.patch is not None:
             diff = ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv"]
             opts.patch.parent.mkdir(parents=True, exist_ok=True)
-            with opts.patch.open("wb") as f:
-                subprocess.run([*diff, start, "HEAD"], check=True, stdout=f, env=r.env)
+            with opts.patch.open("wb") as patch:
+                subprocess.run(
+                    [*diff, start, "HEAD"], check=True, stdout=patch, env=r.env
+                )
         if changed:
-            r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
+            try:
+                r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
+            except subprocess.CalledProcessError:
+                names = r.run(["git", "diff", "--name-only", start, "HEAD"])
+                lacks = app is not None and opts.workflows and not app.workflows
+                if lacks and any(
+                    f.startswith(".github/workflows/") for f in names.splitlines()
+                ):
+                    print(f"::error::{WORKFLOWS_HINT}", flush=True)
+                raise
 
     if opts.dry_run:
         urls = [path.as_uri() for path in images]
