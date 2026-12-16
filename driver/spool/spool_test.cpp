@@ -1565,6 +1565,31 @@ TEST_F(SpoolTest, AcceptsFramesAfterSetAside) {
     ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
 }
 
+/// @brief it should never list a segment in both segments() and bad_segments().
+TEST_F(SpoolTest, ListsASetAsideSegmentInOneListOnly) {
+    const auto spool = this->open_spool();
+    constexpr std::size_t count = 50;
+    std::atomic done = false;
+    std::atomic<std::size_t> both = 0;
+    std::thread observer([&] {
+        while (!done) {
+            const auto bad = spool->bad_segments().size();
+            const auto listed = spool->segments().size();
+            if (bad + listed > count) both++;
+        }
+    });
+    for (std::size_t i = 0; i < count; i++)
+        this->write_frames(*spool, header_of(1), 1);
+    std::vector<x::errors::Error> errs;
+    for (std::uint64_t key = 0; key < count; key++)
+        errs.push_back(spool->set_aside(key, CORRUPT));
+    done = true;
+    observer.join();
+    for (const auto &err: errs)
+        ASSERT_NIL(err);
+    ASSERT_EQ(both, 0);
+}
+
 /// @brief it should fail to set aside a segment that is not closed.
 TEST_F(SpoolTest, RejectsSetAsideOfOpenSegment) {
     const auto spool = this->open_spool();
