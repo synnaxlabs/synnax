@@ -316,6 +316,74 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should store every live frame that it sent after a frame that the Core
+/// holds, though the client reports the overlap at a later write.
+TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [index, data] = create_indexed_pair(*client);
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto at = [&](const int i) {
+        x::telem::Frame fr;
+        fr.emplace(index.key, x::telem::Series(base + x::telem::MILLISECOND * i));
+        fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        return fr;
+    };
+    {
+        auto writer = ASSERT_NIL_P(client->telem.open_writer(
+            absolute_writer_config({index.key, data.key}, base)
+        ));
+        ASSERT_NIL(writer.write(at(0)));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    }
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {index.key, data.key},
+        .indexes = {index.key, index.key},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = {index.key, data.key},
+         .subject = {.key = "held_live", .name = "held_live"}},
+        {.on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             }}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    // The frames wait in the queue, so the forwarder sends them together.
+    constexpr int frames = 50;
+    for (int i = 0; i < frames; i++)
+        ASSERT_NIL(forwarder.write(at(i)));
+    gate->allow(1'000'000);
+    std::vector<float> want(frames);
+    for (size_t i = 0; i < want.size(); i++)
+        want[i] = static_cast<float>(i);
+    const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
+    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should read the range of the stored data that holds a time, from the time
 /// to the end of its series, and no range for a time before, between, or after the
 /// stored data.
