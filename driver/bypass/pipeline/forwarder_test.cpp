@@ -3703,6 +3703,10 @@ TEST_F(ForwarderSpoolTest, HoldsTheRefusedFramesOfOneSpillAtATime) {
 /// @brief it should store the frames that a spill holds in order once the spool has
 /// space again during the outage, and then spill later writes again.
 TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesTheRefusedFrames) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .disk = FREE_DISK})
+    );
     const auto server = std::make_shared<GatedFactory>();
     server->lose(x::errors::SUBJECT_TAKEN);
     const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
