@@ -66,6 +66,7 @@ ts: &ts
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/docker_pull.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
   - configs/**
@@ -357,6 +358,7 @@ exports_py:
 py_packages:
   - *client_py
   - .github/scripts/build_py.sh
+  - .github/scripts/docker_pull.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh

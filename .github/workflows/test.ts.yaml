@@ -727,7 +727,7 @@ jobs:
       - name: Smoke-test the packed package on Alpine
         if: inputs.runtimes && matrix.lint
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PACKAGE: ${{ inputs.package }}
         run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:alpine
