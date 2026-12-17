@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
@@ -40,7 +41,11 @@ var _ = Describe("Line plot x1 kind at start", func() {
 			Virtual:  true,
 		}
 		var output channel.Channel
+		proj := project.Project{Name: "Plots"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
 			if err := first.Channel.NewWriter(tx).Create(ctx, &base); err != nil {
 				return err
 			}
@@ -61,6 +66,7 @@ var _ = Describe("Line plot x1 kind at start", func() {
 		x := output.Key()
 		plot := defaults.Fill(lineplot.LinePlot{
 			Name:     "plot",
+			Project:  &proj.Key,
 			Channels: lineplot.Channels{X1: &x},
 		})
 		plot.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
