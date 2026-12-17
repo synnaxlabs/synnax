@@ -262,6 +262,14 @@ describe("lineplot reducer", () => {
       expect(roundTrip(state, action).axes.x1).toEqual(state.axes.x1);
     });
 
+    it("should drop a line with no y channel, and restore it on undo", () => {
+      const stale = createLine("stale", "#ff0000");
+      const state = createEmpty({ lines: [stale] });
+      const action = lineplot.setXChannel({ channel: 99, kind: VALUE });
+      expect(apply(state, action).lines).toEqual([]);
+      expect(roundTrip(state, action).lines).toEqual([stale]);
+    });
+
     it("should be a no-op for the same channel and kind", () => {
       const { targets } = lineplot.reduceAll(createEmpty(), [
         lineplot.setXChannel({ kind: TIME }),
