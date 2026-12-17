@@ -56,8 +56,9 @@ type placer struct {
 	// ahead is true while the samples go past the visible stamps of the clock, on the
 	// alignments that follow next in its stretch.
 	ahead bool
-	// anchor is the alignment of the first sample when it took the next alignment of
-	// the writer of the clock, until a write or a commit finds start there. misplaced
+	// anchor is the alignment of the first sample when it took an alignment of the
+	// writer of the clock that it did not commit, until a write or a commit finds start
+	// there. misplaced
 	// is true once one found another stamp there, so no sample of the writer stores.
 	anchor    telem.Alignment
 	misplaced bool
@@ -262,80 +263,89 @@ func (p *placer) stop(err error) {
 
 // locate places the first sample on the stored stamp of the clock that equals start. It
 // stops the samples when a visible stretch spans start with no such stamp. When the
-// clock has not stamped start yet, a stored writer places the first sample on the next
-// alignment of the writer of the clock whose claim reaches start, as the old layout
-// does, and otherwise leaves it with no place.
+// clock has not stamped start yet, a stored writer places the first sample on the stamp
+// that equals start among those that the writer of the clock whose claim reaches start
+// wrote and did not commit, or else on the next alignment of that writer, as the old
+// layout does. With no such writer, it leaves the sample with no place.
 func (p *placer) locate(ctx context.Context) error {
-	ch := p.e.state.Channel(p.clock)
-	spans := false
-	if ch != nil {
-		for i := ch.SearchGE(p.start); ; i++ {
-			r, ok := ch.At(i)
-			if !ok || r.Start > p.start {
-				break
-			}
-			spans = true
-			if r.Pointer.First > p.start {
-				break
-			}
-			ref := refOf(r)
-			k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
-			if err != nil {
+	for range maxLocates {
+		var before state.Cursor
+		live := false
+		if p.stored {
+			var err error
+			if before, live, err = p.st.Cursor(p.start); err != nil {
 				return err
 			}
-			if stamp == p.start {
-				p.cur, p.started, p.from = ref, true, r.Pointer.First
-				p.next = r.Pointer.Alignment.AddSamples(uint32(k))
-				return nil
-			}
 		}
-	}
-	if spans || !p.stored {
-		p.stop(index.NewDiscontinuousStampError(p.start))
+		placed, spans, err := p.visible(ctx)
+		if err != nil || placed {
+			return err
+		}
+		if spans || !p.stored {
+			p.stop(index.NewDiscontinuousStampError(p.start))
+			return nil
+		}
+		if !live {
+			return nil
+		}
+		at, found, readErr := p.e.uncommittedStamp(ctx, p.clock, before, p.start)
+		after, live, err := p.st.Cursor(p.start)
+		if err != nil {
+			return err
+		}
+		if !live || !after.Same(before) {
+			continue
+		}
+		if readErr != nil || !found {
+			at = after.Next
+		}
+		p.ahead, p.anchor = true, at
+		p.started, p.next, p.from = true, at, p.start
 		return nil
 	}
-	at, ok, err := p.uncommitted(ctx)
-	if err != nil || !ok {
+	cursor, live, err := p.st.Cursor(p.start)
+	if err != nil || !live {
 		return err
 	}
-	p.started, p.ahead, p.anchor, p.next, p.from = true, true, at, at, p.start
+	p.ahead, p.anchor = true, cursor.Next
+	p.started, p.next, p.from = true, cursor.Next, p.start
 	return nil
 }
 
-// maxCursorReads bounds the reads of the uncommitted stamps of the clock that a commit
-// or a new segment of its writer makes stale, before the placer takes the next stamp.
-const maxCursorReads = 3
+// maxLocates bounds the tries of locate that a commit or a new segment of the writer
+// of the clock makes stale, before the first sample takes the next alignment of that
+// writer. The first commit of the samples checks the stamp there, so a stale try never
+// stores a sample under another stamp.
+const maxLocates = 5
 
-// uncommitted returns the alignment of the stamp that equals start among the stamps
-// that the writer of the clock wrote and did not commit yet, or its next alignment
-// when none does, and true. It returns false when no writer of the clock published its
-// next stamp. A read that a commit or a new segment of that writer makes stale reads
-// again. The first commit of the samples checks the stamp at the alignment again, so a
-// stale read never stores a sample under another stamp.
-func (p *placer) uncommitted(ctx context.Context) (telem.Alignment, bool, error) {
-	cursor, ok, err := p.st.Cursor(p.start)
-	if err != nil || !ok {
-		return 0, false, err
+// visible places the first sample on the visible stamp of the clock that equals start,
+// and returns true. spans is true when a visible stretch spans start with no such
+// stamp.
+func (p *placer) visible(ctx context.Context) (placed, spans bool, err error) {
+	ch := p.e.state.Channel(p.clock)
+	if ch == nil {
+		return false, false, nil
 	}
-	for range maxCursorReads {
-		at, found, readErr := p.e.uncommittedStamp(ctx, p.clock, cursor, p.start)
-		again, ok, err := p.st.Cursor(p.start)
-		if err != nil || !ok {
-			return 0, false, err
+	for i := ch.SearchGE(p.start); ; i++ {
+		r, ok := ch.At(i)
+		if !ok || r.Start > p.start {
+			return false, spans, nil
 		}
-		if !again.Same(cursor) {
-			cursor = again
-			continue
+		spans = true
+		if r.Pointer.First > p.start {
+			return false, spans, nil
 		}
-		if readErr != nil {
-			return 0, false, readErr
+		ref := refOf(r)
+		k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
+		if err != nil {
+			return false, false, err
 		}
-		if found {
-			return at, true, nil
+		if stamp == p.start {
+			p.cur, p.started, p.from = ref, true, r.Pointer.First
+			p.next = r.Pointer.Alignment.AddSamples(uint32(k))
+			return true, false, nil
 		}
-		return again.Next, true, nil
 	}
-	return cursor.Next, true, nil
 }
 
 // ended returns true when the samples are ahead on a stretch that no writer of the
