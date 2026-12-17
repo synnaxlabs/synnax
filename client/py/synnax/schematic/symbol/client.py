@@ -13,8 +13,10 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group
+from synnax.group import member as group_member
 from synnax.schematic.symbol import actions_gen
 from synnax.schematic.symbol.types_gen import (
+    Builtin,
     Key,
     RetrieveRequest,
     RetrieveResponse,
@@ -37,6 +39,10 @@ class _CreateResponse(BaseModel):
 
 class _DeleteGroupRequest(BaseModel):
     key: group.Key
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    builtins: list[Builtin] = []
 
 
 class Client:
@@ -200,6 +206,15 @@ class Client:
             "/schematic/symbol/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def set_group(self, keys: Key | list[Key], group: group.Key | None = None) -> None:
+        """Moves symbols into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the symbols into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/schematic/symbol/dispatch", keys, group)
+
     def delete_group(self, key: group.Key) -> None:
         """Deletes a group and every symbol in it in one transaction.
 
@@ -208,3 +223,11 @@ class Client:
         self._client.send(
             "/schematic/symbol/group/delete", _DeleteGroupRequest(key=key), Empty
         )
+
+    def retrieve_builtins(self) -> list[Builtin]:
+        """Retrieves the symbols that the Core ships, with their states and commands.
+        Pluto holds their drawings.
+        """
+        return self._client.send(
+            "/schematic/symbol/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).builtins
