@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -190,21 +191,24 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	return b.Key
 }
 
-// sourceOf returns the text of the Arc with key, or the body of its graph function.
+// sourceOf returns the text of the Arc with key, or the body of the function of a graph
+// Arc, which the upgrade writes as text.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
 	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
-	switch src := a.Base().Source.Variant.(type) {
-	case svcarc.TextSource:
-		return src.Text.Materialize().Raw
-	case svcarc.GraphSource:
-		return src.Graph.Functions[0].Body.Raw
+	src, ok := a.Base().Source.Variant.(svcarc.TextSource)
+	Expect(ok).To(BeTrue(), "expected text, got %T", a.Base().Source.Variant)
+	raw := src.Text.Materialize().Raw
+	if a.Base().Name == "graph" {
+		// The upgrade wrote the graph as text that declares its function f.
+		body, ok := strings.CutPrefix(raw, "func f() ")
+		Expect(ok).To(BeTrue(), raw)
+		return strings.TrimSpace(body)
 	}
-	Fail("unexpected source")
-	return ""
+	return raw
 }
 
 // expressionOf returns the expression of the stored calculation that writes the channel

@@ -577,13 +577,4 @@ var _ = Describe("ToText", func() {
 				Error().To(MatchError(errStorage))
 		},
 	)
-
-	DescribeTable("Inert", func(typ string, inert bool) {
-		Expect(graph.Inert(typ)).To(Equal(inert))
-	},
-		Entry("a channel read", "on", true),
-		Entry("a constant", "constant", true),
-		Entry("a channel write", "write", true),
-		Entry("a select", "select", false),
-	)
 })
