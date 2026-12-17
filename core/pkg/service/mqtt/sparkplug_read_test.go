@@ -482,6 +482,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{data.Index(), data.Key()},
 				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				Mode:           framer.WriterModePersistOnly,
 				ControlSubject: testSubject,
 			}))
 			node.data("", past(2))
