@@ -633,11 +633,21 @@ go_bench:
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
   - core/**/retrieve.gen.go
+  - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*_bench_test.go
+  - core/pkg/distribution/channel/**/!(*_test).go
+  - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/service/access/rbac/**/!(*_test).go
   - core/pkg/service/access/rbac/*_bench_test.go
+  - core/pkg/service/auth/**/!(*_test).go
+  - core/pkg/service/auth/*_bench_test.go
+  - core/pkg/service/channel/**/!(*_test).go
   - core/pkg/service/channel/*_bench_test.go
+  - core/pkg/service/framer/iterator/**/!(*_test).go
   - core/pkg/service/framer/iterator/*_bench_test.go
+  - core/pkg/service/framer/writer/**/!(*_test).go
   - core/pkg/service/framer/writer/*_bench_test.go
+  - core/pkg/service/resource/**/!(*_test).go
   - core/pkg/service/resource/*_bench_test.go
   - gorp/*.go
   - gorp/**/!(*_test).go
