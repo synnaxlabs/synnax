@@ -80,6 +80,10 @@ struct WriteEndpoint {
     /// @brief message is the message whose document is the request body. A command on
     /// any bound channel sends one request.
     std::optional<::synnax::icd::WriteMessage> message;
+    /// @brief responses are the messages of the ICD that the body of an accepted
+    /// response is read as. Each bound channel takes the value of its field. Empty
+    /// reads no response.
+    std::vector<::synnax::icd::ReadMessage> responses = {};
 
     static WriteEndpoint parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

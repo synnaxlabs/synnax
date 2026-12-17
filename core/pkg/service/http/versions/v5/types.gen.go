@@ -246,6 +246,10 @@ type WriteEndpoint struct {
 	// Message is the message whose document is the request body. A command on any bound
 	// channel sends one request.
 	Message *icd.WriteMessage `json:"message,omitzero" msgpack:"message,omitempty"`
+	// Responses are the messages of the ICD that the body of an accepted response is
+	// read as. Each bound channel takes the value of its field. Empty reads no
+	// response.
+	Responses []icd.ReadMessage `json:"responses" msgpack:"responses"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

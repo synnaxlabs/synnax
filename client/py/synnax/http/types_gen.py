@@ -69,6 +69,9 @@ class WriteEndpoint(BaseModel):
             the endpoint sends no message.
         message: Is the message whose document is the request body. A command on any
             bound channel sends one request.
+        responses: Are the messages of the ICD that the body of an accepted response is
+            read as. Each bound channel takes the value of its field. Empty reads no
+            response.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -80,6 +83,7 @@ class WriteEndpoint(BaseModel):
     query_params: list[http.QueryParam] = Field(default_factory=list)
     icd: icd_.Key | None = None
     message: icd_.WriteMessage | None = None
+    responses: list[icd_.ReadMessage] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

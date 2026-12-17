@@ -339,6 +339,15 @@ func (we WriteEndpoint) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(we.Responses != nil)
+	if we.Responses != nil {
+		w.Uint32(uint32(len(we.Responses)))
+		for i := range we.Responses {
+			if err := we.Responses[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -424,6 +433,24 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			we.Message = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			we.Responses = make([]icd.ReadMessage, n)
+			for i := range we.Responses {
+				if err = we.Responses[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

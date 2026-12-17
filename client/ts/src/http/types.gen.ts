@@ -72,6 +72,11 @@ const writeEndpointZSchema = z.object({
    * channel sends one request.
    */
   message: zod.nullToUndefined(icd.writeMessageZ),
+  /**
+   * responses are the messages of the ICD that the body of an accepted response is read
+   * as. Each bound channel takes the value of its field. Empty reads no response.
+   */
+  responses: icd.readMessageZ.array().default(() => []),
 });
 type WriteEndpointZSchema = typeof writeEndpointZSchema;
 export interface WriteEndpointZ extends WriteEndpointZSchema {}

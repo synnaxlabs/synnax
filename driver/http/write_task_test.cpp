@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
@@ -110,7 +111,8 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     const synnax::icd::ICD &ic = command_icd(),
     const RetryConfig &retry = NO_RETRY,
     const x::telem::TimeSpan timeout = x::telem::SECOND,
-    const std::map<std::string, std::string> &auth_query_params = {}
+    const std::map<std::string, std::string> &auth_query_params = {},
+    Responses responses = {}
 ) {
     const device::ConnectionConfig conn{
         .base_url = base_url,
@@ -144,10 +146,115 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
             std::move(requests),
             std::move(writers),
             idempotent_endpoints(cfg.endpoints),
+            std::move(responses),
             retry
         ),
         std::move(processor),
     };
+}
+
+/// @brief the float64 state channel that the responses of the tests read into.
+const synnax::channel::Key STATE = 10;
+/// @brief the index channel of STATE.
+const synnax::channel::Key STATE_INDEX = 11;
+
+/// @brief the ICD of the endpoints that read their responses. Its message Command
+/// holds the float field value at /value, and its message Status is a text line with
+/// the prefix STATE and a float at position 1.
+const synnax::icd::ICD &response_icd() {
+    static const synnax::icd::ICD ic = [] {
+        auto ic = command_icd();
+        ic.key = x::uuid::create();
+        synnax::icd::DelimitedTextField value;
+        value.key = x::uuid::create();
+        value.name = "state";
+        value.position = 1;
+        synnax::icd::Message status;
+        status.key = x::uuid::create();
+        status.name = "Status";
+        status.payload = synnax::icd::TextPayload{.prefix = "STATE", .fields = {value}};
+        ic.messages.push_back(status);
+        return ic;
+    }();
+    return ic;
+}
+
+/// @returns an endpoint at path that sends channel ch as Command, and reads its
+/// responses as Status into state.
+WriteEndpoint response_endpoint(
+    const std::string &path,
+    const synnax::channel::Key ch = 1,
+    const synnax::channel::Key state = STATE
+) {
+    const auto &ic = response_icd();
+    auto ep = endpoint("POST", path, ch, ic);
+    const auto &status = ic.messages[1];
+    synnax::icd::ReadBinding b;
+    b.field = synnax::icd::base(
+                  std::get<synnax::icd::TextPayload>(status.payload).fields[0]
+    )
+                  .key;
+    b.channel = state;
+    ep.responses = {synnax::icd::ReadMessage{.message = status.key, .bindings = {b}}};
+    return ep;
+}
+
+/// @returns the ICDs and channels that the responses of response_endpoint read with.
+driver::icd::Resources response_resources() {
+    driver::icd::Resources res{.icds = {response_icd()}};
+    for (const auto key: {synnax::channel::Key(1), STATE}) {
+        synnax::channel::Channel ch;
+        ch.key = key;
+        ch.data_type = x::telem::FLOAT64_T;
+        ch.index = STATE_INDEX;
+        res.channels[key] = ch;
+    }
+    synnax::channel::Channel index;
+    index.key = STATE_INDEX;
+    index.data_type = x::telem::TIMESTAMP_T;
+    index.index = STATE_INDEX;
+    index.is_index = true;
+    res.channels[STATE_INDEX] = index;
+    return res;
+}
+
+/// @brief a server with one POST route at /api/control that answers with body as
+/// text.
+testutil::ServerConfig text_server(const std::string &body) {
+    return testutil::ServerConfig{
+        .routes = {{
+            .method = Method::POST,
+            .path = "/api/control",
+            .response_body = body,
+            .content_type = "text/plain",
+        }},
+    };
+}
+
+/// @brief builds a sink that sends response_endpoint at /api/control to the server at
+/// base_url, and reads its responses into STATE.
+std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>>
+make_response_sink(const std::string &base_url, const RetryConfig &retry = NO_RETRY) {
+    auto cfg = write_config({response_endpoint("/api/control")});
+    auto responses = ASSERT_NIL_P(
+        create_responses(response_resources(), cfg.endpoints)
+    );
+    return make_sink(
+        cfg,
+        base_url,
+        response_icd(),
+        retry,
+        x::telem::SECOND,
+        {},
+        std::move(responses)
+    );
+}
+
+/// @returns a frame that commands 1.0 on channel 1.
+x::telem::Frame command_frame() {
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    return frame;
 }
 
 /// @brief counts the requests that match a given path.
@@ -2286,5 +2393,164 @@ TEST(HTTPWriteTask, ConfigureResolvesServer) {
     ASSERT_NIL(err);
     EXPECT_NE(res.task, nullptr);
     ASSERT_OCCURRED_AS_P(configure(x::uuid::create()), x::errors::NOT_FOUND);
+}
+
+/// @brief it should write the value in the response to a command to the state channel
+/// of the endpoint, with the time of the response on its index.
+TEST(HTTPWriteTask, ResponseWritesStateChannel) {
+    testutil::Server server(text_server("STATE,1"));
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto [sink, processor] = make_response_sink(server.base_url());
+    EXPECT_EQ(
+        sink->writer_config().channels,
+        (std::vector<synnax::channel::Key>{STATE, STATE_INDEX})
+    );
+    const auto before = x::telem::Timestamp::now();
+    auto frame = command_frame();
+    ASSERT_NIL(sink->write(frame));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    pipeline::Authorities authorities;
+    ASSERT_NIL(sink->read(breaker, fr, authorities));
+    ASSERT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.at<double>(STATE, 0), 1.0);
+    EXPECT_GE(fr.at<std::int64_t>(STATE_INDEX, 0), before.nanoseconds());
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief it should warn, and not fail the write, when a response matches no message.
+TEST(HTTPWriteTask, ResponseMatchingNoMessageWarns) {
+    testutil::Server server(text_server("BUSY"));
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto [sink, processor] = make_response_sink(server.base_url());
+    auto frame = command_frame();
+    ASSERT_NIL(sink->write(frame));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    pipeline::Authorities authorities;
+    ASSERT_NIL(sink->read(breaker, fr, authorities));
+    EXPECT_TRUE(fr.empty());
+    const auto warning = sink->held_warning();
+    EXPECT_EQ(warning.message, "Failed to read response");
+    EXPECT_EQ(
+        warning.description,
+        "The body of the response from POST " + server.base_url() +
+            "/api/control matches no message. The state channels of the endpoint keep "
+            "their last values."
+    );
+}
+
+/// @brief it should forget the responses of the last run when the task starts again.
+TEST(HTTPWriteTask, StartForgetsResponses) {
+    testutil::Server server(text_server("BUSY"));
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto [sink, processor] = make_response_sink(server.base_url());
+    auto frame = command_frame();
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_FALSE(sink->held_warning().empty());
+    x::breaker::Breaker breaker;
+    ASSERT_NIL(sink->start("", breaker));
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief it should write the response to a command that succeeded on a retry.
+TEST(HTTPWriteTask, RetriedCommandWritesResponse) {
+    auto route = text_server("STATE,1");
+    route.routes[0].status_code = 503;
+    route.routes[0].remaining_failures = 1;
+    testutil::Server server(route);
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto [sink, processor] = make_response_sink(
+        server.base_url(),
+        RetryConfig{
+            .initial_wait = x::telem::MILLISECOND,
+            .max_wait = x::telem::MILLISECOND,
+        }
+    );
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->push_back(command_frame());
+    auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    x::breaker::Breaker cancel;
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    common::WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{.name = "test"},
+        std::move(sink),
+        writer_factory,
+        pipeline::testutil::simple_streamer_factory({1}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            for (const auto &fr: writer_factory->writes->snapshot())
+                if (fr.contains(STATE)) return fr.at<double>(STATE, 0);
+            return -1.0;
+        },
+        1.0,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(server.received_requests().size(), 2);
+    ASSERT_TRUE(write_task.stop("stop", true));
+}
+
+/// @brief it should read no responses, and run no state pipeline, for an endpoint that
+/// reads none.
+TEST(HTTPWriteTask, CreateResponsesWithoutResponses) {
+    const auto responses = ASSERT_NIL_P(
+        create_responses({}, {endpoint("POST", "/api/control", 1)})
+    );
+    ASSERT_EQ(responses.readers.size(), 1);
+    EXPECT_FALSE(responses.readers[0].has_value());
+    EXPECT_TRUE(responses.channels.empty());
+}
+
+/// @brief it should refuse an endpoint that reads its responses from an ICD that does
+/// not exist.
+TEST(HTTPWriteTask, CreateResponsesRejectsMissingICD) {
+    const auto err = create_responses({}, {response_endpoint("/a")}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint POST /a reads its responses as messages of an ICD that does not exist"
+    );
+}
+
+/// @brief it should refuse an endpoint that reads its response into a command channel
+/// of the task.
+TEST(HTTPWriteTask, CreateResponsesRejectsCommandChannel) {
+    const auto err = create_responses(
+                         response_resources(),
+                         {response_endpoint("/a", 1, 1)}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint POST /a reads its response into the command channel 1"
+    );
+}
+
+/// @brief it should refuse two endpoints that read their responses into one channel.
+TEST(HTTPWriteTask, CreateResponsesRejectsSharedChannel) {
+    const auto err = create_responses(
+                         response_resources(),
+                         {response_endpoint("/a"), response_endpoint("/b", 2)}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint POST /a and endpoint POST /b read their responses into the same "
+        "channel 10"
+    );
 }
 }

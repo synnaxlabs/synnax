@@ -373,5 +373,80 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
+			Name:     "endpoints.responses.bindings.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *WriteConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Endpoints {
+					for _, v2 := range v1.Responses {
+						for _, v3 := range v2.Bindings {
+							if v3.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Endpoints))
+								}
+								targets = append(targets, v3.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i10, v11 := range e.Endpoints {
+					for i12, v13 := range v11.Responses {
+						for i14, v15 := range v13.Bindings {
+							if v15.Channel == t {
+								return []string{"endpoints", strconv.Itoa(i10), "responses", strconv.Itoa(i12), "bindings", strconv.Itoa(i14), "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t channel.Key) {
+				for i4 := range e.Endpoints {
+					for i5 := range e.Endpoints[i4].Responses {
+						for i6 := range e.Endpoints[i4].Responses[i5].Bindings {
+							if e.Endpoints[i4].Responses[i5].Bindings[i6].Channel == t {
+								e.Endpoints[i4].Responses[i5].Bindings[i6].Channel = 0
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i16 := range e.Endpoints {
+					for i17 := range e.Endpoints[i16].Responses {
+						e.Endpoints[i16].Responses[i17].Bindings = slices.DeleteFunc(e.Endpoints[i16].Responses[i17].Bindings, func(v18 icd.ReadBinding) bool {
+							if v18.Channel == t {
+								return true
+							}
+							return false
+						})
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Endpoints {
+					for i8 := range e.Endpoints[i7].Responses {
+						for i9 := range e.Endpoints[i7].Responses[i8].Bindings {
+							if t, ok := to[e.Endpoints[i7].Responses[i8].Bindings[i9].Channel]; ok {
+								e.Endpoints[i7].Responses[i8].Bindings[i9].Channel = t
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }

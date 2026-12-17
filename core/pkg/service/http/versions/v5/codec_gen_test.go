@@ -192,6 +192,19 @@ var _ = Describe("Codec", func() {
 								}},
 							},
 						}),
+						Responses: []icd.ReadMessage{
+							{
+								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+								Bindings: []icd.ReadBinding{
+									{
+										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+										Channel:  channel.Key(29),
+										DataType: new(telem.DataType("test_29")),
+									},
+								},
+							},
+						},
 					},
 				},
 			}),
@@ -245,6 +258,19 @@ var _ = Describe("Codec", func() {
 						}},
 					},
 				}),
+				Responses: []icd.ReadMessage{
+					{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+						Bindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+								Channel:  channel.Key(25),
+								DataType: new(telem.DataType("test_25")),
+							},
+						},
+					},
+				},
 			}),
 			Entry("zero values", v5.WriteEndpoint{
 				Key:         "",
@@ -256,6 +282,7 @@ var _ = Describe("Codec", func() {
 				QueryParams: []http.QueryParam{},
 				ICD:         nil,
 				Message:     nil,
+				Responses:   []icd.ReadMessage{},
 			}),
 			Entry("empty collections", v5.WriteEndpoint{
 				Key:         "test_1",
@@ -270,6 +297,7 @@ var _ = Describe("Codec", func() {
 					Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 					Bindings: []icd.WriteBinding{},
 				}),
+				Responses: []icd.ReadMessage{},
 			}),
 		)
 	})
@@ -390,6 +418,19 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 						}},
 					},
 				}),
+				Responses: []icd.ReadMessage{
+					{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+						Bindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+								Channel:  channel.Key(29),
+								DataType: new(telem.DataType("test_29")),
+							},
+						},
+					},
+				},
 			},
 		},
 	}
@@ -430,6 +471,19 @@ func BenchmarkEncodeDecodeWriteEndpoint(b *testing.B) {
 				}},
 			},
 		}),
+		Responses: []icd.ReadMessage{
+			{
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+				Bindings: []icd.ReadBinding{
+					{
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+						Channel:  channel.Key(25),
+						DataType: new(telem.DataType("test_25")),
+					},
+				},
+			},
+		},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -658,6 +712,19 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 							}},
 						},
 					}),
+					Responses: []icd.ReadMessage{
+						{
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+							Bindings: []icd.ReadBinding{
+								{
+									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+									Channel:  channel.Key(29),
+									DataType: new(telem.DataType("test_29")),
+								},
+							},
+						},
+					},
 				},
 			},
 		}
@@ -738,6 +805,19 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 					}},
 				},
 			}),
+			Responses: []icd.ReadMessage{
+				{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+					Bindings: []icd.ReadBinding{
+						{
+							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+							Channel:  channel.Key(25),
+							DataType: new(telem.DataType("test_25")),
+						},
+					},
+				},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -756,6 +836,7 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 			QueryParams: []http.QueryParam{},
 			ICD:         nil,
 			Message:     nil,
+			Responses:   []icd.ReadMessage{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -777,6 +858,7 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 				Bindings: []icd.WriteBinding{},
 			}),
+			Responses: []icd.ReadMessage{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

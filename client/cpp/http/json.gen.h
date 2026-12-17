@@ -113,6 +113,10 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         ),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
         .message = parser.field<std::optional<::synnax::icd::WriteMessage>>("message"),
+        .responses = parser.field<std::vector<::synnax::icd::ReadMessage>>(
+            "responses",
+            std::vector<::synnax::icd::ReadMessage>{}
+        ),
     };
 }
 
@@ -127,6 +131,7 @@ inline x::json::json WriteEndpoint::to_json() const {
     j["query_params"] = x::json::to_array(this->query_params);
     if (this->icd.has_value()) j["icd"] = this->icd->to_json();
     if (this->message.has_value()) j["message"] = this->message->to_json();
+    j["responses"] = x::json::to_array(this->responses);
     return j;
 }
 

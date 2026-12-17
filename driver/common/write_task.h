@@ -245,7 +245,9 @@ public:
         return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
     }
 
-    [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
+    /// @brief returns the config of the writer of the state pipeline. The task runs no
+    /// state pipeline when it names no channels.
+    [[nodiscard]] virtual synnax::framer::WriterConfig writer_config() const {
         std::vector<synnax::channel::Key> keys(
             this->state_channels.begin(),
             this->state_channels.end()

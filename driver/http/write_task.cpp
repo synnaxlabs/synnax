@@ -44,6 +44,10 @@ const std::unordered_map<std::string, std::string> CONTENT_TYPES = {
     {x::payload::FORMAT_BINARY, "application/octet-stream"},
 };
 
+/// @brief the longest time a read of the sink waits for a response, so the state
+/// pipeline sees a stop soon.
+const auto RESPONSE_WAIT = 100 * x::telem::MILLISECOND;
+
 /// @returns the command channels of the enabled endpoints.
 std::set<synnax::channel::Key>
 command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
@@ -111,6 +115,7 @@ WriteTaskSink::WriteTaskSink(
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
     std::vector<bool> idempotent,
+    Responses responses,
     RetryConfig retry_cfg
 ):
     Sink(std::move(cmd_keys)),
@@ -119,7 +124,9 @@ WriteTaskSink::WriteTaskSink(
     writers(std::move(writers)),
     idempotent(std::move(idempotent)),
     retry_cfg(retry_cfg),
-    retries(this->writers.size()) {
+    retries(this->writers.size()),
+    responses(std::move(responses)),
+    response_warnings(this->writers.size()) {
     this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
 }
 
@@ -139,7 +146,74 @@ x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &
         r.dropped = x::errors::NIL;
     }
     this->held_err = x::errors::NIL;
+    std::lock_guard resp_lock(this->resp_mu);
+    this->response_frames.clear();
+    std::ranges::fill(this->response_warnings, std::string());
     return x::errors::NIL;
+}
+
+synnax::framer::WriterConfig WriteTaskSink::writer_config() const {
+    return {
+        .channels = this->responses.channels,
+        .mode = common::data_saving_writer_mode(false),
+    };
+}
+
+x::errors::Error WriteTaskSink::read(
+    x::breaker::Breaker &,
+    x::telem::Frame &fr,
+    pipeline::Authorities &
+) {
+    std::unique_lock lock(this->resp_mu);
+    this->resp_cv.wait_for(lock, RESPONSE_WAIT.chrono(), [this] {
+        return !this->response_frames.empty();
+    });
+    fr.clear();
+    if (this->response_frames.empty()) return x::errors::NIL;
+    fr = std::move(this->response_frames.front());
+    this->response_frames.pop_front();
+    return x::errors::NIL;
+}
+
+bool WriteTaskSink::read_response(
+    const std::size_t i,
+    const Request &req,
+    const Response &resp
+) {
+    std::lock_guard lock(this->resp_mu);
+    if (i >= this->responses.readers.size() || !this->responses.readers[i])
+        return false;
+    auto &reader = *this->responses.readers[i];
+    x::telem::Frame fr;
+    const auto [msg, err] = reader.read(
+        std::span(
+            reinterpret_cast<const std::uint8_t *>(resp.body.data()),
+            resp.body.size()
+        ),
+        x::telem::Timestamp::midpoint(resp.time_range.start, resp.time_range.end),
+        fr
+    );
+    std::vector<std::string> problems;
+    const auto source = "the response from " + req.describe();
+    if (err)
+        problems.push_back(
+            "Failed to read " + source + ": " + common::error_sentence(err)
+        );
+    else if (!msg.has_value())
+        problems.push_back("The body of " + source + " matches no message.");
+    else
+        for (const auto &f: reader.failures())
+            problems.push_back(
+                "Failed to read " + source + ": " + common::error_sentence(f.error)
+            );
+    if (!fr.empty()) {
+        this->response_frames.push_back(std::move(fr));
+        this->resp_cv.notify_all();
+    }
+    auto warning = x::strings::join(problems, " ");
+    if (warning == this->response_warnings[i]) return false;
+    this->response_warnings[i] = std::move(warning);
+    return true;
 }
 
 void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
@@ -189,9 +263,23 @@ common::Warning WriteTaskSink::held_warning() {
             x::strings::join(waiting, " ") +
             " The task sends the command again until the device accepts it."
         );
+    std::vector<std::string> unread;
+    {
+        std::lock_guard resp_lock(this->resp_mu);
+        for (const auto &w: this->response_warnings)
+            if (!w.empty()) unread.push_back(w);
+    }
+    if (!unread.empty())
+        description.push_back(
+            x::strings::join(unread, " ") +
+            " The state channels of the endpoint keep their last values."
+        );
     if (description.empty()) return {};
+    std::string message = "Failed to read response";
+    if (!waiting.empty()) message = "Retrying command";
+    if (!dropped.empty()) message = "Dropped command";
     return {
-        .message = dropped.empty() ? "Retrying command" : "Dropped command",
+        .message = std::move(message),
         .description = x::strings::join(description, " "),
     };
 }
@@ -211,11 +299,13 @@ void WriteTaskSink::run_retries() {
             continue;
         }
         const auto req = due->request.value();
-        const bool idempotent = this->idempotent[due - this->retries.data()];
+        const auto i = static_cast<std::size_t>(due - this->retries.data());
+        const bool idempotent = this->idempotent[i];
         due->sending = true;
         lock.unlock();
         const auto [resp, req_err] = this->processor->execute(req);
         auto err = send_error(req, resp, req_err);
+        if (!err && this->read_response(i, req, resp)) this->warning_changed();
         const bool resend = resendable(idempotent, resp);
         if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
         lock.lock();
@@ -323,6 +413,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 sent = true;
                 accepted[i] = true;
                 queue.pop_front();
+                this->read_response(i, batch[j], resp);
                 continue;
             }
             error_msgs.push_back(err.data());
@@ -387,6 +478,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     auto [writers, writers_err] = build_writers(*ctx->client, cfg.endpoints);
     if (writers_err) return {common::ConfigureResult{}, writers_err};
 
+    auto [responses, responses_err] = build_responses(*ctx->client, cfg.endpoints);
+    if (responses_err) return {common::ConfigureResult{}, responses_err};
+
     auto [conn, conn_err] = device::retrieve_connection(
         *ctx->client,
         reader,
@@ -401,7 +495,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         processor,
         std::move(requests),
         std::move(writers),
-        idempotent_endpoints(cfg.endpoints)
+        idempotent_endpoints(cfg.endpoints),
+        std::move(responses)
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
@@ -469,6 +564,91 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
         writers.push_back(std::move(writer));
     }
     return {std::move(writers), x::errors::NIL};
+}
+
+std::pair<Responses, x::errors::Error> create_responses(
+    const driver::icd::Resources &resources,
+    const std::vector<::synnax::http::WriteEndpoint> &endpoints
+) {
+    const auto commands = command_keys(endpoints);
+    Responses responses;
+    // Every endpoint writes through one writer, so no two may read into one channel.
+    std::map<synnax::channel::Key, std::string> owners;
+    for (const auto &ep: endpoints) {
+        if (ep.disabled) continue;
+        auto &reader = responses.readers.emplace_back();
+        if (ep.responses.empty()) continue;
+        const auto name = endpoint_name(ep.method, ep.path);
+        const auto ic = ep.icd.has_value() ? std::ranges::find(
+                                                 resources.icds,
+                                                 *ep.icd,
+                                                 &synnax::icd::ICD::key
+                                             )
+                                           : resources.icds.end();
+        if (ic == resources.icds.end())
+            return {
+                Responses{},
+                x::errors::Error(
+                    driver::errors::CONFIGURATION_ERROR,
+                    name +
+                        " reads its responses as messages of an ICD that does not exist"
+                ),
+            };
+        auto [r, err] = driver::icd::Reader::create(
+            {{.ic = *ic, .reads = ep.responses}},
+            resources.channels,
+            resources.enumerations
+        );
+        if (err) return {Responses{}, err.wrap(name)};
+        for (const auto key: r.channels()) {
+            if (commands.contains(key))
+                return {
+                    Responses{},
+                    x::errors::Error(
+                        driver::errors::CONFIGURATION_ERROR,
+                        name + " reads its response into the command channel " +
+                            std::to_string(key)
+                    ),
+                };
+            const auto [other, claimed] = owners.try_emplace(key, name);
+            if (!claimed)
+                return {
+                    Responses{},
+                    x::errors::Error(
+                        driver::errors::CONFIGURATION_ERROR,
+                        other->second + " and " + name +
+                            " read their responses into the same channel " +
+                            std::to_string(key)
+                    ),
+                };
+            responses.channels.push_back(key);
+        }
+        reader = std::move(r);
+    }
+    return {std::move(responses), x::errors::NIL};
+}
+
+std::pair<Responses, x::errors::Error> build_responses(
+    const synnax::Synnax &client,
+    const std::vector<::synnax::http::WriteEndpoint> &endpoints
+) {
+    std::set<synnax::icd::Key> icd_keys;
+    std::set<synnax::channel::Key> channel_keys;
+    for (const auto &ep: endpoints) {
+        if (ep.disabled || ep.responses.empty()) continue;
+        if (ep.icd.has_value()) icd_keys.insert(*ep.icd);
+        for (const auto &rm: ep.responses)
+            for (const auto &b: rm.bindings)
+                if (b.channel != 0) channel_keys.insert(b.channel);
+    }
+    if (icd_keys.empty()) return create_responses({}, endpoints);
+    const auto [resources, retrieve_err] = driver::icd::retrieve(
+        client,
+        icd_keys,
+        channel_keys
+    );
+    if (retrieve_err) return {Responses{}, retrieve_err};
+    return create_responses(resources, endpoints);
 }
 
 std::vector<bool>

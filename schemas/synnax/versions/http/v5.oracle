@@ -119,6 +119,13 @@ WriteEndpoint struct extends v4.WriteEndpoint {
             channel sends one request.
         """
     }
+    responses    icd.ReadMessage[] = [] {
+        @doc value """
+            are the messages of the ICD that the body of an accepted response is read
+            as. Each bound channel takes the value of its field. Empty reads no
+            response.
+        """
+    }
 }
 
 InlineWriteEndpoint struct {
