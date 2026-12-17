@@ -170,9 +170,16 @@ class State {
     /// the one before it. The first one follows the last timestamp of idx. A timestamp
     /// below the last one that the program supplied stays as it is.
     /// @param made the timestamp that the body writes to idx got this cycle, or
-    /// NO_STAMP when they got none. A timestamp equal to it does not count as supplied.
-    /// @returns the last timestamp it moved, or zero when it moved none.
-    x::telem::Timestamp break_ties(types::ChannelKey idx, x::telem::Timestamp made);
+    /// NO_STAMP when they got none.
+    /// @param now the time of the cycle. A timestamp equal to made or now does not
+    /// count as supplied.
+    /// @returns the last timestamp it moved that the program did not supply, or zero
+    /// when there is none.
+    x::telem::Timestamp break_ties(
+        types::ChannelKey idx,
+        x::telem::Timestamp made,
+        x::telem::Timestamp now
+    );
 
 public:
     /// @brief buffers value, a sample of dt, as a body write to key, converted to the

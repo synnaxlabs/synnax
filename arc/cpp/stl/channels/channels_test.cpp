@@ -1438,7 +1438,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesEachRepeatInALaterCycle) {
         x::telem::Frame out;
         const auto highest = state.flush_into(out, FLUSH_NOW);
         EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + i);
-        EXPECT_EQ(highest.nanoseconds(), i == 0 ? 0 : SUPPLIED + i);
+        EXPECT_EQ(highest.nanoseconds(), 0);
     }
 }
 
@@ -1469,7 +1469,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesANewStampThatTheMovedOnesReached) {
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 2);
-    EXPECT_EQ(highest.nanoseconds(), SUPPLIED + 2);
+    EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
 /// @brief it should keep a stamp that passes the last one.
@@ -1502,7 +1502,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesOnlyTheSamplesThatRepeat) {
     EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
     EXPECT_EQ(out.at<int64_t>(2, 1), SUPPLIED + 2);
     EXPECT_EQ(out.at<int64_t>(2, 2), SUPPLIED + 10);
-    EXPECT_EQ(highest.nanoseconds(), SUPPLIED + 2);
+    EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
 /// @brief it should stamp a body write after a stamp it moved.
@@ -1582,7 +1582,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZero) {
         x::telem::Frame out;
         const auto highest = state.flush_into(out, FLUSH_NOW);
         EXPECT_EQ(out.at<int64_t>(2, 0), i);
-        EXPECT_EQ(highest.nanoseconds(), i);
+        EXPECT_EQ(highest.nanoseconds(), 0);
     }
 }
 
@@ -1625,7 +1625,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<int64_t>(2, 0), now + 1);
-    EXPECT_EQ(highest.nanoseconds(), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
 /// @brief it should not count a stamp that Arc made at zero as supplied.
@@ -1640,7 +1640,46 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
     x::telem::Frame out;
     const auto highest = state.flush_into(out, zero);
     EXPECT_EQ(out.at<int64_t>(2, 0), 1);
-    EXPECT_EQ(highest.nanoseconds(), 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should not return a repeat of a device whose clock is ahead.
+TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
+    const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
+    auto state = alone_on_index();
+    for (int64_t i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, ahead);
+        x::telem::Frame out;
+        const auto highest = state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), ahead + i);
+        EXPECT_EQ(highest.nanoseconds(), 0);
+    }
+}
+
+/// @brief it should not count a stamp at now as supplied.
+TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampAtNowAsSupplied) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, now);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, now - 5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should forget the last stamp on a reset.
+TEST(ChannelStateTest, RepeatedStamps_ResetForgetsTheLastStamp) {
+    auto state = alone_on_index();
+    for (int i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+        state.reset();
+    }
 }
 
 /// @brief it should keep a fall below a supplied stamp of zero on a shared index.
@@ -1681,7 +1720,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesARepeatOnASharedIndex) {
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
-    EXPECT_EQ(highest.nanoseconds(), SUPPLIED + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
 /// @brief it should move a stamp below an earlier body write on a shared index.

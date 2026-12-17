@@ -3973,7 +3973,7 @@ var _ = Describe("Task", func() {
 				func(ctx SpecContext) {
 					stamp := telem.Now()
 					t, _, idx, out := forward(ctx, flows, 3, stamp, stamp, stamp)
-					Expect(t.Stop()).To(Succeed())
+					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2, 3}))
 					Expect(
@@ -3991,7 +3991,7 @@ var _ = Describe("Task", func() {
 						"func f() {x u8} {\n\tOUT = x\n}\nSRC_1 -> f()\nSRC_2 -> OUT",
 						2, stamp, stamp-telem.SecondTS,
 					)
-					Expect(t.Stop()).To(Succeed())
+					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2}))
 					Expect(stamps).To(HaveLen(2))
@@ -4022,7 +4022,7 @@ var _ = Describe("Task", func() {
 						g.Expect(stat.Details.Running).To(BeFalse())
 						g.Expect(stat.Message).To(Equal("Failed to write channel data"))
 					}).Should(Succeed())
-					Expect(t.Stop()).To(MatchError(validate.ErrValidation))
+					Expect(t.Stop(ctx)).To(MatchError(validate.ErrValidation))
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2}))
 					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))

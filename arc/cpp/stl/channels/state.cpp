@@ -309,19 +309,22 @@ static void sort_by_time(Series &data, Series &times, std::vector<size_t> order)
     data = std::move(sorted_data);
 }
 
-x::telem::Timestamp
-State::break_ties(const types::ChannelKey idx, const x::telem::Timestamp made) {
+x::telem::Timestamp State::break_ties(
+    const types::ChannelKey idx,
+    const x::telem::Timestamp made,
+    const x::telem::Timestamp now
+) {
     auto moved = x::telem::Timestamp(0);
     const auto &times = this->writes[idx];
     if (times == nullptr) return moved;
     auto &last = this->last_stamps[idx];
     for (size_t i = 0; i < times->size(); i++) {
         const auto stamp = times->at<x::telem::Timestamp>(static_cast<int>(i));
-        const auto supplied = stamp != made;
+        const auto supplied = stamp != made && stamp != now;
         auto flushed = stamp;
         if (stamp < last.next && (!supplied || stamp >= last.supplied)) {
             flushed = last.next;
-            moved = flushed;
+            if (!supplied) moved = flushed;
             times->set(static_cast<int>(i), flushed);
         }
         if (supplied) last.supplied = stamp;
@@ -336,7 +339,7 @@ x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
         if (const auto idx = this->index_of(key); idx != 0) this->writers[idx]++;
     auto highest = x::telem::Timestamp(0);
     for (const auto &[idx, n]: this->writers)
-        if (n > 1) highest = std::max(highest, this->break_ties(idx, NO_STAMP));
+        if (n > 1) highest = std::max(highest, this->break_ties(idx, NO_STAMP, now));
     // A later iteration can grow active_write_keys, so index by position.
     const auto count = this->active_write_keys.size();
     for (size_t k = 0; k < count; k++) {
@@ -381,7 +384,7 @@ x::telem::Timestamp State::stamp_alone(
         }
     }
     sort_by_time(data, times, std::move(order));
-    return std::max(highest, this->break_ties(idx, highest));
+    return std::max(highest, this->break_ties(idx, highest, now));
 }
 
 x::telem::Timestamp State::stamp_group(

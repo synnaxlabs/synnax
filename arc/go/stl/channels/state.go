@@ -143,7 +143,7 @@ func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeSta
 	}
 	for idx, n := range ps.writers {
 		if n > 1 {
-			highest = max(highest, ps.breakTies(idx, noStamp))
+			highest = max(highest, ps.breakTies(idx, noStamp, now))
 		}
 	}
 	for _, key := range ps.activeWriteKeys {
@@ -198,7 +198,7 @@ func (ps *ProgramState) stampAlone(
 	}
 	sortByTime(&data, &times, order)
 	ps.writes[key], ps.writes[idx] = data, times
-	return max(highest, ps.breakTies(idx, highest))
+	return max(highest, ps.breakTies(idx, highest, now))
 }
 
 // stampGroup appends key's body writes to its timestamped samples. When the shared
@@ -327,18 +327,24 @@ type lastStamp struct{ supplied, next telem.TimeStamp }
 
 // breakTies moves each timestamp written to idx this cycle that repeats to 1ns after
 // the one before it. The first one follows the last timestamp of idx. A timestamp below
-// the last one that the program supplied stays as it is. A timestamp equal to made, the
-// one that the body writes to idx got this cycle, does not count as supplied. breakTies
-// returns the last timestamp it moved, or zero when it moved none.
-func (ps *ProgramState) breakTies(idx uint32, made telem.TimeStamp) telem.TimeStamp {
+// the last one that the program supplied stays as it is. A timestamp equal to now or to
+// made, the one that the body writes to idx got this cycle, does not count as supplied.
+// breakTies returns the last timestamp it moved that the program did not supply, or
+// zero when there is none.
+func (ps *ProgramState) breakTies(
+	idx uint32,
+	made, now telem.TimeStamp,
+) telem.TimeStamp {
 	var moved telem.TimeStamp
 	last := ps.lastStamps[idx]
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
 	for i, stamp := range stamps {
-		supplied := stamp != made
+		supplied := stamp != made && stamp != now
 		if stamp < last.next && (!supplied || stamp >= last.supplied) {
-			moved = last.next
-			stamps[i] = moved
+			stamps[i] = last.next
+			if !supplied {
+				moved = last.next
+			}
 		}
 		if supplied {
 			last.supplied = stamp

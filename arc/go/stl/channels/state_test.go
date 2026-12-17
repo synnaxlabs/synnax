@@ -736,7 +736,7 @@ var _ = Describe("ProgramState", func() {
 			for i := range telem.TimeStamp(2) {
 				index, highest = cycle(s, stamp)
 				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + i + 1)))
-				Expect(highest).To(Equal(stamp + i + 1))
+				Expect(highest).To(BeZero())
 			}
 		})
 
@@ -753,7 +753,7 @@ var _ = Describe("ProgramState", func() {
 			cycle(s, stamp)
 			index, highest := cycle(s, stamp+1)
 			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + 2)))
-			Expect(highest).To(Equal(stamp + 2))
+			Expect(highest).To(BeZero())
 		})
 
 		It("Should keep a stamp that passes the last one", func() {
@@ -778,7 +778,7 @@ var _ = Describe("ProgramState", func() {
 			Expect(fr.Get(2).Series[0]).To(
 				MatchSeries(telem.NewSeriesV(stamp+1, stamp+2, stamp+10)),
 			)
-			Expect(highest).To(Equal(stamp + 2))
+			Expect(highest).To(BeZero())
 		})
 
 		It("Should stamp a body write after a stamp it moved", func() {
@@ -796,7 +796,7 @@ var _ = Describe("ProgramState", func() {
 			flush(s)
 			index, highest := cycle(s, stamp)
 			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
-			Expect(highest).To(Equal(flushNow + 1))
+			Expect(highest).To(BeZero())
 			index, _ = cycle(s, flushNow-5)
 			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
 			index, _ = cycle(s, flushNow+10)
@@ -853,7 +853,7 @@ var _ = Describe("ProgramState", func() {
 				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow)))
 				index, highest := cycle(s, -5)
 				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
-				Expect(highest).To(Equal(flushNow + 1))
+				Expect(highest).To(BeZero())
 			},
 		)
 
@@ -866,7 +866,22 @@ var _ = Describe("ProgramState", func() {
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, 0)
 			Expect(fr.Get(2).Series[0]).
 				To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](1)))
-			Expect(highest).To(Equal(telem.TimeStamp(1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should not return a repeat of a device whose clock is ahead", func() {
+			const ahead = flushNow + 5*telem.SecondTS
+			cycle(s, ahead)
+			index, highest := cycle(s, ahead)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should not count a stamp at now as supplied", func() {
+			cycle(s, flushNow)
+			index, highest := cycle(s, flushNow-5)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
+			Expect(highest).To(BeZero())
 		})
 
 		Context("On an index that two channels share", func() {
@@ -883,7 +898,7 @@ var _ = Describe("ProgramState", func() {
 				supply(grouped, 3, stamp)
 				index, highest := flush(grouped)
 				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + 1)))
-				Expect(highest).To(Equal(stamp + 1))
+				Expect(highest).To(BeZero())
 			})
 
 			It("Should move a stamp below an earlier body write", func() {
