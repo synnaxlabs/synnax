@@ -2135,6 +2135,34 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					`func (b *Base) UnmarshalJSONFrom`,
 				)
 			})
+
+			It("Should lower a field only when both fields meet their bounds", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Rates struct {
+						high float64 {
+							@validate gt  0
+							@validate max 1000
+						}
+						low  float64 {
+							@validate clamp_max high
+							@validate min       0
+							@validate max       1000
+						}
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`	if r.Low > r.High &&
+		r.Low >= 0 &&
+		r.Low <= 1000 &&
+		r.High > 0 &&
+		r.High <= 1000 {
+		r.Low = r.High
+	}`,
+				)
+			})
 		})
 
 		Describe("max_samples_per_read", func() {

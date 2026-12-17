@@ -353,7 +353,8 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. A
+            rate above the sample rate is lowered to the sample rate.
     """
 
     sample_rate: telem.Rate = Field(

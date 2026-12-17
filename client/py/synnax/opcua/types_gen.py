@@ -111,7 +111,8 @@ class ReadConfig(task.ReadConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. A
+            rate above the sample rate is lowered to the sample rate.
         device: Is the key of the OPC UA server the task reads from, if any.
         sampling: Is how the task samples each node.
         channels: Are the OPC UA nodes the task acquires.

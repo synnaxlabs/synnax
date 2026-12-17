@@ -133,7 +133,8 @@ ReadConfig struct extends PersistConfig {
     }
     stream_rate telem.Rate = 5Hz {
         @doc value          """
-            is the rate at which samples are streamed to Synnax, in Hertz.
+            is the rate at which samples are streamed to Synnax, in Hertz. A rate
+            above the sample rate is lowered to the sample rate.
         """
         @validate clamp_max sample_rate
         @validate max       1000MHz

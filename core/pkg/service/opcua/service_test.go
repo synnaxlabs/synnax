@@ -98,11 +98,21 @@ var _ = Describe("Service", func() {
 
 	DescribeTable(
 		"Should lower a stream rate above the sample rate to the sample rate",
-		func(in msgpack.EncodedJSON, want telem.Rate) {
-			var parsed opcua.ReadConfig
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).
+		func(ctx SpecContext, in msgpack.EncodedJSON, want telem.Rate) {
+			By("Decoding JSON")
+			var fromJSON opcua.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &fromJSON)).
 				To(Succeed())
-			Expect(parsed.StreamRate).To(Equal(want))
+			Expect(fromJSON.StreamRate).To(Equal(want))
+			By("Decoding msgpack")
+			var fromMsgpack opcua.ReadConfig
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack.StreamRate).To(Equal(want))
+			By("Storing the lowered stream rate on a save")
+			key := MustSucceed(tasks.Create(ctx, svc.Read, in))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", float64(want)))
 		},
 		Entry(
 			"default stream rate",
@@ -321,7 +331,7 @@ var _ = Describe("Service", func() {
 		),
 		Entry(
 			"stream rate above 1 GHz",
-			2e9,
+			10.0,
 			2e9,
 			"stream_rate: must be less than or equal to 1e+09",
 		),

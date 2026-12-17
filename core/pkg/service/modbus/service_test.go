@@ -648,7 +648,7 @@ var _ = Describe("Service", func() {
 		),
 		Entry(
 			"stream rate above 1 GHz",
-			2e9,
+			10.0,
 			2e9,
 			"stream_rate: must be less than or equal to 1e+09",
 		),

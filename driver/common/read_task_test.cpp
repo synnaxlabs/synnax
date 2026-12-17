@@ -1160,6 +1160,15 @@ TEST(BaseReadTaskConfigTest, testStreamRateAboveSampleRate) {
     EXPECT_EQ(cfg.stream_rate, x::telem::Rate(25));
 }
 
+/// @brief it should reject a stream rate above 1 GHz instead of lowering it.
+TEST(BaseReadTaskConfigTest, testStreamRateAboveMaxNotLowered) {
+    const x::json::json j{{"sample_rate", 10.0}, {"stream_rate", 2e9}};
+
+    auto p = x::json::Parser(j);
+    [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
 /// @brief it should lower the default stream rate to a lower sample rate.
 TEST(BaseReadTaskConfigTest, testDefaultStreamRateAboveSampleRate) {
     const x::json::json j{{"sample_rate", 2.0}};

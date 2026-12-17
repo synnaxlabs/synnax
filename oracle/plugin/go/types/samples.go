@@ -112,6 +112,32 @@ type clampData struct {
 	// Field and Max are the Go names of the clamped field and of the field that bounds
 	// it.
 	Field, Max string
+	// Bounds are the conditions that each of the two fields must meet for the clamp to
+	// run, so a field out of its own bounds fails its check instead.
+	Bounds []boundData
+}
+
+// boundData is a condition of the form `<receiver>.Field Op Value`.
+type boundData struct {
+	Field, Op, Value string
+}
+
+// numberBounds returns the conditions of the min, gt, and max rules of the number
+// field.
+func numberBounds(field resolution.Field, data *templateData) []boundData {
+	rules := validation.FieldRules(field, data.table)
+	name := naming.GetFieldName(field)
+	var bounds []boundData
+	if rules.Min != nil {
+		bounds = append(bounds, boundData{name, ">=", numberLiteral(rules.Min)})
+	}
+	if rules.GT != nil {
+		bounds = append(bounds, boundData{name, ">", numberLiteral(rules.GT)})
+	}
+	if rules.Max != nil {
+		bounds = append(bounds, boundData{name, "<=", numberLiteral(rules.Max)})
+	}
+	return bounds
 }
 
 // goClamps returns the clamp_max rules on the fields of the struct t, inherited fields
@@ -126,9 +152,14 @@ func goClamps(t resolution.Type, data *templateData) []clampData {
 		func(f resolution.Field) string { return f.Name },
 	)
 	return lo.Map(clamps, func(c validation.Clamp, _ int) clampData {
+		field, bound := fields[c.Field], fields[c.Max]
 		return clampData{
-			Field: naming.GetFieldName(fields[c.Field]),
-			Max:   naming.GetFieldName(fields[c.Max]),
+			Field: naming.GetFieldName(field),
+			Max:   naming.GetFieldName(bound),
+			Bounds: append(
+				numberBounds(field, data),
+				numberBounds(bound, data)...,
+			),
 		}
 	})
 }

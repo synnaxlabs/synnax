@@ -1690,7 +1690,8 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 // schema defaults, so an omitted member takes its default and a zero stays.
 {{- end}}
 {{- if .Clamps}}
-// A field above the field that bounds it then takes the value of that field.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 {{- end}}
 func ({{$s.Receiver}} *{{$s.Name}}) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain {{$s.Name}}
@@ -2224,7 +2225,10 @@ func (u *{{.Name}}) SetBase(base {{.Base}}) {
 {{- define "clamps"}}
 {{- $r := .Receiver}}
 {{- range .Clamps}}
-	if {{$r}}.{{.Field}} > {{$r}}.{{.Max}} {
+	if {{$r}}.{{.Field}} > {{$r}}.{{.Max}}
+{{- range .Bounds}} &&
+		{{$r}}.{{.Field}} {{.Op}} {{.Value}}
+{{- end}} {
 		{{$r}}.{{.Field}} = {{$r}}.{{.Max}}
 	}
 {{- end}}

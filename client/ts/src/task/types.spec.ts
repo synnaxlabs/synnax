@@ -25,4 +25,11 @@ describe("readConfigZ", () => {
   it("should keep a stream rate at or below the sample rate", () => {
     expect(task.readConfigZ.parse({ sampleRate: 100 }).streamRate).toBe(5);
   });
+
+  it("should reject a stream rate above 1 GHz instead of lowering it", () => {
+    const result = task.readConfigZ.safeParse({ sampleRate: 10, streamRate: 2e9 });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ["streamRate"] }),
+    );
+  });
 });

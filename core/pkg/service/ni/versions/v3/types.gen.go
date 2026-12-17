@@ -4340,7 +4340,8 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
 	if reflect.ValueOf(*a).IsZero() {
@@ -4349,7 +4350,11 @@ func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
 		return err
 	}
-	if a.StreamRate > a.SampleRate {
+	if a.StreamRate > a.SampleRate &&
+		a.StreamRate >= 0 &&
+		a.StreamRate <= 1000000000 &&
+		a.SampleRate > 0 &&
+		a.SampleRate <= 1000000000 {
 		a.StreamRate = a.SampleRate
 	}
 	return nil
@@ -4364,7 +4369,11 @@ func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if err := dec.Decode((*plain)(a)); err != nil {
 		return err
 	}
-	if a.StreamRate > a.SampleRate {
+	if a.StreamRate > a.SampleRate &&
+		a.StreamRate >= 0 &&
+		a.StreamRate <= 1000000000 &&
+		a.SampleRate > 0 &&
+		a.SampleRate <= 1000000000 {
 		a.StreamRate = a.SampleRate
 	}
 	return nil
@@ -4396,7 +4405,8 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
 	if reflect.ValueOf(*c).IsZero() {
@@ -4405,7 +4415,11 @@ func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
 		return err
 	}
-	if c.StreamRate > c.SampleRate {
+	if c.StreamRate > c.SampleRate &&
+		c.StreamRate >= 0 &&
+		c.StreamRate <= 1000000000 &&
+		c.SampleRate > 0 &&
+		c.SampleRate <= 1000000000 {
 		c.StreamRate = c.SampleRate
 	}
 	return nil
@@ -4420,7 +4434,11 @@ func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if err := dec.Decode((*plain)(c)); err != nil {
 		return err
 	}
-	if c.StreamRate > c.SampleRate {
+	if c.StreamRate > c.SampleRate &&
+		c.StreamRate >= 0 &&
+		c.StreamRate <= 1000000000 &&
+		c.SampleRate > 0 &&
+		c.SampleRate <= 1000000000 {
 		c.StreamRate = c.SampleRate
 	}
 	return nil
@@ -4498,7 +4516,8 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
 	if reflect.ValueOf(*d).IsZero() {
@@ -4507,7 +4526,11 @@ func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
 		return err
 	}
-	if d.StreamRate > d.SampleRate {
+	if d.StreamRate > d.SampleRate &&
+		d.StreamRate >= 0 &&
+		d.StreamRate <= 1000000000 &&
+		d.SampleRate > 0 &&
+		d.SampleRate <= 1000000000 {
 		d.StreamRate = d.SampleRate
 	}
 	return nil
@@ -4522,7 +4545,11 @@ func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if err := dec.Decode((*plain)(d)); err != nil {
 		return err
 	}
-	if d.StreamRate > d.SampleRate {
+	if d.StreamRate > d.SampleRate &&
+		d.StreamRate >= 0 &&
+		d.StreamRate <= 1000000000 &&
+		d.SampleRate > 0 &&
+		d.SampleRate <= 1000000000 {
 		d.StreamRate = d.SampleRate
 	}
 	return nil

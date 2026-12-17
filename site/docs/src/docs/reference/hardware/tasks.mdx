@@ -71,7 +71,7 @@ in batches at the **Stream rate**. Each batch holds the sample rate divided by t
 stream rate samples for each channel. For example, a task that samples at 100 Hz and
 streams at 10 Hz sends batches of 10 samples.
 
-The stream rate must be equal to or less than the sample rate. A higher stream rate
+A stream rate above the sample rate is lowered to the sample rate. A higher stream rate
 shows new values sooner, but sends more batches. The HTTP read task has one **Rate**
 field instead of the two rates.
 
