@@ -428,6 +428,7 @@ var _ = Describe("Cutover", func() {
 			)
 			Expect(s.Reads).To(ConsistOf(
 				server.Read{
+					Key: flag.Key().String(),
 					Location: server.Location{Variant: server.CoilLocation{
 						BaseLocation: server.BaseLocation{Address: 1},
 					}},
@@ -435,6 +436,7 @@ var _ = Describe("Cutover", func() {
 					Channel: flag.Key(),
 				},
 				server.Read{
+					Key: temp.Key().String(),
 					Location: server.Location{Variant: server.HoldingRegisterLocation{
 						BaseLocation: server.BaseLocation{Address: 4},
 						Value: server.Value{Variant: server.WholeValue{
@@ -448,6 +450,7 @@ var _ = Describe("Cutover", func() {
 				},
 			))
 			Expect(s.Writes).To(ConsistOf(server.Write{
+				Key: valve.Key().String(),
 				Location: server.WriteLocation{
 					Variant: server.HoldingRegisterWriteLocation{
 						BaseLocation: server.BaseLocation{Address: 9},

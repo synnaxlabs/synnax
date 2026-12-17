@@ -68,8 +68,8 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
-whose label they carry once that pool's instances are all up, deletes the GitHub
+Scaler (scaler.py): starts stopped runners when jobs wait 15 s in their pool, or in a
+pool whose label they carry once that pool's instances are all up, deletes the GitHub
 registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
 drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
@@ -170,6 +170,7 @@ from scaler import (
     SCALER_ENABLED,
     SCALER_ENABLED_INDEX,
     SCALER_LOG,
+    START_GRACE,
     Scaler,
 )
 from seats import FULL_AFTER, Seats
@@ -345,6 +346,11 @@ class Controller:
             status=status,
             labels=labels,
             queued=queued if self.gate.enabled else {},
+            due=(
+                self.jobs.counts(now=sy.TimeStamp.now(), waited=START_GRACE)
+                if self.gate.enabled
+                else {}
+            ),
             found=found,
             running=set(self.jobs.active),
             # An unread queue looks empty, which would stop runners jobs wait for.

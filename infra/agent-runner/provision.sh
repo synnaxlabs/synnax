@@ -14,7 +14,7 @@
 
 set -euxo pipefail
 
-GO_VERSION=1.27.4
+GO_VERSION=1.27.5
 NODE_MAJOR=26
 RUNNER_VERSION=2.338.2
 BAZELISK_VERSION=1.30.0
@@ -91,10 +91,15 @@ npm install -g "pnpm@$PNPM_VERSION" @anthropic-ai/claude-code@latest \
 # this single-purpose machine.
 useradd --create-home --shell /bin/bash --groups docker runner
 echo "runner ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner
+# Of the 387 GB of an agent seat's disk, the system, the runners, and the Bazel
+# repository cache and output bases take about 75 GB, and the Go build cache up to 80
+# GB (host.sh). A Bazel disk cache of 40 GB leaves about 190 GB, or 38 GB for each of
+# five jobs at once. A cold Core build takes about 25 GB. host.sh applies a new cap to
+# every seat.
 cat > "$HOME_DIR/.bazelrc" << EOF
 common --disk_cache=$HOME_DIR/.cache/bazel-disk
 common --repository_cache=$HOME_DIR/.cache/bazel-repo
-common --experimental_disk_cache_gc_max_size=100G
+common --experimental_disk_cache_gc_max_size=40G
 EOF
 
 # Each runner copies this install, then updates itself. `seat.sh register` adds them.

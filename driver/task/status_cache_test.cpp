@@ -111,6 +111,20 @@ public:
     }
 };
 
+/// @brief a status set transport that fails each write as cancelled.
+class CancelledSetClient final : public synnax::status::SetClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &,
+        const freighter::SendOptions &
+    ) override {
+        return {{}, x::errors::CANCELLED};
+    }
+};
+
 /// @brief it should write the status of a task while the write of another task's status
 /// hangs.
 TEST(StatusCacheTest, WriteDoesNotWaitOnAnotherTask) {
@@ -201,6 +215,98 @@ TEST(StatusCacheTest, FailedWriteIsStaleUntilResend) {
     ASSERT_NIL(cache.resend());
     EXPECT_FALSE(cache.stale());
     EXPECT_EQ(transport->sent().size(), 2);
+}
+
+/// @brief it should write the statuses that a cancel cut as they were, in order and
+/// with their command keys, through the client it is given, and only once.
+TEST(StatusCacheTest, SendsTheStatusesThatACancelCut) {
+    const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "cut"};
+    const auto owner = synnax::task::resource_id(task.key);
+    const auto first = std::make_shared<CancelledSetClient>();
+    const auto second = std::make_shared<HoldingSetClient>(owner);
+    second->release();
+    StatusCache cache(synnax::status::Client(nullptr, first, nullptr, nullptr));
+    synnax::task::Status answer{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Failed to start task",
+        .time = x::telem::Timestamp(1),
+        .details = {.cmd = "start"},
+        .owner = owner,
+    };
+    synnax::task::Status stopped{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .message = "Stopped",
+        .time = x::telem::Timestamp(2),
+        .owner = owner,
+    };
+    ASSERT_OCCURRED_AS(cache.set(answer), x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS(cache.set(stopped), x::errors::CANCELLED);
+    const synnax::status::Client closing(nullptr, second, nullptr, nullptr);
+    cache.send_cut(closing);
+    cache.send_cut(closing);
+    const auto sent = second->sent();
+    ASSERT_EQ(sent.size(), 2);
+    EXPECT_EQ(sent[0][0].message, "Failed to start task");
+    EXPECT_EQ(sent[0][0].details.cmd, "start");
+    EXPECT_EQ(sent[0][0].time, x::telem::Timestamp(1));
+    EXPECT_EQ(sent[1][0].message, "Stopped");
+}
+
+/// @brief it should not send a cut status that a later write replaced.
+TEST(StatusCacheTest, ForgetsACutStatusOnceTheCoreTakesANewerOne) {
+    const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "newer"};
+    const auto transport = std::make_shared<HoldingSetClient>(
+        synnax::task::resource_id(task.key)
+    );
+    const synnax::status::Client client(nullptr, transport, nullptr, nullptr);
+    StatusCache cache(client);
+    synnax::task::Status status{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .owner = synnax::task::resource_id(task.key),
+    };
+    transport->release(x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS(cache.set(status), x::errors::CANCELLED);
+    ASSERT_NIL(cache.set(status));
+    cache.send_cut(client);
+    EXPECT_EQ(transport->sent().size(), 2);
+}
+
+/// @brief it should not send a cut status that a re-send replaced.
+TEST(StatusCacheTest, ForgetsACutStatusAfterAResend) {
+    const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "resent"};
+    const auto transport = std::make_shared<HoldingSetClient>(
+        synnax::task::resource_id(task.key)
+    );
+    const synnax::status::Client client(nullptr, transport, nullptr, nullptr);
+    StatusCache cache(client);
+    synnax::task::Status status{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .owner = synnax::task::resource_id(task.key),
+    };
+    transport->release(x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS(cache.set(status), x::errors::CANCELLED);
+    ASSERT_NIL(cache.resend());
+    cache.send_cut(client);
+    EXPECT_EQ(transport->sent().size(), 2);
+}
+
+/// @brief it should leave a status whose write the Core cancelled to the re-send.
+TEST(StatusCacheTest, KeepsNoCutStatusWhenTheCoreCancels) {
+    const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "core"};
+    const auto transport = std::make_shared<HoldingSetClient>(
+        synnax::task::resource_id(task.key)
+    );
+    const synnax::status::Client client(nullptr, transport, nullptr, nullptr);
+    StatusCache cache(client);
+    synnax::task::Status status{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .owner = synnax::task::resource_id(task.key),
+    };
+    transport->release(freighter::CANCELLED);
+    ASSERT_OCCURRED_AS(cache.set(status), freighter::CANCELLED);
+    EXPECT_TRUE(cache.stale());
+    cache.send_cut(client);
+    EXPECT_EQ(transport->sent().size(), 1);
 }
 
 /// @brief it should stay stale after a failed re-send, until a re-send succeeds.
