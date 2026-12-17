@@ -98,7 +98,7 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 			f.channels,
 			telem.TimeRange{Start: r.sent[key], End: tr.End},
 			func(fr framer.Frame) error {
-				if err := r.send(ctx, f, fr); err != nil {
+				if err := r.send(ctx, f, newKeyed(fr)); err != nil {
 					return err
 				}
 				return r.maybeCheckpoint(ctx)
