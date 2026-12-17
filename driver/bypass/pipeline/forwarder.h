@@ -2607,14 +2607,16 @@ class Forwarder {
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
                 if (const auto w_err = writer.write(kept.frame)) return w_err;
-            } else if (
-                const auto k_err = this->send_after_live(
-                    writer,
-                    kept.dropped,
-                    {kept.frame.shallow_copy()}
-                )
-            )
-                return k_err;
+            } else {
+                std::vector<x::telem::Frame> lone;
+                lone.push_back(kept.frame.shallow_copy());
+                if (const auto k_err = this->send_after_live(
+                        writer,
+                        kept.dropped,
+                        std::move(lone)
+                    ))
+                    return k_err;
+            }
             run.unstored.pop_front();
         }
         this->spill_refused = false;
