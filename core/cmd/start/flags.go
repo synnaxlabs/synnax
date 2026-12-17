@@ -94,7 +94,7 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagFIPS,
 		false,
-		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+		"Refuse password hashes that NIST does not approve: bcrypt and Argon2id",
 	)
 	cmd.Flags().String(
 		flagKeyExchange,

@@ -153,7 +153,7 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
-	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
+	// FIPS refuses password hashes that NIST does not approve: bcrypt and Argon2id.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool

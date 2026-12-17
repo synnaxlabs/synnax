@@ -70,8 +70,10 @@ Turns off TLS. Users still log in. Do not use it in production.
 
 <Field.Item name="--fips" env="SYNNAX_FIPS">
 
-Restricts password hashing to PBKDF2. The Core refuses passwords stored with another
-algorithm until an administrator sets them again.
+Refuses password hashes that NIST does not approve: Argon2id and bcrypt. The Core stores
+new passwords with PBKDF2 with or without this flag. Without it, the Core stores an
+Argon2id or bcrypt password again with PBKDF2 at the user's next login. With it, an
+administrator must set such a password again.
 
 </Field.Item>
 

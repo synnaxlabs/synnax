@@ -70,7 +70,7 @@ var _ = Describe("Writer", func() {
 			p := retrieve(ctx, alice)
 			Expect(p.Username).To(Equal(name))
 			Expect(p.Created).ToNot(BeZero())
-			Expect(open(p)).To(HavePrefix("$argon2id$"))
+			Expect(open(p)).To(HavePrefix("$pbkdf2-sha512$"))
 		})
 		It(
 			"Should replace the subject's password and keep its key",

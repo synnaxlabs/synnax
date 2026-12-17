@@ -42,8 +42,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Cipher cipher.AEAD
-	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
-	// With it on, the service refuses to check a bcrypt or Argon2id hash.
+	// FIPS makes the service refuse to check a bcrypt or Argon2id hash, since NIST
+	// approves only PBKDF2. The service makes PBKDF2 hashes in both modes. Without
+	// FIPS, it stores a bcrypt or Argon2id password again with PBKDF2 at the next
+	// login.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
@@ -55,7 +57,8 @@ type ServiceConfig struct {
 	WeakHashes *bool
 	// MaxConcurrentHashes is the most password checks that run at once. A check
 	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. Each Argon2id hash holds about 19 MiB.
+	// new one. Without FIPS, a failed check also checks an Argon2id hash, which holds
+	// about 19 MiB.
 	//
 	// [OPTIONAL] - Defaults to the number of CPUs.
 	MaxConcurrentHashes int
@@ -104,11 +107,11 @@ type Service struct {
 	cfg      ServiceConfig
 	table    *gorp.Table[Key, *Password]
 	indexes  indexes
-	current  hasher
+	current  pbkdf2Hasher
 	accepted []verifier
-	// dummy is a hash of the current algorithm that a login with an unknown username
-	// checks, so that it takes as long as a login with a known one.
-	dummy []byte
+	// pads are the dummy hashes that a failed login checks, so that it costs about the
+	// same for an unknown username as for a known one, whatever the stored algorithm.
+	pads  []pad
 	slots chan struct{}
 }
 
@@ -133,10 +136,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		indexes: newIndexes(),
 		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
 	}
-	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
-	if s.dummy, err = s.current.hash("dummy"); err != nil {
-		return nil, err
-	}
+	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
@@ -222,11 +222,10 @@ func (s *Service) verify(
 		return Password{}, nil, nil, err
 	}
 	if !found {
-		if err := s.current.verify(s.dummy, creds.Password); err != nil &&
-			!errors.Is(err, auth.ErrInvalidCredentials) {
-			return Password{}, nil, nil, err
-		}
-		return Password{}, nil, nil, auth.ErrInvalidCredentials
+		return Password{}, nil, nil, errors.Combine(
+			auth.ErrInvalidCredentials,
+			s.checkPads(nil, creds.Password),
+		)
 	}
 	plain, err := s.open(p)
 	if err != nil {
@@ -259,18 +258,46 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	}
 }
 
+// check verifies creds against hash. When the check fails, it also checks the pads, so
+// that each failed login runs one PBKDF2 or bcrypt check and, without FIPS, one
+// Argon2id check. The PBKDF2 check costs about the same as a bcrypt check at the
+// default cost or a PBKDF2 check with HMAC-SHA-256 at 600,000 iterations, within about
+// 12%.
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {
-		return nil, errors.Wrap(
+		return nil, errors.Combine(errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"the stored hash uses an algorithm this Core does not accept",
-		)
+		), s.checkPads(nil, creds.Password))
 	}
 	if err := h.verify(hash, creds.Password); err != nil {
-		return nil, err
+		return nil, errors.Combine(err, s.checkPads(h, creds.Password))
 	}
 	return h, nil
+}
+
+// checkPads checks the dummy hashes that checked, the verifier of the stored hash or
+// nil when there is none, did not stand in for. An Argon2id check stands in for the
+// Argon2id pad, and any other check stands in for the PBKDF2 pad. It returns an error
+// only when a check fails for a reason other than a wrong password.
+func (s *Service) checkPads(checked verifier, plaintext string) error {
+	_, checkedArgon2id := checked.(argon2idVerifier)
+	var errs error
+	for _, p := range s.pads {
+		_, padArgon2id := p.verifier.(argon2idVerifier)
+		if checked != nil && padArgon2id == checkedArgon2id {
+			continue
+		}
+		// A dummy check returns nil when plaintext is the dummy's own plaintext.
+		if err := p.verify(p.dummy, plaintext); !errors.Is(
+			err,
+			auth.ErrInvalidCredentials,
+		) {
+			errs = errors.Combine(errs, err)
+		}
+	}
+	return errs
 }
 
 // seal encrypts hash for the password with key.
@@ -314,8 +341,7 @@ func (s *Service) Hash(plaintext string) (Hash, error) {
 	if plaintext == "" {
 		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
 	}
-	value, err := s.current.hash(plaintext)
-	return Hash{value: value}, err
+	return Hash{value: s.current.hash(plaintext)}, nil
 }
 
 // HashProven checks proof against the stored passwords, then hashes plaintext. A write
@@ -379,13 +405,9 @@ func (s *Service) rehash(
 	checked []byte,
 	plaintext string,
 ) error {
-	hash, err := s.current.hash(plaintext)
-	if err != nil {
-		return err
-	}
 	return auth.Rehasher[Key, *Password]{
 		Table: s.table,
 		Hash:  func(p *Password) *[]byte { return &p.Hash },
 		Gone:  auth.ErrInvalidCredentials,
-	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, hash))
+	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, s.current.hash(plaintext)))
 }
