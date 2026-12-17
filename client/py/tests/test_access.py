@@ -478,3 +478,33 @@ class TestGranted:
         )
         assert user_client.access.granted.retrieve(grantee, _RANGES, "retrieve")
         user_client.close()
+
+    def test_retrieve_other_user_without_policy_access(
+        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should raise AccessDenied when the caller cannot retrieve every policy and
+        asks about another user, since the Core leaves out the policies it cannot see.
+        """
+        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
+        client.access.policies.create(
+            sy.Policy(
+                name=str(uuid.uuid4()),
+                objects=[_RANGES],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        username = str(uuid.uuid4())
+        create_user(client, username, "seldon", role.key)
+        other = client.users.create(name=str(uuid.uuid4()), role=role.key)
+        host, port, _, _ = login_info
+        user_client = sy.Synnax(
+            host=host,
+            port=port,
+            username=username,
+            password="seldon",
+            insecure=True,
+        )
+        with pytest.raises(sy.AccessDenied):
+            user_client.access.granted.retrieve(other, _RANGES, "retrieve")
+        user_client.close()

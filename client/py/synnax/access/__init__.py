@@ -7,7 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
+
 from freighter import UnaryClient
+from synnax import user
 from synnax.access import policy, role
 from synnax.access.action import Action
 from synnax.access.granted import Granted, allow_request
@@ -21,10 +24,11 @@ class Client:
     def __init__(
         self,
         transport: UnaryClient,
+        caller: Callable[[], user.User | None],
     ):
         self.policies = policy.Client(client=transport)
         self.roles = role.Client(client=transport)
-        self.granted = Granted(self.policies)
+        self.granted = Granted(self.policies, caller)
 
 
 __all__ = [
