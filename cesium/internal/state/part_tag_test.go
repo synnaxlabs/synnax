@@ -51,7 +51,9 @@ var _ = Describe("Part tags", func() {
 		tags := []state.Tag{{Part: 7, Segment: segment()}}
 		initial := s.Count()
 		var published uint64
-		Expect(s.Parted(tags, func(count uint64) { published = count })).To(Succeed())
+		Expect(s.Parted(1, tags, nil, nil, nil, func(count uint64) {
+			published = count
+		})).To(Succeed())
 		Expect(segment().Part).To(Equal(uint64(7)))
 		Expect(published).To(Equal(s.Count()))
 		Expect(published).To(BeNumerically(">", initial))

@@ -193,19 +193,19 @@ func (p *latePair) commit(ctx context.Context, k, skip, n int) {
 		w.next += skip + n
 		return w.commit(ctx)
 	}) != "ok" {
-		p.close(k)
+		p.close(ctx, k)
 	} else if kind == "commit" && skip > 0 && committed {
 		p.skipped = append(p.skipped, [2]int{from - skip, from})
 	}
 }
 
-func (p *latePair) close(k int) {
+func (p *latePair) close(ctx context.Context, k int) {
 	GinkgoHelper()
 	GinkgoWriter.Println("close writer", k)
 	p.both("close", func(i int, _ *partLoadRun) error {
 		w := p.writers[i][k]
 		p.writers[i] = slices.Delete(p.writers[i], k, k+1)
-		return w.close()
+		return w.close(ctx)
 	})
 }
 
@@ -253,7 +253,7 @@ var _ = Describe("Check: a writer that commits late many times", func() {
 						}
 					}
 					if len(p.writers[0]) > 0 {
-						p.close(0)
+						p.close(ctx, 0)
 					}
 					if rng.IntN(3) > 0 {
 						p.db.switchHead(ctx)
@@ -279,7 +279,7 @@ var _ = Describe("Check: a writer that commits late many times", func() {
 					case step < 16:
 						p.delete(ctx, 60+rng.IntN(900), 1+rng.IntN(60))
 					case step < 17:
-						p.close(rng.IntN(held))
+						p.close(ctx, rng.IntN(held))
 					case step < 18:
 						GinkgoWriter.Println("switch")
 						p.db.switchHead(ctx)
@@ -291,11 +291,11 @@ var _ = Describe("Check: a writer that commits late many times", func() {
 					}
 				}
 				for len(p.writers[0]) > 0 {
-					p.close(0)
+					p.close(ctx, 0)
 				}
 				p.compare(ctx)
-				p.db.close()
-				p.twin.close()
+				p.db.close(ctx)
+				p.twin.close(ctx)
 				GinkgoWriter.Println("outcomes", p.seen)
 				Expect(p.seen["commit ok"]).To(BeNumerically(">", 10))
 			},

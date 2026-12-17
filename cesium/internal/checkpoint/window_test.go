@@ -93,6 +93,7 @@ var _ = Describe("Window", func() {
 				_ []state.Tag,
 				rgs []state.PartRange,
 				parts []state.Part,
+				_ []state.Kill,
 				_ []uint64,
 			) {
 				mu.Lock()

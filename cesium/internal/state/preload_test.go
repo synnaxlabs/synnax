@@ -520,7 +520,7 @@ var _ = Describe("Preloads", func() {
 				ID: 9, Clock: 5, Version: 1, DataType: 7, Sealed: true, Length: 8,
 				Pointers: state.NewPointers(pointer(4, 0, 125, 125, 0, 8, 1)),
 			}}
-			st, ok := MustSucceed2(next.Continue(130))
+			st, ok := MustSucceed2(next.Continue(130, 1))
 			Expect(st).To(Equal(kept))
 			Expect(ok).To(BeFalse())
 			Expect(loads).To(HaveExactElements(gap))
@@ -528,7 +528,7 @@ var _ = Describe("Preloads", func() {
 
 		It("Should keep the stretch while it loads the records of the gap", func() {
 			after = func() { parted(6) }
-			st, ok := MustSucceed2(next.Continue(130))
+			st, ok := MustSucceed2(next.Continue(130, 1))
 			Expect(st).To(Equal(kept))
 			Expect(ok).To(BeTrue())
 			Expect(loads).To(HaveExactElements(gap, gap))

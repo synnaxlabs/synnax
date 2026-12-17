@@ -143,7 +143,7 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 			r.switchHead(ctx)
 			r.reopen(ctx)
 			expectKept()
-			r.close()
+			r.close(ctx)
 		},
 		func(at, switches int, emptied bool) string {
 			return fmt.Sprintf(
@@ -250,7 +250,7 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 			}
 			r.reopen(ctx)
 			expectNew()
-			r.close()
+			r.close(ctx)
 			// Four parts held the records of the channels, beside one other record
 			// each.
 			after := parts()
