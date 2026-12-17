@@ -1475,7 +1475,7 @@ var _ = Describe("Task", func() {
 		)
 
 		DescribeTable("Should store two flows into two channels on one index",
-			func(ctx SpecContext, program string, a, b uint8) {
+			func(ctx SpecContext, program string, a, b uint8, sourceTime bool) {
 				srcIdx, src := createIndexed(ctx, "shared_src")
 				outIdx, outA := createIndexed(ctx, "shared_out_a")
 				outB := channel.Channel{
@@ -1494,14 +1494,18 @@ var _ = Describe("Task", func() {
 				Eventually(func(g Gomega) {
 					values, stamps := readStored(ctx, outIdx, outA)
 					g.Expect(values).To(Equal([]uint8{a}))
-					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp}))
+					g.Expect(stamps).To(HaveLen(1))
+					if sourceTime {
+						g.Expect(stamps[0]).To(Equal(stamp))
+					}
 					values, _ = readStored(ctx, outIdx, outB)
 					g.Expect(values).To(Equal([]uint8{b}))
 				}).Should(Succeed())
 			},
-			Entry("copies", "SRC -> OUT_A\nSRC -> OUT_B\n", uint8(1), uint8(1)),
+			Entry("copies", "SRC -> OUT_A\nSRC -> OUT_B\n", uint8(1), uint8(1), true),
+			// An expression stamps its output with its own time, not the time of SRC.
 			Entry("expressions", "SRC * 2 -> OUT_A\nSRC * 3 -> OUT_B\n",
-				uint8(2), uint8(3)),
+				uint8(2), uint8(3), false),
 		)
 
 		It("Should name the channel of a storage error that an exit returns",
