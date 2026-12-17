@@ -91,6 +91,31 @@ describe("Lines.tubeWidth", () => {
 });
 
 describe("Lines.layout", () => {
+  it.each([-1, -0.3, 0.3, 1])(
+    "should meet offset ports squarely at both ends for a shift of %f",
+    (dy) => {
+      const target = { ...end("b", 400, 20 + dy, "left"), fitting: "flanged" as const };
+      const line = layout([A, B], [pipe("ab", A_TO_B.source, target)]).get("ab")!;
+      expect(line.points).toHaveLength(2);
+      expect(line.drawn?.map((p) => p.y)).toEqual([20, 20, 20 + dy, 20 + dy]);
+      expect(line.fittings?.[1]?.origin?.y).toBe(20 + dy);
+    },
+  );
+
+  it("should preserve a deliberate detour and the geometry of a signal", () => {
+    const bends = [
+      { x: 100, y: 20 },
+      { x: 100, y: 80 },
+      { x: 300, y: 80 },
+      { x: 300, y: 21 },
+    ];
+    const target = end("b", 400, 21, "left");
+    const laid = layout([A, B], [pipe("ab", A_TO_B.source, target, { bends })]);
+    expect(laid.get("ab")?.points.slice(1, -1)).toEqual(bends);
+    const signal = pipe("s", A_TO_B.source, target, { tubular: false });
+    expect(layout([A, B], [signal]).get("s")?.drawn).toBeUndefined();
+  });
+
   it("should give a line the fitting of the part at each of its ends", () => {
     const flanged = { ...end("a", 40, 20, "right"), fitting: "flanged" as const };
     const laid = layout([A, B], [pipe("ab", flanged, end("b", 400, 20, "left"))]);
@@ -912,6 +937,34 @@ describe("Lines.layout", () => {
           { x: 300, y: 25 },
         ],
         unfinished: true,
+      },
+    );
+
+    it.each([true, false])(
+      "should preview a tee without changing its hit path (elbow %s)",
+      (elbow) => {
+        const at = { x: 200, y: 20 };
+        const top = body("top", { x: 180.6, y: -200 });
+        const host = elbow
+          ? pipe("ab", A_TO_B.source, end("c", 200, 200, "top"), { bends: [at] })
+          : A_TO_B;
+        const branch = pipe(
+          Lines.DRAFT,
+          end("top", 200.6, -160, "bottom"),
+          end("free", 200, 20, "left"),
+          { unfinished: true, bends: [at] },
+        );
+        const bodies = [A, B, C, top, FREE];
+        const original = layout(bodies, [host]).get("ab")!;
+        const lines = Lines.layout({
+          bodies: new Map(bodies.map((b) => [b.key, b])),
+          pipes: [host, branch],
+          join: { key: "ab", part: 0, after: elbow ? 2 : 1, at },
+          cache: Route.createCache(),
+        });
+        expect(lines[0].points).toEqual(original.points);
+        expect(lines.flatMap((l) => l.joint?.shapes ?? [])).toHaveLength(2);
+        expect(lines.flatMap((l) => l.bridges)).toEqual([]);
       },
     );
 

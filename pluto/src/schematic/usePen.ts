@@ -254,7 +254,11 @@ export const usePen = (
         target: s.target,
         invalid,
         replaces: s.edit?.pipe.key,
-        branches: s.origin?.pipe.key,
+        branches: s.origin?.pipe.key ?? tap?.pipe.key,
+        join:
+          tap == null
+            ? undefined
+            : { key: tap.pipe.key, part: tap.part, after: tee.after(tap), at: tap.at },
         tees: [s.origin, tap].flatMap((t) => (t == null ? [] : [t.at])),
         heals: healsOf(s, tap),
       });
@@ -367,6 +371,10 @@ export const usePen = (
         pipes: joinable(s),
         cursor: s.cursor,
         reach: scale(TOUCH),
+        source:
+          s.placed.at(-1)?.length === 0 && !s.origin && !s.edit
+            ? s.source.handle
+            : undefined,
         margin: stub,
       });
 
@@ -415,7 +423,9 @@ export const usePen = (
           d: from(taken.handle.position),
         };
       const tap = tapNear(s);
-      return tap == null ? null : { target: null, tap, d: from(tap.at) };
+      return tap == null
+        ? null
+        : { target: null, tap, d: tap.distance ?? from(tap.at) };
     };
 
     // moving returns the handle that the end a person pulls leaves, if they pull one.
@@ -546,10 +556,14 @@ export const usePen = (
         end();
         return;
       }
-      const { tap } = preview(s);
+      const { tap, draft } = preview(s);
       const actions: schematic.Action[] = [];
       let target: schematic.Handle;
-      const line = lines.line(Edge.Lines.DRAFT);
+      // A release can arrive before layout draws the final approach.
+      const points =
+        tap != null && draft != null
+          ? [s.source.handle.position, ...draft.bends]
+          : lines.line(Edge.Lines.DRAFT)?.points;
       if (s.target?.nozzle != null) {
         const key = id.create();
         actions.push(...form(s, s.target.node, key, s.target.nozzle));
@@ -557,9 +571,9 @@ export const usePen = (
       } else if (s.target != null)
         target = { node: s.target.node, param: s.target.param };
       else if (tap != null) {
-        const before = line?.points.at(-2);
+        const before = points?.at(-2);
         const from = before == null ? null : tee.side(tap, before);
-        if (from == null) return;
+        if (from == null) return end();
         const t = tee.tee(tap, from);
         actions.push(...t.actions);
         target = t.end;
@@ -574,8 +588,7 @@ export const usePen = (
         s.target != null &&
         s.origin == null &&
         s.placed[s.placed.length - 1].length === 0;
-      const bends =
-        routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
+      const bends = routed || points == null ? [] : Edge.Pen.clean(points).slice(1, -1);
       if (s.edit != null && edited != null) {
         const { reversed } = s.edit;
         const ends = reversed
@@ -666,11 +679,16 @@ export const usePen = (
         show(s);
         return;
       }
-      if (session == null) return;
       if (e.key === "Escape") {
         stop(e);
-        end();
-      } else if (e.key === "Backspace" || e.key === "Delete") {
+        if (drag != null) {
+          drag = null;
+          store.optionsStore.getState().cancelConnection();
+        }
+        return end();
+      }
+      if (session == null) return;
+      if (e.key === "Backspace" || e.key === "Delete") {
         stop(e);
         if (session.placed.length <= 1) return end();
         session.placed.pop();

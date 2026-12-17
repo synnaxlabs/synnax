@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { deep, observe, xy } from "@synnaxlabs/x";
 
-import type { End, Line } from "@/schematic/edge/common/lines/layout";
+import type { End, LayoutParams, Line } from "@/schematic/edge/common/lines/layout";
 import type { Pen } from "@/schematic/edge/common/pen";
 
 /** DRAFT is the key of the line a person is drawing. */
@@ -29,6 +29,8 @@ export interface Draft {
   replaces?: string;
   /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
   branches?: string;
+  /** join describes the cut on the pipe under the cursor. */
+  join?: LayoutParams["join"];
   /** tees are where new tees form when the person lets go. */
   tees?: xy.XY[];
   /** heals is the key of the junction that goes away when the person lets go. */
