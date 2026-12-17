@@ -116,6 +116,18 @@ class TestRender:
         with pytest.raises(ValueError, match=r"X\.Y\.Z"):
             render(load(tmp_path), "0.63")
 
+    def test_should_refuse_a_patch_version(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="published page of 0.63"):
+            render(load(tmp_path), "0.63.1")
+
+    def test_should_sort_topics_without_case(self, tmp_path: Path) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"a.md": breaking("Channels", "One."), "b.md": breaking("arc", "Two.")},
+        )
+        page = render(load(notes), "0.63.0")
+        assert page.index("#### arc") < page.index("#### Channels")
+
 
 class TestLoad:
     """Tests the validation of the note files."""
@@ -152,6 +164,22 @@ class TestLoad:
         assert len(e.value.errors) == 1
         assert e.value.errors[0].startswith(f"{notes / 'bad.md'}: ")
         assert message in e.value.errors[0]
+
+    def test_should_fail_on_topics_that_differ_only_in_case(
+        self, tmp_path: Path
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {
+                "a.md": breaking("Channels", "One."),
+                "b.md": breaking("channels", "Two."),
+            },
+        )
+        with pytest.raises(InvalidNotes) as e:
+            load(notes)
+        assert e.value.errors == [
+            f"{notes / 'b.md'}: topic 'channels' must be 'Channels'"
+        ]
 
     def test_should_report_every_bad_file(self, tmp_path: Path) -> None:
         notes = write(

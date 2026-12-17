@@ -70,6 +70,10 @@ topic: Channels
 - A channel name is now unique in its group, not in the whole Core.
 ```
 
+The notes in `next/` publish with the next minor release. A note for a patch of a minor
+that has a page goes in that page, as the end of "Versions" says, because `join` writes
+only an `X-Y-0.mdx` page.
+
 `src/releases/next/_page.md` is optional. Its front matter sets the `title` and
 `desktopVersion` of the page, and its body is the text at the top of the page.
 

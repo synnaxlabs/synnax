@@ -145,17 +145,31 @@ def load(directory: Path) -> Release:
             release.files.append(path)
         except ValueError as e:
             errors.append(f"{path}: {e}")
+    topics: dict[str, str] = {}
+    for note in release.notes:
+        if note.topic is None:
+            continue
+        first = topics.setdefault(note.topic.casefold(), note.topic)
+        if first != note.topic:
+            errors.append(f"{note.path}: topic {note.topic!r} must be {first!r}")
     if errors:
         raise InvalidNotes(errors)
     return release
 
 
 def _parse_version(version: str) -> tuple[str, str]:
-    """Returns the X.Y train and the X-Y-Z file stem of a version."""
+    """Returns the X.Y train and the X-Y-Z file stem of a version. Only a minor release,
+    X.Y.0, gets a page: a note for a patch goes in the published page of its minor.
+    """
     match = _VERSION.match(version)
     if match is None:
         raise ValueError(f"version must be X.Y.Z, not {version!r}")
     major, minor, patch = match.groups()
+    if patch != "0":
+        raise ValueError(
+            f"only a minor release gets a page, not {version}: put a patch note in "
+            f"the published page of {major}.{minor}"
+        )
     return f"{major}.{minor}", f"{major}-{minor}-{patch}"
 
 
@@ -189,7 +203,8 @@ def render(release: Release, version: str) -> str:
             assert note.topic is not None
             topics.setdefault(note.topic, []).append(note.body)
         groups = [
-            f"#### {topic}\n\n" + "\n".join(topics[topic]) for topic in sorted(topics)
+            f"#### {topic}\n\n" + "\n".join(topics[topic])
+            for topic in sorted(topics, key=str.casefold)
         ]
         sections.append(f"### Breaking changes in {train}\n\n" + "\n\n".join(groups))
     parts = ["\n".join(meta), _HEAD]
