@@ -9,17 +9,12 @@
 
 import { capture } from "@/index";
 
-import {
-  kindButton,
-  openCreateDialog,
-  selectItem,
-  switchFor,
-} from "./common/channel-dialog";
+import { kindButton, openCreateDialog, switchFor } from "./common/channel-dialog";
 
 /**
  * Docs `client/channels/create`: click the "+" action in the Channels toolbar, create
- * the index channel tank_time with "Create more" on, then create tank_pressure as a
- * float32 channel on that index. Both channels land in the toolbar.
+ * the index channel tank_time with "Create more" on, then create tank_pressure. The
+ * form fills in a float32 data channel on tank_time. Both channels land in the toolbar.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -41,17 +36,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.click(name);
   await session.type("tank_pressure");
   await session.hold(400);
-  await session.click(
-    modal.locator(".lyra-dialog__trigger").filter({ hasText: "float32" }).first(),
-  );
-  // float32 sits below the list's visible end, so filter to it.
-  await session.hold(400);
-  await session.type("float32");
-  await selectItem(session, "float32");
-  await session.click(modal.getByText("Select channel", { exact: true }).first(), {
-    text: true,
-  });
-  await selectItem(session, "tank_time");
+  await session.waitFor(modal.getByText("tank_time", { exact: true }).first());
   await session.hold(600);
   await capture.clickButton(session, "Create");
   session.endZoom();
