@@ -1,0 +1,9 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium",
+    "receiver": "Writer",
+    "name": "Clocks",
+    "caller": "sy-7081-write-time"
+  }
+]

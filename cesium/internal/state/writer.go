@@ -60,13 +60,17 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Clock uint32
+	// Continuing rechecks a clock from PickClocks. Include Clock in Keys.
+	//
+	// [OPTIONAL]
+	Continuing bool
 	// Start is the first stamp that the writer may write.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Idle opens the writer with claims that hold no time until ClaimFrom gives them a
-	// start. Start then only picks the open segments that the open takes over. A second
-	// writer that is not bounded still fails to open on a key of an idle one.
+	// start. Start then selects the clock and open segments. A second writer that is
+	// not bounded still fails to open on a key of an idle one.
 	//
 	// [OPTIONAL]
 	Idle bool
@@ -193,7 +197,8 @@ func (w *Writer) call(r request) error {
 }
 
 type openRequest struct {
-	w *Writer
+	checkOnly bool
+	w         *Writer
 	// released is that of the delete claim that the open waits for, or nil when the
 	// open ran. The owner sets it before it answers.
 	released <-chan struct{}
@@ -203,40 +208,58 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) {
 	var err error
-	r.released, err = s.openWriter(r.w)
+	r.released, err = s.openWriter(r.w, r.checkOnly)
 	r.w.done <- err
 }
 
-// OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
+// CheckOpen checks admission without taking claims or segments. Set Clock to zero to
+// check the data keys before a lease.
+func (s *State) CheckOpen(ctx context.Context, cfg WriterConfig) error {
+	_, err := s.requestOpen(ctx, cfg, true)
+	return err
+}
+
+// OpenWriter opens a writer of cfg. It returns ErrClockTaken when a clock selected by
+// PickClocks can no longer continue. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
 // cfg.Drops dropped one of its keys. When its claim of a key it writes or of its clock
 // reaches the claim of a delete, it waits until the delete releases it and tries again.
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
 // inside the claim of another writer, or when the writer is not bounded and another
-// writer that is not bounded holds the key. An idle writer waits for no delete, and its
-// start is not checked. An inheriting writer gets no claim on such a key instead, and
+// writer that is not bounded holds the key. An idle writer skips delete waits and
+// stored range checks. An inheriting writer gets no claim on such a key instead, and
 // Unclaimed returns the refusal of its writes of that key. The writer takes over each
 // open segment of its claimed keys that no writer holds, when it has the same clock,
 // type, and version, and every commit of it is durable. The open queues until Run runs
 // it: when ctx ends first, or during a wait, OpenWriter returns the error of ctx, and
 // the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
+	return s.requestOpen(ctx, cfg, false)
+}
+
+func (s *State) requestOpen(
+	ctx context.Context,
+	cfg WriterConfig,
+	checkOnly bool,
+) (*Writer, error) {
 	w := &Writer{
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
-		claims:    map[uint32]*claim{},
-		held:      map[uint32]*segEntry{},
-		types:     map[uint32]uint8{},
-		last:      map[uint32]Pointer{},
+		types:     make(map[uint32]uint8, len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
+	}
+	if !checkOnly {
+		w.claims = map[uint32]*claim{}
+		w.held = map[uint32]*segEntry{}
+		w.last = map[uint32]Pointer{}
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
 	}
 	for {
-		r := &openRequest{w: w}
+		r := &openRequest{w: w, checkOnly: checkOnly}
 		if err := waitFor(ctx, s, r, w.done); err != nil {
 			return nil, err
 		}
@@ -254,14 +277,17 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
-func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
-	released, err := s.admit(w, start, end)
-	if err != nil || released != nil {
+	keys := slices.Collect(maps.Keys(w.types))
+	if !checkOnly || w.cfg.Clock != 0 {
+		keys = append(keys, w.cfg.Clock)
+	}
+	released, err := s.admit(w, keys, start, end)
+	if err != nil || released != nil || checkOnly {
 		return released, err
 	}
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue
@@ -298,8 +324,15 @@ func (w *Writer) claimFrom(start telem.TimeStamp) (telem.TimeStamp, telem.TimeSt
 // admit checks a claim of w from start to end as an open of w does. It returns the
 // released channel of a delete claim that the claim reaches, before it checks the
 // stored data that the delete changes.
-func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, error) {
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+func (s *State) admit(
+	w *Writer,
+	keys []uint32,
+	start, end telem.TimeStamp,
+) (<-chan struct{}, error) {
+	if w.cfg.Continuing && (s.core.dropped[w.cfg.Clock] > w.cfg.Drops ||
+		!s.core.canContinue(w.cfg.Clock, start)) {
+		return nil, ErrClockTaken
+	}
 	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
 		return nil, err
 	}
@@ -1613,46 +1646,52 @@ func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		}
 	}
 	for _, key := range keys {
-		c := w.claims[key]
-		start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
-		refusal := heldBy(
-			to,
-			key,
-			claimed(start, end),
-			claimed(c.start, c.end),
-			false,
-		)
-		to.types[key] = w.types[key]
-		if w.lists(key) {
-			w.unclaimed[key] = refusal
-		} else {
-			delete(w.types, key)
-		}
-		if pin, ok := to.claims[key]; ok {
-			to.pin = pin
-		}
-		if key == to.cfg.Clock && !to.lists(key) {
-			to.cfg.Keys = append(to.cfg.Keys, WriterKey{
-				Key:      key,
-				DataType: to.types[key],
-			})
-		}
-		c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
-		to.claims[key] = c
-		delete(w.claims, key)
-		delete(to.unclaimed, key)
-		if seg, ok := w.held[key]; ok {
-			seg.holder = to
-			to.held[key] = seg
-			delete(w.held, key)
-		}
-		// The next commit of the key can go on with the last pointer of w.
-		if p, ok := w.last[key]; ok {
-			to.last[key] = p
-			delete(w.last, key)
-		}
+		moveClaim(w, to, key)
 	}
 	return nil, true, nil
+}
+
+// moveClaim moves the claim of w on key, the segment that w holds for it, and its last
+// pointer to to.
+func moveClaim(w, to *Writer, key uint32) {
+	c := w.claims[key]
+	start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+	refusal := heldBy(
+		to,
+		key,
+		claimed(start, end),
+		claimed(c.start, c.end),
+		false,
+	)
+	to.types[key] = w.types[key]
+	if w.lists(key) {
+		w.unclaimed[key] = refusal
+	} else {
+		delete(w.types, key)
+	}
+	if pin, ok := to.claims[key]; ok {
+		to.pin = pin
+	}
+	if key == to.cfg.Clock && !to.lists(key) {
+		to.cfg.Keys = append(to.cfg.Keys, WriterKey{
+			Key:      key,
+			DataType: to.types[key],
+		})
+	}
+	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
+	to.claims[key] = c
+	delete(w.claims, key)
+	delete(to.unclaimed, key)
+	if seg, ok := w.held[key]; ok {
+		seg.holder = to
+		to.held[key] = seg
+		delete(w.held, key)
+	}
+	// The next commit of the key can go on with the last pointer of w.
+	if p, ok := w.last[key]; ok {
+		to.last[key] = p
+		delete(w.last, key)
+	}
 }
 
 // lists returns true when the config of w holds key. A writer also claims a key that it
