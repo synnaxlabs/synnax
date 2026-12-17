@@ -411,3 +411,26 @@ func (s *Service) rehash(
 		Gone:  auth.ErrInvalidCredentials,
 	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, s.current.hash(plaintext)))
 }
+
+// Unapproved returns the user name of each stored password whose hash FIPS mode
+// refuses: every hash that is not PBKDF2.
+func (s *Service) Unapproved(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]string, error) {
+	var stored []Password
+	if err := s.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, p := range stored {
+		hash, err := s.open(p)
+		if err != nil {
+			return nil, err
+		}
+		if !owaspPBKDF2SHA512.made(hash) && !owaspPBKDF2SHA256.made(hash) {
+			names = append(names, p.Username)
+		}
+	}
+	return names, nil
+}

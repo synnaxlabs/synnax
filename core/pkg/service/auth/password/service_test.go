@@ -448,6 +448,35 @@ var _ = Describe("Service", func() {
 			},
 		)
 	})
+	Describe("Unapproved", func() {
+		DescribeTable(
+			"Should name each user whose hash is not PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, hash())
+				Expect(svc.Unapproved(ctx, db)).To(ContainElement(name))
+			},
+			Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+			Entry("bcrypt", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+				)
+			}),
+		)
+		DescribeTable(
+			"Should not name a user whose hash is PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, hash())
+				Expect(svc.Unapproved(ctx, db)).ToNot(ContainElement(name))
+			},
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
+		)
+		It("Should not name a user that the service hashed", func(ctx SpecContext) {
+			Expect(svc.Unapproved(ctx, db)).ToNot(ContainElement(username))
+		})
+	})
 	Describe("Subject", func() {
 		It("Should delete the password when the subject is deleted", func(
 			ctx SpecContext,
