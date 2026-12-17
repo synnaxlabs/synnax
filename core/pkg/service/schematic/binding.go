@@ -156,9 +156,8 @@ func (s *Service) removeOrphans(
 	sym symbol.Symbol,
 ) error {
 	var using []Schematic
-	if err := s.table.NewRetrieve().
-		Where(s.indexes.nodesConfigSpecKey.Filter(sym.Key)).
-		Entries(&using).
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(s.indexes.nodesConfigSpecKey.Filter(sym.Key)), &using).
 		Exec(ctx, tx); err != nil {
 		return err
 	}

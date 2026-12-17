@@ -62,7 +62,7 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 		for _, s := range []telem.TimeStamp{10, 20, 30} {
 			put(ctx, db, s)
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable(
@@ -90,12 +90,12 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 			Expect(db.DeleteTimeRange(ctx, deleted, tr)).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, *lost))
 			Expect(fr.Count()).To(Equal(3))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 
 			db, errs = openReporting(ctx, disk, cesium.WithFileSizeCap(telem.Byte))
 			put(ctx, db, 25)
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 		},
 		Entry("of numbers", &ints, &ints),

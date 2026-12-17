@@ -37,7 +37,8 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 		"v63_drop_legacy_devices",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []Device
-			if err := s.table.NewRetrieve().Entries(&rows).Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(s.table.NewRetrieve(), &rows).
+				Exec(ctx, tx); err != nil {
 				return err
 			}
 			keys := make([]Key, 0, len(rows))

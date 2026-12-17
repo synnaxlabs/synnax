@@ -35,7 +35,7 @@ var _ = Describe("Metrics", Ordered, func() {
 					func(ctx SpecContext) {
 						sub := MustSucceed(fs.Sub("empty-metrics"))
 						emptyDB := openDBOnFS(ctx, sub)
-						defer func() { Expect(emptyDB.Close()).To(Succeed()) }()
+						defer func() { Expect(emptyDB.Close(ctx)).To(Succeed()) }()
 
 						m := emptyDB.Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
@@ -47,7 +47,7 @@ var _ = Describe("Metrics", Ordered, func() {
 					func(ctx SpecContext) {
 						sub := MustSucceed(fs.Sub("size-metrics"))
 						subDB := openDBOnFS(ctx, sub)
-						defer func() { Expect(subDB.Close()).To(Succeed()) }()
+						defer func() { Expect(subDB.Close(ctx)).To(Succeed()) }()
 
 						indexKey := GenerateChannelKey()
 						dataKey := GenerateChannelKey()

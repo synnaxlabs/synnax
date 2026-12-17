@@ -940,7 +940,9 @@ type decodeHeader struct {
 // drops its state, so every later frame of the state fails.
 func (c *Codec) DecodeStream(reader io.Reader) (framer.Frame, error) {
 	c.processUpdates()
-	c.panicIfNotUpdated("Decode")
+	if c.mu.seqNum < 1 {
+		return framer.Frame{}, invalidf("remote sent a frame before the codec had keys")
+	}
 	c.reader.Reset(reader)
 	var h decodeHeader
 	if err := c.readHeader(&h); err != nil {

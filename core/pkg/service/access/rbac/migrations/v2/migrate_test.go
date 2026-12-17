@@ -63,8 +63,12 @@ var _ = Describe("Built-in key migration", func() {
 	}
 	store := func(ctx SpecContext, r role.Role, ps ...policy.Policy) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, r)).To(Succeed())
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).Set(ctx, ps...)).
+		Expect(gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &r)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[policy.Key, *policy.Policy](
+				db,
+			).Set(ctx, lo.ToSlicePtr(ps)...),
+		).
 			To(Succeed())
 	}
 	fixed := func(name string) builtin.Role {

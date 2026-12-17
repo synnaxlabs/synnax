@@ -30,7 +30,7 @@ var _ = Describe("Delete", func() {
 	Describe("WhereKeys", func() {
 		It("Should delete an entry by key in the db", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 1, Data: "Synnax"})).
+				Entry(&entry{ID: 1, Data: "Synnax"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(
 				gorp.NewDelete[int32, *entry]().Where(gorp.MatchKeys[int32, *entry](1)).
@@ -56,12 +56,12 @@ var _ = Describe("Delete", func() {
 		It("Should delete nothing when the filter fails", func(ctx SpecContext) {
 			for i := range int32(10) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: i})).
+					Entry(&entry{ID: i}).
 					Exec(ctx, tx)).To(Succeed())
 			}
 			Expect(gorp.NewDelete[int32, *entry]().
-				Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-					if (*e).ID == 5 {
+				Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+					if e.ID == 5 {
 						return false, query.ErrNotFound
 					}
 					return true, nil
@@ -72,11 +72,11 @@ var _ = Describe("Delete", func() {
 
 		It("Should delete an entry by predicate in the db", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 1, Data: "Synnax"})).
+				Entry(&entry{ID: 1, Data: "Synnax"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(
-				gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-					return (*e).Data == "Synnax", nil
+				gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+					return e.Data == "Synnax", nil
 				})).
 					Exec(ctx, tx),
 			).To(Succeed())
@@ -90,8 +90,8 @@ var _ = Describe("Delete", func() {
 			"Should not return an error if the entry does not exist",
 			func(ctx SpecContext) {
 				Expect(
-					gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-						return (*e).Data == "Synnax", nil
+					gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+						return e.Data == "Synnax", nil
 					})).
 						Exec(ctx, tx),
 				).To(Succeed())
@@ -104,7 +104,7 @@ var _ = Describe("Delete", func() {
 			"Should prevent deletion if any of the guard functions fail",
 			func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "Synnax"})).
+					Entry(&entry{ID: 1, Data: "Synnax"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(gorp.NewDelete[int32, *entry]().
 					Where(gorp.MatchKeys[int32, *entry](1)).
@@ -122,7 +122,7 @@ var _ = Describe("Delete", func() {
 			"Should pass the correct transaction to the gorp context of the guard clause",
 			func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 22, Data: "Synnax"})).
+					Entry(&entry{ID: 22, Data: "Synnax"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(gorp.NewDelete[int32, *entry]().
 					Where(gorp.MatchKeys[int32, *entry](22)).

@@ -146,7 +146,7 @@ export interface Drawn extends Extent, Pick<Sketch.Sketch, "padding"> {
 
 /** Part draws a part on a pipe of half width a, along x, with the pipe meeting it at
  * the origin. */
-type Part = (a: number, px: number) => Drawn;
+type Part = (a: number, px: number, tubes?: Custom.Tubes) => Drawn;
 
 const around = (a: number, x: number): Extent => ({
   x0: -x,
@@ -169,26 +169,32 @@ interface ArrestorOptions {
 
 const arrestor =
   ({ elements = 1, heavy = false, hood = false }: ArrestorOptions) =>
-  (a: number): Drawn => {
+  (a: number, px: number, tubes?: Custom.Tubes): Drawn => {
     const wall = heavy ? 2 * WALL : WALL;
-    const [L, T, bore] = [4 * a + 5 * (elements - 1), 6, a - WALL];
-    const hi = 3 * a - wall;
+    // Size the body and its mesh in drawing units. Only the openings follow the pipe.
+    const radius = a * px;
+    const [L, T] = [4 * radius + 5 * (elements - 1), 6];
+    const bore = (key: string) => ((tubes?.get(key) ?? 2 * radius) / 2 - WALL) / px;
+    const inlet = bore("1");
+    const outlet = bore("2");
+    const height = 3 * radius - wall;
+    const hi = Math.max(height, inlet, outlet);
     const end = (s: number): string =>
       hood
-        ? `C${n(L - T + 9)} ${n(s * hi)} ${n(L + 2)} ${n(s * (bore + 5))} ` +
-          `${n(L + 2)} ${n(s * bore)}`
-        : `L${n(L)} ${n(s * bore)}`;
+        ? `C${n(L - T + 9)} ${n(s * hi)} ${n(L + 2)} ${n(s * (outlet + 5))} ` +
+          `${n(L + 2)} ${n(s * outlet)}`
+        : `L${n(L)} ${n(s * outlet)}`;
     const side = (s: number): string =>
-      `M${n(-L - 1)} ${n(s * bore)}H${n(-L)}L${n(-L + T)} ${n(s * hi)}` +
+      `M${n(-L - 1)} ${n(s * inlet)}H${n(-L)}L${n(-L + T)} ${n(s * hi)}` +
       `H${n(L - T)}${end(s)}h1`;
     const back = hood
-      ? `C${n(L + 2)} ${n(bore + 5)} ${n(L - T + 9)} ${n(hi)} ${n(L - T)} ${n(hi)}`
+      ? `C${n(L + 2)} ${n(outlet + 5)} ${n(L - T + 9)} ${n(hi)} ${n(L - T)} ${n(hi)}`
       : `L${n(L - T)} ${n(hi)}`;
     const inside =
-      `${side(-1)}V${n(bore)}h-1${back}` +
-      `H${n(-L + T)}L${n(-L)} ${n(bore)}H${n(-L - 1)}Z`;
+      `${side(-1)}V${n(outlet)}h-1${back}` +
+      `H${n(-L + T)}L${n(-L)} ${n(inlet)}H${n(-L - 1)}Z`;
     const r = hi - 1.5;
-    const steps = Math.max(2, Math.round((2 * r) / 4.5));
+    const steps = Math.max(2, Math.round((2 * (height - 1.5)) / 4.5));
     const rungs = Array.from(
       { length: steps - 1 },
       (_, k) => -r + ((k + 1) * 2 * r) / steps,
@@ -205,24 +211,39 @@ const arrestor =
         stroke(xs.map(element).join(""), 0.75, { light: true, cap: "butt" }),
       x0: -L - 1,
       x1: L + (hood ? 3 : 1),
-      y0: -3 * a - wall,
-      y1: 3 * a + wall,
+      y0: -hi - 2 * wall,
+      y1: hi + 2 * wall,
       padding: { top: wall, bottom: wall, left: hood ? 2 : 0, right: 0 },
     };
   };
 
+/** How far a thermowell reaches past the pipe center by default. */
+export const WELL_TIP = 2;
+
+export const well = (a: number, tip = WELL_TIP): Drawn => ({
+  shapes:
+    fill(box(-2.75, 2.75, -a - 7.5, -a - 5, 0.75)) +
+    fill(box(-1.25, 1.25, -a - 5.5, tip, 1.25)),
+  x0: -4,
+  x1: 4,
+  y0: -a - 7.5,
+  y1: a,
+});
+
 /** PARTS draws each line part by its kind. */
 const PARTS = {
   flange: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
-  cap: (a) => {
-    const r = a - WALL;
-    const outer = `M-0.5 ${n(-a)}H1.5A5 ${n(a)} 0 0 1 1.5 ${n(a)}H-0.5Z`;
-    const inner = `M-1 ${n(-r)}H1.5A${n(5 - WALL)} ${n(r)} 0 0 1 1.5 ${n(r)}H-1Z`;
-    return { shapes: body(outer, inner), x0: -1, x1: 6.5, y0: -a, y1: a };
+  cap: (a, px) => {
+    const wall = WALL / px;
+    const r = a - wall;
+    const depth = Math.max(5, wall + 0.5);
+    const outer = `M-0.5 ${n(-a)}H1.5A${n(depth)} ${n(a)} 0 0 1 1.5 ${n(a)}H-0.5Z`;
+    const inner = `M-1 ${n(-r)}H1.5A${n(depth - wall)} ${n(r)} 0 0 1 1.5 ${n(r)}H-1Z`;
+    return { shapes: body(outer, inner), x0: -1, x1: 1.5 + depth, y0: -a, y1: a };
   },
   blind: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
-  spectacle: (a) => spectacle(a, false),
-  spectacleClosed: (a) => spectacle(a, true),
+  spectacle: (a, px) => spectacle(a, px, false),
+  spectacleClosed: (a, px) => spectacle(a, px, true),
   strainer: (a) => ({
     shapes:
       body(capsule(-3, 0, 8, 11, 4.25), capsule(-3, 0, 8, 11, 4.25 - WALL)) +
@@ -232,8 +253,8 @@ const PARTS = {
     y0: -a,
     y1: 16,
   }),
-  bellows: (a) => {
-    const h = a - WALL;
+  bellows: (a, px) => {
+    const h = a - WALL / px;
     const ribs = Array.from({ length: 4 }, (_, k) => bar(-6 + 4 * k, -h, h)).join("");
     return {
       shapes:
@@ -258,8 +279,8 @@ const PARTS = {
       y1: h,
     };
   },
-  sight: (a) => {
-    const r = a - WALL;
+  sight: (a, px) => {
+    const r = a - WALL / px;
     // Each pair's inner ring laps the glass by 0.25, so the glass meets it.
     const x = 4.75 + HALF;
     return {
@@ -276,7 +297,7 @@ const PARTS = {
       ...around(a, x + HALF),
     };
   },
-  vent: (a) => {
+  vent: (a, px) => {
     // A gooseneck: the pipe turns back on itself and ends open, facing down the line.
     const D = a + 3.5;
     const leg = 5;
@@ -289,8 +310,8 @@ const PARTS = {
       );
     };
     return {
-      shapes: body(neck(0, 0.5), neck(WALL, 1)),
-      x0: -leg - 1,
+      shapes: body(neck(0, 0.5 / px), neck(WALL / px, 1 / px)),
+      x0: -leg - 1 / px,
       x1: D + a,
       y0: -a,
       y1: 2 * D + a,
@@ -323,15 +344,7 @@ const PARTS = {
       y1: a,
     };
   },
-  well: (a) => ({
-    shapes:
-      fill(box(-2.75, 2.75, -a - 7.5, -a - 5, 0.75)) +
-      fill(box(-1.25, 1.25, -a - 5.5, 2, 1.25)),
-    x0: -4,
-    x1: 4,
-    y0: -a - 7.5,
-    y1: a,
-  }),
+  well: (a) => well(a),
   filter: (a) => {
     const h = a + 3;
     const count = 7;
@@ -353,20 +366,24 @@ const PARTS = {
       y1: h,
     };
   },
-  cone: (a) => ({
+  cone: (a, px) => ({
     shapes:
       flanges(-8, a) +
-      stroke(`M-5 ${n(-a + WALL + 0.5)}L7 0L-5 ${n(a - WALL - 0.5)}`, 1.2, {
-        light: true,
-        dots: true,
-      }),
+      stroke(
+        `M-5 ${n(-a + (WALL + 0.5) / px)}L7 0L-5 ${n(a - (WALL + 0.5) / px)}`,
+        1.2,
+        {
+          light: true,
+          dots: true,
+        },
+      ),
     x0: -8 - HALF,
     x1: 8,
     y0: -a - OUT,
     y1: a + OUT,
   }),
-  orifice: (a) => {
-    const r = a - WALL;
+  orifice: (a, px) => {
+    const r = a - WALL / px;
     // The lips leave a 3 px opening, or half the bore of a pipe too thin for one.
     const open = Math.min(1.5, r / 2);
     const lip = (s: number): string =>
@@ -386,8 +403,8 @@ const PARTS = {
       y1: a + OUT,
     };
   },
-  straightener: (a) => {
-    const r = a - WALL;
+  straightener: (a, px) => {
+    const r = a - WALL / px;
     const vanes = [-r / 2, 0, r / 2].map((y) => `M-5 ${n(y)}H5`).join("");
     return {
       shapes:
@@ -431,27 +448,31 @@ const PARTS = {
       y1: a,
     };
   },
-  bell: (a) => {
+  bell: (a, px) => {
+    const wall = WALL / px;
+    const neck = Math.min(2, (a - wall) * 0.75);
     const half = (s: number, k: number): string =>
-      `${n(s * (a - k))}L4 ${n(s * (a - 2 - k))}Q10 ${n(s * (a - 1.5 - k))} 16 ` +
+      `${n(s * (a - k))}L4 ${n(s * (a - neck - k))}Q10 ${n(s * (a - 0.75 * neck - k))} 16 ` +
       `${n(s * (a + 6 - k))}`;
     const back = (k: number): string =>
-      `Q10 ${n(a - 1.5 - k)} 4 ${n(a - 2 - k)}L0 ${n(a - k)}`;
+      `Q10 ${n(a - 0.75 * neck - k)} 4 ${n(a - neck - k)}L0 ${n(a - k)}`;
     const outer = `M-0.5 ${n(-a)}L0 ${half(-1, 0)}L16 ${n(a + 6)}${back(0)}L-0.5 ${n(a)}Z`;
     const inner =
-      `M-1 ${n(-a + WALL)}L0 ${half(-1, WALL)}L16 ${n(a + 6 - WALL)}${back(WALL)}` +
-      `L-1 ${n(a - WALL)}Z`;
+      `M-1 ${n(-a + wall)}L0 ${half(-1, wall)}L16 ${n(a + 6 - wall)}${back(wall)}` +
+      `L-1 ${n(a - wall)}Z`;
     return { shapes: body(outer, inner), x0: -1, x1: 16, y0: -a - 6, y1: a + 6 };
   },
-  disc: (a) => ({
-    shapes: flanges(0, a) + stroke(`M2.5 ${n(-a + WALL)}Q8 0 2.5 ${n(a - WALL)}`, WALL),
+  disc: (a, px) => ({
+    shapes:
+      flanges(0, a) +
+      stroke(`M2.5 ${n(-a + WALL / px)}Q8 0 2.5 ${n(a - WALL / px)}`, WALL),
     x0: -HALF,
     x1: 8,
     y0: -a - OUT,
     y1: a + OUT,
   }),
-  mixer: (a) => {
-    const h = (a - WALL) * 0.6;
+  mixer: (a, px) => {
+    const h = (a - WALL / px) * 0.6;
     const s = (k: number): string =>
       `M-8 ${n(-k * h)}C-4 ${n(-k * h)} -4 ${n(k * h)} 0 ${n(k * h)}` +
       `C4 ${n(k * h)} 4 ${n(-k * h)} 8 ${n(-k * h)}`;
@@ -483,14 +504,14 @@ const PARTS = {
   fireDetonationArrestor: arrestor({ elements: 2, hood: true }),
 } as const satisfies Record<string, Part>;
 
-function spectacle(a: number, closed: boolean): Drawn {
+function spectacle(a: number, px: number, closed: boolean): Drawn {
   const y = -a - 10;
   const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
     `<circle cx="0" cy="${n(y)}" r="4.25" ` +
     `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
     `stroke="${Sketch.COLOR}" stroke-width="${WALL}"${solid} />`;
-  const shut = closed ? stroke(bar(0, -a + WALL, a - WALL), WALL) : "";
+  const shut = closed ? stroke(bar(0, -a + WALL / px, a - WALL / px), WALL) : "";
   return {
     shapes: `${flanges(0, a)}${shut}${stroke(bar(0, -a, y + 3), 3.2)}${paddle}`,
     x0: -5,
@@ -520,15 +541,22 @@ const draw = (
   ports: readonly Port[],
   tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
+  tubes?: Custom.Tubes,
 ): schematic.symbol.Spec => {
-  // The tap and well stand on the pipe wall, which stays put as the part scales.
-  const px = kind === "tap" || kind === "well" ? Primitive.resolveScale(scale) : 1;
-  const sketch = shapesOf(kind, tube / (2 * px), px);
-  return Sketch.createBuiltin(
+  // Convert the pipe to drawing units. Its walls stay put as the part scales.
+  const px = Primitive.resolveScale(scale);
+  return specOf(PARTS[kind](tube / (2 * px), px, tubes), ports);
+};
+
+const specOf = (sketch: Drawn, ports: readonly Port[]): schematic.symbol.Spec =>
+  Sketch.createBuiltin(
     Sketch.layoutOnLine(sketch, ports, 1),
     sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
   );
-};
+
+/** Draw a thermowell with its insertion depth measured from the near wall. */
+export const drawWell = (a: number, depth: number): schematic.symbol.Spec =>
+  specOf({ ...well(a, depth - a), y1: Math.max(a, depth - a) }, INLINE);
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */
 export const INLINE: readonly Port[] = [
@@ -553,10 +581,13 @@ export const specs = <L extends Line>(
  * given outer width. */
 export const sized = <L extends Line>(
   line: L,
-): Record<keyof L, (tube: number, scale?: number) => schematic.symbol.Spec> =>
+): Record<
+  keyof L,
+  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
+> =>
   record.map(
     line,
     ([kind, ports]) =>
-      (tube: number, scale?: number) =>
-        draw(kind, ports, tube, scale),
+      (tube: number, scale?: number, tubes?: Custom.Tubes) =>
+        draw(kind, ports, tube, scale, tubes),
   );

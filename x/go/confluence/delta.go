@@ -24,7 +24,7 @@ type Delta[I, O Value] struct {
 	abstractMultiSource[O]
 }
 
-// DeltaMultiplier reads a value from an of input stream and copies the value to
+// DeltaMultiplier reads a value from an input stream and copies the value to
 // every output stream.
 type DeltaMultiplier[V Value] struct{ Delta[V, V] }
 

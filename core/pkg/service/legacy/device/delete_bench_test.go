@@ -38,15 +38,15 @@ func BenchmarkDelete(b *testing.B) {
 		b.StopTimer()
 		db, svc, rackKey, stop := openBench(ctx, b)
 		tx := db.OpenTx()
-		w := gorp.WrapWriter[device.Key, device.Device](tx)
+		w := gorp.WrapWriter[device.Key, *device.Device](tx)
 		modules := make([]device.Key, 0, benchChassis*benchSlots)
 		for c := range benchChassis {
 			chassis := benchDevice("chassis-"+strconv.Itoa(c), rackKey)
-			must(b, w.Set(ctx, chassis))
+			must(b, w.Set(ctx, &chassis))
 			for m := range benchSlots {
 				module := benchDevice(chassis.Key+"-"+strconv.Itoa(m), rackKey)
 				module.Parent = &chassis.Key
-				must(b, w.Set(ctx, module))
+				must(b, w.Set(ctx, &module))
 				modules = append(modules, module.Key)
 			}
 		}

@@ -10,7 +10,6 @@
 package cesium
 
 import (
-	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -298,7 +297,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		if err != nil {
 			return nil, err
 		}
-		idx, err := namedIndex(context.Background(), dir, codec)
+		idx, err := namedIndex(dir, codec)
 		if err != nil {
 			return nil, err
 		}

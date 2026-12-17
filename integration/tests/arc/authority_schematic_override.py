@@ -21,9 +21,9 @@ import control
 
 authority 0
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage pressurize {
         control.set_authority(value=210, channel=press_vlv_cmd)
         1 -> press_vlv_cmd

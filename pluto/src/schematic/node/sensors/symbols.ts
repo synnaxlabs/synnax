@@ -11,6 +11,10 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
+import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 import type { Sketch } from "@/schematic/node/common/sketch";
 import {
   type Behavior,
@@ -19,7 +23,9 @@ import {
   drawOnLine,
   type FixedKindName,
   type LineKindName,
+  PROBE_TIP,
 } from "@/schematic/node/sensors/drawing";
+import { Tube } from "@/schematic/tube";
 
 const INLINE: readonly Sketch.Port[] = [
   ["1", "left"],
@@ -85,6 +91,65 @@ export const BUILTINS: Record<
   ),
   ...record.map(SIZED, (s) => s.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
+};
+
+type Probe = "temperature_transmitter" | "humidity_transmitter" | "thermowell";
+
+export const isProbe = (name: string): name is Probe =>
+  name === "temperature_transmitter" ||
+  name === "humidity_transmitter" ||
+  name === "thermowell";
+
+const probeSize = (
+  name: Probe,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+) => {
+  const width =
+    tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(scale);
+  const max = tube == null ? 10000 : Math.max(0.1, Math.min(10000, width));
+  const min = Math.min(max, 1);
+  // A saved drawing without a depth keeps its tip even on a narrow pipe.
+  const value =
+    config.probeDepth == null
+      ? width / 2 +
+        (name === "thermowell" ? Part.WELL_TIP : PROBE_TIP[ON_LINE[name][0]])
+      : Math.min(max, Math.max(min, config.probeDepth));
+  return { width, value, min, max };
+};
+
+/** A probe measures from the near wall. On a pipe it stops at the far wall. */
+export const probeDimension = (
+  name: Probe,
+  base: schematic.symbol.Spec,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+): Custom.Dimension => {
+  const box = Region.measure(base.drawing.markup)!;
+  const { width, value, min, max } = probeSize(name, config, tube);
+  return {
+    key: "probeDepth",
+    label: "Probe depth",
+    value,
+    min,
+    max,
+    at: { x: box.width / 2, y: (box.height - width) / 2 + value },
+    axis: "y",
+    multiplier: 1,
+  };
+};
+
+export const drawProbe = (
+  name: Probe,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const { width, value: depth } = probeSize(name, config, tube, scale);
+  if (name === "thermowell") return Part.drawWell(width / 2, depth);
+  const [kind, ports, behavior] = ON_LINE[name];
+  return drawOnLine(kind, ports, behavior, tube, tube == null ? 1 : scale, depth);
 };
 
 /** LABELED_INSIDE holds the name of each sensor whose node's label sits on its face. */

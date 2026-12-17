@@ -217,7 +217,7 @@ type spied struct {
 
 const meta = "metadata"
 
-func (s *spied) open(_ context.Context, root xfs.FS) (crash.Engine, error) {
+func (s *spied) open(ctx context.Context, root xfs.FS) (crash.Engine, error) {
 	fs, err := root.Sub("data")
 	if err != nil {
 		return nil, err
@@ -243,11 +243,11 @@ func (s *spied) open(_ context.Context, root xfs.FS) (crash.Engine, error) {
 	engine := &spy{file: file, meta: metaFile, spied: s}
 	got, err := xfs.ReadFile(fs, "log")
 	if err != nil {
-		return nil, errors.Combine(err, engine.Close())
+		return nil, errors.Combine(err, engine.Close(ctx))
 	}
 	gotMeta, err := xfs.ReadFile(fs, "meta")
 	if err != nil {
-		return nil, errors.Combine(err, engine.Close())
+		return nil, errors.Combine(err, engine.Close(ctx))
 	}
 	changed := s.note(got, string(gotMeta))
 	if _, image := root.(*fault.FS); image {
@@ -259,7 +259,7 @@ func (s *spied) open(_ context.Context, root xfs.FS) (crash.Engine, error) {
 		if refusal == nil {
 			refusal = errCorrupt
 		}
-		return nil, errors.Combine(refusal, engine.Close())
+		return nil, errors.Combine(refusal, engine.Close(ctx))
 	}
 	if !fresh {
 		return engine, nil
@@ -269,7 +269,7 @@ func (s *spied) open(_ context.Context, root xfs.FS) (crash.Engine, error) {
 		fs.SyncDir(""),
 		root.SyncDir(""),
 	); err != nil {
-		return nil, errors.Combine(err, engine.Close())
+		return nil, errors.Combine(err, engine.Close(ctx))
 	}
 	return engine, nil
 }
@@ -341,7 +341,11 @@ func (s *spy) Recovered(context.Context) ([]crash.Record, error) {
 	return out, nil
 }
 
-func (s *spy) Close() error { return errors.Combine(s.file.Close(), s.meta.Close()) }
+func (s *spy) Close(
+	context.Context,
+) error {
+	return errors.Combine(s.file.Close(), s.meta.Close())
+}
 
 var _ = Describe("Lasting corruption", func() {
 	run := func(ctx context.Context, s *spied, profile crash.Profile) error {
@@ -485,7 +489,7 @@ func (s *stepper) Recovered(context.Context) ([]crash.Record, error) {
 	return s.records, nil
 }
 
-func (s *stepper) Close() error { return s.file.Close() }
+func (s *stepper) Close(context.Context) error { return s.file.Close() }
 
 var _ = Describe("Events", func() {
 	DescribeTable(
@@ -585,4 +589,4 @@ func (v *visible) Recovered(
 	return v.records, nil
 }
 
-func (v *visible) Close() error { return nil }
+func (v *visible) Close(context.Context) error { return nil }

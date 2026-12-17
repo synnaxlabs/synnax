@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 from agent import pr_board
 from agent.pr_board import Cache, RateLimited, Transient
@@ -628,15 +628,12 @@ class TestGhQuery:
     def test_a_hint_on_stderr_of_a_passed_call_is_ignored(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bin_dir = tmp_path / "hint"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(
+        gh = (
             "#!/bin/sh\n"
             "echo 'hint: rate limit? use gh event listen; HTTP 502 too' >&2\n"
             'echo \'{"data": {"ok": true}}\'\n'
         )
-        gh.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "hint", {"gh": gh})
         monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
         assert pr_board.gh_query("{}") == {"ok": True}
 

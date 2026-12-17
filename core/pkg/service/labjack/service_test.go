@@ -359,6 +359,40 @@ var _ = Describe("Service", func() {
 			Entry("T8", "T8", 12.0),
 		)
 
+		// Two thermocouples at 30,000,000 samples per read: a T7 reads one shared CJC
+		// register and fits the bound with three registers, and a T8 reads a CJC
+		// register per thermocouple and does not fit with four.
+		thermocoupleConfig := func(model string) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{
+				"device":      legacy.TypedKey(legacyKeys[model]).String(),
+				"sample_rate": 30_000_000,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "thermocouple", "port": "AIN0"},
+					map[string]any{"type": "thermocouple", "port": "AIN1"},
+					map[string]any{"type": "analog", "port": "AIN2", "disabled": true},
+				},
+			}
+		}
+
+		It("Should count one CJC register for thermocouples that share it", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(
+				svc.Read.Prepare(ctx, db, uuid.New(), "", thermocoupleConfig("T7")),
+			)
+		})
+
+		It("Should count the CJC register of each thermocouple on a T8", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Read.Prepare(
+				ctx, db, uuid.New(), "", thermocoupleConfig("T8"),
+			)).Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+		})
+
 		It("Should lower a stored range above the largest range of the model on open",
 			func(ctx SpecContext) {
 				fresh := DeferClose(gorp.Wrap(memkv.New()))
@@ -409,8 +443,8 @@ var _ = Describe("Service", func() {
 					Device:   goneLegacy,
 					Channels: []v2.ReadChannel{analog},
 				}
-				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
-					Entries(&[]v2.ReadConfig{stored, orphan}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
+					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -419,8 +453,8 @@ var _ = Describe("Service", func() {
 				}
 				storedWrite := writeConfig(t7Legacy)
 				orphanWrite := writeConfig(goneLegacy)
-				Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
-					Entries(&[]v2.WriteConfig{storedWrite, orphanWrite}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
+					Entries(&[]*v2.WriteConfig{&storedWrite, &orphanWrite}).
 					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
@@ -428,9 +462,12 @@ var _ = Describe("Service", func() {
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
 					var got labjack.ReadConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				got := retrieve(stored.Key)
@@ -443,9 +480,12 @@ var _ = Describe("Service", func() {
 				By("Keying and clearing the devices of write configs the same way")
 				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
 					var got labjack.WriteConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.WriteConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.WriteConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				Expect(retrieveWrite(storedWrite.Key).Device).
@@ -637,6 +677,12 @@ var _ = Describe("Service", func() {
 			10.0,
 			-1.0,
 			"stream_rate: must be greater than 0",
+		),
+		Entry(
+			"too many samples per read",
+			1e17,
+			1.0,
+			"sample_rate: must be at most 100000000 times the stream rate",
 		),
 	)
 

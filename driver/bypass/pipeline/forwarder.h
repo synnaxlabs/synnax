@@ -453,8 +453,8 @@ class Forwarder {
     bool held_dropped = false;
     /// @brief the frames that the Core refused at the last hold.
     size_t held_frames = 0;
-    /// @brief the end of the newest frame of backlog. A live writer opens there while
-    /// backlog exists, so its claim starts after backlog.
+    /// @brief the end of the newest frame of backlog. A live writer opens there or
+    /// later while backlog exists, so its claim starts after backlog.
     x::telem::Timestamp backlog_end{0};
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
@@ -1712,7 +1712,6 @@ class Forwarder {
                 // A reachable Core can take the frame, so the spill keeps it for the
                 // Core, and later writes wait for the Core. Otherwise, later writes
                 // to a full queue drop until a Core writer opens.
-                run.refused = true;
                 if (this->reachable) {
                     run.unstored.push_back(out->shallow_copy());
                     this->spill_refused = true;
@@ -1720,6 +1719,9 @@ class Forwarder {
                     this->spool_refused = true;
                     refused++;
                 }
+                // Set last, since a write that sees it reads the flags above. With
+                // neither set, the write starts a spill that the spool refuses too.
+                run.refused = true;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
                 refused += this->close_spill_writer(run);
@@ -2343,6 +2345,35 @@ class Forwarder {
         return {start, x::errors::NIL};
     }
 
+    /// @brief sets the start of config, the config of a live writer. The claim of the
+    /// writer must start after the backlog, at or before the queue, and after the
+    /// frames that another task still has to send on the same channels, as the Core
+    /// refuses frames in the claim.
+    /// @param overlaps is the number of opens in a row that the Core refused as an
+    /// overlap, so it holds a frame at their start.
+    /// @returns SPILL_UNREAD when a segment of the queue cannot be read yet.
+    x::errors::Error
+    set_start(synnax::framer::WriterConfig &config, const size_t overlaps) {
+        // No task sets a start, so the claim then starts when the Core opens the
+        // writer, which never overlaps.
+        if (overlaps > 1) return x::errors::NIL;
+        const bool behind = overlaps == 0 && this->backlog != nullptr;
+        const bool shared = this->order->shared(this->owner, this->config.channels);
+        if (behind) config.start = std::max(config.start, this->backlog_end);
+        if (overlaps == 0 && (!behind || shared)) {
+            const auto [first, err] = this->queued_start();
+            if (err) return err;
+            if (first) {
+                config.start = behind ? std::max(config.start, *first) : *first;
+                return x::errors::NIL;
+            }
+        }
+        // The clock of the Core can be behind the stamps of the other task, so the
+        // start comes from the clock of the Driver.
+        if (shared) config.start = std::max(config.start, x::telem::Timestamp::now());
+        return x::errors::NIL;
+    }
+
     /// @brief drops backlog, which holds no frame to send, and the state of its hold.
     void end_backlog() {
         this->backlog = nullptr;
@@ -2855,9 +2886,8 @@ class Forwarder {
             }
             this->done_cv.notify_all();
         });
-        // True once an open after the backlog or at the oldest queued frame fails as
-        // an overlap.
-        bool spill_held = false;
+        // The opens in a row that failed as an overlap.
+        size_t overlaps = 0;
         while (true) {
             this->report();
             if (this->spool != nullptr) {
@@ -2866,21 +2896,11 @@ class Forwarder {
                 this->take_outage();
             }
             auto config = this->config;
-            // After an overlap, the live writer opens at the start of its task.
-            if (!spill_held && this->backlog != nullptr)
-                // The live writer claims the time after the backlog, so the backlog
-                // writer writes the backlog behind it.
-                config.start = std::max(config.start, this->backlog_end);
-            else if (!spill_held && this->spool != nullptr) {
-                // The live writer claims from its oldest frame, so the drainer can
-                // write a segment that the forwarder gave it before that frame.
-                const auto [start, err] = this->queued_start();
-                if (err) {
+            if (this->spool != nullptr)
+                if (const auto err = this->set_start(config, overlaps)) {
                     if (this->wait(err)) continue;
                     return;
                 }
-                if (start) config.start = *start;
-            }
             auto canceler = std::exchange(this->open_canceler, nullptr);
             if (canceler == nullptr) canceler = std::make_shared<freighter::Canceler>();
             {
@@ -2898,14 +2918,14 @@ class Forwarder {
                 // The Core holds the first frames of a queued spill. The replay then
                 // learns which ones at its commits.
                 if (open_err.matches(x::errors::OVERLAP) &&
-                    config.start != this->config.start && !spill_held) {
-                    spill_held = true;
+                    config.start != this->config.start) {
+                    overlaps++;
                     continue;
                 }
                 if (this->wait(open_err)) continue;
                 return;
             }
-            spill_held = false;
+            overlaps = 0;
             // A hold from before the open may have ended while the Core was away.
             this->end_hold();
             // The first open gets the channels of the claim.

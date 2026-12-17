@@ -166,6 +166,10 @@ SYNNAX_DRIVER_SPILL_SIZE=67108864
 
 To learn what each parameter does, see [Parameters](#parameters).
 
+The embedded Driver of a Core ignores the variables that set the connection: `HOST`,
+`PORT`, `USERNAME`, `PASSWORD`, `API_KEY`, `SECURE`, and `CA_CERT`, each with the
+`SYNNAX_DRIVER_` prefix. It always connects to its own Core.
+
 ### Environment file
 
 On Linux, NI Linux Real-Time, and macOS, the service and `login` read
@@ -341,8 +345,10 @@ names.
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
   the Driver status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
-  number is in nanoseconds. In the configuration file, it goes in `connection`.
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
+  network delay hides a small difference, so a slow connection raises this limit by half
+  of its round trip time. A plain number is in nanoseconds. In the configuration file,
+  it goes in `connection`.
 </Field.Item>
 
 <Field.Item name="keepalive_time" default="10">
@@ -532,8 +538,9 @@ names.
 <Field.Item name="spool_size" default="10GB">
   The number of bytes of frames that the Driver keeps on the disk while the Core is
   unreachable. It sends them to the Core when the Core is reachable again. When the
-  spool is full, tasks drop new frames and show the count on their status. Use a value
-  greater than 0. In the configuration file, it goes in `outage`.
+  spool is full, new frames wait in memory, up to `queue_size`. When that is full too,
+  tasks drop new frames and show the count on their status. Use a value greater than 0.
+  In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="spool_min_free" default="1GB">

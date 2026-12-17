@@ -543,6 +543,7 @@ var _ = Describe("Service", func() {
 				channelType,
 			)
 			writes := []server.Write{{
+				Key: ch[0].String(),
 				Location: server.WriteLocation{
 					Variant: server.CoilWriteLocation{Address: 1},
 				},

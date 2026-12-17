@@ -10,7 +10,6 @@
 package slave_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -130,12 +129,12 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := newSlave(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[slave.Key, slave.Slave]().
-					Where(gorp.MatchKeys[slave.Key, slave.Slave](s.Key)).
+				return gorp.NewDelete[slave.Key, *slave.Slave]().
+					Where(gorp.MatchKeys[slave.Key, *slave.Slave](s.Key)).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		})
@@ -310,104 +309,43 @@ var _ = Describe("Service", func() {
 			Expect(byName(true, pastB)).To(Equal([]slave.Key{a.Key}))
 		})
 
-		DescribeTable("Should reject an ordered request",
-			func(ctx SpecContext, req apislave.RetrieveRequest, message string) {
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-					BeAssignableToTypeOf(validate.PathError{}),
-					MatchError(message),
-				))
-			},
-			Entry(
-				"that resumes an order by name without a name",
-				apislave.RetrieveRequest{
-					Order: &apislave.Order{Field: apislave.OrderFieldName},
-					After: &apislave.Cursor{Key: uuid.New()},
+		testutil.DescribeNameOrder(func() testutil.NameOrder[slave.Key] {
+			return testutil.NameOrder[slave.Key]{
+				Create: func(ctx SpecContext, name string) slave.Key {
+					return createSlave(ctx, func(s *slave.Slave) { s.Name = name }).Key
 				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apislave.RetrieveRequest{
-					SearchTerm: "a",
-					Order:      &apislave.Order{Field: apislave.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-			Entry(
-				"that sorts by an unknown field",
-				apislave.RetrieveRequest{
-					Order: &apislave.Order{Field: "color"},
-				},
-				`order.field: "color" is not a field to sort by: validation error`,
-			),
-		)
-
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []slave.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) slave.Key {
-					GinkgoHelper()
-					return createSlave(ctx, func(r *slave.Slave) {
-						r.Name = prefix + name
-					}).Key
-				}
-				beta := named("beta")
-				alpha := named("Alpha")
-				gamma := named("Gamma")
-				byName = []slave.Key{alpha, beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apislave.Order) []slave.Key {
-				GinkgoHelper()
-				var (
-					keys  []slave.Key
-					after *apislave.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apislave.RetrieveRequest{
-							Where: &slave.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Slaves) == 0 {
-						return keys
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[slave.Key],
+				) ([]testutil.Named[slave.Key], error) {
+					req := apislave.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
 					}
-					last := res.Slaves[len(res.Slaves)-1]
-					keys = append(keys, last.Key)
-					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
-					after = &apislave.Cursor{Key: last.Key, Name: &last.Name}
-				}
+					if q.Names != nil {
+						req.Where = &slave.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apislave.Order{
+							Field:      apislave.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apislave.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[slave.Key], len(res.Slaves))
+					for i, e := range res.Slaves {
+						named[i] = testutil.Named[slave.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
 			}
-
-			DescribeTable("Should page by name, ignoring case",
-				func(ctx SpecContext, descending bool) {
-					order := apislave.Order{
-						Field:      apislave.OrderFieldName,
-						Descending: descending,
-					}
-					want := slices.Clone(byName)
-					if descending {
-						slices.Reverse(want)
-					}
-					Expect(page(ctx, order)).To(Equal(want))
-				},
-				Entry("in ascending order", false),
-				Entry("in descending order", true),
-			)
 		})
 
 		It("Should reject a named slave when retrieve is not granted", func(
