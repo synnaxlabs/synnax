@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -28,25 +29,22 @@ var _ = Describe("Common", func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring("config.port")))
 			Expect(err).To(MatchError(ContainSubstring("bad input")))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"config", "port"}))
 		})
 	})
 
 	Describe("DecodeActions", func() {
 		It("Should decode each action", func() {
-			actions, err := common.DecodeActions[action]([][]byte{
+			actions := MustSucceed(common.DecodeActions[action]([][]byte{
 				[]byte(`{"name":"start"}`),
 				[]byte(`{"name":"stop"}`),
-			})
-			Expect(err).ToNot(HaveOccurred())
+			}))
 			Expect(actions).To(Equal([]action{{Name: "start"}, {Name: "stop"}}))
 		})
 
 		It("Should return an empty slice for no actions", func() {
-			actions, err := common.DecodeActions[action](nil)
-			Expect(err).ToNot(HaveOccurred())
+			actions := MustSucceed(common.DecodeActions[action](nil))
 			Expect(actions).ToNot(BeNil())
 			Expect(actions).To(BeEmpty())
 		})
@@ -58,8 +56,7 @@ var _ = Describe("Common", func() {
 			})
 			Expect(actions).To(BeNil())
 			Expect(err).To(MatchError(validate.ErrValidation))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"actions", "1"}))
 		})
 	})
