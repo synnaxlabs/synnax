@@ -90,6 +90,7 @@ export const Live = ({
     if (ctx == null) return;
     if (marks.current == null || halo.current == null || missing || empty) {
       ctx.loop.delete(motion);
+      motion.reset();
       return;
     }
     const track = {

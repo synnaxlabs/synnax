@@ -52,7 +52,7 @@ const line = (e: schematic.Edge, x = 0): Edge.Lines.Line => {
 const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
 
 const draw = async (edges: schematic.Edge[], lines = edges.map((e) => line(e))) => {
-  const { sources, factory } = createChannelTelem({ 42: 100, 43: 1 });
+  const { sources, factory } = createChannelTelem({ 42: 100, 43: 1, 44: 2 });
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: symbolNode.REGISTRY,
@@ -127,6 +127,30 @@ describe("Live lines", () => {
       );
       sources.get(43)!.setValue(NaN);
       await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+    },
+  );
+  it.each([0, NaN])(
+    "should stay still if State turned off while Contents was %s",
+    async (contents) => {
+      const pipe = edge("pipe");
+      pipe.config.states.push(
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "channel", key: 43 },
+        }),
+        schematic.stateBindingZ.parse({
+          key: "contents",
+          source: { type: "channel", key: 44 },
+        }),
+      );
+      const { marks, sources } = await draw([pipe]);
+      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("1"));
+      sources.get(44)!.setValue(contents);
+      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+      sources.get(43)!.setValue(0);
+      sources.get(44)!.setValue(2);
+      await vi.waitFor(() => expect(marks.hasAttribute("visibility")).toBe(false));
+      expect(marks.getAttribute("opacity")).toBe("0");
     },
   );
   it("should carry a band across the join of two pipes, in either drawing order", async () => {
