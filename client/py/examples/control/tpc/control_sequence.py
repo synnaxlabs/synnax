@@ -221,7 +221,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             ctrl[PRESS_ISO_CMD] = True
             ctrl[MPV_CMD] = True
             ctrl.wait_until(lambda c: run_tpc(c))
-            log(ctrl, "Test complete. Safeing System")
+            log(ctrl, "Test complete. Safing System")
 
             rng = parent_rng.create_child_range(
                 name="Test",
@@ -253,7 +253,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             return rng
 
         except KeyboardInterrupt:
-            log(ctrl, "Test interrupted. Safeing System")
+            log(ctrl, "Test interrupted. Safing System")
             ctrl.set(
                 {
                     TPC_CMD: 1,

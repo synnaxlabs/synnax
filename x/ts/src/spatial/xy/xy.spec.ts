@@ -117,7 +117,7 @@ describe("XY", () => {
         expect(xy.equals(p, two)).toEqual(expected);
       });
     });
-    it("should retrun true if the two points are within the given threshold", () => {
+    it("should return true if the two points are within the given threshold", () => {
       const p = xy.construct([1, 1]);
       expect(xy.equals(p, [1.1, 1.1], 0.15)).toBe(true);
     });

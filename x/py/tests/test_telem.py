@@ -400,7 +400,7 @@ class TestTimeRange:
         tr = sy.TimeRange(0, 1000)
         assert tr.contains(sy.Timestamp(500))
 
-    def test_doesnt_contain_stamp(self) -> None:
+    def test_does_not_contain_stamp(self) -> None:
         """Should return false if the range doesn't contain a timestamp"""
         tr = sy.TimeRange(0, 1000)
         assert not tr.contains(sy.Timestamp(1500))

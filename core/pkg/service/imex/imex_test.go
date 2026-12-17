@@ -989,7 +989,7 @@ var _ = Describe("ImEx", func() {
 			Entry("legacy high major", `"42.0.0"`, imex.Version(42)),
 		)
 
-		DescribeTable("Should reject an unparseable version",
+		DescribeTable("Should reject an unparsable version",
 			func(raw string) {
 				var v imex.Version
 				Expect(json.Unmarshal([]byte(raw), &v)).

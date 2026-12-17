@@ -22,6 +22,7 @@
     "build:x": "turbo build --filter @synnaxlabs/x",
     "format": "prettier --write --cache .",
     "check-format": "prettier --check --cache .",
+    "check-spelling": "cspell lint --no-progress --no-must-find-files",
     "check-types": "turbo check-types",
     "check-types:alamos": "turbo check-types --filter @synnaxlabs/alamos",
     "check-types:arc": "turbo check-types --filter @synnaxlabs/arc",
@@ -176,6 +177,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@prettier/plugin-xml": "catalog:",
+    "cspell": "catalog:",
     "es-check": "catalog:",
     "knip": "catalog:",
     "prettier": "catalog:",

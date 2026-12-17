@@ -61,12 +61,12 @@ const std::string FAHRENHEIT_UNITS = "F";
 using LJM_TemperatureUnits = int;
 constexpr LJM_TemperatureUnits LJM_KELVIN = 0;
 constexpr LJM_TemperatureUnits LJM_CELSIUS = 1;
-constexpr LJM_TemperatureUnits LJM_FARENHEIT = 2;
+constexpr LJM_TemperatureUnits LJM_FAHRENHEIT = 2;
 
 const std::map<std::string, LJM_TemperatureUnits> TEMPERATURE_UNITS = {
     {KELVIN_UNITS, LJM_KELVIN},
     {CELSIUS_UNITS, LJM_CELSIUS},
-    {FAHRENHEIT_UNITS, LJM_FARENHEIT}
+    {FAHRENHEIT_UNITS, LJM_FAHRENHEIT}
 };
 
 /// @brief converts the configured temperature units to the LJM constant.
@@ -270,7 +270,7 @@ struct ThermocoupleChan final : InputChan {
             return {0, err};
         }
         if (this->units == LJM_CELSIUS) return {kelvin - KELVIN_OFFSET, x::errors::NIL};
-        if (this->units == LJM_FARENHEIT)
+        if (this->units == LJM_FAHRENHEIT)
             return {(kelvin - KELVIN_OFFSET) * 9 / 5 + 32, x::errors::NIL};
         return {kelvin, x::errors::NIL};
     }
