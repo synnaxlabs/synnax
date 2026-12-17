@@ -38,19 +38,23 @@ func (r *candidatesRequest) fail(err error) { r.done <- err }
 
 func (r *candidatesRequest) run(s *State) {
 	ids := slices.Sorted(maps.Keys(s.core.candidates))
-	r.candidates = make([]Candidate, len(ids))
-	for i, id := range ids {
+	r.candidates = make([]Candidate, 0, len(ids))
+	for _, id := range ids {
 		seg := s.core.segments[id]
+		if s.core.intents.Contains(seg.key) {
+			continue
+		}
 		rec := seg.vis
 		rec.Pointers = seg.dur.pointers
 		rec.Length, rec.TailCRC = seg.dur.length, seg.dur.tailCRC
-		r.candidates[i] = Candidate{Key: seg.key, Segment: rec}
+		r.candidates = append(r.candidates, Candidate{Key: seg.key, Segment: rec})
 	}
 	r.done <- nil
 }
 
 // Candidates returns the segments that pass the candidate test of a rewrite, in rising
-// order of identity.
+// order of identity. It leaves out the segments of a key with a delete intent, since
+// Replace refuses them.
 func (s *State) Candidates() ([]Candidate, error) {
 	r := &candidatesRequest{done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {

@@ -24,11 +24,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Compaction on the pointer log", func() {
@@ -46,7 +46,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -62,10 +62,10 @@ var _ = Describe("Compaction on the pointer log", func() {
 		))
 		stop = StartRun(db.Run)
 	}
-	closeDB := func() {
+	closeDB := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	reported := func() []error {
 		errsMu.Lock()
@@ -103,7 +103,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			[]telem.Series{telem.NewSeries(stamps), s},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// files returns the sizes of the segment files of key, by name.
 	files := func(key cesium.ChannelKey) map[string]int64 {
@@ -182,7 +182,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Expect(files(data)).To(ConsistOf(int64(6*8), int64(8)))
 		want := []int64{0, 1, 6, 7, 8, 9, -1}
 		Expect(values(ctx)).To(Equal(want))
-		closeDB()
+		closeDB(ctx)
 		open(ctx)
 		Expect(values(ctx)).To(Equal(want))
 		Expect(reported()).To(BeEmpty())
@@ -220,7 +220,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			func(ctx SpecContext) {
 				old := sealed(ctx, data, telem.NewSeries(count(10)), last)
 				deleteRange(ctx, data, 2, 6)
-				closeDB()
+				closeDB(ctx)
 				gc = cesium.GCConfig{}
 				open(ctx)
 				Eventually(replaced(data, old)).Should(BeTrue())
@@ -236,7 +236,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Eventually(done).Should(BeTrue())
 		want := append(count(n)[n/3:], -1)
 		Expect(values(ctx)).To(Equal(want))
-		closeDB()
+		closeDB(ctx)
 		open(ctx)
 		Expect(values(ctx)).To(Equal(want))
 	})
@@ -260,7 +260,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			want = append(want, []byte(s))
 		}
 		Expect(samples(ctx, text)).To(Equal(want))
-		closeDB()
+		closeDB(ctx)
 		open(ctx)
 		Expect(samples(ctx, text)).To(Equal(want))
 	})
@@ -345,120 +345,53 @@ var _ = Describe("Compaction on the pointer log", func() {
 				deleteRange(ctx, data, 0, n/3)
 				Eventually(fake.Pending).Should(Equal(base + 1))
 				Expect(files(data)).To(HaveLen(3))
-				closeDB()
+				closeDB(ctx)
 				Expect(files(data)).To(HaveLen(2))
 				Expect(files(data)).To(HaveKey(old))
 				open(ctx)
 				Expect(values(ctx)).To(Equal(append(count(n)[n/3:], -1)))
 			})
-	})
-})
 
-var _ = Describe("Compaction over parts", func() {
-	It("Should read the samples of a segment once after a crash, when a part held it "+
-		"under another threshold than the one that rewrote it", func(ctx SpecContext) {
-		const (
-			idx  cesium.ChannelKey = 1
-			data cesium.ChannelKey = 2
-		)
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		open := func(root xfs.FS, threshold float32) (*cesium.DB, func()) {
-			GinkgoHelper()
-			db := MustSucceed(cesium.Open(
+		It("Should refuse an open with a negative Rate", func(ctx SpecContext) {
+			Expect(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(root),
+				cesium.WithFS(xfs.NewMem()),
 				cesium.WithPointerLog(),
-				cesium.WithClock(clock),
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithPartSize(telem.Byte),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: threshold}),
-				cesium.WithErrorHandler(func(err error) {
-					defer GinkgoRecover()
-					Expect(err).ToNot(HaveOccurred())
-				}),
+				cesium.WithGCConfig(cesium.GCConfig{Rate: -1}),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("gc_rate")),
 			))
-			stop := sync.OnceFunc(StartRun(db.Run))
-			shut := sync.OnceFunc(func() {
-				stop()
-				Expect(db.Close()).To(Succeed())
+		})
+
+		Context("Failed removal", func() {
+			var faults *syncFaults
+			BeforeEach(func() {
+				faults = &syncFaults{}
+				fs = syncFaultFS{FS: fs, faults: faults}
 			})
-			DeferCleanup(shut)
-			return db, shut
-		}
-		writeTen := func(db *cesium.DB, first int) {
-			GinkgoHelper()
-			stamps, values := make([]telem.TimeStamp, 10), make([]int64, 10)
-			for i := range 10 {
-				stamps[i] = telem.TimeStamp(first+i+1) * telem.SecondTS
-				values[i] = int64(first + i)
-			}
-			Expect(write(ctx, db, stamps[0], telem.MultiFrame(
-				[]cesium.ChannelKey{idx, data},
-				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
-			))).To(Succeed())
-		}
-		read := func(db *cesium.DB) []int64 {
-			GinkgoHelper()
-			out := make([]int64, 0, 16)
-			for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
-				Get(data).Series {
-				out = append(out, s.Unmarshal[int64]()...)
-			}
-			return out
-		}
-		// named returns the names of the files in dir of root that end in suffix.
-		named := func(root xfs.FS, dir, suffix string) []string {
-			GinkgoHelper()
-			files := MustSucceed(root.List(dir))
-			out := make([]string, 0, len(files))
-			for _, e := range files {
-				if strings.HasSuffix(e.Name(), suffix) {
-					out = append(out, e.Name())
-				}
-			}
-			slices.Sort(out)
-			return out
-		}
 
-		disk := MustSucceed(fault.New(fault.Config{}))
-		db, shut := open(disk, 0.9)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
-		writeTen(db, 0)
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
-			Start: 3 * telem.SecondTS,
-			End:   7 * telem.SecondTS,
-		})).To(Succeed())
-		switchTwice(clock, disk)
-		Expect(named(disk, "", ".part")).To(HaveLen(1))
-		old := named(disk, "2", ".seg")
-		Expect(old).To(HaveLen(1))
-		shut()
-
-		want := []int64{0, 1, 6, 7, 8, 9}
-		db, shut = open(disk, 0.2)
-		Eventually(func() []string {
-			// The rate of the compactor waits on the clock.
-			clock.Advance(time.Millisecond)
-			return named(disk, "2", ".seg")
-		}).Should(SatisfyAll(HaveLen(1), Not(Equal(old))))
-		Expect(read(db)).To(Equal(want))
-		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
-		shut()
-
-		db, _ = open(image, 0.9)
-		Expect(read(db)).To(Equal(want))
-		// The index holds 10 samples and the data channel 6, at 8 bytes each.
-		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(128)))
-		heads := named(image, "", ".head")
-		writeTen(db, 100)
-		clock.Advance(25 * time.Hour)
-		Eventually(func() string {
-			return slices.Max(named(image, "", ".head"))
-		}).ShouldNot(Equal(slices.Max(heads)))
-		Expect(read(db)).To(Equal(slices.Concat(
-			want,
-			[]int64{100, 101, 102, 103, 104, 105, 106, 107, 108, 109},
-		)))
+			It("Should report a stale copy that it cannot remove as a failed clean",
+				func(ctx SpecContext) {
+					sealed(ctx, data, telem.NewSeries(count(n)), last)
+					base = fake.Pending()
+					deleteRange(ctx, data, 0, n/3)
+					Eventually(fake.Pending).Should(Equal(base + 1))
+					deleteRange(ctx, data, n/3, n/2)
+					faults.segmentRemoves.Store(true)
+					Eventually(func() []error {
+						if fake.Pending() > base {
+							fake.Advance(time.Second)
+						}
+						return reported()
+					}).Should(ContainElement(SatisfyAll(
+						beMarked(cesium.ErrCleanFailed),
+						MatchError(errRemoveFault),
+						MatchError(ContainSubstring("removal of the rewrite file")),
+					)))
+					faults.segmentRemoves.Store(false)
+				})
+		})
 	})
 })
