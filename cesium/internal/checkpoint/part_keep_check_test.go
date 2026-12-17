@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -121,16 +122,47 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 	})
 
 	It("Should write a part again under a new identity when exactly half of its "+
-		"records are dead", func() {
+		"records are dead, and hand the old part to OnParted once neither of the "+
+		"last two heads names it", func() {
 		fs := xfs.NewMem()
-		c, _, stop := partOwner(fs)
+		var (
+			mu sync.Mutex
+			// dropped holds the parts that each switch dropped, in switch order.
+			dropped [][]uint64
+		)
+		failed := &calls{}
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   failed.on,
+			Executor:   goExec,
+			PartSize:   1,
+			OnParted: func(_ []state.Tag, ids []uint64) {
+				mu.Lock()
+				defer mu.Unlock()
+				dropped = append(dropped, ids)
+			},
+		}))
+		stop := running(c, failed)
 		c.Head(2, withSealed(sealed(1, 10), sealed(2, 20)))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
+		// Head 2 still names part 1, so a read may still use it after switch 3.
 		c.Head(3, withSealed(sealed(2, 20)))
-		Expect(stop()).To(Succeed())
-		Expect(partNames(fs)).To(Equal([]string{"0000000000000002.part"}))
+		Eventually(func() error { return readErr(fs, 3) }).Should(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
+		c.Head(4, withSealed(sealed(2, 20)))
+		Expect(stop()).To(Succeed())
+		Expect(partNames(fs)).To(Equal([]string{partFile, "0000000000000002.part"}))
+		Expect(loadIDs(fs, 4)).To(Equal([]uint64{2, 100}))
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(dropped).To(HaveLen(3))
+		Expect(dropped[0]).To(BeEmpty())
+		Expect(dropped[1]).To(BeEmpty())
+		Expect(dropped[2]).To(Equal([]uint64{1}))
 	})
 
 	It("Should remove the parts of a head that it could not write, and name only "+
