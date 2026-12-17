@@ -125,10 +125,19 @@ var _ = Describe("Cleanup after fallback", func() {
 	DescribeTable("Should list the root before allocating a part",
 		func(n int, failed []uint64) {
 			cfg.FS = &cleanupFS{FS: fs, failedLists: n}
+			prepared := &calls{}
+			cfg.OnPrepared = prepared.on
 			c := MustSucceed(checkpoint.New(cfg))
+			if n == 1 {
+				c.Prepare(8)
+			}
 			c.Head(6, withSealed(sealed(1, 10)))
 			c.Head(7, withSealed(sealed(1, 10)))
 			start(c)()
+			if n == 1 {
+				Expect(prepared.generations).To(Equal([]uint64{8}))
+				Expect(prepared.errs[0]).ToNot(HaveOccurred())
+			}
 			Expect(failures.generations).To(Equal(failed))
 			for _, err := range failures.errs {
 				Expect(err).To(MatchError(errRead))
@@ -139,6 +148,20 @@ var _ = Describe("Cleanup after fallback", func() {
 		Entry("after the startup listing fails", 1, []uint64{4}),
 		Entry("after the next head also fails to list", 2, []uint64{4, 6}),
 	)
+
+	It("Should use a successful listing even when its cleanup fails", func() {
+		cfg.FS = &cleanupFS{FS: fs, failedLists: 1}
+		fs.failDir = fs.dirs + 1
+		c := MustSucceed(checkpoint.New(cfg))
+		c.Head(6, withSealed(sealed(1, 10)))
+		start(c)()
+		Expect(failures.generations).To(Equal([]uint64{4, 4}))
+		Expect(failures.errs[0]).To(MatchError(errRead))
+		Expect(failures.errs[1]).To(MatchError(errSync))
+		Expect(fs.Exists(third)).To(BeTrue())
+		load(5)
+		load(6)
+	})
 
 	It("Should keep the part of a head whose removal failed", func() {
 		cfg.Live, cfg.Parts = 5, load(5)
@@ -175,7 +198,9 @@ var _ = Describe("Cleanup after fallback", func() {
 		s := withSealed(sealed(1, 10), sealed(3, 30))
 		s.Limits.Parts = math.MaxUint64 - 1
 		c.Head(6, s)
+		before := len(fs.Ops())
 		start(c)()
+		Expect(fs.Ops()[before:]).NotTo(ContainElement(HavePrefix("write ")))
 		Expect(fs.Exists("fffffffffffffffe.part")).To(BeFalse())
 		Expect(fs.Exists("ffffffffffffffff.part")).To(BeFalse())
 		Expect(fs.Exists(checkpoint.Name(6))).To(BeFalse())

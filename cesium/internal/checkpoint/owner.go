@@ -322,7 +322,10 @@ func (o *Owner) clean(live uint64) error {
 func (o *Owner) write(h head) error {
 	if !o.listed {
 		if err := o.clean(o.cfg.Live); err != nil {
-			return errors.Wrapf(err, writeFailed, h.generation)
+			if !o.listed {
+				return errors.Wrapf(err, writeFailed, h.generation)
+			}
+			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
 		}
 	}
 	pl, err := o.plan(h.snapshot)
