@@ -896,7 +896,7 @@ var _ = Describe("Frozen part keep", func() {
 	})
 
 	It("Should read the parts of a frozen key after two switches drop them, and "+
-		"remove the parts once the read closes", func() {
+		"remove the parts once the read closes", func(ctx SpecContext) {
 		Expect(mem.Exists(partFile)).To(BeTrue())
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		var got []telem.Series
