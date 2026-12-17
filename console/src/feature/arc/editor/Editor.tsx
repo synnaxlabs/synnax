@@ -13,19 +13,22 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Arc, Panel as PPanel } from "@synnaxlabs/pluto";
 
+import { TaskControls } from "@/feature/arc/editor/controls";
 import { Path } from "@/feature/arc/editor/path";
 import { Text } from "@/feature/arc/editor/Text";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 
-// The Core converts graph Arcs to text when it upgrades.
 const GraphUnsupported = () => (
-  <Status.Summary
-    center
-    variant="warning"
-    message="Graph Arcs are not supported"
-    description="Upgrade the Core to convert this Arc to text, then open it again."
-  />
+  <>
+    <Status.Summary
+      center
+      variant="warning"
+      message="Graph Arcs are not supported"
+      description="A Core update converts graph Arcs to text. After you update the Core, open this Arc again."
+    />
+    <TaskControls.TaskControls />
+  </>
 );
 
 const Internal = () => {

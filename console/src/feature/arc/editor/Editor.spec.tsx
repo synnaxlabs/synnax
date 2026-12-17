@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 
 import { Editor } from "@/feature/arc/editor";
 import { createResourceTab } from "@/platform/panel/testutil";
-import { createConsoleWrapper, renderSuspended } from "@/testutil";
+import { createConsoleWrapper, findIconButton, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -34,7 +34,7 @@ describe("Arc editor", () => {
     });
     const { wrapper } = await createConsoleWrapper({ client });
     const { panelKey, tabKey } = await createResourceTab(client, arc.resourceID(a.key));
-    await renderSuspended(
+    const { container } = await renderSuspended(
       <PlutoPanel.Scope.Provider value={panelKey}>
         <PlutoPanel.TabScope.Provider value={tabKey}>
           <Suspense fallback={null}>
@@ -47,8 +47,9 @@ describe("Arc editor", () => {
     expect(await screen.findByText("Graph Arcs are not supported")).toBeDefined();
     expect(
       screen.getByText(
-        "Upgrade the Core to convert this Arc to text, then open it again.",
+        "A Core update converts graph Arcs to text. After you update the Core, open this Arc again.",
       ),
     ).toBeDefined();
+    expect(await findIconButton(container, "play")).toBeDefined();
   });
 });
