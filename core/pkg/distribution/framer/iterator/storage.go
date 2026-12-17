@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -121,16 +122,16 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		return read(s.iter.PrevChunks(ctx, req.Span, emit))
 	case CommandSeekFirst:
 		s.err = nil
-		return s.iter.SeekFirst(), nil
+		return s.iter.SeekFirst(ctx), nil
 	case CommandSeekLast:
 		s.err = nil
-		return s.iter.SeekLast(), nil
+		return s.iter.SeekLast(ctx), nil
 	case CommandSeekLE:
 		s.err = nil
-		return s.iter.SeekLE(req.Stamp), nil
+		return s.iter.SeekLE(ctx, req.Stamp), nil
 	case CommandSeekGE:
 		s.err = nil
-		return s.iter.SeekGE(req.Stamp), nil
+		return s.iter.SeekGE(ctx, req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:
@@ -151,9 +152,13 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 // timedOf returns each key of cfg outside cfg.UntimedKeys that an index outside
 // cfg.Keys times, so each frame of the read holds the stamps of its series.
 func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
-	var timed channel.Keys
+	var (
+		timed   channel.Keys
+		read    = set.New(cfg.Keys...)
+		untimed = set.New(cfg.UntimedKeys...)
+	)
 	for _, key := range cfg.Keys {
-		if cfg.UntimedKeys.Contains(key) {
+		if untimed.Contains(key) {
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(key))
@@ -161,7 +166,7 @@ func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error)
 			return nil, err
 		}
 		index := channel.Key(ch.Index)
-		if index == 0 || cfg.Keys.Contains(index) {
+		if index == 0 || read.Contains(index) {
 			continue
 		}
 		timed = append(timed, key)

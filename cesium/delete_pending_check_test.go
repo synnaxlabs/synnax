@@ -39,7 +39,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 		open := func(ctx context.Context) {
 			GinkgoHelper()
-			db = MustOpen(cesium.Open(
+			db = MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),
@@ -173,7 +173,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(values(ctx)).To(Equal(want))
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				open(ctx)
 				Expect(values(ctx)).To(Equal(want))
 			},

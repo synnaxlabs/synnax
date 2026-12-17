@@ -44,6 +44,13 @@ export const buildQueryString = (
   return `?${params.toString()}`;
 };
 
+/**
+ * @returns the host and port as one address. An IPv6 host gets brackets, which keep its
+ * colons apart from the colon before the port.
+ */
+export const formatAddress = (host: string, port: number): string =>
+  `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+
 /** URL is a simple class for building and extending URLs. */
 export class URL {
   protocol: string;
@@ -90,7 +97,7 @@ export class URL {
   /** @returns a string representation of the url */
   toString(): string {
     return removeTrailingSlash(
-      `${this.protocol}://${this.host}:${this.port}/${this.path}`,
+      `${this.protocol}://${formatAddress(this.host, this.port)}/${this.path}`,
     );
   }
 

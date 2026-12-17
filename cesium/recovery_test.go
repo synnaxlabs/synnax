@@ -53,7 +53,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(open(ctx))
 		stop := StartRun(db.Run)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// frameOffsets returns the offsets of the frames of log 1, which hold only marks.
 	frameOffsets := func() []int64 {
@@ -119,7 +119,7 @@ var _ = Describe("Recovery", func() {
 
 	It("Should close a database that never ran", func(ctx SpecContext) {
 		db := MustSucceed(open(ctx))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		cycle(ctx)
 	})
 
@@ -131,7 +131,7 @@ var _ = Describe("Recovery", func() {
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(old.Close()).To(Succeed())
+			Expect(old.Close(ctx)).To(Succeed())
 			Expect(cesium.CheckOldLayout(fs)).To(Succeed())
 			for _, name := range empty {
 				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
@@ -243,7 +243,7 @@ var _ = Describe("Recovery", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			var entries int64
 			for _, off := range frameOffsets() {
 				if size, ok := log.FrameSize(frameHeader(off)); ok &&
@@ -255,7 +255,7 @@ var _ = Describe("Recovery", func() {
 			Expect(entries).ToNot(BeZero())
 			fs = damageFS{FS: fs, at: entries + at, done: &atomic.Bool{}}
 			db = MustSucceed(open(ctx))
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 			Expect(fr.Get(1).Series[0]).To(
@@ -290,7 +290,7 @@ var _ = Describe("Recovery", func() {
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			starts := frameStarts()
 			var at int64
 			for i, off := range starts[:len(starts)-1] {
@@ -304,7 +304,7 @@ var _ = Describe("Recovery", func() {
 			Expect(at).ToNot(BeZero())
 			fs = damageFS{FS: fs, at: at + log.FrameHeaderSize, done: &atomic.Bool{}}
 			db = MustSucceed(open(ctx))
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 			Expect(fr.Get(1).Data()).To(
@@ -356,7 +356,7 @@ var _ = Describe("Recovery", func() {
 		Eventually(func() (bool, error) { return fs.Exists(log.Name(2)) }).
 			Should(BeTrue())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
@@ -365,7 +365,7 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		var logs int
 		for _, info := range MustSucceed(fs.List("")) {
 			if strings.HasSuffix(info.Name(), ".log") {
@@ -411,7 +411,7 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 
 	It("Should cut a torn tail after the last frame", func(ctx SpecContext) {
@@ -539,16 +539,15 @@ var _ = Describe("Recovery", func() {
 			Executor:   func(f func()) { go f() },
 			PartSize:   1,
 		}))
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(context.Background()) }()
 		c.Head(2, &state.Snapshot{
 			Limits: state.Limits{Segments: 2, Alignments: 2},
 			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
 				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
 			})},
 		})
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+		stopped, stop := context.WithCancel(ctx)
+		stop()
+		c.Run(stopped)
 		Expect(failed).ToNot(Receive())
 		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
 		// A switch makes the log of head 2 durable before the head.
@@ -630,7 +629,7 @@ var _ = Describe("Recovery", func() {
 		})).To(Succeed())
 		end := fill(db, 1, 2)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		h, s := MustSucceed2(checkpoint.Read(fs, 2))
 		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
 		failed := make(chan error, 1)
@@ -643,11 +642,10 @@ var _ = Describe("Recovery", func() {
 			Executor:   func(f func()) { go f() },
 			PartSize:   1,
 		}))
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(context.Background()) }()
 		c.Head(2, s)
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+		stopped, cancel := context.WithCancel(ctx)
+		cancel()
+		c.Run(stopped)
 		Expect(failed).ToNot(Receive())
 		written := parts()
 		Expect(written).ToNot(BeEmpty())
@@ -661,11 +659,11 @@ var _ = Describe("Recovery", func() {
 		Expect(parts()).To(Equal(written))
 		end = fill(db, end, 3)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(parts()).To(Equal(written))
 
 		db = open()
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(db.Run))
 		expectRead(db, end)
 	})
@@ -739,7 +737,7 @@ var _ = Describe("Recovery", func() {
 				cp := xfs.NewMem()
 				Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				fs = cp
 				db = MustSucceed(open(ctx))
 				stop = StartRun(db.Run)
@@ -762,13 +760,13 @@ var _ = Describe("Recovery", func() {
 				return err
 			}).Should(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = MustSucceed(open(ctx))
 			stop = StartRun(db.Run)
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).Len()).
 				To(BeEquivalentTo(n - 1))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 
 	It("Should write no block of head 1 at open, so that a crash at open keeps the "+

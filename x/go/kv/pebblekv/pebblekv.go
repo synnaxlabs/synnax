@@ -277,7 +277,7 @@ func parseIterOpts(opts kv.IteratorOptions) *pebble.IterOptions {
 }
 
 func translateError(err error) error {
-	if errors.Is(err, pebble.ErrNotFound) {
+	if err != nil && errors.Is(err, pebble.ErrNotFound) {
 		return query.ErrNotFound
 	}
 	return err

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -107,9 +108,13 @@ func storeV062(
 		}
 	}
 	edit(stored)
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-		Set(ctx, stored...)).To(Succeed())
-	Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](n.DB).Set(ctx, folders...)).
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+	Expect(
+		gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			n.DB,
+		).Set(ctx, lo.ToSlicePtr(folders)...),
+	).
 		To(Succeed())
 	return stored
 }
@@ -134,9 +139,8 @@ func storeArcs(
 		return d.Parent == nil, nil
 	}
 	var root directory.Directory
-	Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-		Where(gorp.Match(isRoot)).
-		Entry(&root).
+	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	arcs := make([]svcarc.Arc, 0, len(texts)+len(bodies))
 	for _, raw := range texts {
@@ -159,7 +163,9 @@ func storeArcs(
 			}}},
 		}}})
 	}
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, arcs...)).
+	Expect(
+		gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, lo.ToSlicePtr(arcs)...),
+	).
 		To(Succeed())
 	keys := make([]svcarc.Key, len(arcs))
 	for i, a := range arcs {
@@ -174,14 +180,13 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	GinkgoHelper()
 	keys := storeArcs(ctx, n, []string{raw}, nil)
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](keys[0])).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](keys[0])), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	b := a.Base()
 	b.Name = "m"
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).
-		Set(ctx, svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).
+		Set(ctx, &svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
 	return b.Key
 }
 
@@ -189,9 +194,8 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	switch src := a.Base().Source.Variant.(type) {
 	case svcarc.TextSource:
@@ -208,11 +212,11 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string {
 	GinkgoHelper()
 	var c calculation.Calculation
-	Expect(gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
+	Expect(gorp.BindValue(gorp.NewRetrieve[calculation.Key, *calculation.Calculation]().
 		Where(gorp.Match(func(_ gorp.Context, rec *calculation.Calculation) (bool, error) {
 			return rec.Output == key, nil
-		})).
-		Entry(&c).
+		})),
+		&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
 }
@@ -221,9 +225,8 @@ func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string 
 func folderName(ctx context.Context, n testutil.Node, key group.Key) string {
 	GinkgoHelper()
 	var f group.Group
-	Expect(gorp.NewRetrieve[group.Key, group.Group]().
-		Where(gorp.MatchKeys[group.Key, group.Group](key)).
-		Entry(&f).
+	Expect(gorp.BindValue(gorp.NewRetrieve[group.Key, *group.Group]().
+		Where(gorp.MatchKeys[group.Key, *group.Group](key)), &f).
 		Exec(ctx, n.DB)).To(Succeed())
 	return f.Name
 }
@@ -240,9 +243,8 @@ func namesOf(
 		keys[i] = c.Key()
 	}
 	var chs []channel.Channel
-	Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Where(gorp.MatchKeys[channel.Key, channel.Channel](keys...)).
-		Entries(&chs).
+	Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+		Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys...)), &chs).
 		Exec(ctx, n.DB)).To(Succeed())
 	names := make(map[channel.Key]string, len(chs))
 	for _, c := range chs {
@@ -262,9 +264,8 @@ func renameStatuses(
 			s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Where(gorp.Match(isRename)).
-		Entries(&statuses).
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.Match(isRename)), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	byName := make(map[string]status.Status[any], len(statuses))
 	for _, s := range statuses {
@@ -303,13 +304,12 @@ var _ = Describe("Name upgrade", func() {
 				stored[6].Key(): "pt�",
 			}))
 			var folders []group.Group
-			Expect(gorp.NewRetrieve[group.Key, group.Group]().
-				Where(gorp.MatchKeys[group.Key, group.Group](
+			Expect(gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
+				Where(gorp.MatchKeys[group.Key, *group.Group](
 					rigs.Key,
 					rigs2.Key,
 					xy.Key,
-				)).
-				Entries(&folders).
+				)), &folders).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(folders).To(ConsistOf(
 				HaveField("Name", "Rigs"),
@@ -366,7 +366,7 @@ var _ = Describe("Name upgrade", func() {
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
-			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()}, nil)).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()})).
 				To(ConsistOf(bound))
 			prog := MustSucceed(arc.CompileText(
 				ctx,

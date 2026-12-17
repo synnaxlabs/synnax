@@ -844,6 +844,24 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     probe_depth: float | None = Field(
         default=None, ge=0.100000, le=10000, allow_inf_nan=False
     )
+    impeller_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    stack_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    port_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    mounting_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_span: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
     turns: int | None = Field(default=None, ge=1, le=12)
     tube_size: int | None = Field(default=None, ge=1, le=4)
     spec: symbol.Ref

@@ -201,6 +201,11 @@ export class TimeStamp
     return this.valueOf() === 0n;
   }
 
+  /** @returns true if the TimeStamp is TimeStamp.MAX. */
+  get isMax(): boolean {
+    return this.valueOf() === math.MAX_INT64;
+  }
+
   /** @returns True if the TimeStamp is after the given TimeStamp, false otherwise. */
   after(other: CrudeTimeStamp): boolean {
     return this.valueOf() > new TimeStamp(other).valueOf();
@@ -1173,6 +1178,11 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   /** @returns True if both start and end are TimeStamp.ZERO, false otherwise. */
   get isZero(): boolean {
     return this.start.isZero && this.end.isZero;
+  }
+
+  /** @returns true if the end of the TimeRange is TimeStamp.MAX. */
+  get isOpenEnded(): boolean {
+    return this.end.isMax;
   }
 
   /** @returns the TimeRange as a numeric object with start and end properties. */

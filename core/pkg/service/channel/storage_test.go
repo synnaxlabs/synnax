@@ -44,9 +44,10 @@ var _ = Describe("Storage", func() {
 	pendingDrops := func(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
 		GinkgoHelper()
 		var found []channel.PendingDrop
-		Expect(gorp.NewRetrieve[uuid.UUID, channel.PendingDrop]().
-			Entries(&found).
-			Exec(ctx, r)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
+				Exec(ctx, r),
+		).To(Succeed())
 		return found
 	}
 	createIndex := func(ctx SpecContext, svc *channel.Service) channel.Channel {
@@ -83,9 +84,9 @@ var _ = Describe("Storage", func() {
 	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
 		var st status.Status[any]
-		err := gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, status.Status[any]]("channel_kept_data")).
-			Entry(&st).
+		err := gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+			Where(gorp.MatchKeys[status.Key, *status.Status[any]]("channel_kept_data")),
+			&st).
 			Exec(ctx, node.DB)
 		return st, err
 	}
@@ -160,9 +161,9 @@ var _ = Describe("Storage", func() {
 			func(ctx SpecContext) {
 				key := distchannel.NewKey(node.Identity.HostKey, 900)
 				createStorage(ctx, node.Storage.TS, key)
-				Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(
+				Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(
 					ctx,
-					channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}},
+					&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}},
 				)).To(Succeed())
 				openService(ctx, node)
 				Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(key))).Error().
@@ -289,9 +290,10 @@ var _ = Describe("Storage", func() {
 	failedDrops := func(ctx SpecContext, node testutil.Node) []status.Status[any] {
 		GinkgoHelper()
 		var raised []status.Status[any]
-		Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Entries(&raised).
-			Exec(ctx, node.DB)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
+				Exec(ctx, node.DB),
+		).To(Succeed())
 		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
 			return strings.HasPrefix(st.Key, "channel_drop_failed/")
 		})
@@ -305,7 +307,9 @@ var _ = Describe("Storage", func() {
 		key := distchannel.NewKey(node.Identity.HostKey, 900)
 		createStorage(ctx, node.Storage.TS, key)
 		drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
-		Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(ctx, drop)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(ctx, &drop),
+		).
 			To(Succeed())
 		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
 		cfg, _ := serviceConfig(ctx, node, node.DB)
@@ -331,11 +335,11 @@ var _ = Describe("Storage", func() {
 			key := distchannel.NewKey(node.Identity.HostKey, 900)
 			createStorage(ctx, node.Storage.TS, key)
 			drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
-			Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).
-				Set(ctx, drop)).To(Succeed())
-			Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
+			Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
+				Set(ctx, &drop)).To(Succeed())
+			Expect(gorp.WrapWriter[status.Key, *status.Status[any]](node.DB).Set(
 				ctx,
-				status.Status[any]{
+				&status.Status[any]{
 					Key:     "channel_drop_failed/" + drop.Key.String(),
 					Variant: status.VariantError,
 					Message: "Failed to delete the data of deleted channels",

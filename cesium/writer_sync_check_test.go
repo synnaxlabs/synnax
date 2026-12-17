@@ -153,11 +153,11 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		for _, k := range keys {
 			fr, err := db.Read(ctx, telem.TimeRangeMax, k)
 			if err != nil {
-				return nil, errors.Combine(err, db.Close())
+				return nil, errors.Combine(err, db.Close(ctx))
 			}
 			out[k] = fr.Get(k).Len()
 		}
-		if err := db.Close(); err != nil {
+		if err := db.Close(ctx); err != nil {
 			return nil, err
 		}
 		return out, nil
@@ -206,7 +206,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				for _, w := range writers {
 					Expect(w.Close(ctx)).To(Or(Succeed(), MatchError(errStopped)))
 				}
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				if persisted {
 					break
 				}

@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 const stateTopic = "spBv1.0/STATE/synnax"
@@ -47,7 +46,7 @@ func parseHostState(payload string) hostState {
 
 func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -57,7 +56,7 @@ func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 		RebirthInterval:   rebirthInterval,
 		BirthGrace:        birthGrace,
 		ReconnectInterval: testReconnectInterval,
-	}))
+	})
 }
 
 var _ = Describe("Sparkplug B host session", func() {

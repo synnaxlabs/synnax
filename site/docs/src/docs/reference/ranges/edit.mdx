@@ -1,7 +1,6 @@
 ---
 title: "Edit and delete ranges"
 description: "Rename a range, change its times or stage, and delete it."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -129,7 +128,7 @@ current time. Give it the key that `ranges.create` output:
 ```arc channels="start_cmd, stop_cmd" bodies="test, idle, run, done"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     stage idle {
         start_cmd == 1 => run
@@ -144,7 +143,7 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
 See [create ranges in Arc](/reference/ranges/arc).

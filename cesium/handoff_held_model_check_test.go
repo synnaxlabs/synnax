@@ -245,10 +245,10 @@ var _ = Describe("Check: a writer that goes to other starts with a channel held 
 				)
 				m.check(ctx, db)
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = open()
 				m.check(ctx, db)
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			},
 			entries,
 		)

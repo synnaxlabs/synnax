@@ -138,6 +138,21 @@ describe("CSV", () => {
       );
     });
 
+    it("should put a ' before a name that a spreadsheet would run as a formula", () => {
+      const channels = [
+        createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
+        createReadChannel({ nodeId: "ns=2;s=Tank", nodeName: "-12.5", name: "@tank" }),
+      ];
+      expect(CSV.encode(channels, { indexed: true })).toBe(
+        [
+          "name,node_name,node_id,field,data_type,enabled,index",
+          `"'-flow","'=Pump",ns=2;s=Pump,,float32,true,false`,
+          `"'@tank",-12.5,ns=2;s=Tank,,float32,true,false`,
+          "",
+        ].join("\n"),
+      );
+    });
+
     it("should write only the header for an empty channel list", () => {
       expect(CSV.encode([], { indexed: true })).toBe(
         "name,node_name,node_id,field,data_type,enabled,index\n",
@@ -154,6 +169,15 @@ describe("CSV", () => {
 
     it("should decode the channels a write task encodes", () => {
       expect(decodeWrite(CSV.encode(WRITE_CHANNELS))).toEqual(WRITE_CHANNELS);
+    });
+
+    it("should decode the formula text a task encodes", () => {
+      const channels = [
+        createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
+        createReadChannel({ nodeId: "ns=2;s=Tank", nodeName: "-12.5", name: "+tank" }),
+        createReadChannel({ nodeId: "ns=2;s=Valve", nodeName: "'Valve", name: "'-1" }),
+      ];
+      expect(decodeRead(CSV.encode(channels, { indexed: true }))).toEqual(channels);
     });
 
     it("should keep the node names that a folder gives its channels", () => {

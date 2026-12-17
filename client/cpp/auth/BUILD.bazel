@@ -47,9 +47,13 @@ cc_test(
     srcs = ["auth_test.cpp"],
     deps = [
         "//client/cpp/auth",
+        "//core/pkg/transport/grpc:api_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
+        "@grpc//:grpc++",
     ],
 )

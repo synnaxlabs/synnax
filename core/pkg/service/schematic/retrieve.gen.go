@@ -33,7 +33,7 @@ const tableName = "schematic"
 // Retrieve is used to retrieve Schematic records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Schematic]
+	gorp    gorp.Retrieve[Key, *Schematic]
 	indexes indexes
 }
 
@@ -42,27 +42,27 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                           *gorp.SortedIndex[Key, Schematic, string]
-	group                          *gorp.KeyReference[Key, Schematic, group.Key]
-	project                        *gorp.KeyReference[Key, Schematic, project.Key]
-	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigFillColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigCommandChannel      *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigChannel             *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStateChannel        *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigEnumeration         *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	nodesConfigLevelColorKey       *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigAxisColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigTextColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, Schematic, symbol.Key]
-	nodesConfigSpecKey             *gorp.KeyReference[Key, Schematic, symbol.Key]
-	nodesConfigColorKey            *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStatesSourceCommand *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	nodesConfigCommandsChannel     *gorp.KeyReference[Key, Schematic, channel.Key]
-	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	search                         *gorp.SearchIndex[Key, Schematic]
+	name                           *gorp.SortedIndex[Key, *Schematic, string]
+	group                          *gorp.KeyReference[Key, *Schematic, group.Key]
+	project                        *gorp.KeyReference[Key, *Schematic, project.Key]
+	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigFillColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigCommandChannel      *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStateChannel        *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigEnumeration         *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigSpecKey             *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigColorKey            *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigCommandsChannel     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	search                         *gorp.SearchIndex[Key, *Schematic]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -70,11 +70,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Schematic, string](
+		name: gorp.NewSortedIndex[Key, *Schematic, string](
 			"name",
 			func(e *Schematic) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -100,7 +100,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
@@ -125,7 +125,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -540,10 +540,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i13 := range e.Nodes {
@@ -623,7 +624,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.fill_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1075,10 +1076,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i14 := range e.Nodes {
@@ -1165,7 +1167,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.command_channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1289,7 +1291,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1455,7 +1457,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.state_channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1558,7 +1560,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -1658,7 +1660,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.level_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1777,10 +1779,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1804,7 +1807,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.axis_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1923,10 +1926,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1950,7 +1954,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.text_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -2180,10 +2184,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i8 := range e.Nodes {
@@ -2228,7 +2233,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, symbol.Key]{
+		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.wall.outline.key",
 			Table:    "schematic_symbol",
 			OnDelete: gorp.Restrict,
@@ -2323,7 +2328,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, symbol.Key]{
+		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.spec.key",
 			Table:    "schematic_symbol",
 			OnDelete: gorp.Restrict,
@@ -2408,7 +2413,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -2490,10 +2495,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i4 := range e.Nodes {
@@ -2510,7 +2516,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.states.source.key",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2603,7 +2609,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.states.source.command",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2696,7 +2702,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.states.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -2780,7 +2786,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.commands.channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2848,7 +2854,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "edges.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -3226,10 +3232,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i12 := range e.Edges {
@@ -3302,7 +3309,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Schematic](
+		search: gorp.NewSearchIndex[Key, *Schematic](
 			"search",
 			func(e *Schematic) []string {
 				return []string{e.Name}
@@ -3313,8 +3320,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Schematic] {
-	return []gorp.Index[Key, Schematic]{
+func (i indexes) all() []gorp.Index[Key, *Schematic] {
+	return []gorp.Index[Key, *Schematic]{
 		i.name,
 		i.search,
 	}
@@ -3322,8 +3329,8 @@ func (i indexes) all() []gorp.Index[Key, Schematic] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Schematic] {
-	return []gorp.Reference[Key, Schematic]{
+func (i indexes) references() []gorp.Reference[Key, *Schematic] {
+	return []gorp.Reference[Key, *Schematic]{
 		i.group,
 		i.project,
 		i.nodesConfigStrokeColorKey,
@@ -3349,13 +3356,13 @@ func (i indexes) references() []gorp.Reference[Key, Schematic] {
 // MatchSearch matches the schematics whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Schematic]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Schematic]
 
 // OrderBy walks the schematics in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -3365,7 +3372,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -3377,7 +3384,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -3394,27 +3401,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Schematic]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Schematic]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Schematic) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Schematic](f)
+	return gorp.MatchBound[Retrieve, Key, *Schematic](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Schematic](fs...)
+	return gorp.AndBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Schematic](fs...)
+	return gorp.OrBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Schematic](f)
+	return gorp.NotBound[Retrieve, Key, *Schematic](f)
 }
 
 // Search filters the schematics to those whose text matches
@@ -3432,8 +3439,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Schematic] {
-		return gorp.MatchKeys[Key, Schematic](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Schematic] {
+		return gorp.MatchKeys[Key, *Schematic](keys...)
 	}
 }
 
@@ -3441,7 +3448,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -3449,7 +3456,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for schematics whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -3457,13 +3464,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // schematics with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Schematic],
+	table *gorp.Table[Key, *Schematic],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Schematic] {
+) gorp.Update[Key, *Schematic] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			e.Group = v
 			return e
 		})
@@ -3473,7 +3480,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -3481,7 +3488,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for schematics whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -3499,14 +3506,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple schematics match, the first one is
 // used.
 func (r Retrieve) Entry(e *Schematic) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of schematics as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Schematic) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

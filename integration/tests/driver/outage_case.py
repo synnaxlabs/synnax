@@ -15,10 +15,12 @@ through a stall.
 """
 
 import dataclasses
+import re
 import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 
@@ -41,6 +43,9 @@ class Fault(Enum):
     RESTART = "restart"
     KILL = "kill"
     STALL = "stall"
+    """The link goes silent: a proxy stall, or a firewall that drops packets."""
+    RESET = "reset"
+    """The link resets each connection and refuses new ones. The Core keeps running."""
 
 
 # The Core saves the index of a Driver writer this often, so a killed Core loses up to
@@ -53,13 +58,14 @@ LEAD = {
     Fault.RESTART: sy.TimeSpan(0),
     Fault.KILL: INDEX_PERSIST_INTERVAL,
     Fault.STALL: sy.TimeSpan(0),
+    Fault.RESET: sy.TimeSpan(0),
 }
 
 
 def gap_bound(fault: Fault) -> sy.TimeSpan:
     """Returns the longest gap that the start of an outage by fault may leave in the
     data."""
-    # A restart or kill closes the connection, so the Driver finds it at once.
+    # A restart, kill, or reset closes the connection, so the Driver finds it at once.
     if fault is not Fault.STALL:
         return GAP_MARGIN
     return KEEPALIVE_TIME + KEEPALIVE_TIMEOUT + GAP_MARGIN
@@ -67,8 +73,12 @@ def gap_bound(fault: Fault) -> sy.TimeSpan:
 
 @dataclass(frozen=True)
 class Outage:
+    """One outage. start comes just before the fault and cut just after it, so no sample
+    that the Driver takes after cut reaches the Core before end."""
+
     fault: Fault
     start: sy.Timestamp
+    cut: sy.Timestamp
     end: sy.Timestamp
 
 
@@ -177,6 +187,47 @@ def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
         raise last
 
 
+def dropped(status: sy.task.Status | None) -> int:
+    """Returns the frames that a task status reports as dropped."""
+    if status is None or status.message != "Dropped frames":
+        return 0
+    return sum(int(n) for n in re.findall(r"Dropped (\d+) frame", status.description))
+
+
+def hold_outage(
+    fault: Fault,
+    length: sy.TimeSpan,
+    *,
+    cut: Callable[[], None],
+    join: Callable[[], None],
+    during: Callable[[], None] | None = None,
+) -> Outage:
+    """Cuts a Driver from its Core by fault with cut, holds the outage for length, then
+    joins them with join.
+
+    :param during: Runs once the Driver may have found the fault, at the gap bound
+        after the start. The outage lasts at least as long as it runs.
+    :returns: The times the outage started and ended.
+    """
+    start = sy.Timestamp.now()
+    cut()
+    cut_at = sy.Timestamp.now()
+    if during is not None:
+        hold(gap_bound(fault), reason="until the Driver finds the fault")
+        during()
+    hold(
+        max(sy.TimeSpan(0), length - (sy.Timestamp.now() - start)),
+        reason="the length of the outage",
+    )
+    join()
+    return Outage(fault=fault, start=start, cut=cut_at, end=sy.Timestamp.now())
+
+
+def rack_running(status: sy.rack.Status) -> bool:
+    """Returns true if a rack status reports a running Driver."""
+    return status.details is not None and status.details.running
+
+
 class OutageCase(TestCase):
     """Runs a Core and a standalone Driver of the test's own. Subclasses set fault and
     call outage."""
@@ -189,9 +240,16 @@ class OutageCase(TestCase):
     _driver: drivers.Process | None = None
     _proxy: SeverableProxy | None = None
 
+    def first_driver(self) -> Path | None:
+        """Returns the Driver binary that setup starts."""
+        return self.options.driver_binary
+
+    def prepare_link(self, proxy: SeverableProxy) -> None:
+        """Runs before the Driver first dials the Core through proxy."""
+
     def setup(self) -> None:
         core_binary = self.options.core_binary
-        driver_binary = self.options.driver_binary
+        driver_binary = self.first_driver()
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
         connection = dataclasses.replace(
@@ -213,6 +271,7 @@ class OutageCase(TestCase):
         self._proxy = SeverableProxy(
             target_host="localhost", target_port=connection.port
         )
+        self.prepare_link(self._proxy)
         self._driver = drivers.Process(
             binary=driver_binary,
             connection=dataclasses.replace(
@@ -225,39 +284,46 @@ class OutageCase(TestCase):
         self.core = connection.create_client()
         self.rack = wait.rack(
             self.core,
-            _running,
+            rack_running,
             since=sy.Timestamp(0),
             timeout=_START_TIMEOUT,
         )
 
-    def outage(self, length: sy.TimeSpan) -> Outage:
+    def outage(
+        self, length: sy.TimeSpan, during: Callable[[], None] | None = None
+    ) -> Outage:
         """Cuts the Driver from the Core by the fault of the case for length, then
         joins them and waits until the Driver reports itself running again.
 
+        :param during: Runs once the Driver may have found the fault, at the gap bound
+            after the start. The outage lasts at least as long as it runs.
         :returns: The times the outage started and ended.
         """
         assert self._core is not None and self._proxy is not None
+        core, proxy = self._core, self._proxy
         self.log(f"Starting a {self.fault.value} outage of {length}")
-        start = sy.Timestamp.now()
+        cut: Callable[[], None]
+        join: Callable[[], None]
         if self.fault is Fault.RESTART:
-            self._core.stop()
+            cut, join = core.stop, core.start
         elif self.fault is Fault.KILL:
-            self._core.kill()
+            cut, join = core.kill, core.start
+        elif self.fault is Fault.STALL:
+            cut, join = proxy.stall, proxy.resume
         else:
-            self._proxy.stall()
-        hold(length, reason="the length of the outage")
-        if self.fault is Fault.STALL:
-            self._proxy.resume()
-        else:
-            self._core.start()
-        end = sy.Timestamp.now()
+            raise ValueError(f"OutageCase cannot make a {self.fault.value} outage")
+        outage = hold_outage(self.fault, length, cut=cut, join=join, during=during)
         # A client does not outlive the Core it connected to.
         self.core = self._connection.create_client()
         wait.rack(
-            self.core, _running, key=self.rack.key, since=end, timeout=_START_TIMEOUT
+            self.core,
+            rack_running,
+            key=self.rack.key,
+            since=outage.end,
+            timeout=_START_TIMEOUT,
         )
         self.log("The Driver reconnected")
-        return Outage(fault=self.fault, start=start, end=end)
+        return outage
 
     def teardown(self) -> None:
         try:
@@ -272,7 +338,3 @@ class OutageCase(TestCase):
                     cores.stop([self._core])
         finally:
             super().teardown()
-
-
-def _running(status: sy.rack.Status) -> bool:
-    return status.details is not None and status.details.running

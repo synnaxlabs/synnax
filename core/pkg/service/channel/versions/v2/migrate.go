@@ -40,11 +40,10 @@ var StageCalculations = migrate.New(
 	"v63_stage_calculations",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var channels []v1.Channel
-		if err := gorp.NewRetrieve[v1.Key, v1.Channel]().
+		if err := gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel]().
 			Where(gorp.Match(func(_ gorp.Context, c *v1.Channel) (bool, error) {
 				return c.IsCalculated(), nil
-			})).
-			Entries(&channels).
+			})), &channels).
 			Exec(ctx, tx); err != nil {
 			return err
 		}

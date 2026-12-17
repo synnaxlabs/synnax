@@ -129,13 +129,13 @@ func (t *alertTask) open(ctx context.Context) (func(context.Context) error, erro
 	)
 	disconnect := t.factoryCfg.Status.Observe().OnChange(func(
 		_ context.Context,
-		r gorp.TxReader[status.Key, status.Status[any]],
+		r gorp.TxReader[status.Key, *status.Status[any]],
 	) {
 		var changed []status.Status[any]
 		for ch := range r {
 			if _, ok := t.alertsByStatus[ch.Key]; ok &&
 				ch.Kind != gorp.ChangeDelete {
-				changed = append(changed, ch.Value)
+				changed = append(changed, *ch.Value)
 			}
 		}
 		if len(changed) == 0 {

@@ -35,11 +35,11 @@ def create_source(waits_ms: list[int]) -> str:
 import time
 authority 200
 
-sequence main {{
+sequence main() {{
 {body}
 }}
 
-ws_start_cmd => main
+ws_start_cmd => main()
 """
 
 
