@@ -12,4 +12,3 @@ export * from "@/feature/opcua/server/Connect";
 export * from "@/feature/opcua/server/form";
 export * from "@/feature/opcua/server/queries";
 export * from "@/feature/opcua/server/SelectTyped";
-export * from "@/feature/opcua/server/tree";

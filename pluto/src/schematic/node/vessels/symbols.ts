@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { CrossJunction } from "@/schematic/node/vessels/crossJunction";
 import { Cylinder } from "@/schematic/node/vessels/cylinder";
 import { Tank } from "@/schematic/node/vessels/tank";
@@ -20,8 +20,8 @@ export const REGISTRY = {
   tank: Tank.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   cross_junction: CrossJunction.SYMBOL,
   t_junction: TJunction.SYMBOL,
 } as const satisfies Record<string, schematic.symbol.Spec>;
@@ -30,4 +30,4 @@ export const BUILT_INS = {
 export const NAMES = {
   cross_junction: { name: "Cross junction", label: "" },
   t_junction: { name: "T junction", label: "" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

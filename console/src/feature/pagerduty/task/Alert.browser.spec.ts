@@ -109,9 +109,8 @@ describe("PagerDuty Alert form", () => {
     expect(screen.getByText("No alert selected")).toBeTruthy();
     await addAlert();
     expect(screen.getByText("Treat error as critical")).toBeTruthy();
-    expect(screen.getByPlaceholderText("engine-1")).toBeTruthy();
-    expect(screen.getByPlaceholderText("engines")).toBeTruthy();
-    expect(screen.getByPlaceholderText("engine-failure")).toBeTruthy();
+    for (const label of ["Component", "Group", "Class"])
+      expect(screen.getByLabelText<HTMLInputElement>(label).placeholder).toBe("None");
     expect(screen.queryByText("No alert selected")).toBeNull();
   });
 

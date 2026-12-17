@@ -63,6 +63,11 @@ public:
     }
 
     NISYSCFGCFUNC
+    NextExpertInfo(NISysCfgEnumExpertHandle, char[], char[], char[]) override {
+        return NISysCfg_EndOfEnum;
+    }
+
+    NISYSCFGCFUNC
     GetResourceProperty(
         NISysCfgResourceHandle,
         NISysCfgResourceProperty,

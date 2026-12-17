@@ -70,7 +70,7 @@ var _ = Describe("Retrieve", func() {
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[master.Key, master.Master]().Entry(&bus).Exec(ctx, tx)
 		})).To(Succeed())
-		var serial uint32
+		var serial uint64
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 			name string,
 			_ int,

@@ -170,7 +170,7 @@ def report(
 def gh(*args: str) -> list[str]:
     # gh's stderr goes to the log, so a failed call shows its cause.
     out = subprocess.run(["gh", *args], check=True, stdout=subprocess.PIPE, text=True)
-    return out.stdout.splitlines()
+    return [line for line in out.stdout.split("\n") if line]
 
 
 def search_prs(query: str) -> list[PR]:

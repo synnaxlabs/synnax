@@ -123,6 +123,19 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
+	It("Should read a path that holds only digits as a key, in any folder", func(
+		ctx SpecContext,
+	) {
+		Expect(keysAt(ctx, db, channel.MatchPaths(
+			nested.String(),
+			stand+"."+nameOf(ctx, top),
+		))).To(ConsistOf(nested, top))
+	})
+
+	It("Should match nothing at a key that no channel holds", func(ctx SpecContext) {
+		Expect(keysAt(ctx, db, channel.MatchPaths("4294967"))).To(BeEmpty())
+	})
+
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
 		Expect(keysAt(ctx, db, channel.MatchPaths(nameOf(ctx, top)))).To(BeEmpty())
 	})

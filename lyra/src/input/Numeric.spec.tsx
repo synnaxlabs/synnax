@@ -9,7 +9,7 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
@@ -33,9 +33,15 @@ const pointer = (x: number) => ({
   clientY: 0,
 });
 
+// A drag sends its moves once per frame, so each move below runs the next frame.
 const dragTo = (el: HTMLElement, ...xs: number[]): void => {
   fireEvent.pointerDown(el, pointer(0));
-  xs.forEach((x) => fireEvent.pointerMove(el, pointer(x)));
+  xs.forEach((x) => {
+    fireEvent.pointerMove(el, pointer(x));
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+  });
 };
 
 const release = (el: HTMLElement, x: number): void => {
@@ -50,6 +56,14 @@ const settle = async (): Promise<void> =>
   });
 
 describe("Input.Numeric", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("should mark its input as numeric so forms can narrow it", () => {
     const c = render(<Input.Numeric value={0} onChange={vi.fn()} />);
     expect(c.container.querySelector(`.${CSS.BM("input", "numeric")}`)).not.toBeNull();
@@ -104,11 +118,63 @@ describe("Input.Numeric", () => {
       expect(onChange).toHaveBeenLastCalledWith(3);
     });
 
+    it("should report the start and the end of a drag around its changes", () => {
+      const onChange = vi.fn();
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          dragScale={UNIT_SCALE}
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      expect(onDragStart).toHaveBeenCalledOnce();
+      expect(onDragEnd).not.toHaveBeenCalled();
+      release(btn, 100);
+      expect(onDragEnd).toHaveBeenCalledOnce();
+      const [start] = onDragStart.mock.invocationCallOrder;
+      const [change] = onChange.mock.invocationCallOrder;
+      const [end] = onDragEnd.mock.invocationCallOrder;
+      expect(start).toBeLessThan(change);
+      expect(change).toBeLessThan(end);
+    });
+
+    it("should report no drag while disabled", () => {
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={vi.fn()}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          disabled
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      release(btn, 100);
+      expect(onDragStart).not.toHaveBeenCalled();
+      expect(onDragEnd).not.toHaveBeenCalled();
+    });
+
     it("should reset the value on a double click", () => {
       const onChange = vi.fn();
       const c = render(<Input.Numeric value={2} onChange={onChange} resetValue={0} />);
       fireEvent.doubleClick(dragButtonOf(c));
       expect(onChange).toHaveBeenCalledWith(0);
+    });
+
+    it("should not change a mixed value on a double click with no reset value", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={undefined} onChange={onChange} />);
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should not reset the value on a double click while disabled", () => {
@@ -183,6 +249,26 @@ describe("Input.Numeric", () => {
         release(btn, 200);
         expect(onChange).toHaveBeenCalledOnce();
         expect(onChange).toHaveBeenCalledWith(50);
+      });
+
+      it("should report the end of a drag after its change", () => {
+        const onChange = vi.fn();
+        const onDragEnd = vi.fn();
+        const c = render(
+          <Input.Numeric
+            value={0}
+            onChange={onChange}
+            onDragEnd={onDragEnd}
+            dragScale={UNIT_SCALE}
+            onlyChangeOnBlur
+          />,
+        );
+        const btn = dragButtonOf(c);
+        dragTo(btn, 100);
+        release(btn, 100);
+        const [change] = onChange.mock.invocationCallOrder;
+        const [end] = onDragEnd.mock.invocationCallOrder;
+        expect(change).toBeLessThan(end);
       });
 
       it("should emit the typed value on blur", () => {

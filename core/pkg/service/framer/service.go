@@ -88,7 +88,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Channel is used to resolve channel metadata.
+	// Channel resolves channel metadata.
 	//
 	// [REQUIRED]
 	Channel *channel.Service

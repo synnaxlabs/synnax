@@ -104,8 +104,6 @@ func (h *MockErrorHandler) HandleError(_ context.Context, nodeKey string, err er
 	}{err, nodeKey})
 }
 
-// ----- IR construction helpers -----
-
 // stratum builds a Members slice from the given member list, representing
 // one execution stratum within a parallel scope.
 func stratum(members ...ir.Member) ir.Members { return members }
@@ -2184,7 +2182,7 @@ var _ = Describe("Scheduler", func() {
 
 	Describe("Complex graph and sequence interactions", func() {
 		It(
-			"Should not re-activate an already-active gated scope on a subsequent cycle",
+			"Should restart an active gated scope each time its handle fires",
 			func(ctx SpecContext) {
 				trigger := mock("trigger", true)
 				trigger.OnNext = func(c node.Context) { c.MarkSelfChanged() }
@@ -2214,8 +2212,6 @@ var _ = Describe("Scheduler", func() {
 					},
 				)
 				Expect(stageNode.ResetCalled).To(Equal(1))
-				// Trigger stays truthy but the scope is already active; no
-				// additional Reset should be issued.
 				s.Next(
 					ctx,
 					node.Cycle{
@@ -2230,7 +2226,7 @@ var _ = Describe("Scheduler", func() {
 						Reason:  node.ReasonTimerTick,
 					},
 				)
-				Expect(stageNode.ResetCalled).To(Equal(1))
+				Expect(stageNode.ResetCalled).To(Equal(3))
 			},
 		)
 
@@ -4113,6 +4109,7 @@ var _ = Describe("Scheduler", func() {
 					Target: exitTarget(),
 				},
 			)
+			firstScope.Label, secondScope.Label, main.Label = "first", "second", "main"
 			main.Activations = []ir.Activation{{
 				On:   ir.Handle{Node: "trigger", Param: "output"},
 				Kind: ir.EdgeKindConditional,

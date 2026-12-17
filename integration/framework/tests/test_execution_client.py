@@ -55,6 +55,7 @@ class Hold(TestCase):
         self.skip_reason = None
         self.metrics = {}
         self.log_client = LogClient(name=name)
+        self.results_dir = results_dir
 
     def run(self) -> None:
         pass
@@ -73,6 +74,7 @@ class Hold(TestCase):
             f.write(json.dumps(span) + "\\n")
             f.seek(0)
             attempts = sum(json.loads(line)["name"] == self.name for line in f)
+        (self.results_dir / "attempt").write_text(str(attempts))
         failed = attempts == 1 and self.name == self.params["fails_once"]
         self._status = STATUS.FAILED if failed else STATUS.PASSED
 """
@@ -264,7 +266,7 @@ class TestExecutionClient:
         """Should reject a conductor range that comes without a client."""
         conductor_range = sy.Range(
             name="conductor",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
         )
         with pytest.raises(ValueError, match="needs a client"):
             client(cases_dir, sequence("a", "plain"), conductor_range=conductor_range)
@@ -367,7 +369,7 @@ class TestExecutionClient:
             execution.run(loaded)
 
     def test_bundle_dirs(self, cases_dir: Path) -> None:
-        """Should give each test its own bundle when two cases share a file name or
+        """Should give each test its own bundle when two cases share a filename or
         a name matches a deeper case path."""
         (cases_dir / "lanes_spec" / "sub").mkdir()
         source = HOLD_CASE.replace("{HELD}", "set()")
@@ -428,6 +430,20 @@ class TestExecutionClient:
             ("a_0", STATUS.PASSED),
             ("a_1", STATUS.FLAKY),
         ]
+
+    def test_retry_bundle(self, cases_dir: Path) -> None:
+        """Should give a retry its own bundle and keep the bundle of the failed
+        attempt."""
+        execution, loaded, results = client(
+            cases_dir, sequence("a", "plain", "plain", fails_once="a_1")
+        )
+        execution.run(loaded)
+        tests = cases_dir.parent / "run" / "tests" / "lanes_spec"
+        assert (tests / "plain (a_1)" / "attempt").read_text() == "1"
+        retry = tests / "plain (a_1) (attempt 2)"
+        assert (retry / "attempt").read_text() == "2"
+        flaky = next(t for t in results if t.name == "a_1")
+        assert flaky.bundle_dir == str(retry)
 
     def test_retry_stopped_before_peers(self, cases_dir: Path) -> None:
         """Should keep the first result of a peer that a stopped retry does not run

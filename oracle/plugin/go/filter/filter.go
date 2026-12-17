@@ -37,17 +37,17 @@ import (
 
 // Options configures the go/filter plugin.
 type Options struct {
-	// FileNamePattern is the basename written next to each filter.
-	FileNamePattern string
-	// RequestFileNamePattern is the basename written next to each derived request.
-	RequestFileNamePattern string
+	// FilenamePattern is the basename written next to each filter.
+	FilenamePattern string
+	// RequestFilenamePattern is the basename written next to each derived request.
+	RequestFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:        "where.gen.go",
-		RequestFileNamePattern: "request.gen.go",
+		FilenamePattern:        "where.gen.go",
+		RequestFilenamePattern: "request.gen.go",
 	}
 }
 
@@ -90,7 +90,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 		request, ok := req.Resolutions.Get(typ.Filter.Request)
@@ -105,7 +105,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    requestPath + "/" + p.Options.RequestFileNamePattern,
+			Path:    requestPath + "/" + p.Options.RequestFilenamePattern,
 			Content: content,
 		})
 	}
@@ -653,20 +653,7 @@ var fileTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // MatchWhere returns the filter that w describes. It returns a validate.PathError for a
 // value that no filter can hold, such as an invalid regex.
@@ -835,20 +822,7 @@ var requestTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // ApplyRetrieve narrows q to the records that r selects. A key with no record is a
 // non-match, as for every other line. It returns a validate.PathError for a value that

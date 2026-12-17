@@ -125,11 +125,9 @@ class TaskClient(ResourceClient):
         item.wait_for(state="visible", timeout=5000)
         item.click()
         self.ctx_menu.open_on(item)
-        with self.layout.page.expect_download(timeout=5000) as download_info:
-            self.ctx_menu.click_option("Export")
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{name}_export.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"), f"{name}_export.json"
+        )
         return read_json_object(save_path)
 
     def copy_link(self, name: str) -> str:

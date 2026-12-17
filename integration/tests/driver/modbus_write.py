@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import override
 
 from examples.modbus import ModbusSim
 
@@ -113,33 +114,23 @@ class ModbusWriteMixed(ModbusWriteTaskCase):
 
 
 class ModbusWriteWordOrder(ModbusWriteTaskCase):
-    """Writes 1.5 (0x3FC00000) on a device that swaps words. The first register pair
-    follows the device, and the second overrides it."""
+    """Writes 1.5 (0x3FC00000) on a server that swaps words. The first register pair
+    follows the server, and the second overrides it."""
 
     task_name = "Modbus Write Word Order"
     command_values: list[list[float]] | None = [[1.5, 1.5], [1.5, 1.5]]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.WriteTask:
-        sy.device.ensure_object(device.properties, "connection")["swap_words"] = True
-        self.client.devices.dispatch(
-            device.key,
-            sy.device.set(
-                sy.device.SetPayload(path=["properties"], value=device.properties)
+    @override
+    def create_task(self) -> sy.modbus.WriteTask:
+        self.client.modbus.servers.dispatch(
+            self.client.modbus.servers.retrieve(name=self.device_name).key,
+            modbus.server.set(
+                modbus.server.SetPayload(
+                    path=["connection", "words_swapped"], value=True
+                )
             ),
         )
-        return super().create(
-            device=device,
-            task_name=task_name,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
-        )
+        return super().create_task()
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
@@ -280,29 +271,15 @@ class ModbusWriteRegisterBitsMasked(ModbusWriteRegisterBits):
 
     task_name = "Modbus Write Register Bits Masked"
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.WriteTask:
-        [masked] = self.create_test_devices(
-            [
-                modbus.Device(
-                    host=ModbusSim.host,
-                    port=ModbusSim.port,
-                    name="Modbus Mask Write Server",
-                    location=f"{ModbusSim.host}:{ModbusSim.port}",
-                    rack=device.rack,
-                    mask_write_supported=True,
-                )
-            ]
-        )
-        return super().create(
-            device=masked,
-            task_name=task_name,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+    @override
+    def create_task(self) -> sy.modbus.WriteTask:
+        masked = ModbusSim.create_server(self.client, self.device_rack().key)
+        masked.name = "Modbus Mask Write Server"
+        masked.request_policy.mask_write_supported = True
+        key = self.client.modbus.servers.create(masked).key
+        self.track_test_modbus_servers([key])
+        return sy.modbus.WriteTask(
+            name=self.task_name,
+            device=key,
+            channels=self.create_channels(self.client),
         )

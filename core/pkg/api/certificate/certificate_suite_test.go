@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,15 +60,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(layer.Open(ctx, node))
 	apiSvc := MustSucceed(apicertificate.NewService(apicertificate.ServiceConfig{
 		Certificate: svc.Certificate,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:    node.DB,
-		RBAC:  svc.RBAC,
-		Held:  apiauth.HeldTables(),
-		Owned: apicertificate.OwnedTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                node.DB,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
+		Owned:             apicertificate.OwnedTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

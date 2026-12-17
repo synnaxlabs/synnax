@@ -10,13 +10,17 @@
 package server_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -34,6 +38,25 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx)
 	db = node.DB
 })
+
+// openCertificates opens a certificate service on d that keeps private keys in secrets,
+// with rk as the Core's rack.
+func openCertificates(
+	ctx context.Context,
+	d *gorp.DB,
+	secrets *secret.Service,
+	stat *status.Service,
+	rk rack.Key,
+) *certificate.Service {
+	GinkgoHelper()
+	return MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      d,
+		Secret:  secrets,
+		Status:  stat,
+		Rack:    rk,
+		HostKey: 1,
+	}))
+}
 
 func TestServer(t *testing.T) {
 	RegisterFailHandler(Fail)

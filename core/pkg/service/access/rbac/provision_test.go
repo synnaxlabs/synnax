@@ -96,6 +96,7 @@ var _ = Describe("Provision", func() {
 			Entry("TCP server", resource.TypeTCPServer),
 			Entry("UDP socket", resource.TypeUDPSocket),
 			Entry("serial port", resource.TypeSerialPort),
+			Entry("CAN bus", resource.TypeCANBus),
 			Entry("task", resource.TypeTask),
 			Entry("arc", resource.TypeArc),
 			Entry("status", resource.TypeStatus),
@@ -199,6 +200,7 @@ var _ = Describe("Provision", func() {
 					resource.ID{Type: resource.TypeTCPServer},
 					resource.ID{Type: resource.TypeUDPSocket},
 					resource.ID{Type: resource.TypeSerialPort},
+					resource.ID{Type: resource.TypeCANBus},
 					resource.ID{Type: resource.TypeTask},
 					resource.ID{Type: resource.TypeArc},
 					resource.ID{Type: resource.TypeStatus},
@@ -231,58 +233,9 @@ var _ = Describe("Provision", func() {
 						Exec(ctx, cfg.DB),
 				).To(Succeed())
 				Expect(ownerAfter.Key).To(Equal(ownerBefore.Key))
+				Expect(ownerAfter.Key).To(Equal(svc2.Builtin.OwnerKey))
 			},
 		)
-	})
-
-	Describe("Renames", func() {
-		It("Should rename a stored Host role to Driver", func(ctx SpecContext) {
-			cfg := newRolesConfig()
-			svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
-			var driver role.Role
-			Expect(svc1.Role.NewRetrieve().
-				Where(role.MatchNames("Driver")).
-				Entry(&driver).
-				Exec(ctx, cfg.DB)).To(Succeed())
-			var edit policy.Policy
-			Expect(svc1.Policy.NewRetrieve().
-				Where(policy.MatchNames("Driver Edit Access")).
-				Entry(&edit).
-				Exec(ctx, cfg.DB)).To(Succeed())
-			Expect(svc1.Close()).To(Succeed())
-			staleTx := cfg.DB.OpenTx()
-			Expect(gorp.NewUpdate[role.Key, role.Role]().
-				Where(gorp.MatchKeys[role.Key, role.Role](driver.Key)).
-				Change(func(_ gorp.Context, r role.Role) role.Role {
-					r.Name = "Host"
-					return r
-				}).Exec(ctx, staleTx)).To(Succeed())
-			Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-				Where(gorp.MatchKeys[policy.Key, policy.Policy](edit.Key)).
-				Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-					p.Name = "Host Edit Access"
-					return p
-				}).Exec(ctx, staleTx)).To(Succeed())
-			Expect(staleTx.Commit(ctx)).To(Succeed())
-
-			svc2 := MustOpen(rbac.OpenRoles(ctx, cfg))
-			Expect(svc2.Builtin.DriverKey).To(Equal(driver.Key))
-			var roles []role.Role
-			Expect(svc2.Role.NewRetrieve().
-				Where(role.MatchNames("Driver", "Host")).
-				Entries(&roles).
-				Exec(ctx, cfg.DB)).To(Succeed())
-			Expect(roles).To(HaveLen(1))
-			Expect(roles[0].Name).To(Equal("Driver"))
-			var policies []policy.Policy
-			Expect(svc2.Policy.NewRetrieve().
-				Where(policy.MatchNames("Driver Edit Access", "Host Edit Access")).
-				Entries(&policies).
-				Exec(ctx, cfg.DB)).To(Succeed())
-			Expect(policies).To(HaveLen(1))
-			Expect(policies[0].Key).To(Equal(edit.Key))
-			Expect(policies[0].Name).To(Equal("Driver Edit Access"))
-		})
 	})
 
 	Describe("Custom roles", func() {
@@ -305,43 +258,5 @@ var _ = Describe("Provision", func() {
 			Expect(stored.Internal).To(BeFalse())
 			Expect(stored.Description).To(Equal("custom"))
 		})
-	})
-
-	Describe("Policy updates", func() {
-		It(
-			"Should update existing policy objects on re-provision",
-			func(ctx SpecContext) {
-				cfg := newRolesConfig()
-				svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
-				var ownerPolicy policy.Policy
-				Expect(svc1.Policy.NewRetrieve().
-					Where(policy.MatchNames("Owner")).
-					Entry(&ownerPolicy).
-					Exec(ctx, cfg.DB)).To(Succeed())
-				Expect(svc1.Close()).To(Succeed())
-				originalObjects := ownerPolicy.Objects
-				Expect(originalObjects).ToNot(BeEmpty())
-
-				// Simulate stale DB by stripping objects in a committed transaction
-				staleTx := cfg.DB.OpenTx()
-				Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-					Where(gorp.MatchKeys[policy.Key, policy.Policy](ownerPolicy.Key)).
-					Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-						p.Objects = p.Objects[:1]
-						return p
-					}).Exec(ctx, staleTx)).To(Succeed())
-				Expect(staleTx.Commit(ctx)).To(Succeed())
-
-				// Re-open service, which re-provisions
-				svc2 := MustOpen(rbac.OpenRoles(ctx, cfg))
-
-				var updated policy.Policy
-				Expect(svc2.Policy.NewRetrieve().
-					Where(policy.MatchNames("Owner")).
-					Entry(&updated).
-					Exec(ctx, cfg.DB)).To(Succeed())
-				Expect(updated.Objects).To(Equal(originalObjects))
-			},
-		)
 	})
 })

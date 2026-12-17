@@ -18,7 +18,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, type SubmitEvent, useEffect, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 

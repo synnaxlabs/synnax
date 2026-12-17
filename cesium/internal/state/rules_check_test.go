@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -25,21 +26,25 @@ var _ = Describe("Check: state", func() {
 	var (
 		a *appended
 		s *state.State
+		// now is the time of the clock of the state that start opens.
+		now telem.TimeStamp
 	)
+	BeforeEach(func() { now = 0 })
 
 	// start opens and runs a state on h whose Reserves become durable as it appends
 	// them, as a log does.
 	start := func(h *state.Snapshot) {
 		GinkgoHelper()
 		a = &appended{}
-		s = MustSucceed(state.Open(config(a), h))
+		cfg := config(a)
+		cfg.Now = func() telem.TimeStamp { return now }
+		s = MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
 	}
 
 	// logged hands the state an entry of records as durable, as the log owner does
-	// after
-	// its frame is synced.
+	// after its frame is synced.
 	logged := func(records ...log.Record) {
 		GinkgoHelper()
 		Expect(a.durable(records)).To(Succeed())
@@ -126,7 +131,7 @@ var _ = Describe("Check: state", func() {
 			),
 			MatchError(ContainSubstring("refused by the state")),
 		))
-		Expect(segments(s.Channel(5))[0].Pointers).To(HaveEach(
+		Expect(pointerList(segments(s.Channel(5))[0].Pointers)).To(HaveEach(
 			Satisfy(func(p state.Pointer) bool { return p.First <= p.Last }),
 		))
 	})
@@ -157,6 +162,9 @@ var _ = Describe("Check: state", func() {
 
 	It("Should release every open segment that a writer took over at its Close",
 		func() {
+			// The clock is more than 7 days past both segments, so a switch seals each
+			// one that no writer holds.
+			now = 100 + telem.TimeStamp(7*telem.Day) + 1
 			start(head(5, 3))
 			first := MustSucceed(s.OpenWriter(context.Background(), live(10, true)))
 			idA := MustSucceed(first.NewSegment(5))
@@ -185,8 +193,12 @@ var _ = Describe("Check: state", func() {
 		n := MustSucceed(b.NewAlignment())
 		Expect(b.Commit(commit(2, n, 0, 60, 120, slot(id, 16)))).
 			To(SatisfyAll(
+				MatchError(claim.ErrHeld),
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("write conflict")),
+				MatchError(ContainSubstring(
+					"commit of key 5 from 60 to 120 reaches the claim of another writer "+
+						"from 100",
+				)),
 			))
 		Expect(b.Close()).To(Succeed())
 		// The switch logs a Seal for each open segment that no writer holds.
@@ -210,7 +222,11 @@ var _ = Describe("Check: state", func() {
 		Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
 		// The sync of the segment fails: the writer sends no Commit, takes its samples
 		// back, and logs the Seals that TakeBack returns.
-		seals := MustSucceed(w.TakeBack())
+		seals, taken := MustSucceed2(w.TakeBack())
+		// Readers saw the samples at 100 and 110, so the take back names them.
+		Expect(taken).To(ConsistOf(Satisfy(func(t state.Taken) bool {
+			return t.Key == 5 && t.TimeRange.Start <= 100 && t.TimeRange.End > 110
+		})))
 		records := make([]log.Record, len(seals))
 		for i := range seals {
 			records[i] = &seals[i]

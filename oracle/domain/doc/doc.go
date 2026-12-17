@@ -84,7 +84,6 @@ func wrapText(text string, firstLineWidth, subsequentLineWidth int) []string {
 			lines = append(lines, currentLine.String())
 		}
 
-		// Add paragraph separator if not the first paragraph
 		if pIdx > 0 && len(lines) > 0 {
 			allLines = append(allLines, "")
 		}
@@ -94,14 +93,6 @@ func wrapText(text string, firstLineWidth, subsequentLineWidth int) []string {
 	return allLines
 }
 
-// FormatGo formats documentation for Go comments.
-//
-// Single-line: "// Name doc text"
-//
-// Multi-line: "// Name line1\n// line2\n// line3"
-//
-// Text is wrapped to 88 columns including the comment prefix and the display width
-// of the indentation the comment is emitted at (gofmt indents every comment line).
 // renderComment wraps doc to width and prints one comment line per wrapped
 // line: the first behind firstPrefix, blank lines behind blank, and the rest
 // behind subsequentPrefix.
@@ -124,6 +115,14 @@ func renderComment(doc, firstPrefix, subsequentPrefix, blank string, width int) 
 	return strings.Join(result, "\n")
 }
 
+// FormatGo formats documentation for Go comments.
+//
+// Single-line: "// Name doc text"
+//
+// Multi-line: "// Name line1\n// line2\n// line3"
+//
+// Text is wrapped to 88 columns including the comment prefix and the display width of
+// the indentation the comment is emitted at (gofmt indents every comment line).
 func FormatGo(name, doc string, indent ...int) string {
 	if doc == "" {
 		return ""

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { type access, bus, icd, type resource, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -35,25 +35,26 @@ export const createSecondKey = (): icd.Key =>
   `${uuid.create().slice(0, 19)}8000-000000000001`;
 
 /**
- * Opens the message format field that shows current, searches for an ICD name, and
- * waits for the search to answer. Until then the list shows its first page, and the
- * answer replaces those rows, so a row found there can be detached by the next read.
+ * Opens the message format field that shows current, searches for term, such as the
+ * name of an ICD or of a message, and waits for the search to answer: every option
+ * shows term. Until then the list shows its first page, and the answer replaces those
+ * rows, so a row found there can be detached by the next read.
  * @returns the dialog.
  */
-export const searchMessageFormats = async (current: string, icdName: string) => {
+export const searchMessageFormats = async (current: string, term: string) => {
   fireEvent.click(await findDialogTriggerByText(current));
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
   fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
-    target: { value: icdName },
+    target: { value: term },
   });
   await waitFor(() => {
     const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
     if (
       options.length === 0 ||
-      options.some((o) => o.textContent?.includes(icdName) !== true)
+      options.some((o) => o.textContent?.includes(term) !== true)
     )
-      throw new Error(`the search for ${icdName} has not answered`);
+      throw new Error(`the search for ${term} has not answered`);
   });
   return dialog;
 };
@@ -83,6 +84,25 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
   fireEvent.click(await dialog.findByRole("option", { name: text }));
+};
+
+/**
+ * Picks option, such as "New message", in the select of the held message that the
+ * fields of a shape read or send.
+ * @param name - The name of the select. It ends with the message that the select shows,
+ * so match its start, such as `/^Message of plant\/oven /`.
+ */
+export const pickMessage = async (name: string | RegExp, option: string) => {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+};
+
+/** Types text in the cycle field labeled label, then leaves the field. */
+export const typeCycle = async (label: string, text: string): Promise<void> => {
+  const input = await screen.findByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
 };
 
 /** A message of an ICD. */
@@ -121,7 +141,7 @@ export const retype = async (
 export const setField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,
@@ -133,7 +153,7 @@ export const setField = async (
 export const removeField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,
@@ -229,8 +249,8 @@ export const createICDReaderClient = async (client: Synnax): Promise<Synnax> =>
 export const createEntry = async (
   client: Synnax,
   payload: icd.Payload,
-  rest: Partial<icd.ReadEntry> = {},
-): Promise<icd.ReadEntry> => {
+  rest: Partial<bus.ReadEntry> = {},
+): Promise<bus.ReadEntry> => {
   const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
   const format = await client.icds.create({
     name: uniqueName("icd"),
@@ -239,10 +259,34 @@ export const createEntry = async (
   const bindings = payload.fields.map(({ key }) =>
     icd.readBindingZ.parse({ field: key }),
   );
-  return icd.readEntryZ.parse({
+  return bus.readEntryZ.parse({
     ...rest,
     icd: format.key,
     messages: [{ message: message.key, bindings }],
+  });
+};
+
+/**
+ * @returns a target that sends a new message of payload in a new ICD, with each field
+ * on a channel.
+ */
+export const createTarget = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<bus.WriteTarget> = {},
+): Promise<bus.WriteTarget> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.channelWriteBindingZ.parse({ type: "channel", field: key, channel: 0 }),
+  );
+  return bus.writeTargetZ.parse({
+    ...rest,
+    icd: format.key,
+    message: { message: message.key, bindings },
   });
 };
 
@@ -283,6 +327,13 @@ export const retrieveStoredStates = async (
     await core.close();
   }
 };
+
+/** @returns the name of the ICD of each key, in the order of keys. */
+export const retrieveNames = async (
+  client: Synnax,
+  keys: icd.Key[],
+): Promise<string[]> =>
+  await Promise.all(keys.map(async (key) => (await client.icds.retrieve(key)).name));
 
 /**
  * Holds each batch that client sends until release, as a slow link would.

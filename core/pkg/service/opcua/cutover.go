@@ -140,7 +140,7 @@ type move struct {
 	svc   *Service
 	tx    gorp.Tx
 	ins   alamos.Instrumentation
-	nodes map[device.Key]map[slot][]string
+	nodes map[server.Key]map[slot][]string
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -191,7 +191,7 @@ func (m move) discard(ctx context.Context, next server.Server) error {
 	}
 	return withChannel(&next.Connection.Security, func(c *server.SecuredChannel) error {
 		var keys []uuid.UUID
-		if pinned, ok := c.ServerTrust.Variant.(server.PinnedServerTrust); ok {
+		if pinned, ok := c.ServerTrust.Variant.(server.PinnedTrust); ok {
 			keys = append(keys, pinned.Certificate)
 		}
 		if c.ClientCertificate != nil {
@@ -279,11 +279,11 @@ func (m move) security(d device.Device, c legacyConnection, conn *server.Connect
 	channel := server.SecuredChannel{Policy: server.SecurityPolicy(policy)}
 	switch {
 	case c.CertificateValidationDisabled:
-		channel.ServerTrust.Variant = server.ValidationDisabledServerTrust{}
+		channel.ServerTrust.Variant = server.ValidationDisabledTrust{}
 	case strings.Contains(c.ServerCertificate, pemHeader):
-		channel.ServerTrust.Variant = server.PinnedServerTrust{Certificate: uuid.New()}
+		channel.ServerTrust.Variant = server.PinnedTrust{Certificate: uuid.New()}
 	default:
-		channel.ServerTrust.Variant = server.FirstUseServerTrust{}
+		channel.ServerTrust.Variant = server.FirstUseTrust{}
 	}
 	if c.ClientCertificate != "" && c.ClientPrivateKey != "" {
 		channel.ClientCertificate = new(uuid.New())
@@ -365,14 +365,14 @@ func (m move) certificates(
 	channel *server.SecuredChannel,
 ) error {
 	w := m.cfg.Certificate.NewWriter(m.tx)
-	if _, ok := channel.ServerTrust.Variant.(server.PinnedServerTrust); ok {
+	if _, ok := channel.ServerTrust.Variant.(server.PinnedTrust); ok {
 		key, err := migrateServerCertificate(ctx, w, m.ins, d, c.ServerCertificate)
 		if err != nil {
 			return err
 		}
-		channel.ServerTrust.Variant = server.FirstUseServerTrust{}
+		channel.ServerTrust.Variant = server.FirstUseTrust{}
 		if key != "" {
-			channel.ServerTrust.Variant = server.PinnedServerTrust{
+			channel.ServerTrust.Variant = server.PinnedTrust{
 				Certificate: uuid.MustParse(key),
 			}
 		}

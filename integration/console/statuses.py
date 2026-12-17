@@ -32,8 +32,6 @@ class StatusesClient(ResourceClient):
             tab_prefix="Statuses",
         )
 
-    # ── Private Helpers ──────────────────────────────────────────────────
-
     def _toolbar_ctx_menu_action(self, name: str, action_text: str) -> None:
         """Show the toolbar, find an item by name, and perform a context menu action."""
         self.notifications.close_all()
@@ -45,8 +43,6 @@ class StatusesClient(ResourceClient):
     def _select_explorer_statuses(self, names: list[str]) -> Locator:
         """Select multiple explorer statuses via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_explorer_item)
-
-    # ── Create ────────────────────────────────────────────────────────────
 
     def create(
         self,
@@ -71,8 +67,6 @@ class StatusesClient(ResourceClient):
 
         modal.get_by_role("button", name="Create").click(timeout=2000)
         modal.wait_for(state="hidden", timeout=5000)
-
-    # ── Explorer ──────────────────────────────────────────────────────────
 
     def open_explorer(self) -> None:
         """Open the Status Explorer via the command palette."""
@@ -148,8 +142,6 @@ class StatusesClient(ResourceClient):
         item.wait_for(state="visible", timeout=5000)
         self.ctx_menu.action(item, "Unfavorite")
 
-    # ── Explorer Search & Filter ──────────────────────────────────────────
-
     def select_explorer_variant_filter(self, variant_name: str) -> None:
         """Select a variant in the explorer's variant filter dropdown.
 
@@ -173,8 +165,6 @@ class StatusesClient(ResourceClient):
         """Remove the labels from the active filter with the remove button of their
         chip."""
         self.views.clear_filter("Labels")
-
-    # ── Toolbar ───────────────────────────────────────────────────────────
 
     def show_toolbar(self) -> None:
         """Show the statuses toolbar in the left sidebar."""

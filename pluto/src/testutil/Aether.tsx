@@ -48,7 +48,11 @@ export const createAetherProvider = (
     // State rather than a memo: React may drop a memo and recompute it, and one comms
     // per mount is what keeps one test's worker tree out of the next test's.
     const [comms] = useState(() => lazyComms(registry, onRoot));
-    return <Aether.Provider worker={comms}>{children}</Aether.Provider>;
+    return (
+      <Aether.Provider worker={comms} strictWriters>
+        {children}
+      </Aether.Provider>
+    );
   };
 
   return TestProvider;

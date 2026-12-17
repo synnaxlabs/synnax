@@ -17,7 +17,7 @@ import {
   type CrudeTimeRange,
   type CrudeTimeStamp,
   errors,
-  type MultiSeries,
+  MultiSeries,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
@@ -49,8 +49,8 @@ export interface ClientConfig {
 }
 
 /**
- * Reads and writes telemetry on a Core. Reach it through `client.telem` rather than
- * building one: `read` and `write` cover one-shot access, and the `open*` methods hand
+ * Reads and writes telemetry on a Core. The `Synnax` client extends it, so do not
+ * build one: `read` and `write` cover one-shot access, and the `open*` methods hand
  * back a long-lived stream the caller must close.
  */
 export class Client {
@@ -97,11 +97,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config.channels - The channels to stream values from. Can be a key, name,
-   * list of keys, or list of names.
-   * @param config.from - If this parameter is set and is before the current time, the
-   * streamer will first read and receive historical data from before this point and
-   * then will start reading new values.
+   * @param config - The channels to stream values from, as a key, name, list of keys,
+   * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
@@ -210,9 +207,10 @@ export class Client {
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
+    const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.reader.read(tr, channels, opts, single);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -278,9 +276,10 @@ export class Client {
     channels: channel.Params,
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
+    const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -299,10 +298,10 @@ export class Client {
    * permanent.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
-    const { normalized, variant } = channel.analyzeParams(channels);
+    const lookups = channel.lookups(channels);
+    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
+    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
     const bounds = new TimeRange(timeRange);
-    if (variant === "keys")
-      return await this.deleter.delete({ keys: normalized, bounds });
-    return await this.deleter.delete({ names: normalized, bounds });
+    return await this.deleter.delete({ keys, names, bounds });
   }
 }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import { opcua, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -115,13 +115,10 @@ describe("Write", () => {
     expect(config.channels).toHaveLength(2);
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(updated.properties.write.channels[chA.nodeId]).toBe(
-      config.channels[0].cmdChannel,
-    );
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    expect(
+      OPCUA.Device.commandChannel(bindings, { nodeId: chA.nodeId, cmdChannel: 0 }),
+    ).toBe(config.channels[0].cmdChannel);
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
     expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
@@ -168,10 +165,7 @@ describe("Write", () => {
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const afterFirst = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
+    const { bindings: afterFirst } = await OPCUA.Device.retrieveTarget(client, dev.key);
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
 
@@ -185,13 +179,11 @@ describe("Write", () => {
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const afterSecond = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(afterSecond.properties.write.channels).toEqual(
-      afterFirst.properties.write.channels,
+    const { bindings: afterSecond } = await OPCUA.Device.retrieveTarget(
+      client,
+      dev.key,
     );
+    expect(afterSecond.writes).toEqual(afterFirst.writes);
     const matches = await client.channels.retrieve([`${ch.nodeName}_cmd`]);
     expect(matches).toHaveLength(1);
   });
@@ -218,7 +210,7 @@ describe("Write", () => {
     await renderWrite({
       client,
       taskKey: draft.key,
-      as: await createChannelReadOnlyClient(client),
+      as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
     fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
     // Remove is ungated, so its presence proves the menu resolved before the absence

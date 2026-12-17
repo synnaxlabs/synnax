@@ -138,7 +138,7 @@ const Body = ({
       scrollTo: (type) => find(type)?.scrollIntoView({ block: "nearest" }),
     },
     initialHover: searching ? 0 : -1,
-    enableTriggers: () => document.activeElement === searchRef.current,
+    keysActive: () => document.activeElement === searchRef.current,
   });
   const dimmed = (selectables: Selectable[]): boolean =>
     searching && !selectables.some((s) => matched.has(s.type));
@@ -292,5 +292,5 @@ export const create = ({ tabTitle, icon, ...rest }: CreateParams): Panel.Tab => 
   };
   Content.displayName = `${tabTitle}.Selector`;
   const Name = Panel.createStaticTabName({ name: tabTitle, icon });
-  return { Content, Name, Icon: TabIcon };
+  return { title: tabTitle, Content, Name, Icon: TabIcon };
 };

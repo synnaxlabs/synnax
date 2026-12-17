@@ -13,7 +13,7 @@ import { type AddressInfo, createServer, type Socket as NetSocket } from "node:n
 import { binary, errors, sleep, TimeSpan, url } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type Connector,

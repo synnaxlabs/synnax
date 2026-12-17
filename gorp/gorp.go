@@ -37,7 +37,11 @@ func Wrap(
 		DB:       kv,
 		options:  o,
 		registry: newRegistry(),
-		delivery: delivery{observer: observe.New[Commit](), ins: o.Instrumentation},
+		delivery: delivery{
+			observer:    observe.New[Commit](),
+			ins:         o.Instrumentation,
+			waitWarning: o.WaitWarning,
+		},
 		run: runState{
 			populates: make(chan func(context.Context)),
 			stopped:   make(chan struct{}),
@@ -68,7 +72,6 @@ type DB struct {
 	run runState
 }
 
-// runState is the state of DB.Run.
 type runState struct {
 	// guard orders the start of Run against Close.
 	guard lifetime.Guard
@@ -80,17 +83,13 @@ type runState struct {
 
 var _ Tx = (*DB)(nil)
 
-// waitWarning is the wait past which OpenTx and WithSnapshot warn about the lock, and
-// a commit warns about its delivery.
-const waitWarning = 500 * time.Millisecond
-
 // OpenTx begins a new Tx against the DB. It blocks until no other Tx and no snapshot of
 // the DB is open. A goroutine that opens a second Tx, or writes through the DB, while
 // its first Tx is open deadlocks.
 func (db *DB) OpenTx() Tx {
 	start := time.Now()
 	db.lock.Lock()
-	if wait := time.Since(start); wait > waitWarning {
+	if wait := time.Since(start); wait > db.WaitWarning {
 		db.Instrumentation.L.Warn(
 			"gorp transaction waited long for the write lock",
 			zap.Duration("wait", wait),
@@ -129,6 +128,19 @@ func (db *DB) txIdentity() *txState { return nil }
 type snapshot struct {
 	kv.Reader
 	encoding.Decoder
+	// seq is the Seq of the last Commit that the snapshot reads.
+	seq uint64
+}
+
+// SeqOf returns the Seq of the last Commit that snap reads: snap reads every commit
+// with a lower or equal Seq, and no commit with a higher one. It panics unless
+// DB.WithSnapshot passed snap.
+func SeqOf(snap Snapshot) uint64 {
+	s, ok := snap.(snapshot)
+	if !ok {
+		panic("[gorp] - SeqOf needs a snapshot that WithSnapshot passed")
+	}
+	return s.seq
 }
 
 // txIdentity returns nil, because a snapshot stages no writes.
@@ -157,13 +169,13 @@ func (db *DB) WithSnapshot(_ context.Context, f func(Snapshot) error) error {
 	start := time.Now()
 	db.lock.RLock()
 	defer db.lock.RUnlock()
-	if wait := time.Since(start); wait > waitWarning {
+	if wait := time.Since(start); wait > db.WaitWarning {
 		db.Instrumentation.L.Warn(
 			"gorp snapshot waited long for the read lock",
 			zap.Duration("wait", wait),
 		)
 	}
-	return f(snapshot{Reader: db.DB, Decoder: db.Codec})
+	return f(snapshot{Reader: db.DB, Decoder: db.Codec, seq: db.delivery.seq})
 }
 
 // Run populates the indexes of the tables that open on the DB until ctx ends. It then
@@ -195,7 +207,7 @@ func (db *DB) Run(ctx context.Context) error {
 // goPopulate hands populate to Run. It waits for Run to start, and returns an error
 // when Run has stopped or ctx ends first.
 func (db *DB) goPopulate(ctx context.Context, populate func(context.Context)) error {
-	warn := time.NewTimer(waitWarning)
+	warn := time.NewTimer(db.WaitWarning)
 	defer warn.Stop()
 	for {
 		select {
@@ -225,18 +237,21 @@ func (db *DB) Close() error {
 	return db.DB.Close()
 }
 
+// ReferencedTables returns the names of the tables that a reference of an open table
+// may point at, in ascending order.
+func (db *DB) ReferencedTables() []string { return db.registry.referenced() }
+
 // KV returns the underlying key-value storage backing the DB.
 func (db *DB) KV() kv.DB { return db.DB }
 
 // Tx extends the kv.Tx interface to provide gorp-required utilities for
 // executing a strongly-typed, atomic transaction against a DB. To open a
-// new transaction, call gorp.OpenTx and pass it to the required queries
+// new transaction, call DB.OpenTx and pass it to the required queries
 // or readers/writers.
 //
-// DB itself implements the Tx interface, meaning it can be used as a
-// transaction that directly commits its operations in a non-atomic manner. This is
-// ideal for allowing a caller to execute operations within an atomic transaction
-// if they desire to do so, or simply use the DB directly otherwise.
+// DB itself implements the Tx interface. Each query through a DB runs in a
+// transaction of its own, so a caller can use the DB directly or group operations in
+// one transaction.
 //
 // A Tx is a Snapshot that also sees its own writes. Tx is sealed through Snapshot.
 //
@@ -307,6 +322,9 @@ type txState struct {
 	// beforeCommit holds the work of BeforeCommit in registration order. Only the
 	// goroutine that writes through the transaction touches it.
 	beforeCommit []func(context.Context) error
+	// afterEnd holds the hooks of AfterEnd in registration order. Only the goroutine
+	// that writes through the transaction touches it.
+	afterEnd []func(committed bool)
 }
 
 // BeforeCommit registers work to run when tx commits, before its writes reach the
@@ -322,6 +340,29 @@ func BeforeCommit(tx Tx, work func(ctx context.Context) error) {
 		panic("[gorp] - BeforeCommit needs a transaction, not a DB")
 	}
 	state.beforeCommit = append(state.beforeCommit, work)
+}
+
+// AfterEnd registers fn to run once when tx ends. committed is true when the store
+// commit of tx returned with its writes durable, and false when tx closes without a
+// commit or its commit fails. Hooks run in registration order, after tx releases the
+// write lock and before Commit or Close returns. A hook must not commit a change to the
+// DB, because that commit waits for the delivery of tx's commit. Call AfterEnd on the
+// goroutine that writes through tx. It panics when tx is a DB.
+func AfterEnd(tx Tx, fn func(committed bool)) {
+	state := tx.txIdentity()
+	if state == nil {
+		panic("[gorp] - AfterEnd needs a transaction, not a DB")
+	}
+	state.afterEnd = append(state.afterEnd, fn)
+}
+
+// runAfterEnd runs the hooks of AfterEnd once.
+func (s *txState) runAfterEnd(committed bool) {
+	hooks := s.afterEnd
+	s.afterEnd = nil
+	for _, fn := range hooks {
+		fn(committed)
+	}
 }
 
 // Committing reports whether a commit attempt is in flight.
@@ -436,9 +477,9 @@ func (t *tx) Delete(ctx context.Context, key []byte) error {
 // store syncs its writes. An error from the work rolls the transaction back. The write
 // lock releases before the sync, once the writes are visible to reads. Hooks registered
 // via state.OnCleanup run before the release, with committed=true once the writes are
-// visible and committed=false otherwise. Then the readers of DB.Observe run. The
-// release comes before them, because a reader can open a transaction. Commit fails once
-// the transaction ends.
+// visible and committed=false otherwise. Then the hooks of AfterEnd and the readers of
+// DB.Observe run. The release comes before them, because they can open a transaction.
+// Commit fails once the transaction ends.
 func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	if t.state.ended.Load() {
 		return errTxEnded
@@ -446,6 +487,7 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	for _, work := range t.state.beforeCommit {
 		if err := work(ctx); err != nil {
 			t.end(false)
+			t.state.runAfterEnd(false)
 			return err
 		}
 	}
@@ -454,6 +496,7 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	err := t.Tx.Commit(ctx, append(slices.Clip(opts), applied)...)
 	t.end(err == nil)
 	t.state.committing.Store(false)
+	t.state.runAfterEnd(err == nil)
 	t.db.delivery.run(ctx, t.ticket, &t.state)
 	return err
 }
@@ -468,6 +511,7 @@ func (t *tx) Close() error {
 	t.closed = true
 	err := t.Tx.Close()
 	t.end(false)
+	t.state.runAfterEnd(false)
 	return err
 }
 

@@ -77,7 +77,6 @@ class Value(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-        # Navigate to Properties > Telemetry tab
         self.open_properties_tab()
         click_past(self.page.get_by_text("Telemetry"))
 
@@ -86,7 +85,6 @@ class Value(Symbol):
 
         if notation is not None:
             self.layout.click_btn("Notation")
-            # Note to self, check if the next line is redundant
             self.page.get_by_text(_NOTATION_LABELS[notation]).click()
 
         if precision is not None:
@@ -112,23 +110,18 @@ class Value(Symbol):
             "stale_timeout": -1,
         }
 
-        # Channel Name
         channel_display = (
             self.page.locator('text="Channel"').locator("..").locator("button")
         )
         if channel_display.count() > 0:
             props["channel"] = channel_display.inner_text().strip()
 
-        # Precision
         props["precision"] = int(self.layout.get_input_field("Precision"))
 
-        # Averaging Window
         props["averaging_window"] = int(self.layout.get_input_field("Averaging window"))
 
-        # Staleness Timeout
         props["stale_timeout"] = int(self.layout.get_time_span_field("Timeout").seconds)
 
-        # Notation
         selected = self.layout.get_selected_button(list(_NOTATION_LABELS.values()))
         props["notation"] = next(
             notation

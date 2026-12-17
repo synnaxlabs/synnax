@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -66,6 +65,25 @@ var _ = Describe("Writer", func() {
 		return idxCh, dataCh
 	}
 
+	// openStreamer streams keys until the spec ends and returns its responses after the
+	// open acknowledgement.
+	openStreamer := func(
+		ctx SpecContext,
+		keys channel.Keys,
+	) confluence.Outlet[framer.StreamerResponse] {
+		GinkgoHelper()
+		streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        keys,
+			SendOpenAck: new(true),
+		}))
+		_, out := confluencetestutil.Attach(streamer, 10)
+		sCtx, cancel := signal.WithCancel(ctx)
+		DeferCleanup(cancel)
+		streamer.Flow(sCtx)
+		Eventually(out.Outlet()).Should(Receive())
+		return out
+	}
+
 	createVirtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -96,7 +114,7 @@ var _ = Describe("Writer", func() {
 			series[i] = telem.NewSeriesSecondsTSV(1, 30)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			ControlSubject: testSubject,
+			ControlSubject: control.Subject{Key: "live", Name: "Live"},
 			Keys:           keys[:1],
 			Start:          10 * telem.SecondTS,
 			Sync:           new(true),
@@ -113,6 +131,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot write to time range")),
+			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -371,7 +390,7 @@ var _ = Describe("Writer", func() {
 				ControlSubject: testSubject,
 				Keys:           keys,
 				Start:          12 * telem.SecondTS,
-				Mode:           cesium.WriterModePersistOnly,
+				Mode:           writer.ModePersistOnly,
 				Sync:           new(true),
 			}))
 			Expect(fill.Write(frameAt(keys, 12, 13))).To(BeTrue())
@@ -398,7 +417,7 @@ var _ = Describe("Writer", func() {
 				ControlSubject:   testSubject,
 				Keys:             keys,
 				Start:            1 * telem.SecondTS,
-				Mode:             cesium.WriterModePersistOnly,
+				Mode:             writer.ModePersistOnly,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
@@ -406,6 +425,7 @@ var _ = Describe("Writer", func() {
 			Expect(fill.EndDomain(channel.Keys{idx.Key()})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer ")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
@@ -479,8 +499,8 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[cesium.ChannelError](w.Close())).Key).
-					To(Equal(uint32(dataCh.Key())))
+				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+					To(Equal(dataCh.Key()))
 			},
 		)
 
@@ -558,16 +578,8 @@ var _ = Describe("Writer", func() {
 		idxCh, dataCh := createIndexed(ctx, telem.Float32T)
 		virtualCh := createVirtual(ctx)
 		keys := channel.Keys{idxCh.Key(), dataCh.Key(), virtualCh.Key()}
-		streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
-			Keys:        keys,
-			SendOpenAck: new(true),
-		}))
-		_, out := confluencetestutil.Attach(streamer, 10)
-		sCtx, cancel := signal.WithCancel(ctx)
-		defer cancel()
-		streamer.Flow(sCtx)
+		out := openStreamer(ctx, keys)
 		var res framer.StreamerResponse
-		Eventually(out.Outlet()).Should(Receive(&res))
 		w := MustOpen(writerSvc.Open(ctx, writer.Config{
 			ControlSubject: testSubject,
 			Keys:           keys,
@@ -578,27 +590,23 @@ var _ = Describe("Writer", func() {
 			telem.NewSeriesV[float32](1, 2),
 			telem.NewSeriesV[int64](3, 4),
 		}))).To(BeTrue())
+		// The session relays the stored channels and the leased virtual channel in one
+		// frame.
 		Eventually(out.Outlet()).Should(Receive(&res))
+		written := res.Frame
+		Expect(written.Count()).To(Equal(len(keys)))
 		clock := uint32(idxCh.Key())
-		Expect(res.Frame.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
+		Expect(written.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
 	})
 
 	It("Should replace a clock that a written series brings with its channel's index",
 		func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx, telem.Float32T)
 			keys := channel.Keys{idxCh.Key(), dataCh.Key()}
-			streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
-				Keys:        keys,
-				SendOpenAck: new(true),
-			}))
-			_, out := confluencetestutil.Attach(streamer, 10)
-			sCtx, cancel := signal.WithCancel(ctx)
-			defer cancel()
-			streamer.Flow(sCtx)
+			out := openStreamer(ctx, keys)
 			var res framer.StreamerResponse
-			Eventually(out.Outlet()).Should(Receive(&res))
 			w := MustOpen(writerSvc.Open(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           keys,
@@ -643,18 +651,8 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				keys := channel.Keys{idxCh.Key(), dataCh.Key()}
 
-				streamer := MustSucceed(
-					mockNode.Framer.NewStreamer(framer.StreamerConfig{
-						Keys:        keys,
-						SendOpenAck: new(true),
-					}),
-				)
-				_, out := confluencetestutil.Attach(streamer, 10)
-				sCtx, cancel := signal.WithCancel(ctx)
-				defer cancel()
-				streamer.Flow(sCtx)
+				out := openStreamer(ctx, keys)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
 
 				w := MustOpen(writerSvc.Open(ctx, writer.Config{
 					ControlSubject: testSubject,

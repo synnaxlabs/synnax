@@ -111,6 +111,8 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
           queries: security-extended
+          config-file:
+            ${{ matrix.language == 'c-cpp' && './.github/codeql/c-cpp.yaml' || '' }}
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: env.PLACEHOLDER != 'true'
         with:

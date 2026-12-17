@@ -9,13 +9,13 @@
 
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as createRoute } from "@/pages/api/referrals";
 import { POST as mailRoute } from "@/pages/api/referrals/[key]/mail";
 import { POST as visitRoute } from "@/pages/api/referrals/[key]/visit";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { NOW } from "@/server/license/testutil";
 import { MAIL_WAIT_MS } from "@/server/referral";
@@ -41,15 +41,10 @@ const STAFF_TEAM: Team = {
 };
 
 describe("referral routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     addPerson(ADA, "Ada Lovelace");
     addPerson(BOB, "Bob");

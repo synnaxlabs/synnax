@@ -21,21 +21,24 @@
 #include "asio/ip/udp.hpp"
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/net/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 #include "driver/transport/errors.h"
@@ -43,34 +46,7 @@
 
 namespace driver::udp {
 namespace {
-/// @returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    ch.is_virtual = index == 0 && !ch.is_index;
-    return ch;
-}
-
-/// @returns an ICD of lines such as "T,12.5" whose message has the text field v.
-synnax::icd::ICD lines(const synnax::icd::DelimitedTextField &v) {
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "reading";
-    m.payload = synnax::icd::TextPayload{.prefix = "T", .fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "sensor";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    return ic;
-}
+using bus::testutil::channel;
 
 /// @brief Peer is a UDP socket on the loopback interface that plays the device.
 struct Peer {
@@ -131,7 +107,7 @@ protected:
         Device dev{.key = "device", .name = "device"};
         dev.props.local_address = "127.0.0.1";
         dev.props.local_port = this->port;
-        dev.props.remote = synnax::udp::Remote{
+        dev.props.remote = x::net::Endpoint{
             .host = "127.0.0.1",
             .port = this->peer.port()
         };
@@ -140,22 +116,15 @@ protected:
 
     /// @brief creates a read task of lines whose field v writes to float64 channel 2.
     void create_read() {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        v.position = 1;
-        const auto ic = lines(v);
+        const auto v = bus::testutil::text_field("v", 1);
+        const auto ic = bus::testutil::text_icd(v, {.prefix = "T"});
         const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
             {1, channel(1, x::telem::TIMESTAMP_T, 1)},
             {2, channel(2, x::telem::FLOAT64_T, 1)},
         };
         auto receiver = ASSERT_NIL_P(
-            icd::Receiver::create(
-                {{.icd = ic.key,
-                  .messages =
-                      {{.message = ic.messages[0].key,
-                        .bindings = {{.field = v.key, .channel = 2}}}}}},
-                {0},
+            bus::Receiver::create(
+                {bus::testutil::read_entry(ic, v, 2)},
                 {ic},
                 channels,
                 {},
@@ -210,25 +179,11 @@ TEST_F(UDPTasks, ReadsMessageOfEachDatagram) {
 
 /// @brief it should send the message of a command to the remote.
 TEST_F(UDPTasks, SendsCommandedMessage) {
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "setpoint";
-    m.payload = synnax::icd::TextPayload{.fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "valve";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    synnax::icd::ChannelWriteBinding b;
-    b.field = v.key;
-    b.channel = 2;
+    const auto v = bus::testutil::text_field("v");
+    const auto ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
     auto sender = ASSERT_NIL_P(
-        icd::Sender::create(
-            {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
-            {0},
+        bus::Sender::create(
+            {bus::testutil::write_target(ic, v, 2)},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},
@@ -280,9 +235,8 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
     b.field = blob.key;
     b.channel = 3;
     auto sender = ASSERT_NIL_P(
-        icd::Sender::create(
+        bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
-            {0},
             {ic},
             {{3, channel(3, x::telem::STRING_T, 0)}},
             {},
@@ -350,7 +304,7 @@ TEST(Devices, AcquiresDeviceWhoseRemoteDoesNotResolve) {
     Device dev{.key = "unresolved", .name = "unresolved"};
     dev.props.local_address = "127.0.0.1";
     dev.props.local_port = free_port();
-    dev.props.remote = synnax::udp::Remote{.host = "nonexistent.invalid", .port = 9000};
+    dev.props.remote = x::net::Endpoint{.host = "nonexistent.invalid", .port = 9000};
     const auto conn = ASSERT_NIL_P(devices.acquire(dev));
     auto guard = conn->lock();
     const auto [socket, err] = guard.transport();

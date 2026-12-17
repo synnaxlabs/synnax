@@ -16,6 +16,7 @@ import "schemas/synnax/tls"
 import "schemas/x/filter"
 import "schemas/x/net"
 import "schemas/x/patch"
+import "schemas/x/payload"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/mqtt/broker"
@@ -83,25 +84,30 @@ Sparkplug struct {
 
 Read union on type {
     plain {
-        topic   string         {
+        topic   string          {
             @doc value         "is the topic to subscribe to. It holds no wildcards."
             @go validate       pattern "^[^+#\u0000]+$" "Topic must not be empty or hold +, #, or NUL"
             @validate required
         }
-        message icd.MessageKey {
+        message icd.MessageKey  {
             @doc value         "is the ICD message that the payloads of the topic hold."
             @validate required
         }
-        pointer string = "" {
-            @doc value   "is the JSON Pointer to the value in the message."
-            @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+        pointer payload.Pointer = "" {
+            @doc value "is the JSON Pointer to the value in the message."
         }
-        index   channel.Key    {
+        index   channel.Key     {
             @doc value         "is the index channel of the channel."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
-        channel channel.Key    {
+        channel channel.Key     {
             @doc value         "is the channel that holds the samples of the value."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -129,10 +135,16 @@ Read union on type {
         }
         index     channel.Key {
             @doc value         "is the index channel of the channel."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
         channel   channel.Key {
             @doc value         "is the channel that holds the samples of the tag."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -160,6 +172,9 @@ Write union on type {
         }
         channel channel.Key  {
             @doc value         "is the channel whose commands publish the message."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -187,6 +202,9 @@ Write union on type {
         }
         channel   channel.Key {
             @doc value         "is the channel whose commands write the tag."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -215,6 +233,9 @@ EdgeCommand struct {
     }
     channel   channel.Key {
         @doc value         "is the command channel of the tag."
+        @ref direction     write
+        @ref kind          use
+        @ref on_delete     restrict
         @validate required
     }
 
@@ -288,8 +309,8 @@ Broker struct {
         @doc value    "is the keep alive interval, in whole seconds."
         @patch
         @ts type      telem.NumericTimeSpan
-        @validate max 65535000000000
-        @validate min 1000000000
+        @validate max 65535s
+        @validate min 1s
     }
     sparkplug     Sparkplug = {} {
         @doc value "configures how the Core takes part in a Sparkplug B system."

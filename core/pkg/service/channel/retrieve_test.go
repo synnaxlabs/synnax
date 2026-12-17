@@ -33,23 +33,25 @@ var _ = Describe("Retrieve", Ordered, func() {
 		db = node.DB
 		svc = openService(ctx, node)
 	})
+	// createVirtual creates count virtual float32 channels.
+	createVirtual := func(ctx SpecContext, count int) []channel.Channel {
+		GinkgoHelper()
+		created := make([]channel.Channel, count)
+		for i := range created {
+			created[i] = channel.Channel{
+				Virtual:  true,
+				DataType: telem.Float32T,
+				Name:     UniqueChannelName(),
+			}
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).CreateMany(ctx, &created)
+		})).To(Succeed())
+		return created
+	}
 	Describe("Retrieve", func() {
 		It("Should correctly retrieve a set of channels", func(ctx SpecContext) {
-			created := []channel.Channel{
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &created)
-			})).To(Succeed())
+			created := createVirtual(ctx, 2)
 
 			var resChannels []channel.Channel
 
@@ -61,21 +63,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 			Expect(resChannels).To(HaveLen(len(created)))
 		})
 		It("Should correctly retrieve a channel by its key", func(ctx SpecContext) {
-			created := []channel.Channel{
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &created)
-			})).To(Succeed())
+			created := createVirtual(ctx, 2)
 			var resChannels []channel.Channel
 
 			Expect(svc.
@@ -315,21 +303,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 
 	Describe("Exists", func() {
 		It("Should return true if a channel exists", func(ctx SpecContext) {
-			created := []channel.Channel{
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     UniqueChannelName(),
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &created)
-			})).To(Succeed())
+			created := createVirtual(ctx, 2)
 
 			Expect(svc.
 				NewRetrieve().

@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for creating a Service.
@@ -44,20 +45,19 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Rack is used to manage rack-related operations for tasks.
+	// Rack manages the racks that tasks run on.
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Status is used to define and process statuses for tasks.
+	// Status defines and processes task statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel is used to create channels related to task operations.
+	// Channel creates the channels that tasks use.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
-	// Signals is used to propagate task changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates task changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -88,6 +88,10 @@ type ServiceConfig struct {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) ([]resource.ID, error)
+	// Holders names the tables whose records stand for a task.
+	//
+	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	Holders *config.Holders
 	// RackOf returns the rack that a record a config uses sits on, and false when it
 	// sits on none. A task whose config uses records on a rack goes on that rack.
 	//
@@ -118,6 +122,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImExExcluded = override.Slice(c.ImExExcluded, other.ImExExcluded)
 	c.MatchArcs = override.Nil(c.MatchArcs, other.MatchArcs)
 	c.ICDUses = override.Nil(c.ICDUses, other.ICDUses)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.RackOf = override.Nil(c.RackOf, other.RackOf)
 	return c
 }
@@ -195,7 +200,8 @@ func OpenService(
 			return s.NewWriter(tx).syncConfig(ctx, key)
 		})
 		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).targetSet(ctx, key)
+			_, err := s.NewWriter(tx).targetSet(ctx, key)
+			return err
 		})
 	}
 	if cfg.Signals != nil {
@@ -206,23 +212,65 @@ func OpenService(
 	return s, nil
 }
 
-// SyncHashes stores the current config hash of each task. Call it after every migration
-// that can change a config or a record that it hashes, and before the Driver configures
-// the tasks.
-func (s *Service) SyncHashes(ctx context.Context) error {
+// SyncConfigs brings the config of each task in step with the records that it
+// references, as a write of those records does: it removes each part that references a
+// part that a record no longer holds, stores the config hash, and reports on the task
+// whether the config fits. For each task whose config lost a part, it also writes a
+// warning status that names the task. Call it after every migration that can change a
+// config or a record that it references, and before the Driver configures the tasks.
+func (s *Service) SyncConfigs(ctx context.Context) error {
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var tasks []Task
 		if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
 			return err
 		}
+		names := make(map[string]int, len(tasks))
+		for _, t := range tasks {
+			names[t.Name]++
+		}
 		w := s.NewWriter(tx)
 		for _, t := range tasks {
-			if err := w.syncHash(ctx, t.Key); err != nil {
+			detached, err := w.targetSet(ctx, t.Key)
+			if err != nil {
+				return err
+			}
+			if !detached {
+				continue
+			}
+			s.cfg.L.Info(
+				"removed task config parts that reference deleted parts of records",
+				zap.Stringer("task", t.Key),
+				zap.String("type", t.Type),
+			)
+			report := detachedStatus(t, names[t.Name] > 1)
+			if err = w.status.Set(ctx, &report); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// detachedStatus returns the warning status that names t after SyncConfigs removed
+// parts of its config. No resource owns it: the status of t holds its run state.
+// shared is whether another task has the name of t, as the status cannot link to t.
+func detachedStatus(t Task, shared bool) status.Status[any] {
+	description := "The ICD of this task no longer holds some fields that the task " +
+		"used, so the upgrade removed them from the task. Open the task, and add a " +
+		"field for each channel that still needs data."
+	if shared {
+		description += fmt.Sprintf(
+			" Another task is also named %q, so check each task with this name.",
+			t.Name,
+		)
+	}
+	return status.Status[any]{
+		Name:        t.Name,
+		Variant:     status.VariantWarning,
+		Message:     "Removed deleted fields from the task",
+		Description: description,
+		Time:        telem.Now(),
+	}
 }
 
 // registerImEx registers s as the exporter of tasks and as the importer of every
@@ -319,6 +367,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
 		icdUses:   s.cfg.ICDUses,
+		holders:   s.cfg.Holders,
 	}
 }
 

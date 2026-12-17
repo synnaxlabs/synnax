@@ -421,7 +421,7 @@ namespace x::testutil {
 /// @brief Helper function for ASSERT_NIL_P macro that works with MSVC
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if successful
 template<typename Pair>
@@ -445,7 +445,7 @@ auto assert_nil_p(Pair &&pair_result, const char *file, const int line)
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param expected The expected error
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if error matches
 template<typename Pair>
@@ -496,6 +496,14 @@ auto assert_occurred_as_p(
 /// @return The first element of the pair (the result value) if error matches
 #define ASSERT_OCCURRED_AS_P(pair_expr, err)                                           \
     x::testutil::assert_occurred_as_p((pair_expr), (err), __FILE__, __LINE__)
+
+/// @brief expects v to come back from protobuf unchanged, comparing the JSON of each.
+template<typename T>
+void expect_proto_round_trip(const T &v) {
+    const auto pb = ASSERT_NIL_P(v.to_proto());
+    const auto parsed = ASSERT_NIL_P(T::from_proto(pb));
+    EXPECT_EQ(parsed.to_json(), v.to_json());
+}
 
 /// @brief macro asserting that the provided error matches the expeced err via a call
 /// to err.matches(expect).

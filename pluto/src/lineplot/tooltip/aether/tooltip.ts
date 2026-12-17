@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
@@ -18,13 +19,14 @@ import {
   TimeStamp,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { Draw2D } from "@/vis/draw2d";
-import type { line } from "@/vis/line/aether";
+import { canvas } from "@/vis/canvas/aether";
+import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
 const TOOLTIP_LIST_OFFSET: xy.XY = xy.construct(12);
@@ -34,10 +36,10 @@ const TOOLTIP_PADDING: xy.XY = xy.construct(6);
 // A label past this width fades at its end. The cap matches the legend's.
 const LABEL_MAX_REM = 40;
 const LABEL_FADE_REM = 2.25;
-const CHAR_WIDTH = 7;
+// The gap between a row's label and its value.
+const ROW_GAP = 48;
 
 export const tooltipStateZ = z.object({
-  position: xy.xyZ.or(z.null()),
   textColor: color.colorZ.optional(),
   backgroundColor: color.colorZ.optional(),
   borderColor: color.colorZ.optional(),
@@ -51,9 +53,6 @@ export const tooltipStateZ = z.object({
 });
 
 export type Hovered = NonNullable<z.infer<typeof tooltipStateZ>["hovered"]>;
-
-// A line is hovered when the cursor is within this many pixels of its value.
-const HOVER_DISTANCE = 12;
 
 // Row is one row of the tooltip list: a heading, or an entry with a value.
 interface Row {
@@ -91,9 +90,6 @@ const rows = (results: line.FindResult[], hovered: Hovered | null): Row[] => {
   ]);
 };
 
-const rowWidth = (r: Row, labelMax: number): number =>
-  Math.min(r.label.length * CHAR_WIDTH, labelMax) + (r.value?.length ?? 0) * CHAR_WIDTH;
-
 // fit is how many list items fit in height.
 const fit = (height: number): number =>
   Math.floor(
@@ -111,7 +107,13 @@ const capped = (all: Row[], max: number): Row[] => {
 
 interface InternalState {
   render: render.Context;
-  draw: Draw2D;
+  pointer: canvas.PointerContext;
+  theme: theme.Theme;
+  labelFont: string;
+  boldLabelFont: string;
+  valueFont: string;
+  boldValueFont: string;
+  valueColor: color.Color;
   dotColor: color.Color;
   dotColorContrast: color.Color;
   textColor: color.Color;
@@ -136,20 +138,28 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
   override schema = tooltipStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const theme = theming.use(ctx);
+    const t = theming.use(ctx);
     const { textColor, ruleColor } = this.state;
-    this.internal.textColor = textColor ?? theme.colors.text;
-    this.internal.ruleColor = ruleColor ?? theme.colors.gray.l7;
-    this.internal.dotColor = theme.colors.text;
-    this.internal.dotColorContrast = theme.colors.textInverted;
-    this.internal.hintColor = theme.colors.gray.l9;
-    this.internal.labelMax = LABEL_MAX_REM * theme.sizes.base;
-    this.internal.labelFade = LABEL_FADE_REM * theme.sizes.base;
-
-    this.internal.render = render.Context.use(ctx);
-    this.internal.draw = new Draw2D(this.internal.render.upper2d, theme);
-    if (this.state.position == null && this.state.hovered != null)
-      this.setState((p) => ({ ...p, hovered: null }));
+    const i = this.internal;
+    i.theme = t;
+    i.labelFont = theme.fontString(t, { level: "small", weight: 500 });
+    i.boldLabelFont = theme.fontString(t, { level: "small", weight: 700 });
+    i.valueFont = theme.fontString(t, { level: "small", variant: "numeric" });
+    i.boldValueFont = theme.fontString(t, {
+      level: "small",
+      variant: "numeric",
+      weight: 700,
+    });
+    i.valueColor = t.colors.gray.l10;
+    i.textColor = textColor ?? t.colors.text;
+    i.ruleColor = ruleColor ?? t.colors.gray.l7;
+    i.dotColor = t.colors.text;
+    i.dotColorContrast = t.colors.textInverted;
+    i.hintColor = t.colors.gray.l9;
+    i.labelMax = LABEL_MAX_REM * t.sizes.base;
+    i.labelFade = LABEL_FADE_REM * t.sizes.base;
+    i.render = render.Context.use(ctx);
+    this.internal.pointer = canvas.PointerContext.use(ctx);
     render.request(ctx, "tool");
   }
 
@@ -158,19 +168,24 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
   }
 
   render(props: TooltipProps): void {
-    if (this.deleted || this.state.position == null) return;
+    if (this.deleted) return;
+    const cursor = this.internal.pointer.at(this.path);
+    if (cursor == null) {
+      if (this.state.hovered != null) this.setState((p) => ({ ...p, hovered: null }));
+      return;
+    }
     const { region } = props;
     const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
     const reverseScale = scale.XY.scale(region).scale(box.DECIMAL);
-    const x = reverseScale.x.pos(this.state.position.x);
+    const x = reverseScale.x.pos(cursor.x);
     const hidden = props.hiddenAt(x);
     if (hidden != null) {
-      this.updateHovered([], scale_);
-      return this.renderHidden(hidden, region);
+      this.updateHovered([], scale_, cursor);
+      return this.renderHidden(hidden, region, cursor);
     }
     const values = props.findByXDecimal(x);
     const validValues = values.filter((c) => Number.isFinite(c.value.x));
-    const { draw } = this.internal;
+    const { upper2d } = this.internal.render;
 
     const avgXPosition =
       validValues.reduce((p, c) => p + c.position.x, 0) / validValues.length;
@@ -178,12 +193,12 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
       : new TimeStamp(avgX).toString("preciseDate", "local");
-    this.updateHovered(validValues, scale_);
+    this.updateHovered(validValues, scale_, cursor);
 
     const rulePosition = scale_.x.pos(avgXPosition);
     if (!bounds.contains(box.xBounds(region), rulePosition)) return;
 
-    draw.rule({
+    upper2d.rule({
       stroke: this.internal.ruleColor,
       lineWidth: this.state.ruleStrokeWidth,
       lineDash: this.state.ruleStrokeDash,
@@ -195,9 +210,9 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     validValues.forEach((r) => {
       if (!Number.isFinite(r.value.y)) return;
       const position = scale_.pos(r.position);
-      draw.circle({ fill: color.setOpacity(r.color, 0.5), radius: 8, position });
-      draw.circle({ fill: color.setOpacity(r.color, 0.8), radius: 5, position });
-      draw.circle({
+      upper2d.circle({ fill: color.setOpacity(r.color, 0.5), radius: 8, position });
+      upper2d.circle({ fill: color.setOpacity(r.color, 0.8), radius: 5, position });
+      upper2d.circle({
         fill: color.pickByContrast(
           r.color,
           this.internal.dotColor,
@@ -211,16 +226,11 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     // The time heading takes one item, and "and N more" always fits.
     const maxRows = Math.max(1, fit(box.height(region)) - 1);
     const listed = capped(rows(validValues, this.state.hovered), maxRows);
-    const { labelMax } = this.internal;
-    const width = Math.max(
-      timeValue.length * CHAR_WIDTH,
-      ...listed.map((r) => rowWidth(r, labelMax)),
-    );
-    this.drawList([{ label: "Time", value: timeValue }, ...listed], region, width);
+    this.drawList([{ label: "Time", value: timeValue }, ...listed], region, cursor);
   }
 
   // renderHidden lists the values that a closed break hides.
-  private renderHidden(hidden: bounds.Bounds, region: box.Box): void {
+  private renderHidden(hidden: bounds.Bounds, region: box.Box, cursor: xy.XY): void {
     const start = new TimeStamp(hidden.lower);
     const end = new TimeStamp(hidden.upper);
     const span = new TimeSpan(hidden.upper - hidden.lower);
@@ -230,69 +240,80 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
       { label: "To", value: end.toString("dateTime", "local") },
       { label: "Click to show", color: this.internal.hintColor },
     ];
-    const { labelMax } = this.internal;
-    this.drawList(
-      listed,
-      region,
-      Math.max(...listed.map((r) => rowWidth(r, labelMax))),
-    );
+    this.drawList(listed, region, cursor);
   }
 
-  // drawList draws rows in a list next to the cursor, wide enough for width pixels of
-  // text.
-  private drawList(listed: Row[], region: box.Box, width: number): void {
-    const { draw, labelMax, labelFade } = this.internal;
-    const { position } = this.state;
-    if (position == null) return;
-    const relativePosition = scale.XY.scale(region).scale(box.DECIMAL).pos(position);
+  private labelFont(r: Row): string {
+    return r.bold === true ? this.internal.boldLabelFont : this.internal.labelFont;
+  }
+
+  private valueFont(r: Row): string {
+    return r.bold === true ? this.internal.boldValueFont : this.internal.valueFont;
+  }
+
+  // rowWidth is the width of a row's text: its label, up to the fade width, then its
+  // value.
+  private rowWidth(r: Row): number {
+    const { text } = this.internal.render;
+    const label = Math.min(
+      text.width(r.label, this.labelFont(r)),
+      this.internal.labelMax,
+    );
+    return r.value == null ? label : label + text.width(r.value, this.valueFont(r));
+  }
+
+  // drawList draws rows in a list next to the cursor, as wide as its widest row.
+  private drawList(listed: Row[], region: box.Box, cursor: xy.XY): void {
+    const { render: r, labelMax, labelFade } = this.internal;
+    const { upper2d } = r;
+    const width = Math.max(...listed.map((row) => this.rowWidth(row)));
+    const relativePosition = scale.XY.scale(region).scale(box.DECIMAL).pos(cursor);
     const root = { ...location.TOP_LEFT };
     if (relativePosition.x > 0.6) root.x = "right";
     if (relativePosition.y > 0.6) root.y = "bottom";
-    draw.list({
+    card.list(upper2d, this.internal.theme, {
       root,
       offset: TOOLTIP_LIST_OFFSET,
       length: listed.length,
       padding: TOOLTIP_PADDING,
       itemHeight: TOOLTIP_LIST_ITEM_HEIGHT,
       spacing: TOOLTIP_LIST_SPACING,
-      width: width + 48,
-      position,
+      width: width + ROW_GAP,
+      position: cursor,
       bound: region,
       draw: (i, b) => {
         const row = listed[i];
-        draw.text({
+        upper2d.text({
           position: box.topLeft(b),
           text: row.label,
-          level: "small",
-          maxWidth: labelMax,
-          fade: labelFade,
-          weight: row.bold === true ? 700 : 500,
+          font: this.labelFont(row),
           color: row.color ?? this.internal.textColor,
+          fade: { width: labelMax, length: labelFade },
         });
         if (row.value == null) return;
-        draw.text({
+        upper2d.text({
           position: xy.translateY(box.topRight(b), -1),
           text: row.value,
-          level: "small",
+          font: this.valueFont(row),
+          color: this.internal.valueColor,
           justify: "right",
-          variant: "numeric",
-          shade: 10,
-          weight: row.bold === true ? 700 : undefined,
         });
       },
     });
   }
 
   // updateHovered sets hovered to the key of the line whose value is nearest the
-  // cursor, or null when no value is within HOVER_DISTANCE.
-  private updateHovered(results: line.FindResult[], toPixels: scale.XY): void {
-    const { position } = this.state;
-    if (position == null) return;
+  // cursor, or null when no value is within line.HOVER_DISTANCE.
+  private updateHovered(
+    results: line.FindResult[],
+    toPixels: scale.XY,
+    cursor: xy.XY,
+  ): void {
     let nearest: line.FindResult | null = null;
-    let distance = HOVER_DISTANCE;
+    let distance = line.HOVER_DISTANCE;
     for (const r of results) {
       if (!Number.isFinite(r.value.y)) continue;
-      const d = Math.abs(toPixels.pos(r.position).y - position.y);
+      const d = Math.abs(toPixels.pos(r.position).y - cursor.y);
       if (d >= distance) continue;
       nearest = r;
       distance = d;

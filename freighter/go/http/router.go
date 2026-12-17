@@ -12,14 +12,17 @@ package http
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -55,6 +58,11 @@ type RouterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1 MiB.
 	StreamPartSize int
+	// RequestSizeLimit is the largest unary request body in bytes that the router reads
+	// when it serves net/http. A larger body gets a 413.
+	//
+	// [OPTIONAL] - Defaults to 4 MiB.
+	RequestSizeLimit int64
 }
 
 var _ config.Config[RouterConfig] = RouterConfig{}
@@ -64,6 +72,7 @@ func (r RouterConfig) Validate() error {
 	v := validate.New("http.router")
 	v.NotNil("errors", r.Errors)
 	v.Positive("stream_part_size", r.StreamPartSize)
+	v.Positive("request_size_limit", r.RequestSizeLimit)
 	return v.Error()
 }
 
@@ -78,6 +87,7 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
 	r.StreamPartSize = override.Numeric(r.StreamPartSize, other.StreamPartSize)
+	r.RequestSizeLimit = override.Numeric(r.RequestSizeLimit, other.RequestSizeLimit)
 	return r
 }
 
@@ -90,6 +100,7 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 			StreamWriteDeadline:    10 * time.Second,
 			StreamMessageSizeLimit: 256 << 20,
 			StreamPartSize:         1 << 20,
+			RequestSizeLimit:       4 << 20,
 		},
 		configs...,
 	)
@@ -102,40 +113,56 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 		streamCtx:     ctx,
 		cancelStreams: cancel,
 		streamWg:      &sync.WaitGroup{},
+		mux:           http.NewServeMux(),
 	}, nil
 }
 
-// Router collects unary and stream servers and binds them to a fiber.App as a single
-// BindableTransport. It also owns the lifecycle of any WebSocket streams: BindTo
-// installs a post-shutdown hook that cancels in-flight streams and waits for them to
-// drain.
+// Router collects unary and stream servers. It serves them as an http.Handler, or
+// binds them to a fiber.App. It also owns the lifecycle of the WebSocket streams, which
+// neither server tracks: Stop cancels them and waits for them to drain. BindTo runs
+// Stop after the app shuts down; a caller that serves the router through net/http calls
+// Stop itself after the server shuts down.
 type Router struct {
 	cfg RouterConfig
-	// fiber doesn't manage the lifecycle of WebSocket connections (streams), so the
-	// router cancels streamCtx when its lifetime ends or the app shuts down, and waits
-	// for streams to close on streamWg.
-	streamCtx context.Context
-	// cancelStreams cancels the streamCtx.
+	// streamCtx ends when the router's lifetime ends or Stop runs. streamWg counts the
+	// open streams.
+	streamCtx     context.Context
 	cancelStreams context.CancelFunc
-	// streamWg is a WaitGroup that waits for all streams to close.
-	streamWg *sync.WaitGroup
-	// routes is a list of all routes that have been registered with the router.
+	streamWg      *sync.WaitGroup
+	// routes holds every route registered with the router.
 	routes []route
+	// mux serves routes through net/http.
+	mux *http.ServeMux
 }
 
-var _ BindableTransport = (*Router)(nil)
+var (
+	_ BindableTransport = (*Router)(nil)
+	_ http.Handler      = (*Router)(nil)
+)
 
-// Context returns a context that ends when the router's lifetime ends, or after the app
-// it is bound to shuts down and its in-flight requests drain. Work that outlives a
-// request, such as a streamed response body, can run under it.
+// ServeHTTP implements http.Handler. It answers a path that no route matches with a
+// 404, and a method that the route does not take with a 405.
+func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	r.mux.ServeHTTP(w, req)
+}
+
+// Stop ends every open stream and waits for its handler to return. Call it after the
+// net/http server that serves the router stops taking requests, since that server does
+// not track the connections that streams take over.
+func (r *Router) Stop() {
+	r.cancelStreams()
+	r.streamWg.Wait()
+}
+
+// Context returns a context that ends when the router's lifetime ends or when Stop
+// runs, which a bound fiber app does after it shuts down. Work that outlives a request,
+// such as a streamed response body, can run under it.
 func (r *Router) Context() context.Context { return r.streamCtx }
 
 // BindTo binds the router and all of its routes to the given fiber app.
 func (r *Router) BindTo(app *fiber.App) {
 	app.Hooks().OnPostShutdown(func(error) error {
-		// Cancel all streams and wait for them to close.
-		r.cancelStreams()
-		r.streamWg.Wait()
+		r.Stop()
 		return nil
 	})
 	for _, route := range r.routes {
@@ -170,7 +197,11 @@ func (r *Router) register(
 	method string,
 	transport freighter.Transport,
 	handler fiber.Handler,
+	httpHandler http.Handler,
 ) {
+	r.mux.Handle(method+" "+path, httpHandler)
+	// The Python client ends every path with a slash.
+	r.mux.Handle(method+" "+strings.TrimSuffix(path, "/")+"/{$}", httpHandler)
 	r.routes = append(r.routes, route{
 		method:    method,
 		path:      path,
@@ -198,7 +229,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		partSize:            r.cfg.StreamPartSize,
 		wg:                  r.streamWg,
 	}
-	r.register(path, http.MethodGet, s, s.fiberHandler)
+	r.register(path, http.MethodGet, s, s.fiberHandler, s)
 	return s
 }
 
@@ -210,12 +241,21 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 	path string,
 	opts ...UnaryServerOption,
 ) freighter.UnaryServer[RQ, RS] {
+	options := newUnaryServerOptions(opts)
 	us := &unaryServer[RQ, RS]{
-		unaryServerOptions: newUnaryServerOptions(opts),
-		path:               path,
+		unaryServerOptions: options,
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
+		bodyLimit:          r.cfg.RequestSizeLimit,
+		responseTypes: lo.Map(
+			options.responseEncoders,
+			func(e xhttp.Encoder, _ int) string { return e.ContentType() },
+		),
+		contentTypeHeaders: lo.Map(
+			options.responseEncoders,
+			func(e xhttp.Encoder, _ int) []string { return []string{e.ContentType()} },
+		),
 	}
-	r.register(path, http.MethodPost, us, us.fiberHandler)
+	r.register(path, http.MethodPost, us, us.fiberHandler, us)
 	return us
 }

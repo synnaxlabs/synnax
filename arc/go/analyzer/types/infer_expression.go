@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"go.lsp.dev/protocol"
 	"go.uber.org/zap"
 )
 
@@ -157,11 +156,9 @@ func checkMinusSpacing(ctx context.Context[parser.IAdditiveExpressionContext]) {
 		}
 		if left.GetStop().GetStop()+1 == op.GetStart() ||
 			op.GetStop()+1 == right.GetStart().GetStart() {
-			col := op.GetColumn()
-			line, end := uint32(op.GetLine()-1), uint32(col+len(op.GetText()))
 			ctx.Diagnostics.Add(codes.SubtractionSpacing.At(nil).WithRange(
-				protocol.Position{Line: line, Character: uint32(col)},
-				protocol.Position{Line: line, Character: end},
+				diagnostics.TokenStart(op),
+				diagnostics.TokenEnd(op),
 			))
 		}
 	}
@@ -320,7 +317,8 @@ func InferPostfix(
 			if len(t.Outputs) == 0 {
 				return types.Type{}
 			}
-			t = t.Outputs[0].Type
+			// Analysis freshens the call with the same key, so the types agree.
+			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem
@@ -358,7 +356,7 @@ func inferNameType(
 		return types.Type{}
 	case n.Tail != "" && sym.Kind == symbol.KindConstant:
 		return inferConstantType(ctx, sym)
-	case n.Tail != "":
+	case n.Tail != "" && sym.Kind != symbol.KindChannel:
 		return sym.Type
 	case sym.Type.Kind == types.KindInvalid:
 		return types.Type{}
@@ -369,10 +367,6 @@ func inferNameType(
 }
 
 func inferCastType(typeCtx parser.ITypeContext) types.Type {
-	// bool conversions are rejected, so the cast has no type.
-	if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-		return types.Type{}
-	}
 	// Analysis reports a type that does not infer.
 	t, err := InferFromTypeContext(typeCtx)
 	if err != nil {
@@ -515,9 +509,10 @@ func seriesElementCompatible(t1, t2 types.Type) bool {
 		if t1.Constraint == nil || t2.Constraint == nil {
 			return true
 		}
-		// Check if constraints are compatible. IntegerConstraint and FloatConstraint
-		// are NOT compatible with each other - mixing inferred int and float variables
-		// should be rejected, just like mixing explicit i32 and f64.
+		// Check if constraints are compatible. KindIntegerConstant and
+		// KindFloatConstant are NOT compatible with each other - mixing inferred int
+		// and float variables should be rejected, just like mixing explicit i32 and
+		// f64.
 		return numericConstraintsCompatible(t1.Constraint.Kind, t2.Constraint.Kind)
 	}
 	if t1.Kind == types.KindVariable {
@@ -560,10 +555,10 @@ func isNumericConstraint(kind types.Kind) bool {
 }
 
 // numericConstraintsCompatible checks if two constraint kinds are compatible for series
-// elements. IntegerConstraint and FloatConstraint are NOT compatible - you cannot mix
-// inferred int and float variables in a series literal, consistent with how explicit
-// i32 and f64 are rejected. NumericConstant and ExactIntegerFloatConstant are
-// compatible with both since they can adapt.
+// elements. KindIntegerConstant and KindFloatConstant are NOT compatible - you cannot
+// mix inferred int and float variables in a series literal, consistent with how
+// explicit i32 and f64 are rejected. KindNumericConstant and
+// KindExactIntegerFloatConstant are compatible with both since they can adapt.
 func numericConstraintsCompatible(k1, k2 types.Kind) bool {
 	// Same constraint kind is always compatible
 	if k1 == k2 {
@@ -577,7 +572,7 @@ func numericConstraintsCompatible(k1, k2 types.Kind) bool {
 		k2 == types.KindExactIntegerFloatConstant {
 		return isNumericConstraint(k1) && isNumericConstraint(k2)
 	}
-	// IntegerConstraint and FloatConstraint are NOT compatible with each other
+	// KindIntegerConstant and KindFloatConstant are NOT compatible with each other
 	if isNumericConstraint(k1) && isNumericConstraint(k2) {
 		return false
 	}
@@ -601,6 +596,8 @@ func constraintAccepts(constraint *types.Type, concreteType types.Type) bool {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + constraint.Kind.String())
 	}
 	return types.Equal(*constraint, concreteType)
 }
@@ -701,6 +698,8 @@ func resolveLiteralConstraint(t types.Type) types.Type {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }

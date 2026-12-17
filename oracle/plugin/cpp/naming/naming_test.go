@@ -204,23 +204,20 @@ var _ = Describe("PBName", func() {
 	})
 })
 
-var _ = Describe("ScreamingSnake", func() {
-	DescribeTable(
-		"should render enum constant names",
-		func(input, expected string) {
-			Expect(naming.ScreamingSnake(input)).To(Equal(expected))
-		},
-		Entry("camelCase", "linearScale", "LINEAR_SCALE"),
-		Entry("PascalCase", "LinearScale", "LINEAR_SCALE"),
-		Entry("single word", "linear", "LINEAR"),
-		Entry("snake_case passes through", "linear_scale", "LINEAR_SCALE"),
-	)
-})
-
 var _ = Describe("EnumConstant", func() {
 	It("Should join the enum and value names", func() {
 		Expect(naming.EnumConstant("Backend", "gs_usb")).To(Equal("BACKEND_GS_USB"))
 	})
+
+	DescribeTable(
+		"Should render the value in screaming snake case",
+		func(value, expected string) {
+			Expect(naming.EnumConstant("Scale", value)).To(Equal(expected))
+		},
+		Entry("camelCase", "linearScale", "SCALE_LINEAR_SCALE"),
+		Entry("PascalCase", "LinearScale", "SCALE_LINEAR_SCALE"),
+		Entry("snake_case", "linear_scale", "SCALE_LINEAR_SCALE"),
+	)
 
 	It("Should escape a name that a Windows SDK macro would expand", func() {
 		Expect(naming.EnumConstant("Parity", "none")).To(Equal("PARITY_NONE_"))

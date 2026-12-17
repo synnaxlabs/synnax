@@ -286,7 +286,7 @@ TEST(ConstantTest, TimestampOutputOnFirstNext) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     auto checker = setup.make_node();
@@ -333,14 +333,14 @@ TEST(ConstantTest, StampsEveryNextFromItsCycle) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     const auto checker = setup.make_node();
     const auto &output_time = checker.output_time(0);
     const auto ts1 = output_time->at<int64_t>(0);
 
-    ctx.cycle.now = x::telem::TimeStamp(6 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(6 * x::telem::SECOND);
     node.next(ctx);
 
     const auto ts2 = output_time->at<int64_t>(0);

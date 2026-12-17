@@ -130,6 +130,14 @@ public:
             );
     }
 
+    /// Returns the series that var_id holds for the current node, or nullptr.
+    x::telem::Series *get_series(uint32_t var_id) {
+        auto &inner = this->series[this->current_node_key];
+        const auto it = inner.find(var_id);
+        if (it == inner.end()) return nullptr;
+        return &it->second;
+    }
+
     void reset() {
         this->u8.clear();
         this->u16.clear();

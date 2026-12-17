@@ -200,6 +200,18 @@ describe("EtherCAT slave", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set the settings that a scan reads", async () => {
+      const s = await create();
+      const settings = { device: [], channels: [] };
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["settings"], value: settings }),
+      );
+      expect((await client.ethercat.slaves.retrieve({ key: s.key })).settings).toEqual(
+        settings,
+      );
+    });
+
     it("should clear an optional field through a null set", async () => {
       const index = await client.channels.create({
         name: `ethercat_time_${id.create()}`,

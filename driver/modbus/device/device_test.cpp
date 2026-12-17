@@ -921,11 +921,18 @@ TEST(RequestConfigTest, RejectsInvalidFields) {
 }
 
 namespace {
-/// @returns a connection to a unit on the local test slave with a short timeout.
+/// @brief the timeout of a silent unit, which a spec waits out. A unit that answers
+/// gets a longer timeout, because a loaded host can run the slave late.
+const x::telem::TimeSpan SILENT_TIMEOUT = x::telem::MILLISECOND * 50;
+
+/// @brief the timeout of a unit that a spec both waits out and expects to answer.
+const x::telem::TimeSpan TOGGLED_TIMEOUT = x::telem::MILLISECOND * 300;
+
+/// @returns a connection to a unit on the local test slave.
 ConnectionConfig unit(const std::uint16_t port, const std::uint8_t id) {
     ConnectionConfig cfg{"127.0.0.1", port};
     cfg.unit_id = id;
-    cfg.timeout = x::telem::MILLISECOND * 50;
+    cfg.timeout = x::telem::SECOND;
     return cfg;
 }
 }
@@ -939,7 +946,9 @@ TEST(DeviceTest, DemotesSilentUnit) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto silent = ASSERT_NIL_P(manager.acquire(unit(1627, 9)));
+    auto silent_cfg = unit(1627, 9);
+    silent_cfg.timeout = SILENT_TIMEOUT;
+    auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto healthy = ASSERT_NIL_P(manager.acquire(unit(1627, 1)));
     uint16_t reg = 0;
 
@@ -975,6 +984,7 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     ASSERT_NIL(slave.start());
     Manager manager(x::telem::MILLISECOND * 100);
     auto cfg = unit(1654, 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
@@ -1009,6 +1019,7 @@ TEST(DeviceTest, ReplyResetsTimeouts) {
     ASSERT_NIL(slave.start());
     Manager manager;
     auto cfg = unit(1628, 4);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
@@ -1040,13 +1051,14 @@ TEST(DeviceTest, DiscardsLateReply) {
     ASSERT_NIL(slave.start());
     Manager manager;
     auto cfg = unit(1629, 1);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
 
-    slave.stall_next(1, std::chrono::milliseconds(150));
+    slave.stall_next(1, std::chrono::milliseconds(450));
     uint16_t reg = 0;
     ASSERT_OCCURRED_AS(dev->read_registers(HoldingRegister, 0, 1, &reg), UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 1, 1, &reg));
     EXPECT_EQ(reg, 22);
     EXPECT_EQ(slave.connections(), 1);

@@ -12,11 +12,12 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { describe, expect, it } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
-import { renderAether } from "@/testutil/internal";
+import { recordFontLoads, renderAether } from "@/testutil/internal";
 
 describe("theming.Provider", () => {
   it("adds each font to the document when it runs on the main thread", async () => {
     const family = "Main Thread Inter";
+    const loads = recordFontLoads();
     renderAether(aetherTest.Leaf, {
       state: {},
       theming: {
@@ -24,6 +25,9 @@ describe("theming.Provider", () => {
         fontURLs: [{ name: family, url: inter, tabular: true }],
       },
     });
+    // A busy runner can take more than a poll's timeout to load the file.
+    await expect.poll(() => loads.length).toBe(1);
+    await Promise.allSettled(loads);
     await expect
       .poll(() =>
         Array.from(document.fonts).some(

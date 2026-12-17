@@ -19,7 +19,7 @@
 //   - Parsing function bodies from raw text into AST
 //   - Type inference and constraint solving for polymorphic functions
 //   - Edge validation between node inputs/outputs
-//   - Configuration value type checking
+//   - Input value type checking
 //   - Stratification of execution order
 //
 // The core compilation process is performed by Analyze(), which implements a

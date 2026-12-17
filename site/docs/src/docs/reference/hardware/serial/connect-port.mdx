@@ -1,0 +1,225 @@
+---
+title: "Connect a serial device"
+description:
+  "Connect a device on a serial port, such as an RS-232 or RS-485 instrument."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@/components/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The serial integration reads and writes the messages of a device on a serial port, such
+as a scale, a flow meter, or a controller with an RS-232 or RS-485 port. An
+[interface control document (ICD)](/reference/hardware/icds) says what the messages
+hold. In Synnax, a serial device is one port on the computer that runs the Driver, with
+its line settings. The [read task](/reference/hardware/serial/read-task) and the
+[write task](/reference/hardware/serial/write-task) add the messages.
+
+<Divider.Divider x />
+
+## Prerequisites
+
+<Platforms integration="serial" />
+
+- A running Driver on the computer that the device or its USB adapter connects to.
+  Synnax Desktop runs one for you.
+- On Linux, the user that runs the Driver needs access to the port. This usually means
+  that the user is in the `dialout` group.
+
+<Divider.Divider x />
+
+## Connect a device
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **Serial device**. You can also run
+   the "Connect serial device" command.
+2. Enter a name for the device.
+3. In **Port**, enter the port, such as `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-10`
+   on macOS, or `COM3` on Windows.
+4. Set the **Baud rate**. The default is `9600`.
+5. In **Connect from**, select the Driver on the computer that has the port. If only one
+   running Driver has serial enabled, the Console selects it for you.
+6. Under **Line**, set the **Data bits**, **Parity**, **Stop bits**, and **Flow
+   control** of the device.
+7. Click **Connect**.
+
+The Console saves the device, but it does not open the port. The Driver opens the port
+when a task on the device starts, and closes it when the last task stops.
+
+<Video id="hardware/serial/connect-port" label="Connect a serial device" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from synnax import serial
+
+rack = client.racks.retrieve_embedded_rack("serial")
+port = client.serial.ports.create(
+    serial.port.Port(
+        name="Scale",
+        rack=rack.key,
+        path="/dev/ttyUSB0",
+        line=serial.port.Line(baud_rate=115200),
+    )
+)
+```
+
+Pass the key of the rack whose Driver has the port.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Line settings
+
+| Console label | Python field        | Default | Notes                                                           |
+| ------------- | ------------------- | ------- | --------------------------------------------------------------- |
+| Port          | `path`              |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
+| Baud rate     | `line.baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
+| Connect from  | `rack`              |         | The Driver that opens the port.                                 |
+| Data bits     | `line.data_bits`    | `8`     | From 5 to 8.                                                    |
+| Parity        | `line.parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
+| Stop bits     | `line.stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
+| Flow control  | `line.flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
+
+Some operating systems do not support all settings. A task that uses one of them fails
+to start:
+
+- **Linux** -> no 1.5 stop bits.
+- **macOS** -> no 1.5 stop bits, and no mark or space parity.
+- **Windows** -> 1.5 stop bits need 5 data bits, and 2 stop bits do not work with 5 data
+  bits.
+
+One serial device holds its port. Two devices cannot use the same port. All tasks on one
+device use its line settings.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"failed to open serial port <port>: No such file or directory"}>
+<Problem.Cause>
+
+The port does not exist on the computer that runs the Driver.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the port name, and that the adapter is plugged in. On Windows, find the COM number
+in Device Manager. On Linux, the `/dev/serial/by-id` names stay the same after a
+restart.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"failed to open serial port <port>: Permission denied"}>
+<Problem.Cause>
+
+The user that runs the Driver has no access to the port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+On Linux, add the user that runs the Driver to the `dialout` group, then log in again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"failed to open serial port <port>: the port is in use by another program"}
+>
+<Problem.Cause>
+
+Another program on the computer of the Driver has the port open.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Close the other program, such as a serial terminal. The task tries to open the port
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "The device '<name>' has serial port <port> open. Two devices cannot share one port. Change the port of one of them."
+  }
+>
+<Problem.Cause>
+
+A task on another serial device in Synnax has the same port open.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use one device for the port, and put the messages of both in its tasks. Or change the
+port of one device.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"another task has device <key> open with other settings"}>
+<Problem.Cause>
+
+You changed the line settings of the device while a task on it ran.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop each task on the device, then
+[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task) so
+that it uses the new settings.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Received serial line errors"}>
+<Problem.Cause>
+
+The port reported parity errors, framing errors, breaks, or receive overruns. The line
+settings do not match the device, or the line has noise.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the baud rate, data bits, parity, and stop bits match the device. On an
+RS-485 line, check that the A and B wires are not swapped, and that the line has
+termination.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The device sends nothing, or the values are wrong."}>
+<Problem.Cause>
+
+The line settings, or the framing of the ICD, do not match the device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the line settings against the manual of the device. Then check the
+[framing](/reference/hardware/icds/reference#framing) of the ICD. A device that answers
+only a request needs a [poll](/reference/hardware/serial/read-task#poll-a-device).
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For task errors, see the troubleshooting sections of the
+[read task](/reference/hardware/serial/read-task#troubleshooting) and the
+[write task](/reference/hardware/serial/write-task#troubleshooting).

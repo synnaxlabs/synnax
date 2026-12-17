@@ -72,7 +72,7 @@ var _ = Describe("Service", func() {
 			To(Succeed())
 	})
 
-	create := func(ctx context.Context, serial uint32) slave.Slave {
+	create := func(ctx context.Context, serial uint64) slave.Slave {
 		GinkgoHelper()
 		s := slave.Slave{
 			Key:         uuid.New(),
@@ -122,6 +122,20 @@ var _ = Describe("Service", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got).To(HaveLen(1))
 			Expect(got[0].Key).To(Equal(s.Key))
+		})
+
+		It("Should store and match a serial wider than 32 bits", func(ctx SpecContext) {
+			const wide = 1<<40 + 1
+			s := create(ctx, wide)
+			create(ctx, 1)
+			var got []slave.Slave
+			Expect(svc.NewRetrieve().
+				Where(slave.MatchSerials(wide)).
+				Entries(&got).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(got).To(HaveLen(1))
+			Expect(got[0].Key).To(Equal(s.Key))
+			Expect(got[0].Serial).To(Equal(uint64(wide)))
 		})
 
 		It("Should match the slaves of a master", func(ctx SpecContext) {

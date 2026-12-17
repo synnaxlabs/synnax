@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type statusCall = func(context.Context, *driver.StatusHandler) error
@@ -305,6 +306,106 @@ var _ = Describe("StatusHandler", func() {
 		})
 	})
 
+	Describe("SetBackground", func() {
+		blocked := driver.Warning{
+			Message:     "Writes blocked",
+			Description: "Schematic 1 controls valve.",
+		}
+		nodeFailed := driver.Warning{Message: "Node failed", Description: "div by zero"}
+
+		BeforeEach(func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+		})
+
+		It(
+			"Should show over a running status until it is cleared",
+			func(ctx SpecContext) {
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Writes blocked"))
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				stat = retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It("Should keep the text of a running status for when it clears",
+			func(ctx SpecContext) {
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(handler.SendRunning(ctx, "Idle", "", nil)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Idle"))
+			},
+		)
+
+		It("Should not replace an error", func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx,
+				driver.NoCommand,
+				status.VariantError,
+				false,
+				"Program ran too long",
+				"",
+			)).To(Succeed())
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Program ran too long"))
+		})
+
+		It("Should keep a warning of the task through a set and a clear",
+			func(ctx SpecContext) {
+				Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Node failed"))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Node failed"))
+			},
+		)
+
+		It("Should hide under a warning of the task", func(ctx SpecContext) {
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Message).To(Equal("Node failed"))
+		})
+
+		It("Should clear when the task stops", func(ctx SpecContext) {
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
+			)).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-3", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			Expect(stat.Message).To(Equal("Started task"))
+		})
+
+		It(
+			"Should write the warning again after its write failed",
+			func(ctx SpecContext) {
+				setUnreadable(ctx)
+				Expect(handler.SetBackground(ctx, blocked)).
+					To(MatchError(ContainSubstring("failed to decode")))
+				deleteStored(ctx)
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+			},
+		)
+	})
+
 	Describe("SendRunning", func() {
 		data := msgpack.EncodedJSON{"scopes": []any{}}
 
@@ -538,6 +639,46 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Details.ConfigHash).To(BeEmpty())
+		})
+		It("should describe a validation error with no config path", func(
+			ctx SpecContext,
+		) {
+			err := validate.PathedError(
+				validate.Errorf("topic plant/+/x: must not hold the wildcards + or #"),
+				"entries", "0",
+			)
+			reporter().Report(ctx, t, "cmd-9", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"Topic plant/+/x: must not hold the wildcards + or #. Change the " +
+					"config, then deploy the task.",
+			))
+		})
+		It("should describe a validation error with no config path when the task "+
+			"still runs its last deployed config", func(ctx SpecContext) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			changed := t
+			changed.ConfigHash = "hash-2"
+			err := validate.PathedError(
+				validate.Errorf("channel 4 does not exist"), "entries", "0",
+			)
+			reporter().Report(ctx, changed, "cmd-2", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"The task still runs its last deployed config. Channel 4 does not " +
+					"exist. Change the config, then deploy the task.",
+			))
+		})
+		It("should describe a Failure with its own description", func(
+			ctx SpecContext,
+		) {
+			reporter().Report(ctx, t, "cmd-9", driver.Failure{
+				Message:     "Invalid cluster settings",
+				Description: "The cluster has no brokers. Edit the cluster settings.",
+			})
+			stat := retrieve(ctx)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(
+				"The cluster has no brokers. Edit the cluster settings.",
+			))
 		})
 		It("should write an error status at boot", func(ctx SpecContext) {
 			reporter().Report(ctx, t, driver.NoCommand, cfgErr)

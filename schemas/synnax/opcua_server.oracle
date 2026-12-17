@@ -78,7 +78,7 @@ Auth union on type {
     @go marshal
 }
 
-ServerTrust union on type {
+Trust union on type {
     first_use {
         @doc value """
             trusts the first certificate that the server presents, which the scanner
@@ -111,7 +111,7 @@ SecuredChannel struct {
             certificate.
         """
     }
-    server_trust       ServerTrust = first_use {
+    server_trust       Trust = first_use {
         @doc value "is which server certificates the Driver trusts."
     }
 
@@ -150,18 +150,18 @@ Connection struct {
         @doc value    "is the timeout of each request and connection attempt."
         @go validate  lt session_timeout "Client timeout must be less than the session timeout"
         @ts type      telem.NumericTimeSpan
-        @validate min 100000000
+        @validate min 100ms
     }
     secure_channel_lifetime telem.TimeSpan = 10m {
         @doc value            "is the lifetime of the secure channel."
         @ts type              telem.NumericTimeSpan
-        @validate min         1000000000
+        @validate min         1s
         @validate multiple_of 1ms
     }
     session_timeout         telem.TimeSpan = 20m {
         @doc value    "is the timeout of the session."
         @ts type      telem.NumericTimeSpan
-        @validate min 1000000000
+        @validate min 1s
     }
     read_node_timeout       telem.TimeSpan? {
         @doc value   """
@@ -352,16 +352,18 @@ Server struct {
     }
 
     action Resolve {
-        key  string
-        from string
-        node string
+        key      string
+        from     string
+        node     string
+        endpoint string
 
         @doc value """
             moves the unresolved binding with the key into the reads or writes, with
             node as its node ID. It does nothing when no unresolved binding has the key,
-            or when the node ID of that binding is no longer from, so an edit that a
-            user made after the scan task read the binding survives. The dispatch fails
-            when the moved binding duplicates a read or write of the same node.
+            when the node ID of that binding is no longer from, or when the endpoint of
+            the server is no longer endpoint, so an edit that a user made after the scan
+            task read the server survives. The dispatch fails when the moved binding
+            duplicates a read or write of the same node.
         """
     }
 

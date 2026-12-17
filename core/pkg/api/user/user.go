@@ -61,15 +61,14 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service is the core authentication service for the Synnax API.
+// Service is the API that creates, changes, retrieves, and deletes users.
 type Service struct {
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
 }
 
-// NewService creates a new Service that allows for registering, updating, and removing
-// users.
+// NewService opens a Service with the given configurations.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -162,7 +161,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Users))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -179,7 +178,7 @@ type DeleteRequest struct {
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and
 // sessions. It returns access.ErrDenied when the subject cannot delete the users, and
-// an error when a user is a root user.
+// a validation error when a user is a root user.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

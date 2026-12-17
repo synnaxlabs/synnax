@@ -30,12 +30,12 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -56,15 +56,20 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:   db,
-			RBAC: layer.RBAC,
-			Held: apiauth.HeldTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}))
 	})
 
@@ -85,19 +90,12 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Driver"}
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
-			return layer.Device.NewWriter(tx).Create(ctx, &dev)
+			return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		t := task.Task{
 			Name: "modbus_read",
@@ -263,7 +261,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		},
 	)
 
-	It("Should stop nothing for a caller that cannot delete a hidden task", func(
+	It("Should stop nothing for a caller that picks a task it cannot retrieve", func(
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
@@ -274,7 +272,9 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		commands := streamCommands(ctx)
 		Expect(svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
-			Hidden: new(impact.EffectDelete),
+			Picks: map[string]impact.Effect{
+				t.ResourceID().String(): impact.EffectDelete,
+			},
 		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring("a record that it cannot retrieve")),
@@ -334,5 +334,107 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		Eventually(driver).Should(BeClosed())
 		Expect(taskExists(ctx, t.Key)).To(BeTrue())
 		Expect(channelExists(ctx, ch)).To(BeTrue())
+	})
+
+	Describe("Drop", func() {
+		// grantDrop grants u what a drop of ch from t needs: the delete of ch and an
+		// update of t.
+		grantDrop := func(ctx SpecContext, u user.User, ch channel.Key, t task.Task) {
+			GinkgoHelper()
+			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch), t.ResourceID())
+			grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
+			grant(ctx, u, access.ActionUpdate, t.ResourceID())
+		}
+		retrieveTask := func(ctx SpecContext, k task.Key) task.Task {
+			GinkgoHelper()
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(k)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			return t
+		}
+		dropFrom := func(t task.Task) map[string]impact.Effect {
+			return map[string]impact.Effect{t.ResourceID().String(): impact.EffectDrop}
+		}
+
+		It(
+			"Should stop a running task that a drop pick takes a channel from, and keep it",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grantDrop(ctx, u, ch, t)
+				driver := expectStop(ctx, streamCommands(ctx), t, func() {
+					reportStopped(ctx, t)
+				})
+				MustSucceed(
+					svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+						Change: deleteOf(ch),
+						Picks:  dropFrom(t),
+					}),
+				)
+				Eventually(driver).Should(BeClosed())
+				Expect(channelExists(ctx, ch)).To(BeFalse())
+				after := retrieveTask(ctx, t.Key)
+				Expect(after.Config["channels"]).To(BeEmpty())
+				Expect(after.ConfigHash).ToNot(Equal(before.ConfigHash))
+			},
+		)
+
+		It("Should change nothing when the stop of a task that a pick drops from fails",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grantDrop(ctx, u, ch, t)
+				canceled, cancel := context.WithCancel(ctx)
+				defer cancel()
+				driver := expectStop(ctx, streamCommands(ctx), t, cancel)
+				Expect(svc.ApplyHandler(binder)(
+					AuthedCtx(canceled, u),
+					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
+				)).Error().To(MatchError(context.Canceled))
+				Eventually(driver).Should(BeClosed())
+				Expect(channelExists(ctx, ch)).To(BeTrue())
+				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
+			},
+		)
+
+		It("Should stop nothing when the write refuses the task that a drop rewrites",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grant(
+					ctx,
+					u,
+					access.ActionRetrieve,
+					channel.ResourceID(ch),
+					t.ResourceID(),
+				)
+				grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
+				commands := streamCommands(ctx)
+				Expect(svc.ApplyHandler(binder)(
+					AuthedCtx(ctx, u),
+					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"cannot %s %s",
+						access.ActionUpdate,
+						t.ResourceID(),
+					)),
+				))
+				Consistently(commands).
+					WithTimeout(500 * time.Millisecond).
+					ShouldNot(Receive())
+				Expect(channelExists(ctx, ch)).To(BeTrue())
+				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
+			},
+		)
 	})
 })

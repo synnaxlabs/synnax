@@ -12,8 +12,12 @@ package release
 
 import (
 	"context"
+	"crypto/mldsa"
+	"crypto/sha512"
+	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,28 +33,85 @@ import (
 // Config sets where Download gets release files and the keys that check them.
 type Config struct {
 	// URL is the base URL of the release files: <URL>/<product>/v<version>/<name> holds
-	// a File, and the same URL plus .sig holds its signature.
+	// a File, the same URL plus .sig holds its minisign signature, and the same URL
+	// plus .mldsa holds its ML-DSA signature.
 	URL string
 	// PublicKeys are the minisign public keys that check each signature. A signature
 	// passes when any one of them checks it.
 	PublicKeys []string
+	// MLDSAKeys are the base64 ML-DSA-87 public keys that check each ML-DSA signature,
+	// keyed by key ID. A signature passes when one statement in it is signed by the key
+	// of its key ID.
+	MLDSAKeys map[string]string
 	// StallTimeout is how long Download waits for data before it fails.
 	StallTimeout time.Duration
 }
 
-// DefaultConfig gets the files of the Synnax releases on GitHub. Its keys are the
-// updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
+// mlDSAKey is the public key of the ML-DSA-87 release signing key, with key ID 1.
+const mlDSAKey = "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" +
+	"+4ptRWPDwfvabp71"
+
+// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign keys are
+// the updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
 var DefaultConfig = Config{
 	URL: "https://github.com/synnaxlabs/synnax/releases/download",
 	PublicKeys: []string{
 		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
 		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
 	},
+	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
 }
 
-// Validate returns an error when c has no URL, no public keys, a public key that does
-// not parse, or a stall timeout that is not positive.
+// Validate returns an error when c has no URL, no minisign or ML-DSA public keys, a
+// public key that does not parse, or a stall timeout that is not positive.
 func (c Config) Validate() error {
 	v := validate.New("release.Config")
 	v.NotEmptyString("url", c.URL)
@@ -61,6 +122,15 @@ func (c Config) Validate() error {
 			fmt.Sprintf("public_keys.%d", i),
 			err != nil,
 			"must be a minisign public key",
+		)
+	}
+	v.Ternary("mldsa_keys", len(c.MLDSAKeys) == 0, "must not be empty")
+	for _, kid := range slices.Sorted(maps.Keys(c.MLDSAKeys)) {
+		_, err := parseMLDSAKey(c.MLDSAKeys[kid])
+		v.Ternary(
+			"mldsa_keys."+kid,
+			err != nil,
+			"must be a base64 ML-DSA-87 public key",
 		)
 	}
 	v.Positive("stall_timeout", c.StallTimeout)
@@ -122,13 +192,21 @@ var (
 	ErrSignature = errors.New("release file does not match its signature")
 )
 
-// maxSignatureSize is far above the size of a signature file, about 500 bytes.
-const maxSignatureSize = 4096
+const (
+	// maxSignatureSize is far above the size of a signature file, about 500 bytes.
+	maxSignatureSize = 4096
+	// maxMLDSASize is far above the size of an ML-DSA statement, about 6.5 kB.
+	maxMLDSASize = 32 << 10
+)
 
-// Download downloads file to dst, with mode 0600, and checks it against its signature
-// with each key of cfg.PublicKeys. A signature file holds the base64 text of a minisign
+// Download downloads file to dst, with mode 0600, and checks it against both of its
+// signatures. The minisign signature file holds the base64 text of a minisign
 // signature, as the Tauri signer writes it, and its trusted comment must name the file.
-// Download returns the error of cfg.Validate first. On any error, Download removes dst.
+// A key of cfg.PublicKeys must check it. The ML-DSA signature file holds statements,
+// one per line, and one of them must be signed by the key of cfg.MLDSAKeys that its key
+// ID names, with the name, version, and SHA-512 hash of the file. A file of a release
+// that has no ML-DSA signature fails with ErrSignature. Download returns the error of
+// cfg.Validate first. On any error, Download removes dst.
 func Download(ctx context.Context, cfg Config, file File, dst string) (err error) {
 	if err = cfg.Validate(); err != nil {
 		return err
@@ -139,24 +217,43 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			return err
 		}
 	}
+	mldsaKeys := make(map[string]*mldsa.PublicKey, len(cfg.MLDSAKeys))
+	for kid, text := range cfg.MLDSAKeys {
+		if mldsaKeys[kid], err = parseMLDSAKey(text); err != nil {
+			return err
+		}
+	}
 	name := file.Name()
 	url := fmt.Sprintf("%s/%s/v%s/%s", cfg.URL, file.Product, file.Version, name)
-	sigBody, err := fetch(ctx, url+".sig", cfg.StallTimeout)
+	encoded, err := fetchSignature(ctx, url+".sig", maxSignatureSize, cfg.StallTimeout)
 	if err != nil {
-		return err
-	}
-	encoded, err := io.ReadAll(io.LimitReader(sigBody, maxSignatureSize))
-	if err = errors.Combine(err, sigBody.Close()); err != nil {
 		return err
 	}
 	sig, err := decodeSignature(encoded)
 	if err != nil || !sig.names(name) {
 		return errors.Wrapf(ErrSignature, "%s", url)
 	}
+	statements, err := fetchSignature(
+		ctx,
+		url+".mldsa",
+		maxMLDSASize,
+		cfg.StallTimeout,
+	)
+	if errors.Is(err, ErrNotFound) {
+		return errors.Wrapf(
+			ErrSignature,
+			"%s has no ML-DSA signature; install it by hand with --file",
+			url,
+		)
+	}
+	if err != nil {
+		return err
+	}
 	hash, err := blake2b.New512(nil)
 	if err != nil {
 		return err
 	}
+	sha := sha512.New()
 	body, err := fetch(ctx, url, cfg.StallTimeout)
 	if err != nil {
 		return err
@@ -175,7 +272,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	_, err = io.Copy(f, io.TeeReader(body, hash))
+	_, err = io.Copy(f, io.TeeReader(body, io.MultiWriter(hash, sha)))
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}
@@ -185,7 +282,43 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	}) {
 		return errors.Wrapf(ErrSignature, "%s", url)
 	}
+	want := Statement{File: name, Version: file.Version}
+	copy(want.SHA512[:], sha.Sum(nil))
+	if err = verifyStatement(mldsaKeys, statements, want); err != nil {
+		return errors.Wrapf(err, "%s", url)
+	}
 	return nil
+}
+
+// fetchSignature returns the body of the signature file at url. It fails with
+// ErrSignature when the body is larger than limit.
+func fetchSignature(
+	ctx context.Context,
+	url string,
+	limit int64,
+	stall time.Duration,
+) ([]byte, error) {
+	body, err := fetch(ctx, url, stall)
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err = errors.Combine(err, body.Close()); err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, errors.Wrapf(ErrSignature, "%s is larger than %d bytes", url, limit)
+	}
+	return b, nil
+}
+
+// parseMLDSAKey parses the base64 text of an ML-DSA-87 public key.
+func parseMLDSAKey(text string) (*mldsa.PublicKey, error) {
+	b, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return nil, err
+	}
+	return mldsa.NewPublicKey(mldsa.MLDSA87(), b)
 }
 
 // fetch returns the body of url. The request fails when no data arrives for stall.

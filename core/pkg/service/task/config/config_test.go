@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,6 +38,18 @@ import (
 // testType is the task type the suite registers its store under. The record type
 // is the Arc task config, picked because it has schema defaults and validation.
 const testType = "arc_task"
+
+// keysWithPrefix returns the keys in the suite's DB that start with prefix.
+func keysWithPrefix(prefix string) []string {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	var keys []string
+	for ok := iter.First(); ok; ok = iter.Next() {
+		keys = append(keys, string(iter.Key()))
+	}
+	Expect(iter.Close()).To(Succeed())
+	return keys
+}
 
 var _ = Describe("Service", func() {
 	var (
@@ -69,6 +82,15 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("OpenService", func() {
+		It("Should store records and migrations under the name of the record type",
+			func(ctx SpecContext) {
+				createTask(ctx)
+				Expect(keysWithPrefix("gorp.arc_config")).
+					To(HaveEach(HaveLen(len("gorp.arc_config") + len(uuid.UUID{}))))
+				Expect(keysWithPrefix("gorp.migration.arc_config")).
+					To(Equal([]string{"gorp.migration.arc_config"}))
+			})
+
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
@@ -474,6 +496,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error)
 			)
 			// openResolving opens the store on a DB of its own, as two stores of one
@@ -520,7 +543,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					snap gorp.Snapshot,
 					_ string,
-					c *arctask.Config,
+					_, c *arctask.Config,
 				) (write, error) {
 					Expect(snap).ToNot(BeNil())
 					c.Performance = "low"
@@ -542,6 +565,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error) {
 					return nil, errors.New("resolve failed")
 				})
@@ -558,7 +582,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *arctask.Config,
+					_, _ *arctask.Config,
 				) (write, error) {
 					names = append(names, name)
 					return nil, nil
@@ -567,6 +591,28 @@ var _ = Describe("Service", func() {
 				MustSucceed2(resolving.Edit(ctx, db, key, "Pump", nil))
 				Expect(names).To(Equal([]string{testType, "Pump"}))
 			})
+
+			It("Should give the hook the stored entry on an edit, and none on a create",
+				func(ctx SpecContext) {
+					var stored []*arctask.Config
+					resolving, tasks, db := openResolving(ctx, func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ string,
+						s, _ *arctask.Config,
+					) (write, error) {
+						stored = append(stored, s)
+						return nil, nil
+					})
+					created := data()
+					key := MustSucceed(tasks.Create(ctx, resolving, created))
+					MustSucceed2(resolving.Edit(ctx, db, key, "", nil))
+					Expect(stored).To(HaveLen(2))
+					Expect(stored[0]).To(BeNil())
+					Expect(stored[1].GorpKey()).To(Equal(key))
+					Expect(stored[1].ArcKey.String()).To(Equal(created["arc_key"]))
+				},
+			)
 
 			It(
 				"Should run the hook's write on the record write, before the entry",
@@ -581,7 +627,7 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Snapshot,
 						_ string,
-						c *arctask.Config,
+						_, c *arctask.Config,
 					) (write, error) {
 						key := c.GorpKey()
 						return func(ctx context.Context, tx gorp.Tx) error {
@@ -604,6 +650,7 @@ var _ = Describe("Service", func() {
 					context.Context,
 					gorp.Snapshot,
 					string,
+					*arctask.Config,
 					*arctask.Config,
 				) (write, error) {
 					return func(context.Context, gorp.Tx) error {
@@ -1405,6 +1452,48 @@ var _ = Describe("With a detach reference", func() {
 			})
 		})
 
+		Describe("Prepare and Edit", func() {
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			It("Should not run the detach hook when it prepares a new record", func(
+				ctx SpecContext,
+			) {
+				setTarget(ctx, "detach")
+				rec := MustSucceed(svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
+					"arc_key": t.Key.String(),
+				}))
+				Expect(MustSucceed(rec.Data())).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
+
+			It("Should store a created task with the parts that the hook would remove",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					created := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+						"arc_key": t.Key.String(),
+					}))
+					Expect(MustSucceed(svc.Read(ctx, ldb, created))).
+						To(HaveKeyWithValue("performance", "auto"))
+				},
+			)
+
+			DescribeTable("Should report a change when the detach hook removes a part",
+				func(ctx SpecContext, name string, changed bool, performance string) {
+					setTarget(ctx, name)
+					rec, edited := MustSucceed2(svc.Edit(ctx, ldb, key, "", nil))
+					Expect(edited).To(Equal(changed))
+					Expect(MustSucceed(rec.Data())).
+						To(HaveKeyWithValue("performance", performance))
+				},
+				Entry("for a target that the hook detaches", "detach", true, "high"),
+				Entry("for a target that the hook keeps", "b", false, "auto"),
+			)
+		})
+
 		Describe("Detach", func() {
 			// detach runs Detach on key in a transaction of its own.
 			detach := func(ctx context.Context, key uuid.UUID) (bool, error) {
@@ -1470,29 +1559,35 @@ var _ = Describe("With a detach reference", func() {
 	})
 })
 
-var _ = Describe("TaskOf", func() {
+var _ = Describe("Holders", func() {
+	holders := config.NewHolders("arc_drift")
+
 	It("Should return the task whose config record a target names", func() {
 		key := uuid.New()
-		id := MustBeOk(config.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
+		id := MustBeOk(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
 		Expect(id).To(Equal(task.ResourceID(key)))
 	})
 
-	It("Should return false for a table that stores no config records", func() {
-		_, ok := config.TaskOf(gorp.NewTarget("task", uuid.New()))
+	It("Should return the task whose record in a named table a target names", func() {
+		key := uuid.New()
+		Expect(MustBeOk(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
+			To(Equal(task.ResourceID(key)))
+	})
+
+	It("Should return false for a table whose records stand for no task", func() {
+		_, ok := holders.TaskOf(gorp.NewTarget("task", uuid.New()))
 		Expect(ok).To(BeFalse())
 	})
-})
 
-var _ = Describe("RecordOf", func() {
-	It("Should return the task of a config record", func() {
+	It("Should return the task of a config record as its record", func() {
 		key := uuid.New()
-		Expect(config.RecordOf(gorp.NewTarget(config.TableName(testType), key))).
+		Expect(holders.RecordOf(gorp.NewTarget(config.TableName(testType), key))).
 			To(Equal(task.ResourceID(key)))
 	})
 
 	It("Should return any other holder as itself", func() {
 		key := uuid.New()
-		Expect(config.RecordOf(gorp.NewTarget("schematic", key))).To(Equal(
+		Expect(holders.RecordOf(gorp.NewTarget("schematic", key))).To(Equal(
 			resource.ID{Type: resource.TypeSchematic, Key: key.String()},
 		))
 	})

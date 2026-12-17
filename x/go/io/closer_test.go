@@ -181,10 +181,8 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create multi closer
 				multi := io.MultiCloser{file1Closer, file2Closer, file3Closer}
 
-				// Close all files at once
 				Expect(multi.Close()).To(Succeed())
 
 				// Verify files were closed in reverse order
@@ -211,7 +209,6 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create nested multi closers
 				inner := io.MultiCloser{closer1, closer2}
 				outer := io.MultiCloser{inner, closer3, closer4}
 

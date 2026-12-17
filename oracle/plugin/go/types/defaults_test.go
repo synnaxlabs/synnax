@@ -316,6 +316,88 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should widen the receiver when the type name would collide with a check index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Point struct {
+				x float64
+			}
+
+			Index struct {
+				points Point[] { @validate increasing x }
+			}
+
+			Inventory struct {
+				points Point[] { @validate unique x }
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (in Index) Validate() error {",
+				"return in.Points[i-1].X < in.Points[i].X",
+				"func (in Inventory) Validate() error {",
+				"return in.Points[i].X",
+			)
+		},
+	)
+
+	It(
+		"Should widen the receiver when the type name would collide with a nested loop index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Items = Item[]
+
+			Joint struct {
+				grid Items[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (jo Joint) Validate() error {",
+				"jo.Grid[i][j].Validate()",
+			)
+		},
+	)
+
+	It(
+		"Should keep a one-letter j receiver when only a single loop declares an index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Job struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (j Job) Validate() error {",
+				"j.Items[i].Validate()",
+			)
+		},
+	)
+
+	It(
 		"Should generate SetDefaults on a struct that extends a base",
 		func() {
 			source := `
@@ -968,6 +1050,28 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			).ToBeValidGoSource()
 		})
 
+		It("Should check the Go pattern of an item type", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string { @go validate pattern "^/" "starts with /" }
+
+				Item struct {
+					pointers Pointer[]
+					named    map<string, Pointer>
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"for i, item := range it.Pointers {",
+				`v.Ternary("pointers."+strconv.Itoa(i), `+
+					`!validatePattern0.MatchString(string(item)), "starts with /")`,
+				"for key, item := range it.Named {",
+				`v.Ternary("named."+key, `+
+					`!validatePattern0.MatchString(string(item)), "starts with /")`,
+			).ToBeValidGoSource()
+		})
+
 		It("Should not call Validate for an item rule that has no item check", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -1456,6 +1560,60 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				"v.Ternary(\"host\", "+
 					"!validatePattern0.MatchString(string(d.Host)), "+
 					"\"must match ^[a-z]+$\")",
+			)
+		})
+
+		It("Should check the pattern that the type of a field sets", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string {
+					@go validate pattern "^/" "starts with /"
+				}
+
+				Device struct {
+					pointer Pointer
+					backup Pointer?
+				}
+
+				Child struct extends Device {
+					pointer Pointer = "/a"
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(1))
+			Expect(strings.Count(content, `v.Ternary("pointer"`)).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"v.Ternary(\"pointer\", "+
+					"!validatePattern0.MatchString(string(d.Pointer)), "+
+					"\"starts with /\")",
+				"v.Ternary(\"backup\", "+
+					"!validatePattern0.MatchString(string(*d.Backup)), "+
+					"\"starts with /\")",
+			)
+		})
+
+		It("Should check the pattern that the type of a variant field sets", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string {
+					@go validate pattern "^/" "starts with /"
+				}
+
+				Field union on kind {
+					json {
+						pointer Pointer
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^/\")",
+				"v.Ternary(\"pointer\", "+
+					"!validatePattern0.MatchString(string(j.Pointer)), "+
+					"\"starts with /\")",
 			)
 		})
 

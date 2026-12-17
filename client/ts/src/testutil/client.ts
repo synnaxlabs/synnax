@@ -9,9 +9,10 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
+import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
+import { AccessDeniedError } from "@/errors";
 import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
@@ -26,7 +27,7 @@ export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
   // The test Core runs with --insecure.
-  secure: false,
+  insecure: true,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -51,15 +52,39 @@ afterAll(async () => {
     );
 });
 
+/** Reports whether the error, or any error in its cause chain, is an access denial. */
+const isDenial = (err: unknown): boolean =>
+  AccessDeniedError.matches(err) ||
+  (err instanceof Error && err.cause != null && isDenial(err.cause));
+
+const logAllButDenials = (err: Error): void => {
+  if (!isDenial(err)) console.error(err);
+};
+
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
+// another user drops denials.
+const createClient = ({
+  onInternalError,
+  ...params
+}: Partial<SynnaxParams> = {}): Synnax => {
+  const restricted =
+    params.username != null && params.username !== TEST_CREDENTIALS.username;
+  if (onInternalError == null && restricted) onInternalError = logAllButDenials;
+  return new Synnax({ ...testClientParams(), ...params, onInternalError });
+};
+
 /**
  * Creates a client connected to the local test cluster. A client made inside a test or
  * its hooks closes when that test finishes, and any other closes once every test in the
- * spec file has finished, so callers do not need to close it themselves.
+ * spec file has finished, so callers do not need to close it themselves. Unless params
+ * give a handler, a client that signs in as a user other than root logs every internal
+ * error but an access denial.
  */
 export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
   // An open client keeps its change stream, so later tests would pay for its frames.
   if (TestRunner.getCurrentTest() == null) return createFileTestClient(params);
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   onTestFinished(async () => await client.close());
   return client;
 };
@@ -67,9 +92,10 @@ export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
 /**
  * Creates a client connected to the local test cluster that stays open until every test
  * in the current spec file has finished, for a client that a spec reuses across tests.
+ * It handles internal errors as {@link createTestClient} does.
  */
 export const createFileTestClient = (params?: Partial<SynnaxParams>): Synnax => {
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   openClients.push(client);
   return client;
 };
@@ -105,6 +131,10 @@ export const createProxiedTestClient = async (
 /** Spies on the client's unary send so specs can count requests on the wire. */
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
+
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
 
 /**
  * @returns the request bodies that send carried to target. The client sends requests
@@ -180,6 +210,149 @@ export const holdRequests = (
     spy.mockRestore();
   });
   return { release: () => released.resolve(), sent: () => sent };
+};
+
+/**
+ * Holds each frame that a stream of client reads from engage until release, as a slow
+ * stream would, so the response to a request can arrive before the changes it made.
+ * held counts the held frames. Call it before the client opens a stream, inside a test:
+ * the hold ends when that test finishes.
+ */
+export const holdChanges = (client: Synnax) => {
+  const released = Promise.withResolvers<void>();
+  let engaged = false;
+  let held = 0;
+  const open = client.openStreamer.bind(client);
+  const spy = vi.spyOn(client, "openStreamer").mockImplementation(async (config) => {
+    const streamer = await open(config);
+    const read = streamer.read.bind(streamer);
+    vi.spyOn(streamer, "read").mockImplementation(async () => {
+      const frame = await read();
+      if (engaged) {
+        held++;
+        await released.promise;
+      }
+      return frame;
+    });
+    return streamer;
+  });
+  onTestFinished(() => {
+    released.resolve();
+    spy.mockRestore();
+  });
+  return {
+    engage: () => {
+      engaged = true;
+    },
+    release: () => released.resolve(),
+    held: () => held,
+  };
+};
+
+/**
+ * Tracks each request that client sends from now on. idle is true while no request
+ * waits for its response. Call it inside a test: the tracking ends when that test
+ * finishes.
+ */
+export const trackRequests = (client: Synnax, field: "transport" = "transport") => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  let waiting = 0;
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    waiting++;
+    try {
+      return await send(...args);
+    } finally {
+      waiting--;
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  return { idle: () => waiting === 0 };
+};
+
+/**
+ * Waits until the client's cache is current: its change stream is live and a reconcile
+ * succeeded after the stream last went live or missed changes, so a lookup that the
+ * cache can answer sends no request.
+ */
+export const waitForCacheCurrent = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<void> => {
+  await expect.poll(() => client[field].current).toBe(true);
+};
+
+const RECONCILED =
+  "the cache reconciled during the request count, so the count is void";
+
+/** Thrown by a {@link RequestCount} when the client's cache reconciled during it. */
+export class CacheReconciledError extends Error {
+  constructor() {
+    super(RECONCILED);
+    this.name = CacheReconciledError.name;
+  }
+}
+
+/**
+ * Retries a test that threw a {@link CacheReconciledError}, and no other error, so the
+ * test counts its requests again. The condition is a pattern on the message: under
+ * Node, Vitest does not call a function condition, so it would retry every failure.
+ */
+export const RECONCILE_RETRY = { count: 2, condition: new RegExp(`^${RECONCILED}$`) };
+
+/** Longer than the 100 ms debounce of the refetch that a miss or a go-live starts. */
+const QUIET = TimeSpan.milliseconds(250);
+
+/** The requests that a client sent while its cache stayed current. */
+export interface RequestCount {
+  /**
+   * @returns the bodies of the requests to target since the count started.
+   * @throws {CacheReconciledError} if the change stream missed changes or dropped
+   * during the count.
+   */
+  to: (target: string) => unknown[];
+  /** Starts the count again, as {@link countRequests} starts it. */
+  clear: () => Promise<void>;
+}
+
+/**
+ * Counts the requests that the client sends until the test finishes. The count starts
+ * when the cache is current and no miss or drop came for longer than a refetch
+ * debounce, so a refetch that a miss or a reconnect started is not in it. A miss or a
+ * drop during the count starts a reconcile that fetches what the cache holds, so the
+ * count is then void.
+ */
+export const countRequests = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<RequestCount> => {
+  const cache = client[field];
+  const send = spyOnSend(client);
+  let reconciled = false;
+  const reconcile = (): void => {
+    reconciled = true;
+  };
+  const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
+  onTestFinished(() => {
+    stops.forEach((stop) => stop());
+    send.mockRestore();
+  });
+  const clear = async (): Promise<void> => {
+    do {
+      await waitForCacheCurrent(client, field);
+      reconciled = false;
+      await sleep.sleep(QUIET);
+    } while (reconciled || !cache.current);
+    send.mockClear();
+  };
+  await clear();
+  return {
+    to: (target) => {
+      if (reconciled) throw new CacheReconciledError();
+      return requestsTo(send, target);
+    },
+    clear,
+  };
 };
 
 export interface RequestHold {

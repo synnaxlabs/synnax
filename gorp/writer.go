@@ -119,12 +119,23 @@ func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for _, key := range keys {
-			if err := bound.delete(ctx, key); err != nil {
+			if err := bound.delete(ctx, key, nil); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// deleteEntries deletes entries, the values that a delete read in the transaction that
+// w wraps, without reading them again.
+func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
+	for i := range entries {
+		if err := w.delete(ctx, entries[i].GorpKey(), &entries[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // openTables returns the indexes and the references of the open tables of E on the DB
@@ -161,7 +172,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
 	changes := &w.tx.txIdentity().changes
-	s, err := w.find(changes, k, encoded)
+	s, err := w.find(changes, k, encoded, nil)
 	if err != nil {
 		return err
 	}
@@ -216,10 +227,12 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	return db.registry.targetSet(ctx, w.tx, plan, target)
 }
 
-func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
+// delete deletes the record with key k. e is the record as the transaction holds it, or
+// nil to read it.
+func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	encoded := w.keyCodec.Encode(k)
 	changes := &w.tx.txIdentity().changes
-	s, err := w.find(changes, k, encoded)
+	s, err := w.find(changes, k, encoded, e)
 	if err != nil {
 		return err
 	}
@@ -234,30 +247,40 @@ func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
 }
 
 // find returns the slot in changes of a write to the record with key k, which encoded
-// stores.
+// stores. e is the record as the transaction holds it, or nil to read it.
 func (w *Writer[K, E]) find(
 	changes *changeList,
 	k K,
 	encoded []byte,
+	e *E,
 ) (slot, error) {
+	record := NewTarget(w.tableName, k)
+	if e != nil {
+		return changes.findExisting(
+			record,
+			func() ([]Link, bool, error) { return w.storedLinks(k, e, nil) },
+		)
+	}
 	return changes.find(
 		w.tx,
-		NewTarget(w.tableName, k),
+		record,
 		encoded,
-		func(stored []byte) ([]Link, bool, error) { return w.storedLinks(k, stored) },
+		func(stored []byte) ([]Link, bool, error) {
+			return w.storedLinks(k, nil, stored)
+		},
 	)
 }
 
 // storedLinks returns the links that the record with key k holds at its first write in
 // tx, and whether the index of every reference gave them. It reads them from the index
-// of each reference that has loaded, and else from stored, the encoded record. A record
-// that cannot be decoded fails the write, so that no change misses a removed link.
-func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
+// of each reference that has loaded, and else from e. When e is nil, it decodes e from
+// stored, the encoded record. A record that cannot be decoded fails the write, so that
+// no change misses a removed link.
+func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, error) {
 	var (
 		links   []Link
 		known   bool
 		indexed = true
-		e       *E
 	)
 	for _, r := range w.references {
 		if links, known = r.indexedLinks(links, w.tx, k); known {

@@ -51,6 +51,11 @@ The certificate covers only the `--listen` host. It does not cover `localhost` o
 names of the computer. If you change the host, the next start replaces `node.crt` and
 `node.key` with a pair signed by the same CA, so clients need no new CA certificate.
 
+By default, the Core makes RSA-3072 keys. Earlier releases made RSA-2048 keys. The Core
+keeps and serves the files that an earlier release made. To get RSA-3072 keys, move
+`ca.crt`, `ca.key`, `node.crt`, and `node.key` out of the certificate folder, start the
+Core, and install the new `ca.crt` on each client computer.
+
 <Note.Note variant="warning">
   `--auto-cert` replaces a `node.crt` that does not cover the `--listen` host, that
   `ca.crt` did not sign, or whose subject matches its issuer, even one you supplied. Do
@@ -77,7 +82,7 @@ exist.
 
 1. Put the certificate and its private key, both in PEM format, in one folder. The
    certificate must cover the `--listen` host.
-2. Start the Core with the folder and the two file names:
+2. Start the Core with the folder and the two filenames:
 
    ```bash
    synnax start --listen=synnax.example.com:9090 \
@@ -87,6 +92,13 @@ exist.
 If the certificate does not cover the host, the Core does not start. It logs an error
 such as
 `serves a certificate that does not cover that host; no client can verify it: x509: certificate is valid for localhost, not synnax.example.com`.
+
+Do not use a CA with an ECDSA P-256 key. From March 15, 2027,
+[Chrome intends to stop trusting these CA keys](https://blog.google/security/keeping-https-connections-safe-in-chrome/),
+so use a CA with an RSA, P-384, or [ML-DSA](#use-ml-dsa-certificates) key.
+[NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) deprecates RSA and ECDSA keys
+of every size after 2030 and disallows them after 2035. An RSA key of 3072 bits or more,
+or a P-384 key, is an interim choice. Plan a move to ML-DSA.
 
 The Core needs no CA files for your own certificate. When you replace the certificate
 files, the Core uses the new files for the next connection, with no restart.
@@ -171,6 +183,83 @@ The Core in the image runs as user and group `65532`.
 
 <Divider.Divider x />
 
+## Use ML-DSA certificates
+
+ML-DSA is a post-quantum signature algorithm, defined in FIPS 204. By default,
+`--auto-cert` makes RSA-3072 keys. To make ML-DSA keys, set `--key-algorithm`:
+
+```bash
+synnax start --listen=synnax.example.com:9090 --auto-cert \
+  --key-algorithm=ml-dsa-65
+```
+
+The values are `rsa`, `ml-dsa-44`, `ml-dsa-65`, and `ml-dsa-87`. `--key-size` sets the
+size of RSA keys only. `synnax cert ca` and `synnax cert node` take the same flag.
+
+The Core uses `--key-algorithm` for each key that it makes: a new CA, a new or replaced
+`node.crt`, and the certificate of each `auto` listener at each start. It does not
+change a CA that exists, so a Core with an RSA CA and an ML-DSA flag serves ML-DSA
+certificates signed by the RSA CA. To change the algorithm of a Core that has
+certificates, move `ca.crt`, `ca.key`, `node.crt`, and `node.key` out of the certificate
+folder, then start the Core. The Core makes a new CA, so
+[install the new `ca.crt`](/reference/enterprise/certificates) on each client computer.
+
+<Note.Note variant="warning">
+  Many clients cannot connect to a Core with an ML-DSA certificate. The TLS handshake
+  fails before the client logs in. Use ML-DSA only when every client in the table below
+  supports it.
+</Note.Note>
+
+| Client                               | ML-DSA support                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Python client                        | Yes, when Python uses OpenSSL 3.5 or later. On macOS, also set [`ca_cert`](/reference/client/connect#connect-with-tls). |
+| TypeScript client in Node.js         | Yes, with Node.js 22.20 or later.                                                                                       |
+| The Driver and the C++ client        | Yes, with version 0.63 or later. Earlier versions fail the TLS handshake.                                               |
+| Console and Safari on macOS          | No.                                                                                                                     |
+| Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
+| Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
+
+To see the OpenSSL version of Python, run
+`python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. On macOS, the operating system
+store does not accept ML-DSA certificates, so the Python client must get `ca.crt` in
+`ca_cert`.
+
+<Divider.Divider x />
+
+## Choose the key exchange
+
+The Core offers X25519MLKEM768, a hybrid post-quantum key exchange, but by default it
+also accepts clients that use only classical key exchange. Traffic from those clients is
+open to decryption in the future by a quantum computer. The `--key-exchange` flag sets
+the key exchange groups that each listener accepts:
+
+| Value           | Groups that the Core accepts                                           |
+| --------------- | ---------------------------------------------------------------------- |
+| `any` (default) | The Go defaults, which include classical X25519 and the hybrid groups. |
+| `hybrid`        | X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, and MLKEM1024.  |
+| `cnsa2`         | SecP384r1MLKEM1024 and MLKEM1024, the ML-KEM-1024 groups of CNSA 2.0.  |
+
+To refuse clients without post-quantum key exchange, set `--key-exchange=hybrid`:
+
+```bash
+synnax start --listen=synnax.example.com:9090 --auto-cert --key-exchange=hybrid
+```
+
+Use `cnsa2` when your organization must meet CNSA 2.0, which calls for ML-KEM-1024.
+
+With `hybrid` or `cnsa2`, a client that offers none of the groups fails the TLS
+handshake before it logs in. The Core logs one warning for each remote host that it
+refuses. The warning names the mode and the groups it needs. You cannot use `hybrid` or
+`cnsa2` with `--insecure`.
+
+The embedded Driver offers X25519MLKEM768, so it connects with `hybrid`. It does not
+offer an ML-KEM-1024 group, so `cnsa2` needs `--no-driver`. The Core does not start with
+`cnsa2` while the embedded Driver is on. Before you set a mode, make sure that each
+client runtime offers one of its groups. See
+[Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
+
+<Divider.Divider x />
+
 ## Watch certificate expiry
 
 Every hour, the Core reports the expiry of each CA certificate and of the certificate
@@ -181,6 +270,13 @@ certificate expires, then "Certificate expires soon", and then "Certificate expi
 The description gives the date. The certificates that `--auto-cert` makes are valid for
 one year.
 
+When a CA in the CA file, or a CA in the chain that a listener serves, has an ECDSA
+P-256 key, the status is "CA uses a P-256 key". From March 15, 2027, Chrome intends to
+stop trusting these CAs. Google has not said if this applies to a CA that your
+organization installs. Before then, get a certificate from a CA that does not use a
+P-256 key. When the certificate also expires soon or has expired, the status keeps that
+message, and the description tells about both problems.
+
 <Divider.Divider x />
 
 ## Connect to the Core
@@ -188,7 +284,7 @@ one year.
 - **Console** -> when you add the Core, turn on **Secure**. See
   [Connect the Console](/reference/enterprise/console#add-a-core).
 - **Browser** -> use `https://`, for example `https://synnax.example.com:9090`.
-- **Client libraries** -> set `secure` to true. See
+- **Client libraries** -> both clients use TLS by default. See
   [Connect with TLS](/reference/client/connect#connect-with-tls).
 
 For more than one address with different certificates, see

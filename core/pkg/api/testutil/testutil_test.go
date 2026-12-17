@@ -16,13 +16,18 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,21 +47,144 @@ var _ = Describe("SubjectCtx", func() {
 
 var _ = Describe("StreamDispatchKeys", func() {
 	It(
-		"Should return the dispatch key of the next action batch",
+		"Should return the dispatch key of the batch for the given entry",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			StartRun(svc.Run)
+			svc := layer.Start(ctx, node)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
+			other := label.Label{
+				Name:  "Other",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			streamed := label.Label{
+				Name:  "Streamed",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).
 					WithDispatchKey("dk-stream").
-					Create(ctx, &label.Label{
-						Name:  "Streamed",
-						Color: color.Ref{Variant: color.FixedRef{}},
-					})
+					Create(ctx, &streamed)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-stream"))
+			Expect(next(streamed.Key)).To(Equal("dk-stream"))
 		},
+	)
+})
+
+var _ = Describe("CreateUser and Grant", func() {
+	It("Should create a stored user that has no access", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		Expect(u.Name).To(HavePrefix("user-"))
+		Expect(
+			svc.User.NewRetrieve().Where(user.MatchKeys(u.Key)).Exists(ctx, node.DB),
+		).
+			To(BeTrue())
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{rack.NewKey(1, 2).ResourceID()},
+		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should let the user take the granted actions", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		Grant(ctx, node.DB, svc, u, []access.Action{access.ActionRetrieve}, obj)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).To(Succeed())
+		req.Action = access.ActionDelete
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
+			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("NewGrant", func() {
+	It("Should grant only the action to the user behind the subject", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		NewGrant(node.DB, svc)(ctx, access.ActionRetrieve, u.ResourceID(), obj)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).To(Succeed())
+		req.Action = access.ActionDelete
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
+			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("NewBinder", func() {
+	It("Should let only a granted user run a bound route", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		apiSvc := MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
+			Label: svc.Label,
+		}))
+		create := bind.Write(NewBinder(node.DB, svc), apiSvc.Create)
+		l := label.Label{
+			Key:   uuid.New(),
+			Name:  "Bound",
+			Color: color.Ref{Variant: color.FixedRef{}},
+		}
+		req := apilabel.CreateRequest{Labels: []label.Label{l}}
+		u := CreateUser(ctx, node.DB, svc)
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(Denied(u, access.ActionCreate, l.ResourceID()))
+		Grant(
+			ctx,
+			node.DB,
+			svc,
+			u,
+			[]access.Action{access.ActionCreate},
+			resource.ID{Type: resource.TypeLabel},
+		)
+		MustSucceed(create(AuthedCtx(ctx, u), req))
+		Expect(
+			svc.Label.NewRetrieve().Where(label.MatchKeys(l.Key)).Exists(ctx, node.DB),
+		).To(BeTrue())
+	})
+})
+
+var _ = Describe("Denied", func() {
+	u := user.User{Key: uuid.New(), Name: "denied"}
+	object := rack.NewKey(1, 2).ResourceID()
+	It("Should match the error that denies the user the action", func() {
+		Expect(access.Denied(u.ResourceID(), access.ActionUpdate, object)).
+			To(Denied(u, access.ActionUpdate, object))
+	})
+	DescribeTable(
+		"Should not match another error",
+		func(err error) {
+			Expect(err).ToNot(Denied(u, access.ActionUpdate, object))
+		},
+		Entry("a denial of another action", access.Denied(
+			u.ResourceID(),
+			access.ActionDelete,
+			object,
+		)),
+		Entry("a denial of another object", access.Denied(
+			u.ResourceID(),
+			access.ActionUpdate,
+			rack.NewKey(1, 3).ResourceID(),
+		)),
+		Entry("an error that is not a denial", errors.New(
+			u.ResourceID().String()+" cannot update "+object.String(),
+		)),
 	)
 })

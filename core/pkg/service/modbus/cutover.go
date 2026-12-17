@@ -132,7 +132,7 @@ type move struct {
 	svc       *Service
 	tx        gorp.Tx
 	ins       alamos.Instrumentation
-	overrides map[device.Key]map[location]overrideSet
+	overrides map[server.Key]map[location]overrideSet
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {

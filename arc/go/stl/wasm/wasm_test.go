@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
@@ -81,6 +80,7 @@ var _ = Describe("ConvertLiteralValue", func() {
 // testHarness encapsulates common test setup for wasm module tests.
 type testHarness struct {
 	factory      node.Factory
+	module       *wasm.Module
 	state        *node.ProgramState
 	wasmRT       wazero.Runtime
 	guest        api.Module
@@ -102,6 +102,20 @@ func newHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
+	return newHarnessOn(
+		ctx, wazero.NewRuntimeConfigCompiler(), g, chans, channelDigests...,
+	)
+}
+
+// newHarnessOn creates a test harness whose guest runs on a runtime with cfg.
+func newHarnessOn(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	g arc.Graph,
+	chans []symbol.Symbol,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics.Ok()).To(BeTrue())
@@ -111,7 +125,7 @@ func newHarness(
 	seriesState := series.NewProgramState()
 	channelState := channels.NewProgramState(channelDigests)
 
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
@@ -124,18 +138,17 @@ func newHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
@@ -227,16 +240,13 @@ func newTextHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
-	parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 	root := symbol.NewRoot(nil, stl.NewSymbols())
 	for i := range chans {
 		s := chans[i]
 		root.Parent.AddChild(&s)
 	}
-	analyzed, diagnostics := text.Analyze(ctx, parsedText, root)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	prog := MustSucceed(text.Compile(ctx, analyzed))
-	s := MustSucceed(node.New(analyzed))
+	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	s := MustSucceed(node.New(prog.IR))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
@@ -255,20 +265,19 @@ func newTextHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		prog:         prog,
-		analyzed:     analyzed,
+		analyzed:     prog.IR,
 		state:        s,
 		wasmRT:       wasmRT,
 		guest:        guest,
@@ -1242,6 +1251,9 @@ trigger_ch -> emit_period(period=1s)
 sequence main {
 	r := count_ch + 1
 	r = count_ch + 2
+}
+inline stage {
+    inline main
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},
@@ -1316,6 +1328,54 @@ sequence main {
 				Expect(result.Alignment).To(Equal(telem.Alignment(150)))
 				Expect(result.TimeRange.Start).To(Equal(5 * telem.SecondTS))
 				Expect(result.TimeRange.End).To(Equal(30 * telem.SecondTS))
+			},
+		)
+
+		It(
+			"Should give the outputs the bounds of the input at stamps when the "+
+				"inputs are joined",
+			func(ctx SpecContext) {
+				g := binaryOpGraph(
+					"add",
+					"lhs",
+					"rhs",
+					types.I64(),
+					types.I64(),
+					`{ return lhs + rhs }`,
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				h.module.InputsJoined = true
+				lhsSeries := telem.NewSeriesV[int64](1, 2, 3)
+				lhsSeries.Alignment = 100
+				lhsSeries.TimeRange = telem.TimeRange{
+					Start: 10 * telem.SecondTS,
+					End:   30 * telem.SecondTS,
+				}
+				h.SetInput("lhs", 0, lhsSeries, telem.NewSeriesSecondsTSV(10, 20, 30))
+				rhsSeries := telem.NewSeriesV[int64](10, 20, 30, 40)
+				rhsSeries.Alignment = 40
+				rhsSeries.TimeRange = telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				h.SetInput(
+					"rhs",
+					0,
+					rhsSeries,
+					telem.NewSeriesSecondsTSV(12, 15, 20, 25),
+				)
+				h.Execute(ctx, "add")
+				want := telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				result := h.Output("add", 0)
+				Expect(result.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(result.TimeRange).To(Equal(want))
+				resultTime := h.OutputTime("add", 0)
+				Expect(resultTime.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(resultTime.TimeRange).To(Equal(want))
 			},
 		)
 
@@ -3281,12 +3341,18 @@ sequence main {
 			},
 			Entry(
 				"strings",
-				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				&wasm.Module{
+					Channels:      channels.NewProgramState(nil),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"strings: must be non-nil",
 			),
 			Entry(
 				"channels",
-				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				&wasm.Module{
+					Strings:       stlstrings.NewProgramState(),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"channels: must be non-nil",
 			),
 		)

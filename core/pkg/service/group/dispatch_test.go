@@ -113,7 +113,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(
 			err,
-		).To(MatchError(ContainSubstring(`unknown object member name "parent"`)))
+		).To(MatchError(ContainSubstring(`[parent]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(child))
 	})
 
@@ -161,6 +161,34 @@ var _ = Describe("Dispatch", func() {
 				frames[0].Actions,
 			).To(Equal([]group.Action{set("name", "cafe\u0301")}))
 		})
+
+	It("Should broadcast no batch on a group that the transaction deletes", func(
+		ctx SpecContext,
+	) {
+		rec := record()
+		Expect(write(ctx, func(w group.Writer) error {
+			if err := w.Rename(ctx, child.Key, "Gone"); err != nil {
+				return err
+			}
+			return w.Delete(ctx, child.Key)
+		})).To(Succeed())
+		Expect(rec.Snapshot()).To(BeEmpty())
+	})
+
+	It("Should broadcast a batch on a group that the transaction keeps", func(
+		ctx SpecContext,
+	) {
+		rec := record()
+		Expect(write(ctx, func(w group.Writer) error {
+			if err := w.Rename(ctx, parent.Key, "Kept"); err != nil {
+				return err
+			}
+			return w.Delete(ctx, child.Key)
+		})).To(Succeed())
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(1))
+		Expect(frames[0].Key).To(Equal(parent.Key))
+	})
 
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {
 		rec := record()

@@ -23,6 +23,7 @@ import (
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -72,6 +73,9 @@ var _ = Describe("Codec", func() {
 				Parent: new(v3.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.Range]()).To(Equal("Range"))
+		})
 	})
 	Describe("Where", func() {
 		DescribeTable("should round-trip encode and decode",

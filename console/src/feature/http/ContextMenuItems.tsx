@@ -7,28 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu } from "@synnaxlabs/lyra/menu";
-
-import { Task } from "@/feature/http/task";
 import { Device as PlatformDevice } from "@/platform/device";
 
-const TASK_CONTEXT_MENU_ITEMS = [
-  PlatformDevice.createTaskContextMenuItem({
-    itemKey: "http.readTask",
-    label: "Create read task",
-    useCreate: Task.useCreateRead,
-  }),
-  PlatformDevice.createTaskContextMenuItem({
-    itemKey: "http.writeTask",
-    label: "Create write task",
-    useCreate: Task.useCreateWrite,
-  }),
-];
-
 export const ContextMenuItems = (props: PlatformDevice.ContextMenuItemsProps) => (
-  <>
-    <PlatformDevice.EditConnectionMenuItem {...props} />
-    <Menu.Divider />
-    <PlatformDevice.TaskContextMenuItems {...props} items={TASK_CONTEXT_MENU_ITEMS} />
-  </>
+  <PlatformDevice.EditConnectionMenuItem {...props} />
 );

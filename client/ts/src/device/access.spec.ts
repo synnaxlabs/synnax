@@ -18,6 +18,20 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+/** Creates a device on a new rack, as the admin client. */
+const createDevice = async (): Promise<device.Device> => {
+  const r = await client.racks.create({ name: "test" });
+  return await client.devices.create({
+    key: id.create(),
+    rack: r.key,
+    location: "Dev1",
+    name: "test",
+    make: "ni",
+    model: "test",
+    properties: {},
+  });
+};
+
 describe("device", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -26,18 +40,7 @@ describe("device", () => {
         objects: [],
         actions: [],
       });
-      const rack = await client.racks.create({
-        name: "test",
-      });
-      const randomDevice = await client.devices.create({
-        key: id.create(),
-        rack: rack.key,
-        location: "Dev1",
-        name: "test",
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
+      const randomDevice = await createDevice();
       await expect(userClient.devices.retrieve(randomDevice.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -49,18 +52,7 @@ describe("device", () => {
         objects: [device.resourceID("")],
         actions: ["retrieve"],
       });
-      const rack = await client.racks.create({
-        name: "test",
-      });
-      const randomDevice = await client.devices.create({
-        key: id.create(),
-        rack: rack.key,
-        location: "Dev1",
-        name: "test",
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
+      const randomDevice = await createDevice();
       const retrieved = await userClient.devices.retrieve(randomDevice.key);
       expect(retrieved.key).toBe(randomDevice.key);
       expect(retrieved.name).toBe(randomDevice.name);
@@ -146,18 +138,7 @@ describe("device", () => {
         objects: [device.resourceID("")],
         actions: [],
       });
-      const rack = await client.racks.create({
-        name: "test",
-      });
-      const randomDevice = await client.devices.create({
-        key: id.create(),
-        rack: rack.key,
-        location: "Dev1",
-        name: "test",
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
+      const randomDevice = await createDevice();
       await expect(userClient.devices.delete(randomDevice.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

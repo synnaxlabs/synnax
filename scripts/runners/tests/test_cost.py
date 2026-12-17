@@ -7,9 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import datetime as dt
 import json
 import math
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 import synnax as sy
@@ -18,6 +20,8 @@ from mypy_boto3_ce.type_defs import (
     DateIntervalTypeDef,
     ExpressionTypeDef,
     GroupDefinitionTypeDef,
+    GroupTypeDef,
+    MetricValueTypeDef,
 )
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
@@ -26,6 +30,8 @@ from conftest import Client
 from cost import (
     FETCHED,
     LIVE_INTERVAL,
+    NAT_ONLY,
+    OUR_REGIONS,
     Cost,
     Forecast,
     Metrics,
@@ -76,6 +82,36 @@ class Unreachable:
         NextPageToken: str | None = None,
     ) -> Usage:
         raise ConnectionError("AWS unreachable")
+
+
+class NatBill(Unreachable):
+    """Stands in for Cost Explorer: one day of NAT gateway spend in us-east-2 with a
+    credit, and each request."""
+
+    def __init__(self, day: dt.date) -> None:
+        self.day = day
+        self.requests: list[dict[str, Any]] = []
+
+    def get_cost_and_usage(self, **request: Any) -> Usage:
+        self.requests.append(request)
+
+        def group(record: str, usd: str) -> GroupTypeDef:
+            amount: MetricValueTypeDef = {"Amount": usd, "Unit": "USD"}
+            return {"Keys": ["us-east-2", record], "Metrics": {"UnblendedCost": amount}}
+
+        day = self.day.isoformat()
+        period: DateIntervalTypeDef = {"Start": day, "End": day}
+        return {
+            "ResultsByTime": [
+                {
+                    "TimePeriod": period,
+                    "Total": {},
+                    "Groups": [group("Usage", "1.08"), group("Credit", "-0.08")],
+                    "Estimated": False,
+                }
+            ],
+            "NextPageToken": "",
+        }
 
 
 class ListPrices:
@@ -196,4 +232,27 @@ class TestPriceTable:
             "i-0bbb": {"type": "c7i.4xlarge", "region": "us-east-1", "windows": True},
         }
         assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.5, 0.0)}
+        c.close()
+
+
+class TestNat:
+    """Tests for the NAT gateway spend."""
+
+    def test_should_read_gross_and_net_spend_in_one_query(self, client: Client) -> None:
+        log = Log(
+            client=client,
+            channels=Channels(client=client, enabled=False),
+            channel="log",
+        )
+        today = dt.date(2026, 12, 3)
+        account = Account()
+        account.ce = bill = NatBill(today - dt.timedelta(days=1))
+        c = Cost(log=log, aws=account)
+        values = c.nat(today)
+        assert values["cost_use2_nat_1d"] == pytest.approx(1.08)
+        assert values["cost_use2_nat_1d_net"] == pytest.approx(1.0)
+        assert values["cost_use1_nat_1d"] == 0
+        (request,) = bill.requests
+        assert request["Filter"] == {"And": [OUR_REGIONS, NAT_ONLY]}
+        assert values.keys() <= c.channels().keys()
         c.close()

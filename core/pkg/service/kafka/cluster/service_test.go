@@ -127,7 +127,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     r,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
@@ -145,9 +145,9 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name:            "Cluster CA",
-			CertificatePath: "/certs/ca.pem",
-			Rack:            r,
+			Name: "Cluster CA",
+			Path: "/certs/ca.pem",
+			Rack: r,
 		}
 		if privateKey {
 			f.PrivateKeyFile = new("client.pem")

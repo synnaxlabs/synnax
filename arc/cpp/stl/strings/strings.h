@@ -45,6 +45,31 @@ std::string format_float_general(T v) {
     return {buf, end};
 }
 
+/// Applies Go's # flag to an unsigned shortest %g body: the body keeps a decimal point
+/// and gets trailing zeros up to 6 significant digits.
+inline std::string sharp_shortest_general(const std::string &body) {
+    const size_t exp = body.find_first_of("eE");
+    std::string num = body.substr(0, exp);
+    const std::string tail = exp == std::string::npos ? "" : body.substr(exp);
+    int digits = 6;
+    bool has_point = false;
+    bool seen_nonzero = false;
+    for (const char c: num) {
+        if (c == '.') {
+            has_point = true;
+            continue;
+        }
+        if (c != '0') seen_nonzero = true;
+        if (seen_nonzero) --digits;
+    }
+    if (!has_point) {
+        if (num == "0") --digits;
+        num += '.';
+    }
+    if (digits > 0) num.append(digits, '0');
+    return num + tail;
+}
+
 /// Parsed Go-style format spec ([flags][width][.precision][verb]).
 struct FormatSpec {
     bool alt = false;
@@ -382,6 +407,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
         } else if (f.space) {
             sign = " ";
         }
+        if (f.alt) body = sharp_shortest_general(body);
         return apply_width(sign, "", body, f);
     }
     const int prec = f.precision >= 0 ? f.precision : 6;

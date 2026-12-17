@@ -20,37 +20,39 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 )
 
 // streamConfigReferences returns the references of StreamConfig.
 func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 	return []gorp.Reference[uuid.UUID, StreamConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, environment.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "sift_environment",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *StreamConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *StreamConfig) []environment.Key {
+				var targets []environment.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *StreamConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *StreamConfig, t environment.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *StreamConfig,
-				to map[device.Key]device.Key,
+				to map[environment.Key]environment.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -79,6 +81,11 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 			Detach: func(e *StreamConfig, t channel.Key) {
 				e.Channels = slices.DeleteFunc(e.Channels, func(k2 channel.Key) bool {
 					return k2 == t
+				})
+			},
+			Drop: func(e *StreamConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(k6 channel.Key) bool {
+					return k6 == t
 				})
 			},
 			Retarget: func(

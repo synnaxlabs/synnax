@@ -14,18 +14,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/net"
-	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Retrieve", func() {
@@ -35,29 +28,14 @@ var _ = Describe("Retrieve", func() {
 		breaker    environment.Environment
 	)
 	BeforeEach(func(ctx SpecContext) {
-		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        retrieveDB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServices(ctx)
+		retrieveDB = env.DB
 		var secrets *secret.Service
-		svc, secrets, _ = openService(ctx, retrieveDB, stat, racks, nil)
+		svc, secrets, _ = openService(ctx, retrieveDB, env.Status, env.Rack, nil)
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := racks.NewWriter(tx).Apply(
+			if err := env.Rack.NewWriter(tx).Apply(
 				ctx,
-				racks.EmbeddedKey,
+				env.Rack.EmbeddedKey,
 				rack.NewSetAction(rack.SetPayload{
 					Path:  []string{"integrations"},
 					Value: []string{environment.Integration},
@@ -74,7 +52,7 @@ var _ = Describe("Retrieve", func() {
 			}
 			for _, name := range []string{"Valve", "amber", "Breaker"} {
 				e := environment.Environment{
-					Rack:    racks.EmbeddedKey,
+					Rack:    env.Rack.EmbeddedKey,
 					Name:    name,
 					Address: net.Address{Host: "api.siftstack.com"},
 					Transport: environment.Transport{

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import type { device } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
@@ -26,9 +26,7 @@ export const EditConnectionMenuItem = ({
   selection: { ids },
 }: EditConnectionMenuItemProps) => {
   const first = ids.at(0);
-  const hasUpdatePermission = Access.useUpdateGranted(
-    first != null ? device.resourceID(first.key) : device.TYPE_RESOURCE_ID,
-  );
+  const hasUpdatePermission = Access.useUpdateGranted(ids);
   if (first == null || ids.length !== 1 || !hasUpdatePermission) return null;
   const handleClick = () => onConfigure(first.key);
   return (

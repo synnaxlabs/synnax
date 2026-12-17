@@ -11,8 +11,10 @@ package server
 
 import (
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 )
 
 func authReference(secrets *secret.Service) gorp.Reference[Key, Server] {
@@ -31,6 +33,20 @@ func authReference(secrets *secret.Service) gorp.Reference[Key, Server] {
 			default:
 				return nil
 			}
+		},
+		Rack: func(s *Server) rack.Key { return s.Rack },
+	})
+}
+
+func certificateReference(certs *certificate.Service) gorp.Reference[Key, Server] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Server]{
+		Name: "transport.certificates",
+		Targets: func(s *Server) []certificate.Key {
+			t, ok := s.Transport.Variant.(tls.TLSTransport)
+			if !ok {
+				return nil
+			}
+			return tls.Certificates(t.TLS)
 		},
 		Rack: func(s *Server) rack.Key { return s.Rack },
 	})

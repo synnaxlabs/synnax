@@ -88,7 +88,7 @@ func (p Params) GetDefault(k string, def any) any {
 	return v
 }
 
-// Get returns the value of the given key, or nil if the key is not set.
+// Get returns the value of the given key, and false if the key is not set.
 func (p Params) Get(k string) (any, bool) {
 	v, ok := p[k]
 	return v, ok

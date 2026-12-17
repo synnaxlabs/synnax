@@ -42,7 +42,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the optional cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_log_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_log_set channel, and
 	// deletes flow through sy_log_delete.
 	//
 	// [OPTIONAL]
@@ -84,7 +84,7 @@ type Service struct {
 
 // OpenService instantiates a new log service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

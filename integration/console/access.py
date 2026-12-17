@@ -38,36 +38,20 @@ class AccessClient(ResourceClient):
     def __init__(self, layout: LayoutClient):
         super().__init__(layout)
         # Name of the test's project, set by ConsoleCase. Logout clears the
-        # active project, so login() re-selects it to return to the app.
+        # active project, so log_in() re-selects it to return to the app.
         self.bootstrap_project: str | None = None
 
-    # -------------------------------------------------------------------------
-    # Login/Logout
-    # -------------------------------------------------------------------------
-
-    def logout(self) -> None:
+    def log_out(self) -> None:
         """Log out the current user via command palette.
 
         After logout, the login screen will be displayed.
         """
-        self.layout.press_key("ControlOrMeta+Shift+p")
-        sy.sleep(0.3)
-
-        palette_input = self.layout.page.locator(
-            ".console-palette__input input[role='textbox']"
-        )
-        palette_input.fill(">Log out", timeout=2000)
-        sy.sleep(0.2)
-
-        logout_option = self.layout.page.get_by_text("Log out", exact=True).first
-        logout_option.click(timeout=2000)
-        sy.sleep(0.5)
-
+        self.layout.command_palette("Log out")
         self.layout.page.get_by_label("Username", exact=True).wait_for(
             state="visible", timeout=5000
         )
 
-    def logout_via_badge(self) -> None:
+    def log_out_via_badge(self) -> None:
         """Log out via the Core badge dropdown.
 
         Clicks the Core badge, then clicks "Log out" in the dropdown.
@@ -79,15 +63,15 @@ class AccessClient(ResourceClient):
         user_badge.click()
         sy.sleep(0.3)
 
-        logout_btn = self.layout.page.get_by_role("button", name="Log out")
-        logout_btn.click()
+        # The Profile settings page has its own Log out button.
+        self.layout.dialog.get_by_role("button", name="Log out").click()
         sy.sleep(0.5)
 
         self.layout.page.get_by_label("Username", exact=True).wait_for(
             state="visible", timeout=5000
         )
 
-    def login(self, *, username: str, password: str) -> None:
+    def log_in(self, *, username: str, password: str) -> None:
         """Log in as a user.
 
         Assumes the login screen is currently displayed.
@@ -189,10 +173,6 @@ class AccessClient(ResourceClient):
         finally:
             self.layout.press_escape()
 
-    # -------------------------------------------------------------------------
-    # Permission probes
-    # -------------------------------------------------------------------------
-
     def users_page_visible(self) -> bool:
         """Report whether Settings shows the Users page to the current user.
 
@@ -208,10 +188,6 @@ class AccessClient(ResourceClient):
             return False
         finally:
             self.layout.close_tab("Settings")
-
-    # -------------------------------------------------------------------------
-    # User Registration (with role selection)
-    # -------------------------------------------------------------------------
 
     def register_user(
         self,
@@ -260,10 +236,6 @@ class AccessClient(ResourceClient):
 
         self.layout.page.get_by_text("No API keys").wait_for(state="visible")
         self.layout.close_modal(self.layout.MODAL_SELECTOR)
-
-    # -------------------------------------------------------------------------
-    # Users page of Settings
-    # -------------------------------------------------------------------------
 
     def assign_role_to_user(self, *, username: str, role_name: str) -> None:
         """Change a user's role with the role picker on their line.
@@ -318,10 +290,6 @@ class AccessClient(ResourceClient):
         except PlaywrightTimeoutError:
             return None
         return item
-
-    # -------------------------------------------------------------------------
-    # Helper methods
-    # -------------------------------------------------------------------------
 
     def _open_settings(self) -> Locator:
         """Open the Settings tab, or show it if it is already open."""

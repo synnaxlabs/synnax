@@ -255,24 +255,15 @@ T8DigitalPort enum {
     @doc value "is a digital port of a T8."
 }
 
-CommandStatePair struct {
-    command channel.Key  {
-        @doc value "is the channel that commands the port."
-    }
-    state   channel.Key? {
-        @doc value "is the channel that holds the state of the port."
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-}
-
 StatusDetails struct {
-    rack   rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the device belongs to."
     }
-    device Key      {
+    device    Key      {
         @doc value "is the key of the device."
+    }
+    connected bool = false {
+        @doc value "is true when the latest Driver scan found the device."
     }
 
     @doc value "identifies the device and rack that a status pertains to."
@@ -289,13 +280,13 @@ Ports union on model Model {
                 maps an analog input port to the channel that holds its samples.
             """
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T4DigitalPort, channel.Key> = {} {
             @doc value "maps a digital port to the channel that holds its samples."
         }
-        digital_output map<T4DigitalPort, CommandStatePair> = {} {
+        digital_output map<T4DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 
@@ -313,13 +304,13 @@ Ports union on model Model {
                 maps an analog input port to the channel that holds its samples.
             """
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T7DigitalPort, channel.Key> = {} {
             @doc value "maps a digital port to the channel that holds its samples."
         }
-        digital_output map<T7DigitalPort, CommandStatePair> = {} {
+        digital_output map<T7DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 
@@ -331,13 +322,13 @@ Ports union on model Model {
                 maps an analog input port to the channel that holds its samples.
             """
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T8DigitalPort, channel.Key> = {} {
             @doc value "maps a digital port to the channel that holds its samples."
         }
-        digital_output map<T8DigitalPort, CommandStatePair> = {} {
+        digital_output map<T8DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 

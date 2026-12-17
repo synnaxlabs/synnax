@@ -20,9 +20,14 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Relationship", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Relationship]()).To(Equal("Relationship"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the correct gorp key", func() {
 			Expect(v0.Relationship{

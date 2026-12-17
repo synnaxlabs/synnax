@@ -180,14 +180,11 @@ func (p *parser) peekRune() rune {
 	return p.sc.Peek()
 }
 
-// discardLine consumes tokens up to and including the next newline.
+// discardLine drops the peeked token and consumes the runes up to and including the
+// next newline. It reads runes, not tokens, since 08 does not scan and /* spans lines.
 func (p *parser) discardLine() {
-	p.useWhitespace(significantNewline)
-	defer p.useWhitespace(defaultWhitespace)
-	for {
-		if typ := p.nextToken().typ; typ == '\n' || typ == scanner.EOF {
-			return
-		}
+	p.hasLookahead = false
+	for r := p.sc.Next(); r != '\n' && r != scanner.EOF; r = p.sc.Next() {
 	}
 }
 

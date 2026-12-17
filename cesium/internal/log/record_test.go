@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // decodeAll decodes the entry at the start of b and returns copies of its records.
@@ -36,34 +37,41 @@ func decodeAll(b []byte) ([]any, error) {
 		if !ok {
 			return out, nil
 		}
-		switch v := r.(type) {
-		case *log.Reserve:
-			out = append(out, *v)
-		case *log.Create:
-			out = append(out, *v)
-		case *log.Commit:
-			c := *v
-			c.Slots = append([]log.Slot(nil), v.Slots...)
-			out = append(out, c)
-		case *log.Seal:
-			out = append(out, *v)
-		case *log.Tombstone:
-			out = append(out, tombstoneOf(v))
-		case *log.Replace:
-			c := *v
-			c.Pointers = append([]log.Pointer(nil), v.Pointers...)
-			out = append(out, c)
-		case *log.Drop:
-			out = append(out, *v)
-		case *log.Restart:
-			out = append(out, *v)
-		case *log.Check:
-			out = append(out, *v)
-		case *log.Intent:
-			out = append(out, *v)
-		default:
-			Fail(fmt.Sprintf("decoded a record of unknown type %T", v))
-		}
+		out = append(out, valueOf(r))
+	}
+}
+
+// valueOf returns a copy of r as a value that shares no memory with r.
+func valueOf(r log.Record) any {
+	GinkgoHelper()
+	switch v := r.(type) {
+	case *log.Reserve:
+		return *v
+	case *log.Create:
+		return *v
+	case *log.Commit:
+		c := *v
+		c.Slots = append([]log.Slot(nil), v.Slots...)
+		return c
+	case *log.Seal:
+		return *v
+	case *log.Tombstone:
+		return tombstoneOf(v)
+	case *log.Replace:
+		c := *v
+		c.Pointers = append([]log.Pointer(nil), v.Pointers...)
+		return c
+	case *log.Drop:
+		return *v
+	case *log.Restart:
+		return *v
+	case *log.Check:
+		return *v
+	case *log.Intent:
+		return *v
+	default:
+		Fail(fmt.Sprintf("decoded a record of unknown type %T", v))
+		return nil
 	}
 }
 
@@ -151,8 +159,8 @@ var (
 		Key:   4,
 		Start: 100,
 		End:   200,
-		Left:  &log.Cut{Segment: 2, Offset: 16, Alignment: 5<<32 | 2},
-		Right: &log.Cut{Segment: 3, Offset: 8, Alignment: 6<<32 | 1},
+		Left:  &log.Cut{Segment: 2, Offset: 16, Alignment: 5<<32 | 2, Stamp: 99},
+		Right: &log.Cut{Segment: 3, Offset: 8, Alignment: 6<<32 | 1, Stamp: 200},
 	}
 	replace = log.Replace{
 		Old:     2,
@@ -259,12 +267,12 @@ var _ = Describe("Record", func() {
 			&tombstone,
 			concat(
 				[]byte{5, 0, 0, 0},
-				le32(72, 4, 3),
+				le32(88, 4, 3),
 				le64(100, 200, 2),
 				le32(16, 0),
-				le64(5<<32|2, 3),
+				le64(5<<32|2, 99, 3),
 				le32(8, 0),
-				le64(6<<32|1),
+				le64(6<<32|1, 200),
 			),
 		),
 		Entry(
@@ -272,12 +280,12 @@ var _ = Describe("Record", func() {
 			&log.Tombstone{Key: 4, Start: 1, End: 2, Right: tombstone.Right},
 			concat(
 				[]byte{5, 0, 0, 0},
-				le32(72, 4, 2),
+				le32(88, 4, 2),
 				le64(1, 2),
-				make([]byte, 24),
+				make([]byte, 32),
 				le64(3),
 				le32(8, 0),
-				le64(6<<32|1),
+				le64(6<<32|1, 200),
 			),
 		),
 		Entry(
@@ -310,6 +318,80 @@ var _ = Describe("Record", func() {
 			Expect(d.Reset(b)).To(Equal(len(first)))
 			Expect(decodeAll(b[len(first):])).To(Equal([]any{log.Drop{Key: 2}}))
 		},
+	)
+
+	DescribeTable(
+		"Should clone a record that the next record of its decoder leaves alone",
+		func(r, next log.Record) {
+			b := concat(entryOf(r), entryOf(next))
+			var d log.Decoder
+			n := MustSucceed(d.Reset(b))
+			decoded := MustBeOk(MustSucceed2(d.Next()))
+			clone := log.Clone(decoded)
+			Expect(d.Reset(b[n:])).To(Equal(len(b) - n))
+			Expect(valueOf(MustBeOk(MustSucceed2(d.Next())))).To(Equal(valueOf(next)))
+			Expect(valueOf(clone)).To(Equal(valueOf(r)))
+		},
+		Entry(
+			"reserve",
+			&log.Reserve{Segments: 17, Alignments: 1 << 20},
+			&log.Reserve{Segments: 18, Alignments: 1 << 21},
+		),
+		Entry(
+			"create",
+			&log.Create{Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6},
+			&log.Create{Segment: 3, Key: 5, Clock: 5, Version: 1, DataType: 7},
+		),
+		Entry("commit", &commit, &log.Commit{
+			Samples:   1,
+			Alignment: 6 << 32,
+			First:     400,
+			Last:      400,
+			Slots: []log.Slot{
+				{Segment: 7, Length: 8, TailCRC: 1},
+				{Segment: 8, Length: 8, TailCRC: 2},
+			},
+		}),
+		Entry(
+			"seal",
+			&log.Seal{Segment: 2, Length: 24, TailCRC: 0xAABBCCDD},
+			&log.Seal{Segment: 3, Length: 8, TailCRC: 1},
+		),
+		Entry("tombstone", &tombstone, &log.Tombstone{
+			Key:   9,
+			Start: 300,
+			End:   400,
+			Left:  &log.Cut{Segment: 7, Offset: 8, Alignment: 7 << 32},
+			Right: &log.Cut{Segment: 8, Offset: 16, Alignment: 8 << 32},
+		}),
+		Entry("replace", &replace, &log.Replace{
+			Old:     3,
+			New:     12,
+			Length:  16,
+			TailCRC: 1,
+			Pointers: []log.Pointer{
+				{
+					Offset:    0,
+					Length:    8,
+					Samples:   1,
+					Alignment: 7 << 32,
+					First:     5,
+					Last:      5,
+				},
+				{
+					Offset:    8,
+					Length:    8,
+					Samples:   1,
+					Alignment: 8 << 32,
+					First:     6,
+					Last:      6,
+				},
+			},
+		}),
+		Entry("drop", &log.Drop{Key: 8}, &log.Drop{Key: 9}),
+		Entry("restart", &log.Restart{}, &log.Restart{}),
+		Entry("check", &log.Check{Segment: 12}, &log.Check{Segment: 13}),
+		Entry("intent", &log.Intent{Key: 8}, &log.Intent{Key: 9, Cleared: true}),
 	)
 
 	It("Should decode an entry with no record", func() {

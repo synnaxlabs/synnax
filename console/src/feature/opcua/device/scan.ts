@@ -9,7 +9,7 @@
 
 import type { task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * @returns a key for what a channel reads or writes: its node, and the member of the

@@ -25,7 +25,9 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/channel",
         "//client/cpp/device",
+        "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/status",
         "//client/cpp/task",
@@ -38,6 +40,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/log",
         "//x/cpp/loop",
         "//x/cpp/patch",
         "//x/cpp/strings",
@@ -52,6 +55,7 @@ cc_binary(
     srcs = ["write_task_bench.cpp"],
     deps = [
         "//driver/common",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
     ],
 )
@@ -66,11 +70,13 @@ cc_test(
         "status_test.cpp",
         "sync_test.cpp",
         "testutil.h",
+        "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/sync",
@@ -91,6 +97,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/task",
         "//x/cpp/defer",
         "//x/cpp/testutil",
@@ -106,6 +113,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/sync",
         "//x/cpp/testutil",

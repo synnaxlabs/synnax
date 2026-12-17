@@ -12,7 +12,7 @@ import { createServer, type Server } from "node:http";
 import { Unreachable } from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Transport } from "@/transport";
 
@@ -40,7 +40,7 @@ describe("Transport", () => {
       throw new Error("server is not listening on a port");
     const transport = new Transport({
       url: new url.URL({ host: "127.0.0.1", port: address.port }),
-      secure: false,
+      insecure: true,
       retry: { maxRetries: 2, baseInterval: TimeSpan.milliseconds(1) },
     });
     const err = await transport.unary

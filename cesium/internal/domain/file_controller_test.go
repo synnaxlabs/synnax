@@ -729,7 +729,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
-						i := db.OpenIterator(
+						i := db.OpenCursor(
 							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 						)
 						Expect(i.SeekLast(ctx)).To(BeTrue())
@@ -1018,5 +1018,69 @@ var _ = Describe("File Controller", Ordered, func() {
 				Start: 10 * telem.SecondTS,
 			})).Error().To(MatchError(domain.ErrFileLimit))
 		})
+	})
+	Describe("Counter after a crash", func() {
+		// open opens a DB on fs whose files each hold one domain of write.
+		open := func(fs xfs.FS) *domain.DB {
+			GinkgoHelper()
+			return MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        4 * telem.Byte,
+				Instrumentation: PanicLogger(),
+			}))
+		}
+		write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
+			GinkgoHelper()
+			writeDomain(ctx, db, start.SpanRange(telem.Second), []byte{1, 2, 3, 4})
+		}
+		DescribeTable(
+			"Should write to a new file key when a crash tore the first counter write",
+			func(ctx SpecContext, size int) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				f := MustSucceed(fs.Open("counter.domain", os.O_RDWR))
+				Expect(f.Truncate(int64(size))).To(Succeed())
+				Expect(f.Close()).To(Succeed())
+				db = DeferClose(open(fs))
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(fs.Exists("2.domain")).To(BeTrue())
+			},
+			Entry("to 0 bytes", 0),
+			Entry("to 1 byte", 1),
+			Entry("to 2 bytes", 2),
+			Entry("to 3 bytes", 3),
+		)
+		DescribeTable(
+			"Should write to a new file key when the counter is past the largest key",
+			func(ctx SpecContext, value int32) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				createCounter(fs, value)
+				db = DeferClose(open(fs))
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(fs.Exists("2.domain")).To(BeTrue())
+			},
+			Entry("by one", int32(math.MaxUint16+1)),
+			Entry("near the largest int32", int32(math.MaxInt32)),
+			Entry("as a negative int32", int32(-1)),
+		)
+		It(
+			"Should not use the key of a data file that the counter is behind",
+			func(ctx SpecContext) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				createCounter(fs, 1)
+				db = DeferClose(open(fs))
+				write(ctx, db, 30*telem.SecondTS)
+				Expect(fs.Exists("3.domain")).To(BeTrue())
+			},
+		)
 	})
 })

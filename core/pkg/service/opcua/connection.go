@@ -10,14 +10,9 @@
 package opcua
 
 import (
-	"context"
 	"uuid"
 
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/errors"
 )
 
 // deviceMake is the make of an OPC UA device.
@@ -51,55 +46,4 @@ func keys(values ...string) []uuid.UUID {
 		}
 	}
 	return out
-}
-
-// migrateConnections returns a migration that calls update with the connection of each
-// OPC UA device that has one, and saves each device for which update returns true.
-func migrateConnections(
-	name string,
-	update func(
-		ctx context.Context,
-		tx gorp.Tx,
-		ins alamos.Instrumentation,
-		dev device.Device,
-		conn map[string]any,
-	) (bool, error),
-) gorp.Migration {
-	return migrate.New(
-		name,
-		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var devs []device.Device
-			if err := gorp.NewRetrieve[device.Key, device.Device]().
-				Entries(&devs).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			changed := make([]device.Device, 0, len(devs))
-			for _, dev := range devs {
-				if dev.Make != deviceMake {
-					continue
-				}
-				raw, ok := dev.Properties["connection"]
-				if !ok {
-					continue
-				}
-				conn, ok := raw.(map[string]any)
-				if !ok {
-					return errors.Newf(
-						"connection of device %s is a %T, not an object",
-						dev.Key,
-						raw,
-					)
-				}
-				updated, err := update(ctx, tx, ins, dev, conn)
-				if err != nil {
-					return err
-				}
-				if updated {
-					changed = append(changed, dev)
-				}
-			}
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, changed...)
-		},
-	)
 }

@@ -108,7 +108,7 @@ func check(
 		ctx, nil, reads, nil, map[icdv1.Key]icdv1.ICD{ic.Key: ic}, nil,
 	))
 	for _, rd := range reads {
-		if err := c.Read(rd); err != nil {
+		if err := c.Read(rd, nil); err != nil {
 			return err
 		}
 	}

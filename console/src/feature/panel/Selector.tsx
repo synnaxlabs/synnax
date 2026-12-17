@@ -32,6 +32,7 @@ import { array } from "@synnaxlabs/x";
 import { type DragEvent, type ReactElement, useState } from "react";
 import { useDispatch } from "react-redux";
 
+import { OPEN_WINDOW_COMMAND } from "@/feature/panel/commands";
 import {
   createPillHaulItem,
   isPillHaulItem,
@@ -45,7 +46,7 @@ import {
   useMoveTab,
   useMoveTabToNewPanel,
 } from "@/feature/panel/useMoveTab";
-import { OPEN_WINDOW_TRIGGER, useOpenWindow } from "@/feature/panel/useOpenWindow";
+import { useOpenWindow } from "@/feature/panel/useOpenWindow";
 import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -96,7 +97,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
         <Menu.Item
           itemKey="open-in-new-window"
           onClick={() => openWindow(key)}
-          triggerIndicator={key === selected ? OPEN_WINDOW_TRIGGER : undefined}
+          shortcut={key === selected ? OPEN_WINDOW_COMMAND : undefined}
         >
           <Icon.OpenInNewWindow />
           Open in new window

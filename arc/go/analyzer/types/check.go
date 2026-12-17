@@ -158,6 +158,8 @@ func concreteTypeForHint(t types.Type) string {
 			types.KindF32, types.KindF64, types.KindString, types.KindChan,
 			types.KindSeries, types.KindVariable, types.KindFunction,
 			types.KindSequence, types.KindStage, types.KindVarRef, types.KindBool:
+		default:
+			panic("unknown type kind " + t.Constraint.Kind.String())
 		}
 	}
 	if t.Kind == types.KindIntegerConstant {

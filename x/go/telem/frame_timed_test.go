@@ -23,10 +23,11 @@ func onClock(s telem.Series, clock uint32) telem.Series {
 }
 
 var _ = Describe("KeepTimed", func() {
-	var (
+	var stamps, data telem.Series
+	BeforeEach(func() {
 		stamps = onClock(telem.NewSeriesSecondsTSV(1, 2), 5)
-		data   = onClock(telem.NewSeriesV[float32](1, 2), 5)
-	)
+		data = onClock(telem.NewSeriesV[float32](1, 2), 5)
+	})
 
 	It("Should keep the time series that a kept series names as its clock", func() {
 		fr := telem.MultiFrame([]uint32{5, 6}, []telem.Series{stamps, data})

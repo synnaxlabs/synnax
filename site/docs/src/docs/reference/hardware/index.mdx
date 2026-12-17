@@ -48,6 +48,11 @@ devices.
   [Sparkplug B](/reference/hardware/mqtt/sparkplug) support.
 - [Stream records to and from Kafka](/reference/hardware/kafka/connect-cluster) -> Kafka
   tasks read records from a topic into channels, and write channel values to a topic.
+- [Talk to a device on a serial port or a socket](/reference/hardware/serial/connect-port)
+  -> [serial](/reference/hardware/serial/connect-port),
+  [TCP](/reference/hardware/tcp/connect-server), and
+  [UDP](/reference/hardware/udp/connect-socket) tasks read and write the messages of an
+  [ICD](/reference/hardware/icds).
 - [Connect hardware that Synnax does not support](/reference/hardware/custom) -> write
   your own integration with the Python or TypeScript client.
 
@@ -60,7 +65,8 @@ to the Driver.
 
 - [Devices](/reference/hardware/devices) -> a device is one piece of hardware or one
   server. The Driver finds NI, LabJack, and EtherCAT devices by itself. You connect
-  Modbus, OPC UA, and HTTP servers, MQTT brokers, and Kafka clusters by their address.
+  Modbus, OPC UA, and HTTP servers, serial, TCP, and UDP devices, MQTT brokers, and
+  Kafka clusters by their address or port.
 - [Tasks](/reference/hardware/tasks) -> a task is a job that the Driver runs on a
   device. A read task records values in channels. A write task sends the commands from
   channels to outputs.

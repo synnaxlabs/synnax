@@ -12,7 +12,13 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.table import Table
-from framework.utils import assert_envelope, assert_link_format, get_fixture_path
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+    get_fixture_path,
+)
 from x import random_name
 
 
@@ -47,16 +53,12 @@ class TableLifecycle(ConsoleCase):
         self.idx_name = f"table_test_idx_{self.suffix}"
         self.data_name = f"table_test_data_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=self.data_name,
+        index_ch = create_time_index(self.client, self.idx_name)
+        create_indexed_channel(
+            self.client,
+            self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -117,7 +119,6 @@ class TableLifecycle(ConsoleCase):
         finally:
             interaction.close()
 
-        # Cleanup channels
         self.client.channels.delete([self.idx_name, self.data_name])
 
     def test_add_rows_and_columns(self, table: Table) -> None:
@@ -151,13 +152,11 @@ class TableLifecycle(ConsoleCase):
         assert table.get_row_count() == rows_before + 1
         assert table.get_column_count() == cols_before + 1
 
-        # Delete the last row
         table.delete_row(table.get_row_count() - 1)
         assert table.get_row_count() == rows_before, (
             f"Expected {rows_before} rows after delete, got {table.get_row_count()}"
         )
 
-        # Delete the last column
         table.delete_column(table.get_column_count() - 1)
         assert table.get_column_count() == cols_before, (
             f"Expected {cols_before} cols after delete, got {table.get_column_count()}"

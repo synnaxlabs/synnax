@@ -71,6 +71,9 @@ struct ServerConfig {
     std::string cert_path;
     /// @brief path to TLS private key (when secure).
     std::string key_path;
+    /// @brief path to the CA that client certificates must chain to (when secure).
+    /// Empty accepts clients without a certificate.
+    std::string client_ca_path;
 };
 
 /// @brief a mock HTTP server for testing, backed by cpp-httplib.

@@ -99,10 +99,33 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> acquire(
     Connections &connections,
     const std::string &key,
     const x::json::json &settings,
-    const std::shared_ptr<Device> &device
+    const std::shared_ptr<Device> &device,
+    Report report = nullptr
 ) {
-    return connections.acquire(key, settings, {.open = opener(device)});
+    return connections
+        .acquire(key, settings, {.open = opener(device), .report = std::move(report)});
 }
+
+/// @brief Got is the Reach and the error text of each report, in order.
+using Got = std::vector<std::pair<Reach, std::string>>;
+
+/// @brief Recorder keeps the reports of the connections to a device.
+struct Recorder {
+    std::mutex mu;
+    Got got;
+
+    Report report() {
+        return [this](const Reach reach, const x::errors::Error &err) {
+            std::lock_guard lock(this->mu);
+            this->got.emplace_back(reach, err.data());
+        };
+    }
+
+    Got snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->got;
+    }
+};
 }
 
 /// @brief it should share one transport among the tasks of a device.
@@ -172,6 +195,112 @@ TEST(Connections, RefuseOtherSettings) {
     EXPECT_EQ(err.data(), "another task has device dev open with other settings");
     a.reset();
     ASSERT_NIL_P(acquire(connections, "dev", {{"baud_rate", 115200}}, device));
+}
+
+/// @brief it should report a device that an open fails to reach, with the error.
+TEST(Connections, ReportFailedOpen) {
+    const auto device = std::make_shared<Device>();
+    device->failures.push_back(GONE);
+    Connections connections;
+    Recorder reports;
+    ASSERT_NIL_P(acquire(connections, "dev", {}, device, reports.report()));
+    EXPECT_EQ(
+        reports.snapshot(),
+        (Got{{Reach::UNREACHED, "gone"}, {Reach::RELEASED, ""}})
+    );
+}
+
+/// @brief it should report RELEASED when the last task releases the connection.
+TEST(Connections, ReportReleasedByLastTask) {
+    const auto device = std::make_shared<Device>();
+    Connections connections;
+    Recorder reports;
+    auto a = ASSERT_NIL_P(acquire(connections, "dev", {}, device, reports.report()));
+    auto b = ASSERT_NIL_P(acquire(connections, "dev", {}, device, reports.report()));
+    a.reset();
+    EXPECT_EQ(reports.snapshot(), (Got{{Reach::REACHED, ""}}));
+    b.reset();
+    EXPECT_EQ(reports.snapshot(), (Got{{Reach::REACHED, ""}, {Reach::RELEASED, ""}}));
+}
+
+/// @brief it should send the reports of a released connection before the reports of the
+/// next connection to its device.
+TEST(Connections, OrderReportsOfSuccessiveConnections) {
+    const auto device = std::make_shared<Device>();
+    std::mutex mu;
+    std::condition_variable cv;
+    bool releasing = false;
+    bool released = false;
+    std::vector<Reach> order;
+    const Report report = [&](const Reach reach, const x::errors::Error &) {
+        std::unique_lock lock(mu);
+        if (reach == Reach::RELEASED && !released) {
+            releasing = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return released; });
+        }
+        order.push_back(reach);
+    };
+    Connections connections;
+    auto first = ASSERT_NIL_P(acquire(connections, "dev", {}, device, report));
+    std::thread release([&] { first.reset(); });
+    {
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return releasing; });
+    }
+    std::thread next([&] {
+        ASSERT_NIL_P(acquire(connections, "dev", {}, device, report));
+    });
+    ASSERT_EVENTUALLY_EQ(device->count(&Device::opens), 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    {
+        std::lock_guard lock(mu);
+        released = true;
+    }
+    cv.notify_all();
+    release.join();
+    next.join();
+    EXPECT_EQ(
+        order,
+        (std::vector{Reach::REACHED, Reach::RELEASED, Reach::REACHED, Reach::RELEASED})
+    );
+}
+
+/// @brief it should report each change in whether turns reach the device, with the
+/// error of a failure, and nothing for a turn that changes nothing.
+TEST(Connection, ReportEachChangeOfReach) {
+    const auto device = std::make_shared<Device>();
+    ManualClock clock;
+    Recorder reports;
+    Connection conn(
+        {.open = opener(device), .now = clock.func(), .report = reports.report()}
+    );
+    ASSERT_NIL_P(conn.lock().transport());
+    ASSERT_NIL_P(conn.lock().transport());
+    EXPECT_EQ(reports.snapshot(), (Got{{Reach::REACHED, ""}}));
+    conn.lock().fail(GONE);
+    device->failures.emplace_back(UNREACHABLE_ERROR, "refused");
+    clock.advance(250 * x::telem::MILLISECOND);
+    ASSERT_OCCURRED_AS_P(conn.lock().transport(), UNREACHABLE_ERROR);
+    clock.advance(500 * x::telem::MILLISECOND);
+    ASSERT_NIL_P(conn.lock().transport());
+    EXPECT_EQ(
+        reports.snapshot(),
+        (Got{{Reach::REACHED, ""}, {Reach::UNREACHED, "gone"}, {Reach::REACHED, ""}})
+    );
+}
+
+/// @brief it should report nothing for a turn that never asks for the transport.
+TEST(Connection, ReportNothingForTurnWithoutTransport) {
+    Recorder reports;
+    {
+        Connection conn({
+            .open = opener(std::make_shared<Device>()),
+            .report = reports.report(),
+        });
+        const auto guard = conn.lock();
+    }
+    EXPECT_TRUE(reports.snapshot().empty());
 }
 
 /// @brief it should close a failed transport, report its error, and open it again after

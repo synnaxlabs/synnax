@@ -1,0 +1,148 @@
+# Modals and forms
+
+## Modals
+
+- Header: an icon tile, the breadcrumb, and the close button, with no divider. The last
+  breadcrumb segment is the brightest. The close tooltip says "Close" and shows the Esc
+  cap.
+- Body: fields are 18 px (3 rem) apart, with labels above them. Help and error text sits
+  in that gap, so a field never moves when an error shows.
+- A modal that creates a named object starts with a title field: a bare heading input
+  with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
+  (4 rem) above the other fields.
+- Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
+  edge holds only Back, a mode switch ("Create more"), or a status summary. Under a
+  body, the footer lines up with the content edge of the body: a leading summary starts
+  on it, with its description under its message, not centered, and the last button ends
+  on it.
+- A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
+  exception: a gray step 6 divider sits above the bar and above the footer, so the side
+  list ends on a line. Its hint sits under each pane title, above the values it
+  explains, and the footer's leading edge holds only the summary of the picks.
+- Esc closes the modal from any field. Validation never changes the status of the
+  primary button; errors show at their fields.
+- Every step of the device connect flow is 930 px (155 rem) wide
+  (`PlatformDevice.ConnectFrame`), so the modal keeps its size between steps.
+- A confirmation is narrow. Its title names the action and the object ("Delete
+  channel"), its body states the result once, and its button is the verb ("Delete").
+
+## Forms
+
+- A required mark (the red asterisk) shows only on a field that a person can empty and
+  that the form refuses when empty. A switch, a checkbox, a select with a default, and a
+  number with a default never have a mark.
+- Use a switch only when the change applies at once, as in toolbar properties and live
+  preferences. In a form that commits on a button, use a checkbox. A footer mode switch
+  ("Create more") stays a switch, because it changes the dialog at once.
+- A checkbox in a form has its label above it or in the label column, like every other
+  field. Its box starts at the edge of the label.
+- When flags pick one of a few kinds, show one button selector with an icon per kind,
+  never a checkbox per flag. The Create channel dialog uses Data, Index, and Virtual.
+- A label is a noun phrase in sentence case. It is never a question, and it never
+  changes with state: "Index channel", not "Is index".
+- An error message is a sentence about its field ("Name is required"), never a raw
+  schema message.
+- A placeholder shows what an empty field gets: the default of an optional field
+  ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
+  label has the mark. A placeholder never holds an example value or an instruction. A
+  validation message teaches a strict format ("Must be host:port, for example
+  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
+  their placeholders.
+- Fields that belong together share a row: host and port, username and password, the
+  timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
+  `Form.Sections`. Its first label stays in the label column, and its later fields line
+  up with the later fields of every other row.
+- A row never starts with a checkbox, except a checkbox that reveals the field beside
+  it, such as Optional with Fill value. In a row of three, the later two fields are
+  short: a number or a duration. Wide later fields squeeze the first control.
+- A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
+  another width when its values need one.
+- A row of three fits the dialog with no overflow into its padding, so its labels are
+  short ("Channel lifetime", not "Secure channel lifetime").
+- Two text fields on one line, such as a username and a password, are equally wide. The
+  second sits in the control of the first, not in the later field columns. An empty
+  field shows what empty means: "Anonymous" for the username, "None" for the password.
+- Two number fields on one line, such as Scale and Offset, sit together at the start of
+  the control of the first, each 144 px wide, with the form's gap between them. They
+  never spread to the ends of the line.
+- A range is two numbers joined by "to". In a column too narrow for both, such as the
+  symbol editor's inspector, the end moves under the start. The numbers never shrink.
+- A dialog shows its settings in sections, not tabs, while they fit with no scroll. The
+  Modbus connect dialog has no tabs.
+- A section holds a whole topic, so a short topic joins its neighbor: the OPC UA login
+  sits in Connection, and its certificates sit in Security. An action that fills a field
+  sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
+- A value in a dialog field, such as a thumbprint, sits on one line with its actions as
+  icon buttons at the end. Each icon button has a tooltip that names it.
+- A field in a row, or beside another field, has no help text. Its control shows the
+  error, and the message shows on hover. A control with a border gets a red border. A
+  control with no border, such as a text select or a button group, gets red text.
+- A line under a pair of fields can explain the pair as a whole, such as "The task sends
+  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  starts at the first control.
+- An error about the whole form, such as a refused login, shows in an error note under
+  the submit button. The note keeps its space while empty, so nothing moves when it
+  shows. It is one plain sentence ("Incorrect username or password."), and it is empty
+  before the first attempt.
+- A span of time (a timeout, a delay, a window) is a typed duration field, never a
+  number with a unit suffix. Use `Form.TimeSpanField` when the stored unit is the unit
+  of a number typed alone, and `Input.TimeSpan inline` with its own `unit` when they
+  differ. The person types "500ms", "2.5s", or "1min 30s". A number alone takes the unit
+  people think in for that field, such as milliseconds for a click delay and seconds for
+  a timeout, whatever unit the value is stored in. The readings and a hint show under
+  the field while it has focus, also when it already has a value. A bound is a message
+  under the field ("Timeout must be 1min or less"), never a silent clamp.
+- A range duration on the timeline keeps the popover editor (`Input.TimeSpan`), because
+  it reads as a value, not as a form field.
+
+## Auto values
+
+An auto field holds a value that the Console picks until a person sets one: an axis
+bound, a log precision, or the line plot X channel.
+
+- The field shows the "Auto" badge (`Input.AutoBadge`) at its end, where a unit sits.
+  Violet (`--pluto-auto-z`, `--pluto-auto-text`) means auto. Primary blue stays for
+  focus and selection.
+- The field never shows a value that it does not use, such as 0 for an auto bound. A
+  field with room shows the prompt "Enter a value to override". A narrow field shows
+  only the badge.
+- A set value removes the badge and shows the Auto button (`Input.AutoButton`): the Auto
+  icon in violet, with the tooltip "Auto". The button, or an empty field, puts the field
+  back in auto.
+- A select whose empty value is an auto mode shows the mode as a value ("Time") with the
+  badge, never "Select channel". The mode is a `Select.Item` in the select's `footer`,
+  so it stays under the list and the search never hides it. It has a one-line hint that
+  ends "Best for most needs." Its `label` leaves the hint out of the trigger.
+
+## Table input
+
+- A table input holds plain values that belong to one record or field: an open list in a
+  few short columns, such as headers, enumeration entries, or scale points.
+- A record, with its own name, menu, or uses, goes in a record table. A fixed set of
+  values is a set of fields on one line, such as host and port. A value with more fields
+  than fit in a cell goes in a list with a details pane, as in MQTT read.
+- A ruled grid: the cells join into one box with shared lines, and headings sit in the
+  box. Row labels and remove buttons sit outside it. A cell draws its border on the grid
+  line, so focus and hover frame the whole cell.
+- Every cell can be edited at all times. Empty and filled cells look different at rest.
+- The add button sits under the last row and names the item ("Add header"). It moves
+  focus to the first cell of the new row. An empty table shows only the add button.
+- Every row shows its remove button at all times, at the end of the row. A remove moves
+  focus to the row that takes its place.
+- A table whose items have an order shows a drag handle in each row's gutter, in place
+  of the row label. A drag drops the row in the place of the row it lands on, and a line
+  on the grid shows where. The up and down arrows on a focused handle move the row by
+  one.
+- Enter moves down, Shift+Enter moves up, and Tab moves right.
+- Esc puts back the value the cell held when it took focus. A second Esc leaves the
+  cell. Esc never commits typed text.
+- A cell with an error has a red frame, and its message shows on hover.
+- In a column whose values must differ, a value that another item has stays in its cell,
+  marked and not sent. It saves when the user's own edit frees it. When another user
+  frees it, the cell shows the stored value again. A pasted item with such a value saves
+  with a free value, and its cell shows the value it repeats, marked.
+- Paste keeps the values that parse. A cell whose text does not parse keeps its value
+  and shows the error until an edit. A first row in which no number or boolean parses is
+  a heading, and paste drops it. A single value pasted into a text cell goes to that
+  cell. Into a checkbox, a custom cell, or a cell whose column has its own reader, it
+  parses like a block. Elsewhere, such as on a select, paste ignores it.

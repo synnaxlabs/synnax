@@ -1,0 +1,74 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package pb_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Translator", func() {
+	newBus := func() bus.Bus {
+		return bus.Bus{
+			Key:       uuid.New(),
+			Rack:      rack.NewKey(1, 2),
+			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
+			Interface: "can0",
+			Bitrate:   500000,
+		}
+	}
+
+	It("Should round trip a bus with CAN FD and a status", func() {
+		b := newBus()
+		b.Fd = &bus.FD{DataBitrate: 5000000}
+		b.ListenOnly = true
+		b.Status = &bus.Status{
+			Key:     "status",
+			Owner:   new(bus.ResourceID(b.Key)),
+			Variant: status.VariantSuccess,
+			Message: "Bus open",
+			Labels:  []label.Key{uuid.New()},
+			Details: bus.StatusDetails{
+				Rack:      rack.NewKey(1, 2),
+				Bus:       b.Key,
+				Connected: true,
+			},
+		}
+		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
+	})
+
+	It("Should round trip a classic bus with no CAN FD", func() {
+		b := newBus()
+		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
+	})
+
+	It("Should reject a backend that has no protobuf enum", func() {
+		b := newBus()
+		b.Backend = "pcan"
+		Expect(pb.BusToPB(b)).Error().
+			To(MatchError(ContainSubstring("unrecognized bus.Backend")))
+	})
+
+	It("Should reject a protobuf bus with an unspecified backend", func() {
+		encoded := MustSucceed(pb.BusToPB(newBus()))
+		encoded.Backend = pb.Backend_BACKEND_UNSPECIFIED
+		Expect(pb.BusFromPB(encoded)).Error().
+			To(MatchError(ContainSubstring("unrecognized Backend")))
+	})
+})

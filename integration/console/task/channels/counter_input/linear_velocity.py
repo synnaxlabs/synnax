@@ -29,6 +29,8 @@ class LinearVelocity(Counter):
         terminal_b (str): Input Terminal B
     """
 
+    chan_type = "Velocity linear"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -43,13 +45,7 @@ class LinearVelocity(Counter):
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize linear velocity channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Velocity linear",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Scaled units", units)
         self._configure_input("Distance / pulse", dist_per_pulse)

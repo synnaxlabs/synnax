@@ -109,8 +109,8 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
   id: Task.getChannelNameID(key),
 });
 
-const resolve = (device: Device.Device, ch: ReadChannel) => ({
-  channel: Device.readChannel(Device.fromProperties(device.properties), ch),
+const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
+  channel: Device.readChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
@@ -163,7 +163,7 @@ const determineIndexChannel = async ({
     return key;
   }
 
-  // if one of the channels already exists, just use that channels index channel.
+  // A channel that already exists gives its index.
   for (const ch of config.channels) {
     const existingChannelKey = Device.readChannel(target.bindings, ch);
     if (existingChannelKey)
@@ -177,7 +177,6 @@ const determineIndexChannel = async ({
       }
   }
 
-  // there is not an index channel in the task config, so just create a new channel
   const idxCh = await client.channels.create({
     name: `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
     dataType: "timestamp",
@@ -192,6 +191,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   config,
   name,
 ) => {
+  if (config.device == null) throw new Error("Select a server for the task");
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
 

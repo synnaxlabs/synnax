@@ -26,6 +26,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -107,6 +108,9 @@ var _ = Describe("Codec", func() {
 				Range:    new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v11.Schematic]()).To(Equal("Schematic"))
+		})
 	})
 })
 

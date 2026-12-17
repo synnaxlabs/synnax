@@ -107,9 +107,21 @@ class Console:
             type="png",
         )
 
-    def reload(self) -> None:
-        """Reload the console page."""
-        self.page.reload()
+    def reload(self, *, saved: bool = False) -> None:
+        """Reload the console page.
+
+        :param saved: Reload through the Reload Console item of the window menu, which
+            saves the session first. A page reload loses the session changes of the
+            last moments, since the session saves after a short pause.
+        """
+        if not saved:
+            self.page.reload()
+        else:
+            width = (self.page.viewport_size or {"width": 1280})["width"]
+            with self.page.expect_navigation(timeout=30000):
+                self.layout.ctx_menu.open_at(width / 2, 12).click_option(
+                    "Reload Console"
+                )
         self.page.wait_for_load_state("load", timeout=30000)
         self.page.wait_for_selector(
             ".console-palette button", state="visible", timeout=30000

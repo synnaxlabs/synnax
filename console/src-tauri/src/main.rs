@@ -16,6 +16,7 @@ mod keychain;
 #[cfg(target_os = "macos")]
 mod mouse;
 mod oidc;
+mod release;
 #[cfg(feature = "desktop")]
 mod supervisor;
 #[cfg(not(feature = "desktop"))]
@@ -48,6 +49,8 @@ fn main() {
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
         updater::updater_check,
+        release::updater_download,
+        release::updater_install,
         oidc::oidc_listen,
         oidc::oidc_wait,
     ]);
@@ -60,6 +63,8 @@ fn main() {
         mouse::mouse_release,
         oidc::oidc_listen,
         oidc::oidc_wait,
+        release::updater_download,
+        release::updater_install,
         supervisor::commands::supervisor_status,
         supervisor::commands::supervisor_history,
         supervisor::commands::supervisor_restart,

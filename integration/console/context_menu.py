@@ -18,12 +18,12 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-# Menu items may carry a keyboard-trigger badge whose letters join the label in
+# Menu items may carry a shortcut badge whose letters join the label in
 # textContent ("Rename" renders as "RenameE"), so label matching must strip it.
 _ITEM_LABELS_JS = """(els) => els.map((el) => {
     const clone = el.cloneNode(true);
     clone
-        .querySelectorAll(".lyra-trigger-indicator")
+        .querySelectorAll(".lyra-btn__shortcut")
         .forEach((badge) => badge.remove());
     return (clone.textContent ?? "").trim();
 })"""
@@ -54,23 +54,42 @@ class ContextMenu:
         :returns: Self for method chaining.
         """
         element.click(button="right", position=position)
+        self.wait_open()
+        return self
+
+    def open_at(self, x: float, y: float) -> "ContextMenu":
+        """Right-click a point of the page. Use it where an overlay covers the element,
+        such as the box over a schematic selection: a click on the element waits until
+        nothing covers it, and fails at its timeout.
+
+        :param x: The x of the point, in page pixels.
+        :param y: The y of the point, in page pixels.
+        :returns: Self for method chaining.
+        """
+        self.page.mouse.click(x, y, button="right")
+        self.wait_open()
+        return self
+
+    def wait_open(self) -> None:
+        """Wait for the menu and its first item to show, such as after a key press."""
         menu = self.page.get_by_role("menu").first
         menu.wait_for(state="visible", timeout=5000)
         menu.get_by_role("menuitem").first.wait_for(state="visible", timeout=2000)
-        return self
 
     def _visible_menu(self) -> Locator:
-        """Return the first visible context menu locator."""
         return self.page.get_by_role("menu").first
 
-    def _find_option(self, text: str, *, exact: bool) -> Locator | None:
+    def _find_option(
+        self, text: str, *, exact: bool, scope: Locator | None = None
+    ) -> Locator | None:
         """Resolve a menu item by its label, ignoring any trigger-key badge.
 
         :param text: The label of the menu option to find.
         :param exact: Whether to match the label exactly or as a substring.
+        :param scope: Where to look. Defaults to the open menu.
         :returns: Locator for the matching menu item, or None when absent.
         """
-        items = self._visible_menu().get_by_role("menuitem")
+        items = (scope or self._visible_menu()).get_by_role("menuitem")
         labels: list[str] = items.evaluate_all(_ITEM_LABELS_JS)
         for index, label in enumerate(labels):
             matches = (label == text) if exact else (text in label)
@@ -110,6 +129,25 @@ class ContextMenu:
         # fires the click via the DOM and does not require the element
         # to be within the viewport.
         option.dispatch_event("click")
+        try:
+            menu.wait_for(state="hidden", timeout=3000)
+        except PlaywrightTimeoutError:
+            pass
+
+    def click_sub_option(self, submenu: str, option: str) -> None:
+        """Open a submenu of the open menu, and click an option in it.
+
+        :param submenu: The label of the item that opens the submenu, such as "Arrange".
+        :param option: The label of the option, without its trigger-key badge.
+        """
+        menu = self._visible_menu()
+        self._wait_for_option(submenu, exact=True).click()
+        content = self.page.get_by_role("dialog", name=submenu, exact=True)
+        content.wait_for(state="visible", timeout=2000)
+        item = self._find_option(option, exact=True, scope=content)
+        if item is None:
+            raise AssertionError(f"submenu {submenu!r} offers no option {option!r}")
+        item.dispatch_event("click")
         try:
             menu.wait_for(state="hidden", timeout=3000)
         except PlaywrightTimeoutError:

@@ -75,9 +75,9 @@ The Core rejects a delete in these cases:
   Delete the data channels first, or in the same call as the index channel.
 - **An open writer** -> you cannot delete a time range that an open writer can write to.
   Close the writer first.
-- **A channel key that does not exist** -> the Core deletes nothing and raises a not
-  found error. A channel name that does not exist raises no error: the Core deletes
-  nothing for that name.
+- **A channel key or name that does not exist** -> the Core deletes nothing and raises a
+  not found error. When the name matches a channel in a folder, the error names the path
+  of that channel.
 - **No permission** -> your user needs permission to delete the data of each channel.
   Users with the Viewer role cannot delete data.
 

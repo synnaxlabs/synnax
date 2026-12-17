@@ -2,7 +2,9 @@ TypeScript development rules for this package: @../docs/agents/toolchains/typesc
 
 CSS rules: @../docs/agents/toolchains/css.md
 
-UI and UX rules: @../docs/agents/ux.md
+UI and UX rules: @../docs/agents/ux/principles.md
+
+Status text: @../docs/agents/status.md
 
 ## Namespace casing encodes thread safety
 
@@ -19,6 +21,6 @@ linted, and a hook-named worker function in a PascalCase one crashes the worker.
 
 ## Live-Core tests
 
-Query/flux specs (e.g. `node/queries.spec.ts`, `task/queries.spec.ts`,
-`synnax/aether/provider.spec.ts`) connect to a real Core. See "Live-Core tests" in
+Query/flux specs (e.g. `channel/queries.spec.ts`, `rack/queries.spec.ts`,
+`flux/retrieve.spec.tsx`) connect to a real Core. See "Live-Core tests" in
 `docs/agents/testing.md`.

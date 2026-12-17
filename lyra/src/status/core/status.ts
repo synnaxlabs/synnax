@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { errors, id, narrow, type optional, primitive, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const VARIANTS = [
   "success",

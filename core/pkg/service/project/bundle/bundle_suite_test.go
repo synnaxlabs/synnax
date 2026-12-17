@@ -146,14 +146,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 		DB:         db,
 		Table:      arcTable,
 		Channel:    channelSvc,
+		Group:      groupSvc,
 		Task:       taskSvc,
 		MatchTasks: arcTaskSvc.MatchArcs,
 		Status:     statusSvc,

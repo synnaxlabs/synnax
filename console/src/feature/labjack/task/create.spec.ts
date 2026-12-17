@@ -8,17 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
-import { createTestDevice } from "@/platform/device/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
+const createDevice = async () => {
+  const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
+  return await client.labjack.devices.create({
+    rack: rack.key,
+    name: uniqueName("t7"),
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
+  });
+};
+
 describe("LabJack.Task create", () => {
   it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createDevice();
     const tsk = await createWithHook(
       LabJack.Task.useCreateRead,
       LabJack.Task.READ_SCHEMAS,
@@ -40,7 +52,7 @@ describe("LabJack.Task create", () => {
   });
 
   it("should create a write task with one channel on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createDevice();
     const tsk = await createWithHook(
       LabJack.Task.useCreateWrite,
       LabJack.Task.WRITE_SCHEMAS,

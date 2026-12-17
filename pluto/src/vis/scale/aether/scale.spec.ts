@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, scale as xScale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -116,6 +116,16 @@ const spans = (segs: Segment[]): boolean =>
   segs.some(
     ({ from, to }) => from.x === to.x && Math.abs(to.y - from.y) === box.height(BOX),
   );
+
+const ZOOM = xScale.XY.magnify(xy.construct(2, 2));
+// The context transform ZOOM sets at a device pixel ratio of 1.
+const ZOOMED = [2, 0, 0, 2, 0, 0];
+
+const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
+  const { draws, depth } = canvasTest.replayTransforms(calls);
+  draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+  expect(depth).toEqual(0);
+};
 
 describe("scale/aether/Scale", () => {
   describe("caret", () => {
@@ -393,5 +403,47 @@ describe("scale/aether/Scale", () => {
       });
       expect(caretFill(recorder)).toEqual(color.hex(ACCENT));
     });
+  });
+
+  describe("viewport scale", () => {
+    it("should draw the fill through the viewport scale, then restore", () => {
+      const { component, recorder } = setup();
+      recorder.clear();
+      component.render({ viewportScale: ZOOM });
+      expect(fillRegions(recorder)).toHaveLength(1);
+      expectZoomedThenRestored(recorder.lower2d.calls);
+    });
+
+    it("should draw the track, ticks, and value through the viewport scale, then restore", () => {
+      const { component, recorder } = setup();
+      recorder.clear();
+      component.render({ viewportScale: ZOOM });
+      expect(regions(recorder)).toContainEqual([
+        0,
+        0,
+        box.width(BOX) - GUTTER,
+        box.height(BOX),
+      ]);
+      expect(tickOf(recorder, "100")).toEqual(0);
+      expect(texts(recorder)).toContain("50.00");
+      expectZoomedThenRestored(recorder.upper2d.calls);
+    });
+
+    it.each(["lower2d", "upper2d"] as const)(
+      "should leave the %s canvas at identity for the next element",
+      (canvas) => {
+        const { component, recorder } = setup();
+        component.render({ viewportScale: ZOOM });
+        recorder[canvas].line({
+          stroke: THEME.colors.gray.l5,
+          lineWidth: 1,
+          lineDash: 0,
+          start: xy.ZERO,
+          end: xy.construct(10, 10),
+        });
+        const { draws } = canvasTest.replayTransforms(recorder[canvas].calls);
+        expect(draws.at(-1)?.transform).toEqual(canvasTest.IDENTITY_TRANSFORM);
+      },
+    );
   });
 });

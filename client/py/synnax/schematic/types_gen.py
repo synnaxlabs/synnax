@@ -28,6 +28,7 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
+    control as control_,
     filter,
     notation as notation_,
     spatial,
@@ -147,7 +148,7 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
@@ -250,7 +251,7 @@ class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -427,7 +428,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """
@@ -721,7 +722,7 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
-    locked: bool = False
+    name: str = ""
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
@@ -738,6 +739,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    mirrored: bool = False
 
 
 # Is the configuration of one node. The variant selects the symbol rendered for
@@ -844,14 +846,16 @@ class Node(BaseModel):
     """Is a diagram node representing a symbol in the schematic.
 
     Attributes:
-        key: Is the unique node identifier within the schematic.
+        key: Is the key of the node, unique among the nodes and edges of the schematic.
         position: Is the top-left position of the node.
-        z_index: Is the stacking order of the node within the schematic. Higher values
-            render above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
+        z_index: Is the level the node draws at. Nodes at 0 and above draw over the
+            edges, group boxes draw at -1, and nodes at -2 and below draw under the
+            edges. Higher values draw above lower values.
         config: Is the symbol the node draws and its settings.
         parent: Is the key of the group box node that contains the node. Absent when the
             node is at the top level.
+        locked: Is true when the node stays in place. A locked group box also holds its
+            members in place.
     """
 
     key: str
@@ -859,21 +863,26 @@ class Node(BaseModel):
     z_index: int = Field(default=0, ge=-32768, le=32767)
     config: NodeConfig
     parent: str | None = None
+    locked: bool = False
 
 
 class Edge(BaseModel):
     """Is a connection between two nodes in the schematic.
 
     Attributes:
-        key: Is the unique edge identifier within the schematic.
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
         source: Is the source endpoint of the edge.
         target: Is the target endpoint of the edge.
+        z_index: Is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
         config: Is the style of the connection and the path it traces.
     """
 
     key: str
     source: Handle
     target: Handle
+    z_index: int = Field(default=0, ge=-32768, le=32767)
     config: EdgeConfig
 
 
@@ -908,9 +917,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         schematics: Are the schematics the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     schematics: list[Schematic] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

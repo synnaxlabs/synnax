@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import type { Context } from "@synnaxlabs/freighter";
+import { id, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { auth } from "@/auth";
 import { password } from "@/auth/password";
 import {
   AuthError,
   InvalidCredentialsError,
   NotFoundError,
+  SessionEndedError,
   ValidationError,
 } from "@/index";
 import {
@@ -24,7 +27,9 @@ import {
   createTestClientAs,
   createTestUser,
   TEST_CREDENTIALS,
+  testClientParams,
 } from "@/testutil";
+import { Transport } from "@/transport";
 import { user } from "@/user";
 
 describe("password", () => {
@@ -121,6 +126,73 @@ describe("password", () => {
       expect(resumed.token).not.toEqual(token);
       await resumed.sessions.retrieve();
       await expect(opener.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+    });
+
+    it("should keep and own its new session when a login on the old one fails late", async () => {
+      const { username } = await createUser();
+      const { host, port } = testClientParams();
+      const transport = new Transport({
+        url: new url.URL({ host, port: Number(port) }),
+        insecure: true,
+      });
+      const self = new auth.Client(transport.unary, {
+        credentials: { username, password: "old" },
+      });
+      transport.use(self.middleware());
+      // Once armed, the responses to the password change and to the next login wait for
+      // the spec to release them.
+      const createGate = (target: string) => ({
+        target,
+        responded: Promise.withResolvers<void>(),
+        released: Promise.withResolvers<void>(),
+      });
+      const set = createGate("/auth/password/set");
+      const login = createGate("/auth/session/create");
+      const gates = [set, login];
+      let armed = false;
+      transport.use(async (ctx, next) => {
+        const gate = gates.find((g) => armed && ctx.target.endsWith(g.target));
+        if (gate == null) return await next(ctx);
+        try {
+          return await next(ctx);
+        } finally {
+          gate.responded.resolve();
+          await gate.released.promise;
+        }
+      });
+      await self.sessions.retrieve();
+      const old = self.session?.key;
+      armed = true;
+      const change = self.passwords.set({ password: "new", currentPassword: "old" });
+      await set.responded.promise;
+      // a stream that the Core closed with the old session reopens and logs in again
+      const ctx: Context = {
+        target: "test",
+        role: "client",
+        protocol: "http",
+        params: {},
+      };
+      let calls = 0;
+      const reopen = self.middleware()(ctx, async (c) => {
+        calls += 1;
+        if (calls === 1) throw new SessionEndedError();
+        return c;
+      });
+      await login.responded.promise;
+      set.released.resolve();
+      await change;
+      const replacement = self.session?.key;
+      expect(replacement).toBeDefined();
+      expect(replacement).not.toEqual(old);
+      login.released.resolve();
+      await reopen;
+      expect(self.session?.key).toEqual(replacement);
+      await self.release();
+      const observer = createTestAuthClient({
+        credentials: { username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).not.toContain(replacement);
     });
 
     it("should keep the owner's session when setting another's password", async () => {

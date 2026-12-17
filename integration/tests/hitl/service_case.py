@@ -17,8 +17,8 @@ from uuid import UUID
 import synnax as sy
 from framework.utils import create_indexed_pair
 from synnax.arc.task import Task as ArcTask
-from tests.driver.task import StatusWatch, expect_status
-from tests.hitl.remote_driver_case import DRIVER, RemoteDriverCase
+from tests.driver.task import StatusWatch
+from tests.hitl.remote_driver import DRIVER, RemoteDriver, RemoteDriverCase
 
 _ENV_FILE = "/etc/synnax/driver.env"
 _STATE_DIR = "/var/lib/synnax-driver/state"
@@ -34,15 +34,11 @@ _TICK_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _RESTART_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
-class ServiceCase(RemoteDriverCase):
-    """Installs the Driver as the service of the machine, which logs in with the
-    username and password of its environment file, then kills the Driver. Checks that
-    the service starts it again with the same rack, and that an auto-start Arc task runs
-    again. Teardown uninstalls the service and deletes the environment file, which
-    holds the password of the Core."""
+class ServiceDriver(RemoteDriver):
+    """The Driver installed as the service of the machine, which logs in with the
+    username and password of its environment file. Mix in before the machine."""
 
     _log_mark: str
-    _arc_key: UUID | None = None
 
     @abstractmethod
     def mark_log(self) -> str:
@@ -53,7 +49,7 @@ class ServiceCase(RemoteDriverCase):
         """Returns a shell command that prints the log of the service after mark."""
 
     def prepare_binary(self) -> None:
-        conn = self.synnax_connection
+        conn = self._case.synnax_connection
         env = " ".join(
             shlex.quote(line)
             for line in (
@@ -72,16 +68,25 @@ class ServiceCase(RemoteDriverCase):
         # The install empties the log of the cRIO service.
         self._log_mark = self.mark_log()
 
-    def start_driver(self) -> None:
-        self._driver_started = True
+    def start(self) -> None:
+        self.started = True
         self.ssh(f"sudo -n {DRIVER} start")
 
-    def stop_driver(self) -> None:
+    def stop(self) -> None:
         # Teardown copies driver.log into the results.
         self.ssh(
             f"sudo -n {DRIVER} stop; "
             f"{self.log_command(self._log_mark)} > $HOME/hitl/driver.log"
         )
+
+
+class ServiceCase[DriverT: ServiceDriver](RemoteDriverCase[DriverT]):
+    """Installs the Driver as the service of the machine, then kills the Driver. Checks
+    that the service starts it again with the same rack, and that an auto-start Arc task
+    runs again. Teardown uninstalls the service and deletes the environment file, which
+    holds the password of the Core."""
+
+    _arc_key: UUID | None = None
 
     def run(self) -> None:
         create_indexed_pair(self.client, _TICK, data_type=sy.DataType.INT64)
@@ -89,31 +94,20 @@ class ServiceCase(RemoteDriverCase):
             name="HITL Service Crash", text=sy.Text(raw=_SOURCE), mode="text"
         )
         self._arc_key = arc.key
-        internal = self.client.arcs.update_task(arc.key, rack=self.rack.key)
+        internal = self.client.arcs.update_task(
+            arc.key, rack=self.rack.key, auto_start=True
+        )
         assert internal is not None
         tsk = ArcTask(internal=internal)
-        tsk.config.auto_start = True
-        self.client.tasks.configure(tsk)
         # A Driver starts an auto-start task only when the Driver starts.
         tsk.start()
         self._wait_for_ticks()
-        killed = self._driver_pid()
+        killed = self.driver.pid()
         self.log("Testing: the service starts the Driver again after a kill")
         with StatusWatch(self.client, [tsk.key]) as watch:
-            self.ssh(f"sudo -n kill -9 {killed}")
-            started = watch.wait(
-                lambda s: s.message == "Started task",
-                timeout=_RESTART_TIMEOUT,
-                expected='"Started task"',
-            )
-        expect_status(
-            started,
-            variant="success",
-            message="Started task",
-            description="",
-            running=True,
-        )
-        if (pid := self._driver_pid()) == killed:
+            self.driver.ssh(f"sudo -n kill -9 {killed}")
+            watch.wait_started(timeout=_RESTART_TIMEOUT)
+        if (pid := self.driver.pid()) == killed:
             raise AssertionError(f"Driver {killed} still runs after the kill")
         self.log(f"Driver {pid} replaced Driver {killed}")
         self._wait_for_ticks()
@@ -125,11 +119,13 @@ class ServiceCase(RemoteDriverCase):
                     self.client.arcs.delete(self._arc_key)
             super().teardown()
         finally:
-            with self._try_to("uninstall the Driver service"):
-                self.ssh(
-                    f"sudo -n {DRIVER} uninstall; "
-                    f"sudo -n rm -rf {_ENV_FILE} {_STATE_DIR}"
-                )
+            # A setup that fails after the install leaves driver unset.
+            for driver in self._drivers:
+                with self._try_to(f"uninstall the service on {driver.rack_name}"):
+                    driver.ssh(
+                        f"sudo -n {DRIVER} uninstall; "
+                        f"sudo -n rm -rf {_ENV_FILE} {_STATE_DIR}"
+                    )
 
     def _wait_for_ticks(self) -> None:
         got = 0
@@ -141,9 +137,3 @@ class ServiceCase(RemoteDriverCase):
                     got += len(frame[_TICK])
         if got < _TICKS:
             raise AssertionError(f"Got {got} of {_TICKS} ticks in {_TICK_TIMEOUT}")
-
-    def _driver_pid(self) -> int:
-        pids = self.ssh("pgrep -x synnax-driver; true").split()
-        if len(pids) != 1:
-            raise AssertionError(f"Expected one Driver process, found {pids}")
-        return int(pids[0])

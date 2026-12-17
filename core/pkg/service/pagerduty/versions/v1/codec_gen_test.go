@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -94,6 +95,9 @@ var _ = Describe("Codec", func() {
 				Alerts:     []v1.Alert{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.TaskConfig]()).To(Equal("pagerduty_alert_config"))
+		})
 	})
 })
 

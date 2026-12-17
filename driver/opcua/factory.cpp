@@ -80,19 +80,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const std::shared_ptr<certificate::Store> &store,
     const std::shared_ptr<secret::Reader> &reader
 ) {
-    common::ConfigureResult result;
-    auto parser = x::json::Parser(task.config);
-    auto cfg = ScanTaskConfig(parser);
-    if (parser.error()) return {std::move(result), parser.error()};
-    result.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
-    result.auto_start = true;
-    return {std::move(result), x::errors::NIL};
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &) {
+        return std::make_unique<Scanner>(ctx, task, pool, store, reader);
+    });
 }
 
 std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(

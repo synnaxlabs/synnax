@@ -35,6 +35,9 @@
 package parser
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -140,9 +143,9 @@ func ParseExpressionAt(
 
 // ParseStatement parses a single Arc statement.
 //
-// Useful for line-by-line parsing in interactive environments. Note that
-// some statements (like function declarations) are only valid at the top level
-// of a program and will fail when parsed as standalone statements.
+// Useful for line-by-line parsing in interactive environments. Some statements (like
+// function declarations) are only valid at the top level of a program and fail when
+// parsed as standalone statements.
 //
 // Example:
 //
@@ -169,6 +172,68 @@ func ParseBlock(
 	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Block)
 }
 
+// WrapBlock returns body, the statements of a block with no braces, as a block that
+// ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
+// last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
+// positions in the result back to body.
+func WrapBlock(body string) string { return "{" + body + "\n}" }
+
+// UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
+// position on the line of the closing brace, which is past the end of body, moves to
+// the end of body.
+func UnwrapPosition(pos protocol.Position, body string) protocol.Position {
+	return unwrapPosition(pos, endOf(body))
+}
+
+// UnwrapDiagnostics moves each position in diags, from a parse or an analysis of
+// WrapBlock(body), to its place in body as UnwrapPosition does. It changes diags in
+// place and returns it.
+func UnwrapDiagnostics(
+	diags *diagnostics.Diagnostics,
+	body string,
+) *diagnostics.Diagnostics {
+	end := endOf(body)
+	for i := range *diags {
+		d := &(*diags)[i]
+		d.Range = unwrapRange(d.Range, end)
+		for j := range d.Notes {
+			d.Notes[j].Location.Range = unwrapRange(d.Notes[j].Location.Range, end)
+		}
+		for _, fix := range d.Fixes {
+			for k := range fix.Edits {
+				fix.Edits[k].Range = unwrapRange(fix.Edits[k].Range, end)
+			}
+		}
+	}
+	return diags
+}
+
+func endOf(body string) protocol.Position {
+	return protocol.Position{
+		Line: uint32(strings.Count(body, "\n")),
+		Character: uint32(
+			utf8.RuneCountInString(body[strings.LastIndexByte(body, '\n')+1:]),
+		),
+	}
+}
+
+func unwrapPosition(pos, end protocol.Position) protocol.Position {
+	if pos.Line > end.Line {
+		return end
+	}
+	if pos.Line == 0 && pos.Character > 0 {
+		pos.Character--
+	}
+	return pos
+}
+
+func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
+	return protocol.Range{
+		Start: unwrapPosition(r.Start, end),
+		End:   unwrapPosition(r.End, end),
+	}
+}
+
 // parseWithContext executes the parsing with proper error handling.
 // It sets up the lexer, parser, and error listener, then invokes the provided
 // parse function to generate the appropriate parse tree node.
@@ -187,7 +252,7 @@ func parseWithContext[T any](
 	var (
 		lexer              = NewLexer(source, cfg)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag}
+		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -197,18 +262,43 @@ func parseWithContext[T any](
 			position:    lexerPosition([]rune(source), position),
 		}
 	}
-	var (
-		stream = antlr.NewCommonTokenStream(tokens, 0)
-		parser = NewArcParser(stream)
-		sllErr = &syntaxErrorFlag{}
-		limit  = &depthLimit{}
-	)
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(lexLis)
+	stream := antlr.NewCommonTokenStream(tokens, 0)
+	stream.Fill()
+	if exceeded := checkNesting(stream); exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	limit := &depthLimit{}
+	result, exceeded, ok := parseFast(stream, limit, parseFn)
+	if !ok {
+		stream.Seek(0)
+		result, exceeded = parseExact(stream, limit, errLis, parseFn)
+	}
+	if exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	if !diag.Ok() {
+		return zeroT, diag
+	}
+	return result, nil
+}
+
+// parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
+// and when it reports no syntax error it returns the tree LL would. Only source that
+// fails SLL is parsed again with LL, which reports its syntax errors to errLis.
+func parseExact[T any](
+	stream *antlr.CommonTokenStream,
+	limit *depthLimit,
+	errLis antlr.ErrorListener,
+	parseFn func(*ArcParser) T,
+) (T, *depthExceeded) {
+	var (
+		parser = NewArcParser(stream)
+		sllErr = &syntaxErrorFlag{}
+	)
 	parser.RemoveErrorListeners()
 	parser.AddParseListener(limit)
-	// SLL prediction is much faster than LL, and when it reports no syntax error it
-	// returns the tree LL would. Only source that fails SLL is parsed again with LL.
 	parser.AddErrorListener(sllErr)
 	parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
@@ -220,13 +310,7 @@ func parseWithContext[T any](
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
-	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
-	}
-	if !diag.Ok() {
-		return zeroT, diag
-	}
-	return result, nil
+	return result, exceeded
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
@@ -274,6 +358,7 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	cfg      Config
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -315,8 +400,8 @@ func lexerPosition(source []rune, position Position) func(line, column int) (int
 // SyntaxError is called by ANTLR when a syntax error is encountered.
 // It records the error along with its position in the source code.
 func (e *errorListener) SyntaxError(
-	_ antlr.Recognizer,
-	_ any,
+	recognizer antlr.Recognizer,
+	offending any,
 	line,
 	column int,
 	msg string,
@@ -325,10 +410,63 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
-	e.Add(codes.Syntax.Atf(nil, "%s", msg).WithRange(
+	d := codes.Syntax.Atf(nil, "%s", msg).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
-	))
+	)
+	if hint := e.pathHint(recognizer, offending); hint != "" {
+		d = d.WithNote(hint)
+	}
+	e.Add(d)
+}
+
+// pathHint returns the rename hint for the dotted name around the offending token when
+// Arc cannot read one of its segments, such as a folder named a keyword.
+func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
+	p, isParser := recognizer.(antlr.Parser)
+	t, isToken := offending.(antlr.Token)
+	if !isParser || !isToken {
+		return ""
+	}
+	stream := p.GetTokenStream()
+	first, last := t.GetTokenIndex(), t.GetTokenIndex()
+	for first > 0 && continuesPath(stream.Get(first-1), stream.Get(first)) {
+		first--
+	}
+	for last+1 < stream.Size() && continuesPath(stream.Get(last), stream.Get(last+1)) {
+		last++
+	}
+	var name strings.Builder
+	for i := first; i <= last; i++ {
+		name.WriteString(stream.Get(i).GetText())
+	}
+	path := strings.Trim(name.String(), ".")
+	if !strings.Contains(path, ".") {
+		return ""
+	}
+	hint, _ := UnreadableHint(path, e.cfg)
+	return hint
+}
+
+// continuesPath reports whether next continues a dotted name at prev: a word and a dot
+// in turn, with no space between them.
+func continuesPath(prev, next antlr.Token) bool {
+	if prev.GetStop()+1 != next.GetStart() {
+		return false
+	}
+	return (prev.GetText() == "." && isWord(next.GetText())) ||
+		(isWord(prev.GetText()) && next.GetText() == ".")
+}
+
+// isWord reports whether text has the form of an identifier, as a keyword does.
+func isWord(text string) bool {
+	for i, r := range text {
+		letter := r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+		if !letter && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return text != ""
 }
 
 // TokensAdjacent returns true if two tokens are adjacent with no whitespace between

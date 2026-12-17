@@ -29,13 +29,25 @@ export interface DrawOperation {
   count: number;
   /** The time span the op draws: where its x and y series overlap. */
   span: TimeRange;
+  /** The clock of the op's y series. */
+  clock: number;
+  /** The stretch of the op's y series, or undefined when it is unknown. */
+  stretch?: bigint;
 }
 
+/**
+ * @param yStretches - the stretch of each series of ySeries, in its order, or
+ * undefined when one is unknown.
+ * @returns the ops that draw each pair of x and y series.
+ */
 export const buildDrawOperations = (
   xSeries: MultiSeries,
   ySeries: MultiSeries,
   overlapThreshold: TimeSpan,
+  yStretches?: bigint[],
 ): DrawOperation[] => {
+  const stretches = new Map<Series, bigint>();
+  yStretches?.forEach((s, i) => stretches.set(ySeries.series[i], s));
   const ops: DrawOperation[] = [];
   pair.forEach(xSeries.series, ySeries.series, overlapThreshold, (x, y, start, end) => {
     const mult = x.alignmentMultiple;
@@ -49,6 +61,8 @@ export const buildDrawOperations = (
         TimeStamp.max(x.timeRange.start, y.timeRange.start),
         TimeStamp.min(x.timeRange.end, y.timeRange.end),
       ),
+      clock: y.clock,
+      stretch: stretches.get(y),
     });
   });
   return ops;
@@ -91,15 +105,23 @@ const nonFiniteVertices = (
   return vertices;
 };
 
-/** @returns true when b starts in time where a ends, so a line may join them. */
+/** @returns true when b starts in time where a ends. */
 export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
   a.span.end.equals(b.span.start);
 
+// Returns true when a line may join b to a, where b starts after a in time.
+const joins = (a: DrawOperation, b: DrawOperation): boolean =>
+  touching(a, b) ||
+  (a.stretch != null &&
+    a.clock === b.clock &&
+    a.stretch === b.stretch &&
+    a.span.end.beforeEq(b.span.start));
+
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
- * time, leaving out any segment with a non-finite end. Only ops that touch in time
- * join. Time between two ops holds no samples, and ops that overlap hold the same span
- * twice, so a joining segment would run back in time.
+ * time, leaving out any segment with a non-finite end. Ops that touch always join. Ops
+ * of one clock and one known stretch also join across a gap. Ops that overlap hold the
+ * same span twice, so a joining segment would run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
@@ -107,7 +129,7 @@ export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array 
   for (let i = 1; i < sorted.length; i++) {
     const a = sorted[i - 1];
     const b = sorted[i];
-    if (!touching(a, b)) continue;
+    if (!joins(a, b)) continue;
     const last = Math.max(a.count - 1, 0);
     const segment = [
       s.x.pos(Number(a.x.at(a.xOffset + last, true))),

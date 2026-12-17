@@ -28,11 +28,11 @@ jobs:
     # A review comment event does not give a member with a private membership the
     # association MEMBER, so the step reads the permission of a person from the API.
     if: >-
-      github.event.comment.in_reply_to_id && !github.event.pull_request.head.repo.fork
+      !github.event.pull_request.head.repo.fork && github.event.comment.in_reply_to_id
       && (github.event.comment.user.type == 'User'
         || contains(fromJSON('["synnax-claude-code[bot]", "synnax-codex[bot]"]'),
           github.event.comment.user.login))
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       pull-requests: read

@@ -46,6 +46,8 @@ export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant">
   variant?: Input.Variant;
   /** Haul item type this trigger accepts as a drop. Empty accepts nothing. */
   haulType?: string;
+  /** Whether the trigger takes a dropped item of `haulType`. Defaults to every item. */
+  canDropItem?: (item: Haul.Item) => boolean;
   placeholder?: string;
   icon?: Icon.ReactElement;
   /** Whether to render the icon alone, with no name and no caret. */
@@ -86,6 +88,7 @@ const nameReadable = (anchor: HTMLElement): boolean => {
 /** The button of a {@link Single} selection, showing the selected entry's name. */
 export const SingleTrigger = <K extends record.Key>({
   haulType = "",
+  canDropItem,
   placeholder,
   icon: baseIcon,
   disabled,
@@ -116,12 +119,14 @@ export const SingleTrigger = <K extends record.Key>({
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
   const canDrop = (hauled: Haul.DraggingState) =>
-    staticCanDrop(hauled, haulType, allSelected, disabled);
+    staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem);
   const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
     onDrop: ({ items }) => {
-      const dropped = Haul.filterByType(haulType, items);
+      const dropped = Haul.filterByType(haulType, items).filter(
+        (h) => canDropItem?.(h) !== false,
+      );
       if (dropped.length !== 0) setSelected([dropped[0].key as K]);
       return dropped;
     },

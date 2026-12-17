@@ -105,19 +105,6 @@ func createRole(ctx SpecContext) role.Key {
 	return r.Key
 }
 
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
-
 // beDeniedUpdateOn matches the error that denies the subject update on the role.
 func beDeniedUpdateOn(r role.Key) types.GomegaMatcher {
 	return SatisfyAll(
@@ -208,7 +195,7 @@ var _ = Describe("Service", func() {
 						Name: "denied",
 						Role: rbacSvc.Builtin.ViewerKey,
 					}},
-				})).Error().To(denied(
+				})).Error().To(Denied(
 					subject,
 					access.ActionCreate,
 					user.ResourceID(key),
@@ -264,7 +251,7 @@ var _ = Describe("Service", func() {
 			It("Should deny another user by key", func(ctx SpecContext) {
 				Expect(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
 					Where: &user.Where{Key: &filter.Set[user.Key]{Eq: &other.Key}},
-				})).Error().To(denied(u, access.ActionRetrieve, other.ResourceID()))
+				})).Error().To(Denied(u, access.ActionRetrieve, other.ResourceID()))
 			})
 			It("Should leave out another user by filter", func(ctx SpecContext) {
 				res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
@@ -495,7 +482,7 @@ var _ = Describe("Service", func() {
 					dispatch(fctx, setRoleOf(root.Key, rbacSvc.Builtin.ViewerKey)),
 				).Error().
 					To(SatisfyAll(
-						denied(u, access.ActionUpdate, root.ResourceID()),
+						Denied(u, access.ActionUpdate, root.ResourceID()),
 						Not(MatchError(ContainSubstring("root user"))),
 					))
 			},
@@ -621,7 +608,7 @@ var _ = Describe("Service", func() {
 						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(login(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -646,7 +633,7 @@ var _ = Describe("Service", func() {
 					),
 				).
 					Error().
-					To(denied(subject, access.ActionDelete, u.ResourceID()))
+					To(Denied(subject, access.ActionDelete, u.ResourceID()))
 				Expect(
 					userSvc.NewRetrieve().Where(user.MatchKeys(u.Key)).Exists(ctx, db),
 				).
@@ -671,7 +658,7 @@ var _ = Describe("Service", func() {
 				role.ResourceID(roleOf(ctx, u.Key)),
 			))
 			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
-			Expect(login(ctx, u.Name, "p")).Error().
+			Expect(logIn(ctx, u.Name, "p")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse to delete the root user", func(ctx SpecContext) {
@@ -679,7 +666,10 @@ var _ = Describe("Service", func() {
 			grantOnUsers(ctx, u, access.ActionDelete)
 			Expect(del(fctx, apiuser.DeleteRequest{
 				Keys: []user.Key{root.Key},
-			})).Error().To(MatchError(ContainSubstring("cannot delete root user")))
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot delete root user")),
+			))
 			Expect(
 				userSvc.NewRetrieve().Where(user.MatchKeys(root.Key)).Exists(ctx, db),
 			).To(BeTrue())
@@ -691,7 +681,7 @@ var _ = Describe("Service", func() {
 				Expect(del(fctx, apiuser.DeleteRequest{
 					Keys: []user.Key{root.Key},
 				})).Error().To(SatisfyAll(
-					denied(u, access.ActionDelete, root.ResourceID()),
+					Denied(u, access.ActionDelete, root.ResourceID()),
 					Not(MatchError(ContainSubstring("root user"))),
 				))
 			},

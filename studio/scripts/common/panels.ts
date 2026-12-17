@@ -114,7 +114,7 @@ export const createStand = async (
   let ready = false;
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     if (name !== NEW_PANEL) await renamePanel(session, NEW_PANEL, name);
 
     await capture.createComponent(session, "Line plot");

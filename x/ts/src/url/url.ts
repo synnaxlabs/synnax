@@ -24,7 +24,6 @@ const formatPath = (path: string): string => {
   return path;
 };
 
-/** removes the trailing slash from a path */
 const removeTrailingSlash = (path: string): string =>
   path.endsWith("/") ? path.slice(0, -1) : path;
 

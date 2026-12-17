@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  type RenderResult,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -511,13 +518,16 @@ describe("Input", () => {
         const c = render(<Input.Numeric value={0} onChange={onChange} />);
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "10" } });
-        fireEvent.keyDown(input, { code: "Enter" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
         expect(onChange).toHaveBeenCalledWith(10);
       });
     });
 
     describe("bounds", () => {
-      it("should clamp values to bounds", () => {
+      it.each([
+        { name: "upper", value: "15", expected: 10 },
+        { name: "lower", value: "-5", expected: 0 },
+      ])("should clamp values to the $name bound", ({ value, expected }) => {
         const onChange = vi.fn();
         const c = render(
           <Input.Numeric
@@ -527,24 +537,9 @@ describe("Input", () => {
           />,
         );
         const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "15" } });
+        fireEvent.change(input, { target: { value } });
         fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(10);
-      });
-
-      it("should clamp negative values to lower bound", () => {
-        const onChange = vi.fn();
-        const c = render(
-          <Input.Numeric
-            value={5}
-            onChange={onChange}
-            bounds={{ lower: 0, upper: 10 }}
-          />,
-        );
-        const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "-5" } });
-        fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(0);
+        expect(onChange).toHaveBeenCalledWith(expected);
       });
     });
 
@@ -701,174 +696,80 @@ describe("Input", () => {
     });
   });
 
-  describe("Checkbox", () => {
+  describe.each([
+    { name: "Checkbox", Toggle: Input.Checkbox, variant: "checkbox" },
+    { name: "Switch", Toggle: Input.Switch, variant: "switch" },
+  ])("$name", ({ Toggle, variant }) => {
+    const queryInput = (c: RenderResult): HTMLInputElement => {
+      const input = c.container.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      );
+      if (input == null) throw new Error("no checkbox input");
+      return input;
+    };
+
     describe("Basic Rendering", () => {
-      it("should render a checkbox input", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
-        const checkbox = c.container.querySelector('input[type="checkbox"]');
-        expect(checkbox).toBeTruthy();
-        expect((checkbox as HTMLInputElement).checked).toBe(false);
+      it("should render an unchecked checkbox input", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
+        expect(queryInput(c).checked).toBe(false);
       });
 
       it("should render with medium size by default", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
         expect(container?.className).toContain("lyra--height-medium");
+      });
+
+      it("should render the indicator element", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
+        const indicator = c.container.querySelector(
+          `.lyra-input__${variant}-indicator`,
+        );
+        expect(indicator).toBeTruthy();
       });
     });
 
     describe("size", () => {
-      it("should render a small checkbox", () => {
-        const c = render(
-          <Input.Checkbox size="small" value={false} onChange={vi.fn()} />,
-        );
+      it.each(["small", "large"] as const)("should render a %s toggle", (size) => {
+        const c = render(<Toggle size={size} value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large checkbox", () => {
-        const c = render(
-          <Input.Checkbox size="large" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-large");
+        expect(container?.className).toContain(`lyra--height-${size}`);
       });
     });
 
     describe("value and onChange", () => {
       it("should render checked when value is true", () => {
-        const c = render(<Input.Checkbox value onChange={vi.fn()} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(checkbox.checked).toBe(true);
+        const c = render(<Toggle value onChange={vi.fn()} />);
+        expect(queryInput(c).checked).toBe(true);
       });
 
       it("should call onChange with new boolean value", () => {
         const onChange = vi.fn();
-        const c = render(<Input.Checkbox value={false} onChange={onChange} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(checkbox);
+        const c = render(<Toggle value={false} onChange={onChange} />);
+        fireEvent.click(queryInput(c));
         expect(onChange).toHaveBeenCalledWith(true);
       });
 
       it("should toggle from true to false", () => {
         const onChange = vi.fn();
-        const c = render(<Input.Checkbox value onChange={onChange} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(checkbox);
+        const c = render(<Toggle value onChange={onChange} />);
+        fireEvent.click(queryInput(c));
         expect(onChange).toHaveBeenCalledWith(false);
       });
     });
 
     describe("disabled", () => {
-      it("should disable the checkbox when disabled is true", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} disabled />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(checkbox.disabled).toBe(true);
+      it("should disable the input when disabled is true", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} disabled />);
+        expect(queryInput(c).disabled).toBe(true);
       });
     });
 
     describe("styling", () => {
-      it("should apply checkbox CSS classes", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
+      it("should apply the variant CSS class", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra-input__checkbox");
-      });
-
-      it("should render checkmark element", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
-        const checkmark = c.container.querySelector(".lyra-input__checkbox-indicator");
-        expect(checkmark).toBeTruthy();
-      });
-    });
-  });
-
-  describe("Switch", () => {
-    describe("Basic Rendering", () => {
-      it("should render a switch input", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const switchInput = c.container.querySelector('input[type="checkbox"]');
-        expect(switchInput).toBeTruthy();
-        expect((switchInput as HTMLInputElement).checked).toBe(false);
-      });
-
-      it("should render switch track element", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const track = c.container.querySelector(".lyra-input__switch-indicator");
-        expect(track).toBeTruthy();
-      });
-    });
-
-    describe("size", () => {
-      it("should render a small switch", () => {
-        const c = render(
-          <Input.Switch size="small" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large switch", () => {
-        const c = render(
-          <Input.Switch size="large" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-large");
-      });
-    });
-
-    describe("value and onChange", () => {
-      it("should render on when value is true", () => {
-        const c = render(<Input.Switch value onChange={vi.fn()} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(switchInput.checked).toBe(true);
-      });
-
-      it("should call onChange with new boolean value", () => {
-        const onChange = vi.fn();
-        const c = render(<Input.Switch value={false} onChange={onChange} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(switchInput);
-        expect(onChange).toHaveBeenCalledWith(true);
-      });
-
-      it("should toggle from true to false", () => {
-        const onChange = vi.fn();
-        const c = render(<Input.Switch value onChange={onChange} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(switchInput);
-        expect(onChange).toHaveBeenCalledWith(false);
-      });
-    });
-
-    describe("disabled", () => {
-      it("should disable the switch when disabled is true", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} disabled />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(switchInput.disabled).toBe(true);
-      });
-    });
-
-    describe("styling", () => {
-      it("should apply switch CSS classes", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra-input__switch");
+        expect(container?.className).toContain(`lyra-input__${variant}`);
       });
     });
   });

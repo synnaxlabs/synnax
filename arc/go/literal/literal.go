@@ -419,6 +419,8 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + targetType.Kind.String())
 	}
 	return ParsedValue{Value: intValue, Type: types.I64()}, nil
 }
@@ -464,6 +466,8 @@ func parseFloatLiteral(value float64, targetType types.Type) (ParsedValue, error
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + targetType.Kind.String())
 	}
 	return ParsedValue{Value: value, Type: types.F64()}, nil
 }
@@ -514,6 +518,8 @@ func convertToTargetKind(
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + targetType.Kind.String())
 	}
 	resultType.Kind = types.KindF64
 	return ParsedValue{Value: value, Type: resultType}, nil
@@ -552,8 +558,10 @@ func toIntegerKind(value float64, t types.Type) (ParsedValue, bool) {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+		fallthrough
+	default:
+		panic(t.String() + " is not an integer type")
 	}
-	panic(t.String() + " is not an integer type")
 }
 
 // toInteger converts value to T if value is in [lo, hi]. It checks the bounds as

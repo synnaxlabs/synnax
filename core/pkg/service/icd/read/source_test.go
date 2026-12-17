@@ -94,7 +94,7 @@ var _ = Describe("Source", func() {
 		c := MustSucceed(resolver.NewChecker(
 			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 		))
-		Expect(c.Read(rd)).To(Succeed())
+		Expect(c.Read(rd, nil)).To(Succeed())
 		return MustSucceed(c.Bind(rd))
 	}
 	newSource := func(ctx context.Context, rms ...icd.ReadMessage) *read.Source {

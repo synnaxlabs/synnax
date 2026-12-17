@@ -165,6 +165,32 @@ const settledData = async (
   return series;
 };
 
+// Opens a feed on the Core that records the keys of each read of stored samples.
+const countedFeed = (core: SyntheticCore) => {
+  const reads: channel.Key[][] = [];
+  const feed = core.openFeed({
+    ...OPTIONS,
+    readRemote: async (tr, keys, reduction) => {
+      reads.push(keys);
+      return core.read(tr, keys, reduction);
+    },
+  });
+  // Returns the number of reads of the channel.
+  const readsOf = (key: channel.Key): number =>
+    reads.filter((keys) => keys.includes(key)).length;
+  return { feed, readsOf };
+};
+
+// Returns the samples missing between each two series of one domain.
+const holesOf = (series: Series[]): number[] =>
+  series.slice(1).flatMap((s, i) => {
+    const prev = series[i];
+    if (cacheBlock.domainOf(prev.alignment) !== cacheBlock.domainOf(s.alignment))
+      return [];
+    const missing = Number(s.alignment - prev.alignment) - prev.length;
+    return missing === 0 ? [] : [missing];
+  });
+
 describe("Feed.subscribe", () => {
   describe("join", () => {
     const cases: Array<[string, Partial<SyntheticCoreProps>]> = [
@@ -351,7 +377,7 @@ describe("Feed.subscribe", () => {
           // Each read returns the same series, so each uploads to the GPU once.
           expect(sub.value(key).series.series.at(-2)).toBe(newest);
         }
-        expect(sub.value(key).time?.valueOf()).toBe(newestOf(core) + 1n);
+        expect(sub.value(key).end?.valueOf()).toBe(newestOf(core) + 1n);
         stop = tick(core);
         failing = false;
         await settledData(core, sub, key, span);
@@ -445,7 +471,7 @@ describe("Feed.subscribe", () => {
           .toBe(true);
         expect(timesOf(sub.value(index))[0]).toBe(at.valueOf());
         expectComplete(timesOf(sub.value(index)));
-        expect(sub.value(index).time?.valueOf()).toBe(newestOf(core) + 1n);
+        expect(sub.value(index).end?.valueOf()).toBe(newestOf(core) + 1n);
       } finally {
         stop();
         sub.close();
@@ -683,9 +709,9 @@ describe("Feed.subscribe", () => {
   });
 
   describe("gap", () => {
-    it("should fill samples the stream skipped with a read", async () => {
+    it("should fill samples the stream skipped with one read", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      const { feed, readsOf } = countedFeed(core);
       // The window outlasts the spec, so a hole cannot roll out of it.
       const span = TimeSpan.minutes(10);
       const sub = feed.subscribe(raw([core.index.key], span));
@@ -694,10 +720,78 @@ describe("Feed.subscribe", () => {
         await settled(core, sub, core.index.key, span);
         stop();
         const skipped = core.now();
+        const reads = readsOf(core.index.key);
+        // The Core drops the span from the stream, and its missed marker starts the
+        // read.
         core.advance(TimeSpan.seconds(2), false);
         stop = tick(core);
         const times = await settled(core, sub, core.index.key, span);
         expect(times.some((t) => t > skipped.valueOf() + PERIOD)).toBe(true);
+        expect(readsOf(core.index.key)).toBe(reads + 1);
+      } finally {
+        stop();
+        sub.close();
+        await feed.close();
+      }
+    });
+
+    it("should place a paused data channel's later samples past a hole with no read", async () => {
+      const core = createCore();
+      const { feed, readsOf } = countedFeed(core);
+      const span = TimeSpan.minutes(10);
+      const { key: index } = core.index;
+      const { key: data } = core.data[0];
+      const sub = feed.subscribe(raw([index, data], span));
+      let stop = tick(core);
+      try {
+        await settledData(core, sub, data, span);
+        stop();
+        const reads = readsOf(data);
+        core.pause([data], TimeSpan.seconds(2));
+        const resumed = core.now();
+        stop = tick(core);
+        await expect
+          .poll(
+            () => sub.value(data).series.series.at(-1)?.timeRange.end.after(resumed),
+            POLL,
+          )
+          .toBe(true);
+        await settled(core, sub, index, span);
+        expect(holesOf(sub.value(data).series.series)).toEqual([
+          Number(TimeSpan.seconds(2).valueOf() / PERIOD),
+        ]);
+        expect(readsOf(data)).toBe(reads);
+      } finally {
+        stop();
+        sub.close();
+        await feed.close();
+      }
+    });
+
+    it("should hold every sample after two dropped spans within one second", async () => {
+      const core = createCore();
+      const feed = core.openFeed(OPTIONS);
+      const span = TimeSpan.minutes(10);
+      const { key: index } = core.index;
+      const { key: data } = core.data[0];
+      const sub = feed.subscribe(raw([index, data], span));
+      const stop = tick(core);
+      try {
+        await settledData(core, sub, data, span);
+        stop();
+        core.advance(TimeSpan.seconds(1), false);
+        core.advance(TimeSpan.milliseconds(200));
+        await settledData(core, sub, data, span);
+        // The second marker waits for the throttle, while the join places the samples
+        // streamed after it.
+        core.advance(TimeSpan.seconds(1), false);
+        core.advance(TimeSpan.milliseconds(200));
+        await settled(core, sub, index, span);
+        const series = await settledData(core, sub, data, span);
+        const indexes = sub.value(index).series.series;
+        expect(series.at(-1)!.alignmentBounds.upper).toBe(
+          indexes.at(-1)!.alignmentBounds.upper,
+        );
       } finally {
         stop();
         sub.close();
@@ -850,8 +944,7 @@ describe("Feed.subscribe", () => {
       const lastValue = Math.sin(
         Number((last - START.valueOf()) / PERIOD) / 1000 + data,
       );
-      const drawnTo = (key: channel.Key): bigint =>
-        sub.value(key).time?.valueOf() ?? 0n;
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
       const expectCut = (): void => {
         expect(timesOf(sub.value(index)).at(-1)).toBe(last);
         const values = Array.from(sub.value(data).series, Number);
@@ -907,8 +1000,7 @@ describe("Feed.subscribe", () => {
       const lastValue = Math.sin(
         Number((last - START.valueOf()) / PERIOD) / 1000 + data,
       );
-      const drawnTo = (key: channel.Key): bigint =>
-        sub.value(key).time?.valueOf() ?? 0n;
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
@@ -916,8 +1008,8 @@ describe("Feed.subscribe", () => {
         await expect.poll(() => drawnTo(index), POLL).toBe(newestOf(core) + 1n);
         await expect.poll(() => drawnTo(data), POLL).toBe(newestOf(core) + 1n);
         held = true;
-        // A gap in the stream sends the join back to wait for a catch-up read, which
-        // hangs, so the join holds the samples streamed after it.
+        // The missed marker of a dropped span sends the join back to wait for a
+        // catch-up read, which hangs, so the join holds the samples streamed after it.
         core.advance(TimeSpan.seconds(1), false);
         core.advance(TimeSpan.milliseconds(4400));
         await expect.poll(() => drawnTo(index) >= last, POLL).toBe(true);
@@ -1875,10 +1967,11 @@ describe("Feed.subscribe", () => {
       try {
         await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
         const [{ alignment }] = sub.value(key).series.series;
+        // The channel pauses, so time passes with no samples that move its window.
         for (let i = 0; i < 3; i++) {
           expect(sub.timeAt(key, alignment)).toBeNull();
           await sleep.sleep(TimeSpan.milliseconds(20));
-          core.advance(TimeSpan.seconds(5), false);
+          core.pause([key], TimeSpan.seconds(5));
         }
         short = false;
         expect(sub.timeAt(key, alignment)).toBeNull();

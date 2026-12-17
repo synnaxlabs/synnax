@@ -18,11 +18,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -31,7 +33,7 @@ var (
 		Name:     "test_2",
 		Disabled: true,
 		Channel:  channel.Key(5),
-		Device:   "test_5",
+		Device:   new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 	}
 	fullyPopulatedBaseWriteChannel = v4.BaseWriteChannel{
 		Key:              "test_1",
@@ -41,11 +43,56 @@ var (
 		StateChannel:     channel.Key(6),
 		CmdChannelName:   "test_6",
 		StateChannelName: "test_7",
-		Device:           "test_8",
+		Device:           new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 )
 
 var _ = Describe("Codec", func() {
+	Describe("BaseReadChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.BaseReadChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.BaseReadChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedBaseReadChannel),
+			Entry("zero values", v4.BaseReadChannel{
+				Key:      "",
+				Name:     "",
+				Disabled: false,
+				Channel:  channel.Key(0),
+				Device:   nil,
+			}),
+		)
+	})
+	Describe("BaseWriteChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.BaseWriteChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.BaseWriteChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedBaseWriteChannel),
+			Entry("zero values", v4.BaseWriteChannel{
+				Key:              "",
+				Name:             "",
+				Disabled:         false,
+				CmdChannel:       channel.Key(0),
+				StateChannel:     channel.Key(0),
+				CmdChannelName:   "",
+				StateChannelName: "",
+				Device:           nil,
+			}),
+		)
+	})
 	Describe("ReadChannel", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.ReadChannel) {
@@ -100,7 +147,7 @@ var _ = Describe("Codec", func() {
 				},
 				StartupParameters: []v4.SlaveStartupParameters{
 					{
-						Device: "test_15",
+						Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 						Parameters: []v4.StartupParameter{
 							{
 								Index:    18,
@@ -130,6 +177,39 @@ var _ = Describe("Codec", func() {
 				StreamRate:         telem.Rate(5.5),
 				Channels:           []v4.ReadChannel{},
 				StartupParameters:  []v4.SlaveStartupParameters{},
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.ReadConfig]()).To(Equal("ethercat_read_config"))
+		})
+	})
+	Describe("SlaveStartupParameters", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.SlaveStartupParameters) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.SlaveStartupParameters
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v4.SlaveStartupParameters{
+				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Parameters: []v4.StartupParameter{
+					{
+						Index:    4,
+						SubIndex: 5,
+						DataType: telem.DataType("test_5"),
+						Value:    6.5,
+						Name:     "test_7",
+					},
+				},
+			}),
+			Entry("zero values", v4.SlaveStartupParameters{Device: nil, Parameters: []v4.StartupParameter{}}),
+			Entry("empty collections", v4.SlaveStartupParameters{
+				Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Parameters: []v4.StartupParameter{},
 			}),
 		)
 	})
@@ -201,8 +281,45 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.WriteConfig]()).To(Equal("ethercat_write_config"))
+		})
 	})
 })
+
+func BenchmarkEncodeDecodeBaseReadChannel(b *testing.B) {
+	seed := fullyPopulatedBaseReadChannel
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.BaseReadChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeBaseWriteChannel(b *testing.B) {
+	seed := fullyPopulatedBaseWriteChannel
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.BaseWriteChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 	seed := v4.ReadChannel{Variant: v4.EntryReadChannel{
@@ -247,7 +364,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		},
 		StartupParameters: []v4.SlaveStartupParameters{
 			{
-				Device: "test_15",
+				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 				Parameters: []v4.StartupParameter{
 					{
 						Index:    18,
@@ -268,6 +385,34 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v4.ReadConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeSlaveStartupParameters(b *testing.B) {
+	seed := v4.SlaveStartupParameters{
+		Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Parameters: []v4.StartupParameter{
+			{
+				Index:    4,
+				SubIndex: 5,
+				DataType: telem.DataType("test_5"),
+				Value:    6.5,
+				Name:     "test_7",
+			},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.SlaveStartupParameters
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -328,6 +473,99 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeBaseReadChannel(f *testing.F) {
+	{
+		seed := fullyPopulatedBaseReadChannel
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.BaseReadChannel{
+			Key:      "",
+			Name:     "",
+			Disabled: false,
+			Channel:  channel.Key(0),
+			Device:   nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.BaseReadChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.BaseReadChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeBaseWriteChannel(f *testing.F) {
+	{
+		seed := fullyPopulatedBaseWriteChannel
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.BaseWriteChannel{
+			Key:              "",
+			Name:             "",
+			Disabled:         false,
+			CmdChannel:       channel.Key(0),
+			StateChannel:     channel.Key(0),
+			CmdChannelName:   "",
+			StateChannelName: "",
+			Device:           nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.BaseWriteChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.BaseWriteChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeReadChannel(f *testing.F) {
@@ -399,7 +637,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			},
 			StartupParameters: []v4.SlaveStartupParameters{
 				{
-					Device: "test_15",
+					Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 					Parameters: []v4.StartupParameter{
 						{
 							Index:    18,
@@ -462,6 +700,67 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v4.ReadConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSlaveStartupParameters(f *testing.F) {
+	{
+		seed := v4.SlaveStartupParameters{
+			Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Parameters: []v4.StartupParameter{
+				{
+					Index:    4,
+					SubIndex: 5,
+					DataType: telem.DataType("test_5"),
+					Value:    6.5,
+					Name:     "test_7",
+				},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.SlaveStartupParameters{Device: nil, Parameters: []v4.StartupParameter{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.SlaveStartupParameters{
+			Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Parameters: []v4.StartupParameter{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.SlaveStartupParameters
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.SlaveStartupParameters
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -55,6 +56,9 @@ var _ = Describe("Codec", func() {
 				Integrations: []string{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.Rack]()).To(Equal("Rack"))
+		})
 	})
 })
 

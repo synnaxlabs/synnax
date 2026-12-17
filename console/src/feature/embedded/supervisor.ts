@@ -9,7 +9,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import z from "zod";
+import * as z from "zod";
 
 /** How a client reaches the embedded Core for the length of one launch. */
 const connectionZ = z.object({
@@ -111,6 +111,13 @@ const historyZ = z.object({
       uptimeSeconds: z.number(),
       /** The exit code of a process that exited on its own. */
       exitCode: z.number().nullable(),
+      /**
+       * The stack of the goroutine that panicked, from the panic site out. Empty when
+       * the Core did not panic.
+       */
+      frames: z.array(
+        z.object({ function: z.string(), file: z.string(), line: z.number() }),
+      ),
     })
     .nullable(),
   /** The number of waits for the data directory that ended. */

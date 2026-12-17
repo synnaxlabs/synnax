@@ -1,0 +1,38 @@
+[
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/join",
+    "name": "Type",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/join",
+    "name": "Symbol",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/join",
+    "name": "Config",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/join",
+    "name": "Host",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/join",
+    "name": "NewHost",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/stl/math",
+    "name": "WithAbsoluteWindows",
+    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+  }
+]

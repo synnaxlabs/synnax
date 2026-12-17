@@ -14,7 +14,7 @@ import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
-import type { FillTextOptions } from "@/vis/draw2d";
+import type { draw2d } from "@/vis/draw2d";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 
@@ -22,8 +22,7 @@ const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
 const BOX = box.construct({ x: 10, y: 20 }, { width: 200, height: 30 });
 
-// The recording canvas measures text as 8 units per character.
-const CHAR_WIDTH = 8;
+const { GLYPH_WIDTH } = canvasTest;
 
 interface SetupOptions {
   value?: string;
@@ -53,10 +52,8 @@ const calls = (recorder: canvasTest.Recorder, op: string) =>
 const fillTexts = (recorder: canvasTest.Recorder): string[] =>
   calls(recorder, "fillText").map((c) => c.args[0] as string);
 
-const fades = (recorder: canvasTest.Recorder): FillTextOptions["fade"][] =>
-  calls(recorder, "fillText").map(
-    (c) => (c.args[4] as FillTextOptions | undefined)?.fade,
-  );
+const fades = (recorder: canvasTest.Recorder): draw2d.FillTextOptions["fade"][] =>
+  calls(recorder, "fillText").map((c) => (c.args[3] as draw2d.FillTextOptions).fade);
 
 const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
@@ -95,7 +92,7 @@ describe("stringValue.StringValue", () => {
       const { recorder } = setup({ value: "état 👍" });
       const [call] = calls(recorder, "fillText");
       expect(call.args[0]).toBe("état 👍");
-      expect(call.args[4]).toBeUndefined();
+      expect(call.args[3]).toEqual({});
     });
 
     it("should draw with tabular digits at the configured level", () => {
@@ -110,7 +107,10 @@ describe("stringValue.StringValue", () => {
       const viewportScale = scale.XY.magnify(xy.construct(2, 2));
       recorder.clear();
       component.render({ viewportScale });
-      expect(calls(recorder, "applyScale")[0].args[0]).toBe(viewportScale);
+      expect(recorder.upper2d.raw.calls).toContainEqual({
+        op: "setTransform",
+        args: [2, 0, 0, 2, 0, 0],
+      });
     });
 
     it("should draw nothing when the box is empty", () => {
@@ -132,9 +132,9 @@ describe("stringValue.StringValue", () => {
   });
 
   describe("overflow", () => {
-    const narrow = box.construct(xy.ZERO, { width: 6 * CHAR_WIDTH, height: 30 });
+    const narrow = box.construct(xy.ZERO, { width: 6 * GLYPH_WIDTH, height: 30 });
     // Lyra fades overflowing text over its last 2.25rem.
-    const FADE = { end: 6 * CHAR_WIDTH, width: 2.25 * THEME.sizes.base };
+    const FADE = { end: 6 * GLYPH_WIDTH, width: 2.25 * THEME.sizes.base };
 
     it("should draw a value that fits with no fade", () => {
       const { recorder } = setup({ value: "ABCDEF", state: { box: narrow } });

@@ -16,7 +16,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Role } from "@/access/role";
 import { Flux } from "@/flux";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -93,15 +97,7 @@ describe("queries", () => {
       const prefix = id.create();
       const a = await client.access.roles.create({ name: `${prefix}-a` });
       const b = await client.access.roles.create({ name: `${prefix}-b` });
-      const { result } = await renderHookSuspended(
-        () => Role.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Role.useMultiple, [a.key, b.key], wrapper);
     });
   });
 

@@ -46,7 +46,6 @@ func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 	ctx context.Context[AST],
 	left, right types.Type,
 ) {
-	// Skip if either operand lacks units
 	if left.Unit == nil || right.Unit == nil {
 		return
 	}
@@ -88,7 +87,6 @@ func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 	sourceType, targetType types.Type,
 	sourceValue *float64,
 ) {
-	// Skip if either lacks units
 	if sourceType.Unit == nil || targetType.Unit == nil {
 		return
 	}

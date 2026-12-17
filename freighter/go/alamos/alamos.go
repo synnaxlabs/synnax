@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.opentelemetry.io/otel/propagation"
 	"go.uber.org/zap"
 )
 
@@ -40,7 +41,7 @@ type Config struct {
 	// [OPTIONAL]
 	EnableLogging *bool
 	alamos.Instrumentation
-	// Level is the level of the trace. Defaults to alamos.Prod.
+	// Level is the level of the trace. Defaults to alamos.EnvironmentProd.
 	//
 	// [OPTIONAL]
 	Level alamos.Environment
@@ -114,7 +115,7 @@ func Middleware(configs ...Config) (freighter.Middleware, error) {
 
 type carrier struct{ freighter.Context }
 
-var _ alamos.TraceCarrier = carrier{}
+var _ propagation.TextMapCarrier = carrier{}
 
 const keyPrefix = "alamos"
 

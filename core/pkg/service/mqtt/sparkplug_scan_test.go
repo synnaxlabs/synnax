@@ -13,12 +13,13 @@ import (
 	"context"
 	"maps"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -52,17 +53,17 @@ var _ = Describe("Sparkplug B browse", func() {
 		return configure(ctx, factory, t), t
 	}
 
-	browseCommand := func(dev device.Device, args msgpack.EncodedJSON) task.Command {
+	browseCommand := func(dev mqttbroker.Broker, args msgpack.EncodedJSON) task.Command {
 		// A table entry shares its arguments between runs.
 		args = maps.Clone(args)
-		args["device"] = dev.Key
+		args["broker"] = dev.Key
 		return task.Command{Type: "browse_sparkplug", Key: "browse", Args: args}
 	}
 
 	// browse runs a browse that succeeds and returns the data of its result.
 	browse := func(
 		ctx context.Context,
-		dev device.Device,
+		dev mqttbroker.Broker,
 		args msgpack.EncodedJSON,
 	) msgpack.EncodedJSON {
 		GinkgoHelper()
@@ -85,17 +86,17 @@ var _ = Describe("Sparkplug B browse", func() {
 		DescribeTable("Should list the edge nodes that publish during the browse",
 			func(
 				ctx SpecContext,
-				groups []any,
+				groups []string,
 				group string,
 				filters int,
 				expected []any,
 			) {
-				dev := createBrokerDevice(
+				dev := createBroker(
 					ctx,
 					rackKey,
 					broker.port,
-					msgpack.EncodedJSON{
-						"sparkplug": map[string]any{"groups": groups},
+					func(b *mqttbroker.Broker) {
+						b.Sparkplug.Groups = groups
 					},
 				)
 				bench := startEdgeNode(broker, "lab", "bench")
@@ -141,13 +142,13 @@ var _ = Describe("Sparkplug B browse", func() {
 					"group": "plant", "edge_node": "line2", "devices": []any{},
 				},
 			}),
-			Entry("the groups of the broker device", []any{"lab", "field"}, "", 2,
+			Entry("the groups of the broker", []string{"lab", "field"}, "", 2,
 				[]any{map[string]any{
 					"group": "lab", "edge_node": "bench", "devices": []any{},
 				}},
 			),
-			Entry("the group of the command over the groups of the broker device",
-				[]any{"lab"}, "plant", 1,
+			Entry("the group of the command over the groups of the broker",
+				[]string{"lab"}, "plant", 1,
 				[]any{
 					map[string]any{
 						"group": "plant", "edge_node": "line1",
@@ -161,17 +162,17 @@ var _ = Describe("Sparkplug B browse", func() {
 		)
 
 		It("Should reject a group that cannot be a topic level", func(ctx SpecContext) {
-			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev := createBroker(ctx, rackKey, broker.port)
 			args := msgpack.EncodedJSON{"group": "pl+nt", "duration": 100}
 			expectFailed(
 				ctx,
 				browseCommand(dev, args),
-				"group: pl+nt must not hold /, +, or #: validation error",
+				"group ID pl+nt must not hold /, +, or #",
 			)
 		})
 
 		It("Should list no edge node when none publishes", func(ctx SpecContext) {
-			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev := createBroker(ctx, rackKey, broker.port)
 			startEdgeNode(broker, "plant", "line1")
 			data := browse(ctx, dev, msgpack.EncodedJSON{"duration": 100})
 			Expect(data).To(HaveKeyWithValue("nodes", BeEmpty()))
@@ -180,12 +181,12 @@ var _ = Describe("Sparkplug B browse", func() {
 
 	Describe("Tags", func() {
 		var (
-			dev  device.Device
+			dev  mqttbroker.Broker
 			node *testEdgeNode
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev = createBroker(ctx, rackKey, broker.port)
 			node = startEdgeNode(broker, "plant", "line1")
 		})
 
@@ -252,18 +253,18 @@ var _ = Describe("Sparkplug B browse", func() {
 			},
 			Entry("an edge node with a topic separator",
 				"plant", "line/1",
-				"edge_node: line/1 must not hold /, +, or #: validation error",
+				"edge node ID line/1 must not hold /, +, or #",
 			),
 			Entry("an edge node with a wildcard",
-				"plant", "+", "edge_node: + must not hold /, +, or #: validation error",
+				"plant", "+", "edge node ID + must not hold /, +, or #",
 			),
-			Entry("no group", "", "line1", "group: required: validation error"),
+			Entry("no group", "", "line1", "the group ID is empty"),
 		)
 	})
 
 	Describe("Arguments", func() {
 		It("Should reject arguments of the wrong type", func(ctx SpecContext) {
-			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev := createBroker(ctx, rackKey, broker.port)
 			configured, t := scan(ctx)
 			stat := answer(
 				ctx, configured, t,
@@ -275,11 +276,21 @@ var _ = Describe("Sparkplug B browse", func() {
 			))
 		})
 
-		It("Should report a device that does not exist", func(ctx SpecContext) {
+		It("Should report a broker that does not exist", func(ctx SpecContext) {
+			missing := uuid.New()
 			expectFailed(ctx, task.Command{
 				Type: "browse_sparkplug", Key: "browse",
-				Args: msgpack.EncodedJSON{"device": "missing"},
-			}, "Devices with keys [missing] not found: not found: query")
+				Args: msgpack.EncodedJSON{"broker": missing},
+			}, "broker: broker "+missing.String()+" does not exist: validation error")
+		})
+
+		It("Should report a broker on another rack", func(ctx SpecContext) {
+			other := createBroker(ctx, createRack(ctx), broker.port)
+			expectFailed(
+				ctx,
+				browseCommand(other, msgpack.EncodedJSON{"duration": 50}),
+				"broker: broker Test Broker is on another rack: validation error",
+			)
 		})
 	})
 
@@ -291,7 +302,7 @@ var _ = Describe("Sparkplug B browse", func() {
 				args msgpack.EncodedJSON,
 				message string,
 			) {
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				startEdgeNode(broker, "plant", "line1").setSilent(silent)
 				configured, t := scan(ctx)
 				stat := answer(ctx, configured, t, browseCommand(dev, args))

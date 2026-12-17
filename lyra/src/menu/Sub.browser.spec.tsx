@@ -16,8 +16,8 @@ import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const OPTIONS = ["alpha", "beta"];
 
@@ -406,8 +406,8 @@ describe("Menu.Sub", () => {
     toJSON: () => "",
   };
 
-  const renderWithTriggers = (element: ReactElement): void => {
-    render(<Triggers.Provider>{element}</Triggers.Provider>);
+  const renderWithKeys = (element: ReactElement): void => {
+    render(<Shortcut.Provider>{element}</Shortcut.Provider>);
   };
 
   /** @returns the item of the closed submenu with the name. */
@@ -440,14 +440,14 @@ describe("Menu.Sub", () => {
 
   const escape = (): void => {
     act(() => {
-      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     });
-    fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+    fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
   };
 
   /** Opens the dropdown menu, then holds the clock so its timers run on demand. */
   const openDropdown = (): void => {
-    renderWithTriggers(<Dropdown />);
+    renderWithKeys(<Dropdown />);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   };
 
@@ -462,7 +462,7 @@ describe("Menu.Sub", () => {
 
   /** Opens the context menu, then moves the focus to its first item. */
   const openContextMenu = (element: ReactElement = <ContextMenu />): HTMLElement => {
-    renderWithTriggers(element);
+    renderWithKeys(element);
     const opener = screen.getByText("Opener");
     opener.focus();
     fireEvent.contextMenu(opener);
@@ -553,13 +553,13 @@ describe("Menu.Sub", () => {
 
   describe("press", () => {
     it("should open at once on a click", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       fireEvent.click(closed("Stage"));
       expect(content("Stage")).toBeTruthy();
     });
 
     it("should open at once on a tap", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       const stage = closed("Stage");
       fireEvent.pointerDown(stage, { pointerType: "touch" });
       fireEvent.pointerUp(stage, { pointerType: "touch" });
@@ -570,7 +570,7 @@ describe("Menu.Sub", () => {
 
   describe("keyboard", () => {
     it("should open on ArrowRight and close on ArrowLeft, giving the focus back", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       const labels = closed("Labels");
       labels.focus();
       press("ArrowRight");
@@ -582,7 +582,7 @@ describe("Menu.Sub", () => {
     });
 
     it("should leave ArrowLeft to a search that holds text", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Labels"));
       const search = screen.getByPlaceholderText("Search labels...");
       fireEvent.change(search, { target: { value: "al" } });
@@ -591,19 +591,19 @@ describe("Menu.Sub", () => {
     });
 
     it("should give the focus to a submenu without a search", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Stage"));
       expect(document.activeElement).toBe(content("Stage"));
     });
 
     it("should give the focus to the first item of a submenu of items", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Move"));
       expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Up" }));
     });
 
     it("should close one level on Escape", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Stage"));
       escape();
       expect(queryContent("Stage")).toBeNull();

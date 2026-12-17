@@ -50,6 +50,17 @@ class Surface(ResourceClient):
                 return
         self.ctx_menu.click_option(texts[0])
 
+    def _open_favorite_menu(self, item: Locator) -> bool:
+        """Opens the context menu of a range item and returns whether the range is
+        already a favorite."""
+        item.wait_for(state="visible", timeout=5000)
+        self.ctx_menu.open_on(item)
+        menu = self.layout.page.get_by_role("menu")
+        add_btn = self._any_text_locator(menu, FAVORITE_ACTIONS)
+        remove_btn = self._any_text_locator(menu, UNFAVORITE_ACTIONS)
+        add_btn.or_(remove_btn).wait_for(state="visible", timeout=2000)
+        return remove_btn.is_visible()
+
     def _ctx_action_any(self, element: Locator, texts: tuple[str, ...]) -> None:
         """Right-click element and click the first visible text variant."""
         self.ctx_menu.open_on(element)

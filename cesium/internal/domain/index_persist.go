@@ -44,10 +44,39 @@ func (ip *indexPersist) load() ([]pointer, error) {
 	return ip.p.load()
 }
 
+// wholePointers returns, in order, the pointers of ptrs that a write of the index left
+// whole. It skips a pointer that names the same data as the pointer it kept before it,
+// starts before that pointer ends, or ends before it starts: a torn write in place that
+// shifts the pointers leaves such pointers among whole ones. It stops at a pointer that
+// holds no bytes, as a crash between the truncate and the write of an append leaves at
+// the end. It reuses the memory of ptrs.
+func wholePointers(ptrs []pointer) []pointer {
+	kept := ptrs[:0]
+	for _, p := range ptrs {
+		if len(kept) > 0 {
+			last := kept[len(kept)-1]
+			sameData := p.fileKey == last.fileKey && p.offset == last.offset &&
+				p.size == last.size
+			if sameData || p.Start < last.End {
+				continue
+			}
+		}
+		if p.size == 0 {
+			break
+		}
+		if p.End < p.Start {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept
+}
+
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
-// earlier, so the returned write can run after the pointers change. Prepared writes run
-// in the order they prepare, so the caller must hold idx.mu for writing and must run
-// the returned write.
+// earlier, so the returned write can run after the pointers change. A write that cannot
+// run in place encodes every pointer and replaces the whole file when it runs. Prepared
+// writes run in the order they prepare, so the caller must hold idx.mu for writing and
+// must run the returned write.
 func (ip *indexPersist) prepare(start int) preparedWrite {
 	ticket := ip.p.tickets.Add(1) - 1
 	start = min(start, ip.idx.persistHead)
@@ -55,9 +84,16 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	if ip.p.uncovered(ip.p.rewritten) {
 		start = 0
 	}
+	full := !ip.p.inPlace(start, ip.idx.mu.pointers)
+	var files []uint16
+	if full {
+		start = 0
+		files = dataFiles(ip.idx.mu.pointers)
+	}
 	if start == 0 {
 		ip.p.rewritten = ticket + 1
 	}
+	ip.p.hold(ip.idx.mu.pointers)
 	ip.idx.persistHead = len(ip.idx.mu.pointers)
 	buf, ok := ip.p.buffers.Get().(*[]byte)
 	if !ok {
@@ -69,6 +105,8 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 		buf:       buf,
 		start:     start,
 		count:     len(ip.idx.mu.pointers),
+		full:      full,
+		files:     files,
 		ticket:    ticket,
 		rewritten: ip.p.rewritten,
 	}
@@ -76,10 +114,14 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 
 // preparedWrite is one encoded write of the index. It owns its buffer until run.
 type preparedWrite struct {
-	p      *pointerPersist
-	buf    *[]byte
-	start  int
-	count  int
+	p     *pointerPersist
+	buf   *[]byte
+	start int
+	count int
+	// full is true when the write replaces the whole file.
+	full bool
+	// files holds the key of each data file that a pointer of a full write names.
+	files  []uint16
 	ticket uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
 	rewritten uint64
@@ -105,6 +147,12 @@ func (w preparedWrite) run() (err error) {
 	// cannot restore the pointers that write left out. The next prepare rewrites them.
 	if w.start > 0 && w.p.uncovered(w.rewritten) {
 		return errUncovered
+	}
+	if w.full {
+		return w.p.replace(*w.buf, w.files)
+	}
+	if err := w.p.open(); err != nil {
+		return err
 	}
 	if err := w.p.Truncate(int64(w.count) * pointerByteSize); err != nil {
 		return err
@@ -133,6 +181,92 @@ type pointerPersist struct {
 	// rewritten is one more than the ticket of the last write that prepared every
 	// pointer, or zero. Guarded by idx.mu.
 	rewritten uint64
+	// held is the number of pointers that the file holds after the last prepared write,
+	// or after load before any, and heldLast is the start of the last of them. Guarded
+	// by idx.mu.
+	held     int
+	heldLast telem.TimeStamp
+	fs       fs.FS
+}
+
+// inPlace reports whether a write of ptrs from start can run in place: it appends to
+// the pointers the file holds, or changes only the end and size of the last of them. A
+// torn write in place then cannot give one pointer the range of another.
+func (p *pointerPersist) inPlace(start int, ptrs []pointer) bool {
+	if start >= p.held {
+		return true
+	}
+	return start == p.held-1 && start < len(ptrs) && ptrs[start].Start == p.heldLast
+}
+
+func (p *pointerPersist) syncData(key uint16) error {
+	f, err := p.fs.Open(fileKeyToName(key), os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	return errors.Combine(f.Sync(), f.Close())
+}
+
+// dataFiles returns the key of each data file that a pointer of ptrs names, once.
+func dataFiles(ptrs []pointer) []uint16 {
+	var keys []uint16
+	for _, ptr := range ptrs {
+		if !slices.Contains(keys, ptr.fileKey) {
+			keys = append(keys, ptr.fileKey)
+		}
+	}
+	return keys
+}
+
+// hold notes ptrs as the pointers that the file holds once the prepared write runs.
+func (p *pointerPersist) hold(ptrs []pointer) {
+	p.held = len(ptrs)
+	if len(ptrs) > 0 {
+		p.heldLast = ptrs[len(ptrs)-1].Start
+	}
+}
+
+// replace syncs each data file of files, then writes b as the whole index file through
+// a synced temporary file and a rename, and opens the new file in place of the old. The
+// data syncs come first, since the rename makes every pointer of b durable. It holds no
+// handle from the close of the old file until the open of the new one succeeds.
+func (p *pointerPersist) replace(b []byte, files []uint16) error {
+	for _, key := range files {
+		if err := p.syncData(key); err != nil {
+			return err
+		}
+	}
+	if err := p.Close(); err != nil {
+		return err
+	}
+	if err := fs.WriteFile(p.fs, indexFile, b); err != nil {
+		return err
+	}
+	return p.open()
+}
+
+// open opens the index file when a replace left no handle.
+func (p *pointerPersist) open() error {
+	if p.File != nil {
+		return nil
+	}
+	f, err := p.fs.Open(indexFile, os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	p.File = f
+	return nil
+}
+
+// Close closes the index file and holds no handle after, also when it fails. It
+// returns nil when it holds no handle.
+func (p *pointerPersist) Close() error {
+	if p.File == nil {
+		return nil
+	}
+	f := p.File
+	p.File = nil
+	return f.Close()
 }
 
 // uncovered returns whether a write failed at or after the full rewrite that
@@ -142,12 +276,12 @@ func (p *pointerPersist) uncovered(rewritten uint64) bool {
 	return failed > 0 && failed >= rewritten
 }
 
-func openPointerPersist(fs fs.FS) (*pointerPersist, error) {
-	f, err := fs.Open(indexFile, os.O_CREATE|os.O_RDWR)
+func openPointerPersist(fsys fs.FS) (*pointerPersist, error) {
+	f, err := fsys.Open(indexFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
-	p := &pointerPersist{File: f}
+	p := &pointerPersist{File: f, fs: fsys}
 	p.ticketDone.L = &p.Mutex
 	return p, nil
 }
@@ -165,7 +299,9 @@ func (p *pointerPersist) load() ([]pointer, error) {
 			return nil, err
 		}
 	}
-	return p.decode(b), nil
+	pointers := p.decode(b)
+	p.hold(pointers)
+	return pointers, nil
 }
 
 type pointerCodec struct{}

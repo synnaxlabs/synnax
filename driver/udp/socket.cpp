@@ -164,11 +164,11 @@ Socket::open(const Address &addr, const x::telem::TimeSpan timeout) {
 
 std::pair<transport::Chunk, x::errors::Error>
 Socket::read(const x::telem::TimeSpan timeout) {
-    const auto deadline = x::telem::TimeStamp::now() + timeout;
+    const auto deadline = x::telem::Timestamp::now() + timeout;
     while (true) {
         const auto done = transport::run_for(
             this->ctx,
-            deadline - x::telem::TimeStamp::now(),
+            deadline - x::telem::Timestamp::now(),
             [this](transport::Handler handler) {
                 this->socket.async_receive_from(
                     asio::buffer(this->buffer),
@@ -189,7 +189,7 @@ Socket::read(const x::telem::TimeSpan timeout) {
             };
         // A receive completes at once while datagrams are queued, so a flood of skipped
         // datagrams never lets it time out.
-        if (x::telem::TimeStamp::now() >= deadline) return {{}, x::errors::NIL};
+        if (x::telem::Timestamp::now() >= deadline) return {{}, x::errors::NIL};
     }
 }
 

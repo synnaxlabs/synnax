@@ -157,7 +157,7 @@ x::telem::Series to_series(
 }
 
 namespace {
-// A TimeStamp counts nanoseconds from 1970 in an int64, so it holds only DateTimes from
+// A Timestamp counts nanoseconds from 1970 in an int64, so it holds only DateTimes from
 // 1677 to 2262.
 constexpr UA_DateTime MIN_DATETIME = UA_DATETIME_UNIX_EPOCH +
                                      std::numeric_limits<int64_t>::min() / 100;
@@ -165,16 +165,16 @@ constexpr UA_DateTime MAX_DATETIME = UA_DATETIME_UNIX_EPOCH +
                                      std::numeric_limits<int64_t>::max() / 100;
 }
 
-std::pair<x::telem::TimeStamp, x::errors::Error> to_timestamp(const UA_DateTime t) {
+std::pair<x::telem::Timestamp, x::errors::Error> to_timestamp(const UA_DateTime t) {
     if (t < MIN_DATETIME || t > MAX_DATETIME)
         return {
-            x::telem::TimeStamp(),
+            x::telem::Timestamp(),
             x::errors::Error(
                 x::errors::VALIDATION,
                 "the DateTime is outside the years 1677 to 2262 that a timestamp holds"
             )
         };
-    return {x::telem::TimeStamp((t - UA_DATETIME_UNIX_EPOCH) * 100), x::errors::NIL};
+    return {x::telem::Timestamp((t - UA_DATETIME_UNIX_EPOCH) * 100), x::errors::NIL};
 }
 
 namespace {
@@ -354,7 +354,7 @@ std::pair<UA_Variant, x::errors::Error> series_to_variant(const x::telem::Series
         status = UA_Variant_setScalarCopy(&v, &ua, &UA_TYPES[UA_TYPES_BYTESTRING]);
     } else if (dt == x::telem::TIMESTAMP_T) {
         const auto sample = s.at(-1);
-        const UA_DateTime t = std::get<x::telem::TimeStamp>(sample).nanoseconds() /
+        const UA_DateTime t = std::get<x::telem::Timestamp>(sample).nanoseconds() /
                                   100 +
                               UA_DATETIME_UNIX_EPOCH;
         status = UA_Variant_setScalarCopy(&v, &t, &UA_TYPES[UA_TYPES_DATETIME]);
@@ -384,7 +384,7 @@ std::string describe(const x::telem::SampleValue &sample) {
         []<typename T>(const T &v) -> std::string {
             if constexpr (std::is_same_v<T, std::string>)
                 return "\"" + v + "\"";
-            else if constexpr (std::is_same_v<T, x::telem::TimeStamp>)
+            else if constexpr (std::is_same_v<T, x::telem::Timestamp>)
                 return "the timestamp " + std::to_string(v.nanoseconds());
             else if constexpr (std::is_floating_point_v<T>)
                 return std::format("{}", v);
@@ -402,7 +402,7 @@ conversion_error(const x::telem::SampleValue &sample, const UA_DataType *target)
     std::string reason;
     if (std::holds_alternative<std::string>(sample))
         reason = value + " is not a valid " + type;
-    else if (std::holds_alternative<x::telem::TimeStamp>(sample))
+    else if (std::holds_alternative<x::telem::Timestamp>(sample))
         reason = "cannot write " + value + " to a " + type + " node";
     else
         reason = value + " is out of range for a " + type + " node";
@@ -563,7 +563,7 @@ std::pair<UA_Variant, x::errors::Error> sample_to_variant(const Conversion &c) {
             );
         }
         case UA_DATATYPEKIND_STRING: {
-            if (std::holds_alternative<x::telem::TimeStamp>(sample))
+            if (std::holds_alternative<x::telem::Timestamp>(sample))
                 return c.scalar(std::optional<UA_String>());
             const auto str = std::holds_alternative<std::string>(sample)
                                ? std::get<std::string>(sample)
@@ -593,7 +593,7 @@ std::pair<UA_Variant, x::errors::Error> sample_to_variant(const Conversion &c) {
             return c.scalar(std::optional(guid));
         }
         case UA_DATATYPEKIND_DATETIME: {
-            const auto *ts = std::get_if<x::telem::TimeStamp>(&sample);
+            const auto *ts = std::get_if<x::telem::Timestamp>(&sample);
             if (ts == nullptr) return c.scalar(std::optional<UA_DateTime>());
             return c.scalar(
                 std::optional<UA_DateTime>(

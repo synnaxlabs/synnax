@@ -22,7 +22,8 @@ import (
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -43,13 +44,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(layer.Open(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:          db,
-		RBAC:        svc.RBAC,
-		Held:        apiauth.HeldTables(),
-		Owned:       append(apipanel.OwnedTables(), apicertificate.OwnedTables()...),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
+		Owned: append(
+			apipanel.OwnedTables(),
+			apicertificate.OwnedTables()...,
+		),
 		OwnedPlaces: apipanel.OwnedPlaces(),
+		Mirrors:     channel.MirrorTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
 	}))
 })

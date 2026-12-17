@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import rerun_outage
-from rerun_outage import candidates, main, outage, sweep
+from rerun_outage import TEMPFAIL, candidates, main, outage, sweep
 
 REPO = "synnaxlabs/synnax"
 NOW = datetime(2026, 11, 11, 21, 30, tzinfo=UTC)
@@ -165,6 +165,11 @@ class TestCandidates:
         assert candidates([rerun, older], {rerun["head_sha"]}, SINCE) == []
 
 
+def lines(rows: list[dict[str, Any]]) -> str:
+    """The JSON lines that jq prints, which leave non-ASCII characters raw."""
+    return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+
 class FakeAPI:
     """Answers the `gh api` calls of a sweep and records them."""
 
@@ -175,6 +180,8 @@ class FakeAPI:
         self.queued: set[int] = set()
         self.heads: dict[int, str] = {}
         self.refused: set[int] = set()
+        self.faulted: set[int] = set()
+        self.list_faulted = False
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
@@ -190,14 +197,18 @@ class FakeAPI:
         if path.endswith("/rerun"):
             if int(path.split("/")[-2]) in self.refused:
                 raise subprocess.CalledProcessError(1, "gh_api.sh")
+            if int(path.split("/")[-2]) in self.faulted:
+                raise subprocess.CalledProcessError(TEMPFAIL, "gh_api.sh")
             return ""
         if "/jobs?" in path:
             id = int(path.split("/")[-2])
-            return "".join(json.dumps(j) + "\n" for j in self.jobs[id])
+            return lines(self.jobs[id])
         if "head_sha=" in path:
             sha = path.split("head_sha=")[1].split("&")[0]
             return f"{self.newest[sha]}\n"
-        return "".join(json.dumps(r) + "\n" for r in self.runs)
+        if self.list_faulted:
+            raise subprocess.CalledProcessError(TEMPFAIL, "gh_api.sh")
+        return lines(self.runs)
 
     @property
     def reruns(self) -> list[str]:
@@ -260,6 +271,13 @@ class TestSweep:
             ".jobs[] | {name, conclusion, runner_id} | tojson",
         )
 
+    def test_should_read_a_job_name_with_line_separators(self) -> None:
+        api = fake(OK_QUEUED)
+        extra = jobs(("Lint\u2028one\u2029two", "success"))
+        api.jobs[OK_QUEUED["id"]] = OK_QUEUED_JOBS + extra
+        reran, _ = sweep(api, REPO, pulls(OK_QUEUED), NOW)
+        assert reran == [OK_QUEUED["id"]]
+
     def test_should_not_read_the_jobs_of_a_closed_pull_request(self) -> None:
         api = fake(OK_QUEUED)
         assert sweep(api, REPO, [], NOW) == ([], [])
@@ -297,6 +315,24 @@ class TestSweep:
         reran, failed = sweep(api, REPO, pulls(OK_QUEUED, OK_FAILED), NOW)
         assert reran == [OK_FAILED["id"]]
         assert failed == [OK_QUEUED["id"]]
+
+    def test_should_leave_a_run_of_a_github_fault_to_the_next_sweep(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = fake(OK_QUEUED, OK_FAILED)
+        api.faulted.add(OK_QUEUED["id"])
+        reran, failed = sweep(api, REPO, pulls(OK_QUEUED, OK_FAILED), NOW)
+        assert reran == [OK_FAILED["id"]]
+        assert failed == []
+        assert f"::warning::CI run {OK_QUEUED['id']}" in capsys.readouterr().out
+
+    def test_should_leave_the_sweep_to_the_next_one_after_a_fault_on_the_run_list(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = fake(OK_QUEUED)
+        api.list_faulted = True
+        assert sweep(api, REPO, pulls(OK_QUEUED), NOW) == ([], [])
+        assert "::warning::the list of failed CI runs" in capsys.readouterr().out
 
 
 class TestMain:

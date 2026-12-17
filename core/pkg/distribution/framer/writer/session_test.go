@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -212,6 +214,52 @@ var _ = Describe("Session", func() {
 				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+	})
+
+	Describe("First error", func() {
+		It(
+			"Should answer a set authority after a failed write as authorized, with "+
+				"the error of the write",
+			func(ctx SpecContext) {
+				w := MustSucceed(svc.NewStream(ctx, writer.Config{
+					Keys:           keysA,
+					Start:          10 * telem.SecondTS,
+					Authorities:    []control.Authority{100},
+					Sync:           new(true),
+					ControlSubject: testSubject,
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				in, out := confluencetestutil.Attach(w, 1)
+				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				in.Inlet() <- writer.Request{
+					Command: writer.CommandWrite,
+					Frame: frame.NewMulti(keysA, []telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1),
+					}),
+				}
+				var res writer.Response
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(res.Err).To(MatchError(validate.ErrValidation))
+				in.Inlet() <- writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config: writer.Config{
+						Authorities: []control.Authority{200},
+					},
+				}
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
+				Expect(res.Authorized).To(BeTrue())
+				Expect(res.Err).To(MatchError(validate.ErrValidation))
+				Expect(svc.ControlStates()).To(ConsistOf(
+					HaveField("Authority", control.Authority(100)),
+					HaveField("Authority", control.Authority(100)),
+				))
+				in.Close()
+				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
 			},
 		)
 	})

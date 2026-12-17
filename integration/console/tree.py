@@ -332,14 +332,8 @@ class Tree:
 
         :param item: The Locator for the tree item to expand.
         """
-        if self.is_expanded(item):
-            return
-        expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
-        if expand_icon.count() > 0:
-            expand_icon.click()
-        else:
-            item.click()
-        self.page.wait_for_timeout(300)
+        if not self.is_expanded(item):
+            self._toggle(item)
 
     def collapse(self, item: Locator) -> None:
         """Collapse a tree node to hide its children.
@@ -348,8 +342,10 @@ class Tree:
 
         :param item: The Locator for the tree item to collapse.
         """
-        if not self.is_expanded(item):
-            return
+        if self.is_expanded(item):
+            self._toggle(item)
+
+    def _toggle(self, item: Locator) -> None:
         expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
         if expand_icon.count() > 0:
             expand_icon.click()

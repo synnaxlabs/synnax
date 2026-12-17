@@ -9,7 +9,7 @@
 
 import { channel, type device, type rack, type task } from "@synnaxlabs/client";
 import { caseconv, type record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tree } from "@/platform/tree";
 import type { Session } from "@/session";

@@ -1,0 +1,230 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package security_test
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"net"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+var _ = Describe("Key exchange", func() {
+	var (
+		certFS xfs.FS
+		roots  *x509.CertPool
+		logs   *observer.ObservedLogs
+	)
+	BeforeEach(func() {
+		certFS = xfs.NewMem()
+		testutil.GenerateCerts(certFS)
+		roots = x509.NewCertPool()
+		loader := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: certFS}))
+		for _, ca := range MustSucceed(loader.LoadCAs()) {
+			roots.AddCert(ca)
+		}
+	})
+
+	// serve opens a TLS listener with the provider's config. It sends the handshake
+	// result of each accepted connection on handshakes.
+	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
+		GinkgoHelper()
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+			FS: certFS,
+			Instrumentation: alamos.New(
+				"security",
+				alamos.WithLogger(logger),
+			),
+			Insecure:    new(false),
+			KeyExchange: mode,
+		}))
+		src := MustSucceed(file.NewSource(certFS,
+			"/usr/local/synnax/certs/node.crt",
+			"/usr/local/synnax/certs/node.key",
+		))
+		lis := MustSucceed(tls.Listen("tcp", "127.0.0.1:0", prov.TLSConfigFor(src)))
+		var (
+			handshakes = make(chan error, 4)
+			done       = make(chan struct{})
+		)
+		go func() {
+			defer GinkgoRecover()
+			defer close(done)
+			for {
+				conn, err := lis.Accept()
+				if err != nil {
+					return
+				}
+				tlsConn, ok := conn.(*tls.Conn)
+				Expect(ok).To(BeTrue())
+				handshakes <- tlsConn.Handshake()
+				Expect(conn.Close()).To(Succeed())
+			}
+		}()
+		DeferCleanup(func() {
+			Expect(lis.Close()).To(Succeed())
+			Eventually(done).Should(BeClosed())
+		})
+		return lis, handshakes
+	}
+
+	dial := func(lis net.Listener, curves ...tls.CurveID) error {
+		GinkgoHelper()
+		conn, err := tls.Dial("tcp", lis.Addr().String(), &tls.Config{
+			RootCAs:          roots,
+			ServerName:       "localhost",
+			CurvePreferences: curves,
+		})
+		if err != nil {
+			return err
+		}
+		return conn.Close()
+	}
+
+	// isHandshakeFailure reports whether err is the handshake_failure alert that a TLS
+	// server sends when the client and the server share no key exchange.
+	isHandshakeFailure := func(err error) bool {
+		var opErr *net.OpError
+		return errors.As(err, &opErr) &&
+			opErr.Op == "remote error" &&
+			opErr.Err.Error() == "tls: handshake failure"
+	}
+
+	// expectRefused checks that a client that offers only curves fails the handshake
+	// because the client and the Core share no key exchange.
+	expectRefused := func(
+		lis net.Listener,
+		handshakes chan error,
+		curves ...tls.CurveID,
+	) {
+		GinkgoHelper()
+		Expect(dial(lis, curves...)).To(MatchError(
+			isHandshakeFailure,
+			"a handshake_failure alert from the Core",
+		))
+		Eventually(handshakes).Should(Receive(
+			MatchError(ContainSubstring("no key exchanges supported")),
+		))
+	}
+
+	Context("When the mode is any", func() {
+		It("Should accept a client that offers only X25519", func() {
+			lis, handshakes := serve(security.KeyExchangeAny)
+			Expect(dial(lis, tls.X25519)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
+			Expect(logs.All()).To(BeEmpty())
+		})
+
+		It("Should accept a client that offers X25519MLKEM768", func() {
+			lis, handshakes := serve(security.KeyExchangeAny)
+			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
+		})
+	})
+
+	Context("When the mode is hybrid", func() {
+		DescribeTable("Should accept a client that offers an ML-KEM group",
+			func(group tls.CurveID) {
+				lis, handshakes := serve(security.KeyExchangeHybrid)
+				Expect(dial(lis, group)).To(Succeed())
+				Eventually(handshakes).Should(Receive(BeNil()))
+				Expect(logs.All()).To(BeEmpty())
+			},
+			Entry("X25519MLKEM768", tls.X25519MLKEM768),
+			Entry("SecP256r1MLKEM768", tls.SecP256r1MLKEM768),
+			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
+			Entry("MLKEM1024", tls.MLKEM1024),
+		)
+
+		It("Should refuse a client that offers only X25519", func() {
+			lis, handshakes := serve(security.KeyExchangeHybrid)
+			expectRefused(lis, handshakes, tls.X25519)
+			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
+		})
+
+		It("Should use X25519MLKEM768 with the default groups of a client", func() {
+			lis, _ := serve(security.KeyExchangeHybrid)
+			conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
+				RootCAs:    roots,
+				ServerName: "localhost",
+			}))
+			Expect(conn.ConnectionState().CurveID).To(Equal(tls.X25519MLKEM768))
+			Expect(conn.Close()).To(Succeed())
+		})
+	})
+
+	Context("When the mode is cnsa2", func() {
+		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",
+			func(group tls.CurveID) {
+				lis, handshakes := serve(security.KeyExchangeCNSA2)
+				Expect(dial(lis, group)).To(Succeed())
+				Eventually(handshakes).Should(Receive(BeNil()))
+				Expect(logs.All()).To(BeEmpty())
+			},
+			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
+			Entry("MLKEM1024", tls.MLKEM1024),
+		)
+
+		It("Should refuse a client that offers only X25519MLKEM768", func() {
+			lis, handshakes := serve(security.KeyExchangeCNSA2)
+			expectRefused(lis, handshakes, tls.X25519MLKEM768)
+		})
+
+		It("Should name the mode and the groups it needs in the warning", func() {
+			lis, handshakes := serve(security.KeyExchangeCNSA2)
+			expectRefused(lis, handshakes, tls.X25519MLKEM768, tls.X25519)
+			entries := logs.FilterMessageSnippet("--key-exchange=cnsa2").All()
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].Message).To(And(
+				ContainSubstring("(SecP384r1MLKEM1024, MLKEM1024)"),
+				ContainSubstring("(any, hybrid, or cnsa2)"),
+			))
+		})
+	})
+
+	It("Should log one warning for each refused remote host", func() {
+		lis, handshakes := serve(security.KeyExchangeHybrid)
+		expectRefused(lis, handshakes, tls.X25519)
+		expectRefused(lis, handshakes, tls.CurveP256)
+		entries := logs.FilterMessageSnippet("refused a TLS client").All()
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0].ContextMap()).
+			To(HaveKeyWithValue("remote_host", "127.0.0.1"))
+	})
+
+	It("Should reject an unknown mode", func() {
+		Expect(security.NewProvider(security.ProviderConfig{
+			FS:          certFS,
+			Insecure:    new(false),
+			KeyExchange: "quantum",
+		})).Error().To(MatchError(ContainSubstring(
+			`key_exchange: unknown mode "quantum", must be any, hybrid, or cnsa2`,
+		)))
+	})
+})

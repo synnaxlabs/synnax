@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <csignal>
 #include <mutex>
 #include <string>
@@ -22,10 +23,11 @@ namespace x::shutdown::details {
 std::mutex shutdown_mutex;
 std::condition_variable shutdown_cv;
 bool should_stop = false;
+std::atomic<bool> signaled = false;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 void signal_handler(const int signal) {
-    if (signal == SIGINT || signal == SIGTERM) signal_shutdown();
+    if (signal == SIGINT || signal == SIGTERM) signaled.store(true);
 }
 
 void listen_signal() {

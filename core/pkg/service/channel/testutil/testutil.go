@@ -60,8 +60,7 @@ func CreateVirtual(
 }
 
 // Delete deletes the channels with keys through svc in tx, as a delete with no picks
-// does: it plans with svc.PlanDelete, then deletes with DeletePlanned. A built-in
-// channel or a record that restricts a channel fails it.
+// does. A built-in channel or a record that restricts a channel fails it.
 func Delete(
 	ctx context.Context,
 	svc *channel.Service,

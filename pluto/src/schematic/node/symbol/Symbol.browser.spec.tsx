@@ -97,19 +97,19 @@ const renderLamp = async (config: Pick<Config, "motionDisabled"> = {}) => {
   return await vi.waitUntil(() => container.querySelector(".lamp"));
 };
 
-const BuiltInWrapper = createSynnaxWrapper({
+const BuiltinWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
 
 // The theme gives the colors that a drawing with no node color falls back to.
-const renderBuiltIn = async (
+const renderBuiltin = async (
   name: string,
   selector: string,
   color?: string,
 ): Promise<SVGElement> => {
   const { container } = await renderThemed(
-    <BuiltInWrapper>
+    <BuiltinWrapper>
       <ReactFlowProvider>
         <Node.REGISTRY.symbol.Node
           nodeKey="s1"
@@ -122,7 +122,7 @@ const renderBuiltIn = async (
           })}
         />
       </ReactFlowProvider>
-    </BuiltInWrapper>,
+    </BuiltinWrapper>,
   );
   return await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
 };
@@ -204,7 +204,7 @@ describe("Symbol node", () => {
 
   it("should draw a copy of a built-in as wide as the built-in", async () => {
     const client = createTestClient();
-    const data = Node.BUILT_INS.get("ball_valve");
+    const data = Node.BUILTINS.get("ball_valve");
     assert(data != null);
     const copy = await client.schematics.symbols.create({ name: "Ball (copy)", data });
     const Wrapper = await createAsyncSynnaxWrapper({
@@ -507,7 +507,7 @@ describe("Symbol node", () => {
   it.each(["t_junction", "flowmeter_orifice"])(
     "should fill the solid shapes of %s with the node color",
     async (name) => {
-      const solid = await renderBuiltIn(name, ".pluto--solid", "#ff0000");
+      const solid = await renderBuiltin(name, ".pluto--solid", "#ff0000");
       await vi.waitFor(() =>
         expect(getComputedStyle(solid).fill).toBe("rgb(255, 0, 0)"),
       );
@@ -522,7 +522,7 @@ describe("Symbol node", () => {
   ] as const)(
     "should fill the solid shapes of %s as the theme draws them with no node color",
     async (name, selector, property) => {
-      const solid = await renderBuiltIn(name, ".pluto--solid");
+      const solid = await renderBuiltin(name, ".pluto--solid");
       const theme = solid.closest(selector);
       assert(theme != null);
       expect(getComputedStyle(solid).fill).toBe(getComputedStyle(theme)[property]);
@@ -530,7 +530,7 @@ describe("Symbol node", () => {
   );
 
   it("should stroke a built-in in the theme color with no node color", async () => {
-    const path = await renderBuiltIn("filter", "path");
+    const path = await renderBuiltin("filter", "path");
     const root = path.closest(".lyra-symbol-colored");
     assert(root != null);
     expect(path.style.stroke).toBe("");

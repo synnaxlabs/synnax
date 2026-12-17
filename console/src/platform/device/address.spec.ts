@@ -24,6 +24,10 @@ describe("Device.formatAddress", () => {
     expect(Device.formatAddress("[fe80::1]", 502)).toBe("[fe80::1]:502");
   });
 
+  it("should give the host alone with no port", () => {
+    expect(Device.formatAddress("fe80::1")).toBe("fe80::1");
+  });
+
   it("should give only the port for an empty host", () => {
     expect(Device.formatAddress("", 5032)).toBe(":5032");
   });

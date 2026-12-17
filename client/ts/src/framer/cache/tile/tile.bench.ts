@@ -110,7 +110,10 @@ const insertPastBudget = async (held: number): Promise<() => Promise<void>> => {
   const sizer = createReader(core);
   const sizes = await Promise.all(
     heldSpecs.map(async (s) =>
-      (await sizer.read(s)).series.reduce((sum, x) => sum + x.byteLength.valueOf(), 0),
+      (await sizer.read(s)).series.series.reduce(
+        (sum, x) => sum + x.byteLength.valueOf(),
+        0,
+      ),
     ),
   );
   sizer.close();

@@ -19,12 +19,15 @@
 #endif
 #include <sstream>
 #include <string>
-#include <unordered_map>
 
 #include "absl/log/log.h"
 
+#include "x/cpp/defer/defer.h"
+
 #include "driver/common/scan_task.h"
+#include "driver/errors/errors.h"
 #include "driver/ni/alias.h"
+#include "driver/ni/daqmx/api.h"
 #include "driver/ni/probe.h"
 #include "driver/ni/scan_task.h"
 #include "errors/errors.h"
@@ -34,22 +37,34 @@ Scanner::Scanner(
     std::shared_ptr<x::lib::Lazy<syscfg::SugaredAPI>> lib,
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx,
     ScanTaskConfig cfg,
-    synnax::task::Task task
+    synnax::task::Task task,
+    std::unique_ptr<Resources> resources
 ):
-    cfg(cfg), task(std::move(task)), lib(std::move(lib)), dmx(std::move(dmx)) {}
+    cfg(cfg),
+    task(std::move(task)),
+    lib(std::move(lib)),
+    dmx(std::move(dmx)),
+    resources(std::move(resources)) {}
 
 const auto SKIP_DEVICE_ERR = x::errors::Error("ni.skip_device", "");
 const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
+/// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
+/// a device by its NI-DAQmx name, so a task can use only the devices that this expert
+/// lists. On NI Linux Real-Time, the searches of other experts delay hardware-timed
+/// writes.
+const std::string DAQMX_EXPERT = "daqmx";
+/// @brief the System Configuration expert of PXI Platform Services. A host that has it
+/// also searches it, so that the scan keeps the PXI hardware that NI-DAQmx does not
+/// list. NI Linux Real-Time controllers do not have it.
+const std::string PXI_EXPERT = "ni-pxi";
 
 std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
     char property_value_buf[1024];
     Device dev;
-    dev.make = MAKE;
     dev.rack = this->task.rack;
-    dev.configured = false;
     NISysCfgBool is_simulated = NISysCfgBoolFalse;
     if (const auto err = this->syscfg->GetResourceProperty(
             resource,
@@ -103,11 +118,10 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             property_value_buf
         )) {
         LOG(WARNING) << SCAN_LOG_PREFIX
-                     << "device missing user alias, using empty location: "
-                     << err.message();
+                     << "device missing user alias, skipping: " << err.message();
         return {Device(), SKIP_DEVICE_ERR};
     }
-    dev.location = property_value_buf;
+    dev.alias = property_value_buf;
 
     if (const auto err = this->syscfg->GetResourceIndexedProperty(
             resource,
@@ -123,16 +137,16 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     dev.resource_name = trim_resource_name(property_value_buf);
     if (is_simulated) dev.key = dev.resource_name;
 
-    dev.status = synnax::device::Status{
-        .name = dev.name,
-        .variant = synnax::status::VARIANT_SUCCESS,
-        .message = "Device present",
-        .time = x::telem::TimeStamp::now(),
-        .details = synnax::device::StatusDetails{.rack = dev.rack, .connected = true},
-        .owner = synnax::device::resource_id(dev.key),
-    };
+    if (std::regex_match(dev.model, IGNORED_MODEL)) {
+        if (this->ignored_keys.insert(dev.key).second)
+            VLOG(1) << SCAN_LOG_PREFIX << "skipping " << dev.model << " (" << dev.key
+                    << "): model matches an ignored pattern";
+        return {dev, SKIP_DEVICE_ERR};
+    }
 
-    // Chassis/link properties (non-fatal; missing = empty/false).
+    // Chassis and link properties are optional: a missing one is false or empty. A
+    // module needs only the link it connects to, and a chassis only the link it
+    // provides, so each reads one.
     NISysCfgBool is_chassis_val = NISysCfgBoolFalse;
     if (!this->syscfg->GetResourceProperty(
             resource,
@@ -142,135 +156,78 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
         dev.is_chassis = is_chassis_val;
     if (!this->syscfg->GetResourceProperty(
             resource,
-            NISysCfgResourcePropertyConnectsToLinkName,
+            dev.is_chassis ? NISysCfgResourcePropertyProvidesLinkName
+                           : NISysCfgResourcePropertyConnectsToLinkName,
             property_value_buf
-        ))
-        dev.connects_to_link_name = property_value_buf;
-    if (!this->syscfg->GetResourceProperty(
-            resource,
-            NISysCfgResourcePropertyProvidesLinkName,
-            property_value_buf
-        ))
-        dev.provides_link_name = property_value_buf;
-
-    VLOG(1) << SCAN_LOG_PREFIX << "device " << dev.key
-            << " is_chassis=" << dev.is_chassis
-            << " connects_to=" << dev.connects_to_link_name
-            << " provides=" << dev.provides_link_name;
-
-    auto err = x::errors::NIL;
-    if (std::regex_match(dev.model, IGNORED_MODEL)) {
-        if (this->ignored_keys.insert(dev.key).second)
-            VLOG(1) << SCAN_LOG_PREFIX << "skipping " << dev.model << " (" << dev.key
-                    << "): model matches an ignored pattern";
-        err = SKIP_DEVICE_ERR;
-    } else {
-        VLOG(1) << SCAN_LOG_PREFIX << "device validated successfully: " << dev.key
-                << " (model: " << dev.model << ")";
+        )) {
+        if (dev.is_chassis)
+            dev.provides_link_name = property_value_buf;
+        else
+            dev.connects_to_link_name = property_value_buf;
     }
-    return {dev, err};
+
+    VLOG(1) << SCAN_LOG_PREFIX << "device validated successfully: " << dev.key
+            << " (model: " << dev.model << ", is_chassis=" << dev.is_chassis
+            << ", connects_to=" << dev.connects_to_link_name
+            << ", provides=" << dev.provides_link_name << ")";
+    return {dev, x::errors::NIL};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &ctx) {
+std::pair<std::vector<Device>, x::errors::Error>
+Scanner::find(const common::ScannerContext &ctx) {
     if (this->filter == nullptr) {
         if (const auto err = this->open()) {
             this->close();
             return {{}, err};
         }
     }
-    NISysCfgEnumResourceHandle resources = nullptr;
-    NISysCfgResourceHandle curr_resource = nullptr;
-
-    auto err = this->syscfg->FindHardware(
-        this->session,
-        NISysCfgFilterModeAll,
-        this->filter,
-        nullptr,
-        &resources
-    );
-    if (err) {
-        if (err.matches(errors::END_OF_ENUM)) {
-            if (ctx.count % NO_DEVICES_LOG_MULTIPLIER == 0)
-                LOG(INFO) << SCAN_LOG_PREFIX << "no devices found.";
-            return {{}, x::errors::NIL};
-        }
-        return {{}, err};
+    NISysCfgEnumResourceHandle handles = nullptr;
+    if (const auto err = this->syscfg->FindHardware(
+            this->session,
+            NISysCfgFilterModeAll,
+            this->filter,
+            this->experts.c_str(),
+            &handles
+        )) {
+        // No hardware is a valid result: the stored hardware is then disconnected.
+        if (!err.matches(errors::END_OF_ENUM)) return {{}, err};
+        if (ctx.count % NO_DEVICES_LOG_MULTIPLIER == 0)
+            LOG(INFO) << SCAN_LOG_PREFIX << "no devices found.";
+        return {{}, x::errors::NIL};
     }
-
-    // Stage 1: Parse NISysCfg resources into ni::Device objects.
-    std::vector<ni::Device> ni_devices;
+    std::vector<Device> found;
+    NISysCfgResourceHandle handle = nullptr;
     while (true) {
-        if (const auto next_err = this->syscfg->NextResource(
-                this->session,
-                resources,
-                &curr_resource
-            )) {
-            if (next_err.matches(errors::END_OF_ENUM)) break;
-            this->syscfg->CloseHandle(resources);
-            return {{}, next_err};
+        if (const auto err = this->syscfg
+                                 ->NextResource(this->session, handles, &handle)) {
+            if (err.matches(errors::END_OF_ENUM)) break;
+            this->syscfg->CloseHandle(handles);
+            return {{}, err};
         }
-        auto [dev, parse_err] = this->parse_device(curr_resource);
-        this->syscfg->CloseHandle(curr_resource);
+        auto [dev, parse_err] = this->parse_device(handle);
+        this->syscfg->CloseHandle(handle);
         if (parse_err) continue;
-        ni_devices.push_back(std::move(dev));
+        found.push_back(std::move(dev));
     }
-    auto close_err = this->syscfg->CloseHandle(resources);
-
-    // Stage 2: Resolve parent links (O(N) total, O(1) per device).
-    // Build map: provides_link_name -> device key (chassis only).
-    std::unordered_map<std::string, std::string> link_to_chassis;
-    for (const auto &dev: ni_devices)
-        if (dev.is_chassis && !dev.provides_link_name.empty())
-            link_to_chassis[dev.provides_link_name] = dev.key;
-    // For each module, resolve its parent chassis key.
-    std::unordered_map<std::string, std::string> parent_keys;
-    for (const auto &dev: ni_devices) {
-        if (dev.is_chassis || dev.connects_to_link_name.empty()) continue;
-        if (auto it = link_to_chassis.find(dev.connects_to_link_name);
-            it != link_to_chassis.end())
-            parent_keys[dev.key] = it->second;
-        else
-            VLOG(1) << SCAN_LOG_PREFIX << "module " << dev.key << " connects to link '"
-                    << dev.connects_to_link_name << "' but no chassis provides it";
-    }
-
-    // Stage 3: Sort chassis before modules for creation ordering, then convert.
-    std::ranges::stable_sort(ni_devices, [](const ni::Device &a, const ni::Device &b) {
-        return a.is_chassis > b.is_chassis;
-    });
-
-    std::vector<synnax::device::Device> devices;
-    devices.reserve(ni_devices.size());
-    for (auto &dev: ni_devices) {
-        this->read_hardware(dev, ctx);
-        auto sy_dev = dev.to_synnax();
-        if (auto it = parent_keys.find(dev.key); it != parent_keys.end())
-            sy_dev.parent = it->second;
-        devices.push_back(std::move(sy_dev));
-    }
-    return {devices, close_err};
+    return {std::move(found), this->syscfg->CloseHandle(handles)};
 }
 
-namespace {
-/// @brief false when the stored hardware is absent, does not parse, or is incomplete.
-bool has_complete_hardware(const x::json::json::object_t &properties) {
-    const auto it = properties.find(HARDWARE_KEY);
-    if (it == properties.end()) return false;
-    x::json::Parser parser(it->second);
-    const auto hardware = ::synnax::ni::device::Hardware::parse(parser);
-    return parser.ok() && is_complete(hardware);
-}
+std::pair<std::vector<synnax::device::Device>, x::errors::Error>
+Scanner::scan(const common::ScannerContext &ctx) {
+    auto [found, err] = this->find(ctx);
+    if (err) return {{}, err};
+    for (auto &dev: found)
+        if (!dev.is_chassis) this->read_hardware(dev);
+    return {{}, this->resources->sync(found)};
 }
 
-void Scanner::read_hardware(ni::Device &dev, const common::ScannerContext &ctx) {
-    if (ctx.devices != nullptr)
-        if (const auto it = ctx.devices->find(dev.key);
-            it != ctx.devices->end() && has_complete_hardware(it->second.properties))
-            return;
+void Scanner::read_hardware(Device &dev) {
+    if (const auto stored = this->resources->stored_hardware(dev);
+        stored.has_value() && is_complete(*stored))
+        return;
     auto [dmx, err] = this->dmx->get();
     if (!err) {
-        auto [hardware, probe_err] = probe(*dmx, dev.location);
+        auto [hardware, probe_err] = probe(*dmx, dev.alias);
         err = probe_err;
         if (!err) {
             const bool complete = is_complete(hardware);
@@ -284,9 +241,9 @@ void Scanner::read_hardware(ni::Device &dev, const common::ScannerContext &ctx) 
     std::ostringstream msg;
     msg << SCAN_LOG_PREFIX << "failed to read the ";
     if (err)
-        msg << "hardware of " << dev.location << ": " << err;
+        msg << "hardware of " << dev.alias << ": " << err;
     else
-        msg << "default terminal configuration of some ports of " << dev.location
+        msg << "default terminal configuration of some ports of " << dev.alias
             << ". The next scan reads it again";
     if (this->unread_keys.insert(dev.key).second)
         LOG(WARNING) << msg.str();
@@ -302,20 +259,45 @@ x::errors::Error Scanner::open() {
     auto [syscfg, load_err] = this->lib->get();
     if (load_err) return load_err;
     this->syscfg = std::move(syscfg);
+    NISysCfgEnumExpertHandle expert_handles = nullptr;
+    // A forced refresh reads each property from the hardware on every read. On NI Linux
+    // Real-Time, those reads delay hardware-timed writes.
     if (const auto err = this->syscfg->InitializeSession(
             nullptr,
             nullptr,
             nullptr,
             NISysCfgLocaleDefault,
-            NISysCfgBoolTrue,
+            NISysCfgBoolFalse,
             static_cast<unsigned int>(
                 std::max(this->cfg.rate.period() - x::telem::SECOND, x::telem::SECOND)
                     .milliseconds()
             ),
-            nullptr,
+            &expert_handles,
             &this->session
         ))
         return err;
+    x::defer::defer close_experts([&] { this->syscfg->CloseHandle(expert_handles); });
+    char name[NISYSCFG_SIMPLE_STRING_LENGTH];
+    char display_name[NISYSCFG_SIMPLE_STRING_LENGTH];
+    char version[NISYSCFG_SIMPLE_STRING_LENGTH];
+    bool has_daqmx = false;
+    bool has_pxi = false;
+    while (true) {
+        if (const auto err = this->syscfg->NextExpertInfo(
+                expert_handles,
+                name,
+                display_name,
+                version
+            )) {
+            if (!err.matches(errors::END_OF_ENUM)) return err;
+            break;
+        }
+        if (name == DAQMX_EXPERT) has_daqmx = true;
+        if (name == PXI_EXPERT) has_pxi = true;
+    }
+    // NI-DAQmx installs its expert.
+    if (!has_daqmx) return driver::errors::missing_lib(daqmx::LIBRARY_INFO);
+    this->experts = has_pxi ? DAQMX_EXPERT + "," + PXI_EXPERT : DAQMX_EXPERT;
 
     if (const auto err = this->syscfg->CreateFilter(this->session, &this->filter))
         return err;

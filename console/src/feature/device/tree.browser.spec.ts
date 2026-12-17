@@ -18,7 +18,6 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
-import { createIdentifier, createSlaveDevice } from "@/feature/ethercat/testutil";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -154,12 +153,15 @@ describe("device/tree", () => {
   });
 
   it("reports a delete that a task config refuses", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createTestDevice(client, {
+      make: "can",
+      properties: { port: "can0" },
+    });
     const rack = await client.racks.retrieve({ key: dev.rack });
     const task = await rack.createTask({
       name: uniqueName("read"),
-      type: "modbus_read",
-      config: { device: dev.key, channels: [] },
+      type: "can_read",
+      config: { device: dev.key, entries: [] },
     });
     let statuses: Status.NotificationSpec[] = [];
     await renderDeviceTree(
@@ -205,24 +207,14 @@ describe("device/tree", () => {
     expect(screen.queryByText("Configure")).not.toBeNull();
   });
 
-  it("should open the EtherCAT form from Configure on a configured slave", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const identifier = createIdentifier();
-    const slave = await createSlaveDevice(client, rack.key, { identifier });
-    const host = hostDevices(slave);
-    await renderDeviceTree(host);
-    await openTreeRowContextMenu(slave.name);
-    fireEvent.click(await screen.findByText("Configure"));
-    expect(await screen.findByDisplayValue(identifier)).toBeTruthy();
-    expect(screen.queryByText("Save and create read task")).toBeNull();
-  });
-
   it("should open the connect form from Edit connection", async () => {
     const dev = await createModbusDevice(client);
     const host = hostDevices(dev);
     await renderDeviceTree(host);
     await openTreeRowContextMenu(dev.name);
-    fireEvent.click(await screen.findByText("Edit connection"));
+    const item = await screen.findByText("Edit connection");
+    // The connect form suspends while it loads the server.
+    await act(async () => fireEvent.click(item));
     expect(await screen.findByText("Modbus server")).toBeTruthy();
     await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
   });
@@ -239,15 +231,6 @@ describe("several selected devices", () => {
       ),
     });
   };
-
-  it("should offer the integration's Disable for slaves of one make", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const a = await createSlaveDevice(client, rack.key);
-    const b = await createSlaveDevice(client, rack.key);
-    await renderMenu([a, b]);
-    expect(await screen.findByText("Disable")).toBeTruthy();
-    expect(screen.queryByText("Configure")).toBeNull();
-  });
 
   it("should offer no integration items for devices of different makes", async () => {
     await awaitGranted(client, task.TYPE_RESOURCE_ID);
@@ -326,7 +309,7 @@ describe("permission to write the device", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(deviceClient.resourceID(dev.key), dev.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

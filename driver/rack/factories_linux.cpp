@@ -7,29 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include "driver/labjack/names.h"
+#include "driver/can/can.h"
+#include "driver/can/socketcan.h"
 #include "driver/ni/ni.h"
 #include "driver/rack/factories.h"
 
 namespace driver::rack {
 std::vector<std::string> platform_integrations() {
-    return {ni::INTEGRATION_NAME};
+    return {ni::INTEGRATION_NAME, can::INTEGRATION_NAME};
 }
 
-void configure_ni(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, ni::INTEGRATION_NAME, [&config]() {
-        return ni::Factory::create(config.timing);
-    });
-}
-
-void configure_labjack(const Config &, FactoryList &factories) {
-    factories.push_back(
-        std::make_unique<UnavailableFactory>(
-            labjack::INTEGRATION_NAME,
-            "LabJack tasks do not run on Linux. Connect the device from a Driver on "
-            "Windows or macOS.",
-            labjack::SCAN_TASK_TYPE
-        )
+void configure_ni(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<x::thread::rt::Manager> &rt_manager
+) {
+    configure_integration(
+        config,
+        factories,
+        ni::INTEGRATION_NAME,
+        [&config, &rt_manager]() {
+            return ni::Factory::create(rt_manager, config.timing);
+        }
     );
+}
+
+void configure_can(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, can::INTEGRATION_NAME, [] {
+        return can::create_factory(can::socketcan::open);
+    });
 }
 }

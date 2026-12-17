@@ -8,5 +8,8 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/ethercat/slave/hardware";
+export * from "@/feature/ethercat/slave/link";
+export * from "@/feature/ethercat/slave/notifications";
 export * from "@/feature/ethercat/slave/queries";
+export * from "@/feature/ethercat/slave/Select";
 export * from "@/feature/ethercat/slave/tree";

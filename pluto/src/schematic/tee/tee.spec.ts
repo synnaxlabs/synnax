@@ -14,13 +14,18 @@ import { describe, expect, it } from "vitest";
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
 import { tee } from "@/schematic/tee";
+import type { Diagram } from "@/vis/diagram";
 
 const at = (x: number, y: number): xy.XY => ({ x, y });
+
+/** AWAY is how far out a tee joins a pipe at a handle in use: one major grid step. */
+const AWAY = 24;
 
 const pipe = (bends: xy.XY[] = []): schematic.Edge => ({
   key: "p",
   source: { node: "a", param: "2" },
   target: { node: "b", param: "1" },
+  zIndex: 0,
   config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
 });
 
@@ -97,6 +102,35 @@ describe("tee", () => {
           margin: 14,
         }),
       ).toBeNull();
+    });
+  });
+
+  describe("nearest", () => {
+    const near = { key: "q", points: [at(0, 4), at(100, 4)] };
+
+    it("should find the tap on the nearest line", () => {
+      const q = { ...pipe(), key: "q" };
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe(), q],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "q" }, at: at(40, 4) });
+    });
+
+    it("should leave out the line of a pipe the cursor may not join", () => {
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe()],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "p" }, at: at(40, 0) });
     });
   });
 
@@ -229,6 +263,64 @@ describe("tee", () => {
       expect(sidesOf(head)).toEqual([true]);
       expect(sidesOf(rest)).toEqual([true]);
     });
+
+    it("should give the junction and both halves the keys asked for, and the parent", () => {
+      const { actions, end } = tee.tee(tap(), "bottom", {
+        keys: { node: "j", head: "h", tail: "t" },
+        parent: "g",
+      });
+      expect(end).toEqual({ node: "j", param: "3" });
+      expect(actions[0]).toMatchObject({
+        setNode: { node: { key: "j", parent: "g" } },
+      });
+      expect(actions[2]).toMatchObject({
+        addEdge: { edge: { key: "h", target: { node: "j", param: "1" } } },
+      });
+      expect(actions[3]).toMatchObject({
+        addEdge: { edge: { key: "t", source: { node: "j", param: "2" } } },
+      });
+    });
+  });
+
+  describe("away", () => {
+    it("should tap a pipe AWAY out from the handle that holds either end", () => {
+      const p = pipe();
+      const source = { pipe: p, points: L, margin: 14 };
+      expect(tee.away({ ...source, from: p.source, position: at(0, 0) })?.at).toEqual(
+        at(AWAY, 0),
+      );
+      expect(
+        tee.away({ ...source, from: p.target, position: at(100, 100) })?.at,
+      ).toEqual(at(100, 100 - AWAY));
+    });
+
+    it("should count AWAY from the handle, not from where the line ends under it", () => {
+      const p = pipe();
+      const under = [at(-4, 0), ...L.slice(1)];
+      expect(
+        tee.away({
+          pipe: p,
+          points: under,
+          from: p.source,
+          position: at(0, 0),
+          margin: 14,
+        })?.at,
+      ).toEqual(at(AWAY, 0));
+    });
+
+    it("should find nothing when no straight part can hold a tee", () => {
+      const p = pipe();
+      const short = [at(0, 0), at(20, 0), at(20, 20)];
+      expect(
+        tee.away({
+          pipe: p,
+          points: short,
+          from: p.source,
+          position: at(0, 0),
+          margin: 14,
+        }),
+      ).toBeNull();
+    });
   });
 
   describe("heal", () => {
@@ -236,6 +328,7 @@ describe("tee", () => {
       key,
       position: at(0, 0),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({ variant }),
     });
     const edge = (
@@ -247,12 +340,14 @@ describe("tee", () => {
       key,
       source,
       target,
+      zIndex: 0,
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
     });
     const J: schematic.Node = {
       key: "j",
       position: at(84, -16),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "cross_junction" },
@@ -362,6 +457,29 @@ describe("tee", () => {
     it("should leave a pipe redrawn in the same batch alone", () => {
       const actions = [remove, schematic.addEdge({ edge: branch })];
       expect(tee.heal(current([head, rest, branch]), actions)).toEqual(actions);
+    });
+
+    describe("vanishes", () => {
+      it("should be true when the junction keeps two pipes of one kind", () => {
+        expect(tee.vanishes([head, rest, branch], "j", "r")).toBe(true);
+      });
+
+      it("should be true when the junction keeps no pipe", () => {
+        expect(tee.vanishes([branch], "j", "r")).toBe(true);
+      });
+
+      it("should be false when the junction keeps three pipes", () => {
+        const fourth = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
+        expect(tee.vanishes([head, rest, branch, fourth], "j", "r")).toBe(false);
+      });
+
+      it("should be false when the two pipes it keeps differ in kind", () => {
+        const signal: schematic.Edge = {
+          ...rest,
+          config: { ...Edge.REGISTRY.electric.defaultConfig() },
+        };
+        expect(tee.vanishes([head, signal, branch], "j", "r")).toBe(false);
+      });
     });
 
     describe("a removed symbol", () => {
@@ -505,6 +623,364 @@ describe("tee", () => {
 
     it("should refuse a symbol that does not fit inside the part", () => {
       expect(tee.splice(tap({ at: at(95, 0) }), VALVE, true)).toBeNull();
+    });
+  });
+
+  describe("convert", () => {
+    const symbol = (name: string): schematic.NodeConfig =>
+      Node.createConfig({ variant: "symbol", spec: { type: "builtin", name } });
+
+    /** valve is 40 wide, with port 1 on its left and port 2 on its right, 20 down. */
+    const valve = (
+      key: string,
+      x: number,
+      y: number,
+      parent?: string,
+    ): schematic.Node => ({
+      key,
+      position: at(x, y),
+      zIndex: 0,
+      locked: false,
+      config: symbol("valve"),
+      ...(parent != null && { parent }),
+    });
+
+    const junction = (key: string, center: xy.XY): schematic.Node => ({
+      key,
+      position: xy.translate(center, at(-16, -16)),
+      zIndex: 0,
+      locked: false,
+      config: symbol("cross_junction"),
+    });
+
+    const portsOf = (node: schematic.Node): Diagram.Port[] => {
+      const { x, y } = node.position;
+      if (Node.routingOf(node.config) === "center")
+        return [
+          { param: "1", position: at(x, y + 16), orientation: "left" },
+          { param: "2", position: at(x + 32, y + 16), orientation: "right" },
+          { param: "3", position: at(x + 16, y + 32), orientation: "bottom" },
+          { param: "4", position: at(x + 16, y), orientation: "top" },
+        ];
+      return [
+        { param: "1", position: at(x, y + 20), orientation: "left" },
+        { param: "2", position: at(x + 40, y + 20), orientation: "right" },
+      ];
+    };
+
+    const line = (
+      key: string,
+      [sourceNode, sourceParam]: [string, string],
+      [targetNode, targetParam]: [string, string],
+      config: Partial<schematic.EdgeConfig> = {},
+    ): schematic.Edge => ({
+      key,
+      source: { node: sourceNode, param: sourceParam },
+      target: { node: targetNode, param: targetParam },
+      zIndex: 0,
+      config: { ...Edge.REGISTRY.pipe.defaultConfig(), ...config },
+    });
+
+    interface World {
+      nodes: schematic.Node[];
+      edges: schematic.Edge[];
+      /** paths are drawn paths. A pipe without one draws straight between its ports. */
+      paths?: Record<string, xy.XY[]>;
+    }
+
+    const convert = ({ nodes, edges, paths = {} }: World): schematic.Action[] => {
+      const nodeOf = new Map(nodes.map((n) => [n.key, n]));
+      const ports = (key: string): Diagram.Port[] => {
+        const node = nodeOf.get(key);
+        return node == null ? [] : portsOf(node);
+      };
+      const portAt = (h: schematic.Handle): xy.XY | undefined =>
+        ports(h.node).find((p) => p.param === h.param)?.position;
+      return tee.convert({
+        nodes,
+        edges,
+        portsOf: ports,
+        pathOf: (key) => {
+          if (paths[key] != null) return paths[key];
+          const e = edges.find((edge) => edge.key === key);
+          const [from, to] = [e && portAt(e.source), e && portAt(e.target)];
+          return from == null || to == null ? undefined : [from, to];
+        },
+      });
+    };
+
+    const apply = ({ nodes, edges }: World, actions: schematic.Action[]): World => {
+      const doc = schematic.schematicZ.parse({ name: "converted", nodes, edges });
+      const { next } = schematic.reduceAll(doc, actions);
+      return { nodes: next.nodes, edges: next.edges };
+    };
+
+    /** ends names the ends of each pipe, with the junctions convert adds as j0, j1. */
+    const ends = (before: World, after: World): string[] => {
+      const known = new Set(before.nodes.map((n) => n.key));
+      const added = after.nodes.filter((n) => !known.has(n.key)).map((n) => n.key);
+      const name = ({ node, param }: schematic.Handle): string => {
+        const i = added.indexOf(node);
+        return `${i === -1 ? node : `j${i}`}:${param}`;
+      };
+      return after.edges.map((e) => `${name(e.source)}>${name(e.target)}`).sort();
+    };
+
+    /** shared returns the handles that more than one pipe holds. */
+    const shared = (edges: schematic.Edge[]): string[] => {
+      const count = new Map<string, number>();
+      for (const e of edges)
+        for (const h of [e.source, e.target])
+          count.set(
+            `${h.node}:${h.param}`,
+            (count.get(`${h.node}:${h.param}`) ?? 0) + 1,
+          );
+      return [...count].filter(([, n]) => n > 1).map(([h]) => h);
+    };
+
+    // a's port 2 sits at (40, 20). p1 runs right to b, and p2 runs up, then right to c.
+    const A = valve("a", 0, 0);
+    const B = valve("b", 300, 0);
+    const C = valve("c", 300, -200);
+    const UP = [at(40, 20), at(60, 20), at(60, -180), at(300, -180)];
+    const TWO: World = {
+      nodes: [A, B, C],
+      edges: [line("p1", ["a", "2"], ["b", "1"]), line("p2", ["a", "2"], ["c", "1"])],
+      paths: { p2: UP },
+    };
+
+    it("should tee the first pipe AWAY out and join the other to the side it heads", () => {
+      const actions = convert(TWO);
+      const after = apply(TWO, actions);
+      expect(ends(TWO, after)).toEqual(["a:2>j0:1", "j0:2>b:1", "j0:4>c:1"]);
+      const j = after.nodes.find(
+        (n) =>
+          n.key ===
+          (actions[0] as { setNode: { node: schematic.Node } }).setNode.node.key,
+      );
+      expect(j?.position).toEqual(at(40 + AWAY - 16, 4));
+    });
+
+    it("should return no actions when no handle holds two pipes", () => {
+      const world = { nodes: [A, B], edges: [line("p1", ["a", "2"], ["b", "1"])] };
+      expect(convert(world)).toEqual([]);
+    });
+
+    it("should do nothing in a second pass", () => {
+      const after = apply(TWO, convert(TWO));
+      expect(shared(after.edges)).toEqual([]);
+      expect(convert(after)).toEqual([]);
+    });
+
+    it("should add the same keys in a second conversion of the same schematic", () => {
+      const first = convert(TWO);
+      expect(convert(TWO)).toEqual(first);
+      expect(apply(apply(TWO, first), first)).toEqual(apply(TWO, first));
+    });
+
+    it("should keep every pipe at a converted handle that holds a new pipe", () => {
+      const first = apply(TWO, convert(TWO));
+      const D = valve("d", 300, 200);
+      const later: World = {
+        nodes: [...first.nodes, D],
+        edges: [...first.edges, line("q", ["a", "2"], ["d", "1"])],
+        paths: { q: [at(40, 20), at(60, 20), at(60, 220), at(300, 220)] },
+      };
+      const after = apply(later, convert(later));
+      expect(shared(after.edges)).toEqual([]);
+      expect(after.nodes).toEqual(expect.arrayContaining(first.nodes));
+      expect(ends({ ...TWO, nodes: [...TWO.nodes, D] }, after)).toEqual([
+        "a:2>j1:4",
+        "j0:2>b:1",
+        "j0:4>c:1",
+        "j1:1>j0:1",
+        "j1:3>d:1",
+      ]);
+    });
+
+    it("should run the stub out of the handle as a tube, before a signal line", () => {
+      const world: World = {
+        ...TWO,
+        edges: [
+          line("p1", ["a", "2"], ["c", "1"], { variant: "electric" }),
+          line("p2", ["a", "2"], ["b", "1"]),
+        ],
+        paths: { p1: UP },
+      };
+      const after = apply(world, convert(world));
+      expect(ends(world, after)).toEqual(["a:2>j0:1", "j0:2>b:1", "j0:4>c:1"]);
+      const stub = after.edges.find((e) => e.source.node === "a");
+      expect(stub?.config.variant).toBe("pipe");
+      const signal = after.edges.find((e) => e.target.node === "c");
+      expect(signal?.config.variant).toBe("electric");
+    });
+
+    it("should chain a junction AWAY further for each two more pipes", () => {
+      const far = (key: string, y: number): schematic.Node => valve(key, 300, y);
+      const nodes = [
+        A,
+        valve("b", 600, 0),
+        far("c", -200),
+        far("d", 200),
+        far("e", -300),
+        far("f", 300),
+      ];
+      const bend = (y: number): xy.XY[] => [
+        at(40, 20),
+        at(60, 20),
+        at(60, y + 20),
+        at(300, y + 20),
+      ];
+      const world: World = {
+        nodes,
+        edges: [
+          line("p1", ["a", "2"], ["b", "1"]),
+          line("p2", ["a", "2"], ["c", "1"]),
+          line("p3", ["a", "2"], ["d", "1"]),
+          line("p4", ["a", "2"], ["e", "1"]),
+          line("p5", ["a", "2"], ["f", "1"]),
+        ],
+        paths: { p2: bend(-200), p3: bend(200), p4: bend(-300), p5: bend(300) },
+      };
+      const actions = convert(world);
+      const after = apply(world, actions);
+      expect(ends(world, after)).toEqual([
+        "a:2>j0:1",
+        "j0:2>j1:1",
+        "j0:3>d:1",
+        "j0:4>c:1",
+        "j1:2>b:1",
+        "j1:3>f:1",
+        "j1:4>e:1",
+      ]);
+      const centers = actions.flatMap((a) =>
+        a.type === "set_node"
+          ? [xy.translate(a.setNode.node.position, at(16, 16))]
+          : [],
+      );
+      expect(centers).toEqual([at(40 + AWAY, 20), at(40 + 2 * AWAY, 20)]);
+    });
+
+    describe("a handle of a junction", () => {
+      // j centers on (200, 20), so its port 1 sits at (184, 20).
+      const J = junction("j", at(200, 20));
+      const D = valve("d", 0, -200);
+      // q2 runs from d down to the center of j, then left out of port 1.
+      const DOWN = [at(40, -180), at(150, -180), at(150, 20), at(200, 20)];
+
+      it("should move the extra pipes to the free ports on the side each heads", () => {
+        const world: World = {
+          nodes: [A, D, J],
+          edges: [
+            line("q1", ["a", "2"], ["j", "1"]),
+            line("q2", ["d", "2"], ["j", "1"]),
+          ],
+          paths: { q2: DOWN },
+        };
+        const after = apply(world, convert(world));
+        expect(after.nodes).toHaveLength(3);
+        expect(ends(world, after)).toEqual(["a:2>j:1", "d:2>j:4"]);
+      });
+
+      it("should add a second junction only when every port is in use", () => {
+        const world: World = {
+          nodes: [
+            A,
+            D,
+            J,
+            valve("r", 400, 0),
+            valve("s", 400, 200),
+            valve("t", 400, -200),
+          ],
+          edges: [
+            line("q1", ["a", "2"], ["j", "1"]),
+            line("q2", ["d", "2"], ["j", "1"]),
+            line("r", ["j", "2"], ["r", "1"]),
+            line("s", ["j", "3"], ["s", "1"]),
+            line("t", ["j", "4"], ["t", "1"]),
+          ],
+          paths: { q1: [at(40, 20), at(200, 20)], q2: DOWN },
+        };
+        const after = apply(world, convert(world));
+        expect(ends(world, after)).toEqual([
+          "a:2>j0:1",
+          "d:2>j0:4",
+          "j0:2>j:1",
+          "j:2>r:1",
+          "j:3>s:1",
+          "j:4>t:1",
+        ]);
+      });
+    });
+
+    it("should drop the corners of a moved pipe that lie behind its tee", () => {
+      const world: World = {
+        ...TWO,
+        edges: [
+          line("p1", ["a", "2"], ["b", "1"]),
+          line("p2", ["a", "2"], ["c", "1"], { bends: [at(60, 20), at(60, -180)] }),
+        ],
+      };
+      const moved = apply(world, convert(world)).edges.find(
+        (e) => e.target.node === "c",
+      );
+      expect(moved?.config.bends).toEqual([at(60, -180)]);
+    });
+
+    it("should turn the dragged path of a moved pipe into corners", () => {
+      const world: World = {
+        ...TWO,
+        edges: [
+          line("p1", ["a", "2"], ["b", "1"]),
+          line("p2", ["a", "2"], ["c", "1"], {
+            segments: [{ direction: "x", length: 20 }],
+          }),
+        ],
+      };
+      const moved = apply(world, convert(world)).edges.find(
+        (e) => e.target.node === "c",
+      );
+      expect(moved?.config.segments).toEqual([]);
+      expect(moved?.config.bends).toEqual([at(60, -180)]);
+    });
+
+    it("should keep where the label copies of a moved pipe sit along it", () => {
+      const world: World = {
+        ...TWO,
+        edges: [TWO.edges[0], labeled(TWO.edges[1], [0.3])],
+      };
+      const moved = apply(world, convert(world)).edges.find(
+        (e) => e.target.node === "c",
+      );
+      expect(moved?.config.label.positions).toEqual([{ along: 0.3, below: false }]);
+    });
+
+    it("should put the junction in the group of the symbol that holds the handle", () => {
+      const world: World = { ...TWO, nodes: [valve("a", 0, 0, "g"), B, C] };
+      const [first] = convert(world);
+      expect(first).toMatchObject({ setNode: { node: { parent: "g" } } });
+    });
+
+    it("should leave a pipe that loops back to its own symbol", () => {
+      const loop = line("l", ["a", "2"], ["a", "1"]);
+      const alone: World = { ...TWO, edges: [TWO.edges[0], loop] };
+      expect(convert(alone)).toEqual([]);
+      const world: World = { ...TWO, edges: [...TWO.edges, loop] };
+      const after = apply(world, convert(world));
+      expect(after.edges.find((e) => e.key === "l")).toEqual(loop);
+    });
+
+    it("should keep both of two pipes with the same ends", () => {
+      const world: World = {
+        nodes: [A, B],
+        edges: [line("p1", ["a", "2"], ["b", "1"]), line("p2", ["a", "2"], ["b", "1"])],
+      };
+      const after = apply(world, convert(world));
+      expect(shared(after.edges)).toEqual([]);
+      const joined = ends(world, after);
+      expect(joined).toHaveLength(4);
+      expect(joined).toEqual(expect.arrayContaining(["a:2>j0:1", "j1:2>b:1"]));
+      expect(joined.filter((e) => /^j0:\d>j1:\d$/.test(e))).toHaveLength(2);
     });
   });
 });

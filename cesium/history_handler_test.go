@@ -34,14 +34,14 @@ var _ = Describe("History handlers that call the DB", func() {
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: k, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(db.WriteSeries(
-				ctx,
+			Expect(writeSeries(
+				ctx, db,
 				k,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11),
 			)).To(Succeed())
-			Expect(db.WriteSeries(
-				ctx,
+			Expect(writeSeries(
+				ctx, db,
 				k,
 				0,
 				telem.NewSeriesSecondsTSV(0, 1),
@@ -83,8 +83,8 @@ var _ = Describe("History handlers that call the DB", func() {
 	}
 	changes := map[string]func(context.Context) error{
 		"a backfill write": func(ctx context.Context) error {
-			return db.WriteSeries(
-				ctx,
+			return writeSeries(
+				ctx, db,
 				key,
 				2*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(2, 3),
@@ -92,18 +92,18 @@ var _ = Describe("History handlers that call the DB", func() {
 		},
 		"a backfill commit that persists the index": func(ctx context.Context) error {
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-				Start:          2 * telem.SecondTS,
-				Channels:       []cesium.ChannelKey{key},
-				ControlSubject: testSubject,
+				Start:    2 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
 			})
 			if err != nil {
 				return err
 			}
-			if _, err = w.Write(ctx, telem.UnaryFrame(
+			if _, _, err = w.Write(ctx, telem.UnaryFrame(
 				key,
 				telem.NewSeriesSecondsTSV(2, 3),
-			)); err == nil {
-				_, err = w.Commit(ctx)
+			), nil); err == nil {
+				_, _, err = w.Commit(ctx, nil)
 			}
 			return xerrors.Join(err, w.Close())
 		},

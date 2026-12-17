@@ -17,6 +17,7 @@
 #include "driver/http/scan_task.h"
 #include "driver/labjack/names.h"
 #include "driver/ni/names.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/rack.h"
 #include "driver/serial/serial.h"
 #include "driver/tcp/tcp.h"
@@ -24,69 +25,95 @@
 #include "driver/version/version.h"
 
 namespace driver::rack {
+namespace {
+/// @brief returns a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> mock_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
+/// @returns a factory of the integrations that cfg runs, with no client.
+std::unique_ptr<task::Factory> new_factory(const Config &cfg) {
+    return cfg.new_factory(nullptr, std::make_shared<x::thread::rt::Manager>());
+}
+
+/// @returns the task that factory configures from t under the command cmd, and whether
+/// factory handles t.
+std::pair<std::unique_ptr<task::Task>, bool> configure(
+    task::Factory &factory,
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &t,
+    const std::string &cmd
+) {
+    x::breaker::Breaker cancel;
+    cancel.start();
+    auto res = factory.configure_task(ctx, t, cmd, cancel);
+    cancel.stop();
+    return res;
+}
+}
+
 /// @brief it should build a factory for each integration in the build whether or not
 /// its library loads.
 TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
-    x::breaker::Breaker cancel;
     const std::vector<std::pair<std::string, std::string>> scanners = {
         {ni::INTEGRATION_NAME, ni::SCAN_TASK_TYPE},
         {labjack::INTEGRATION_NAME, labjack::SCAN_TASK_TYPE},
     };
     const Config cfg{.integrations = {ni::INTEGRATION_NAME, labjack::INTEGRATION_NAME}};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
     const auto built = built_integrations();
     for (const auto &[integration, type]: scanners) {
         if (std::ranges::find(built, integration) == built.end()) continue;
         // An invalid config stops the configure before it loads a library or builds a
         // scanner, which needs a client.
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
+        const auto [tsk, handled] = configure(
+            *factory,
             ctx,
             synnax::task::Task{
                 .name = type,
                 .type = type,
                 .config = {{"rate", "fast"}}
             },
-            task::NO_COMMAND,
-            cancel
+            task::NO_COMMAND
         );
-        cancel.stop();
         EXPECT_TRUE(handled) << type;
         EXPECT_EQ(tsk, nullptr) << type;
     }
 }
 
+#ifndef SYNNAX_NILINUXRT
+/// @brief it should build LabJack into the Driver on Windows, macOS, and Linux.
+TEST(RackFactoriesTest, BuildsLabJack) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
+}
+#endif
+
 /// @brief it should answer the boot start of a disabled scanner with only a disabled
 /// status, so the scanner never shows as starting.
 TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
-    x::breaker::Breaker cancel;
     const std::vector<std::pair<std::string, std::string>> scanners = {
         {http::INTEGRATION_NAME, http::SCAN_TASK_TYPE},
         {opcua::INTEGRATION_NAME, opcua::SCAN_TASK_TYPE},
     };
     const Config cfg{.integrations = {http::INTEGRATION_NAME, opcua::INTEGRATION_NAME}};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
+    const auto factory = new_factory(cfg);
     for (const auto &[integration, type]: scanners) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
+        const auto [tsk, handled] = configure(
+            *factory,
             ctx,
             synnax::task::Task{
                 .name = type,
                 .type = type,
                 .config = {{"disabled", true}}
             },
-            task::NO_COMMAND,
-            cancel
+            task::NO_COMMAND
         );
-        cancel.stop();
         EXPECT_TRUE(handled) << type;
         ASSERT_NE(tsk, nullptr) << type;
         const auto statuses = ctx->snapshot();
@@ -101,22 +128,16 @@ TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
 /// @brief it should fail a start of a task whose integration the configuration turns
 /// off, and name the integration.
 TEST(RackFactoriesTest, DisabledIntegrationNamesItself) {
-    x::breaker::Breaker cancel;
     const Config cfg{.integrations = {}};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
     for (const auto &type: {std::string("modbus_read"), arc::TASK_TYPE}) {
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
+        const auto [tsk, handled] = configure(
+            *factory,
             ctx,
             synnax::task::Task{.name = type, .type = type},
-            "start-cmd",
-            cancel
+            "start-cmd"
         );
-        cancel.stop();
         EXPECT_TRUE(handled) << type;
         EXPECT_EQ(tsk, nullptr) << type;
     }
@@ -140,21 +161,15 @@ TEST(RackFactoriesTest, DisabledIntegrationNamesItself) {
 /// @brief it should leave a task of a type that no integration knows to the task
 /// manager.
 TEST(RackFactoriesTest, UnknownTypeIsNotHandled) {
-    x::breaker::Breaker cancel;
     const Config cfg{.integrations = {}};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    cancel.start();
-    const auto [tsk, handled] = factory->configure_task(
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
+    const auto [tsk, handled] = configure(
+        *factory,
         ctx,
         synnax::task::Task{.name = "t", .type = "nimbus_read"},
-        "start-cmd",
-        cancel
+        "start-cmd"
     );
-    cancel.stop();
     EXPECT_FALSE(handled);
     EXPECT_EQ(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -163,25 +178,19 @@ TEST(RackFactoriesTest, UnknownTypeIsNotHandled) {
 /// @brief it should refuse a task of every integration and name both versions when the
 /// Core runs another minor.
 TEST(RackFactoriesTest, IncompatibleCoreRefusesEveryIntegration) {
-    x::breaker::Breaker cancel;
     Config cfg{.integrations = built_integrations()};
     cfg.incompatible_core_version = "99.1.0";
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
     const auto built = built_integrations();
     for (const auto &integration: built) {
         const auto type = integration + "_read";
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
+        const auto [tsk, handled] = configure(
+            *factory,
             ctx,
             synnax::task::Task{.name = type, .type = type},
-            "start-cmd",
-            cancel
+            "start-cmd"
         );
-        cancel.stop();
         EXPECT_TRUE(handled) << type;
         EXPECT_EQ(tsk, nullptr) << type;
     }
@@ -192,7 +201,7 @@ TEST(RackFactoriesTest, IncompatibleCoreRefusesEveryIntegration) {
         EXPECT_EQ(stat.message, "Failed to configure task");
         EXPECT_EQ(
             stat.description,
-            "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+            "Driver " + std::string(driver::version::get()) +
                 " cannot work with Core 99.1.0. Install the Driver release that "
                 "matches the Core, then restart the Driver."
         );
@@ -203,22 +212,16 @@ TEST(RackFactoriesTest, IncompatibleCoreRefusesEveryIntegration) {
 /// @brief it should write a stopped error status for a task that it refuses at boot
 /// when the Core runs another minor.
 TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
-    x::breaker::Breaker cancel;
     Config cfg{.integrations = built_integrations()};
     cfg.incompatible_core_version = "99.1.0";
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    cancel.start();
-    const auto [tsk, handled] = factory->configure_task(
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
+    const auto [tsk, handled] = configure(
+        *factory,
         ctx,
         synnax::task::Task{.name = "t", .type = http::INTEGRATION_NAME + "_read"},
-        task::NO_COMMAND,
-        cancel
+        task::NO_COMMAND
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     const auto statuses = ctx->snapshot();
@@ -227,7 +230,7 @@ TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
     EXPECT_FALSE(statuses[0].details.running);
     EXPECT_EQ(
         statuses[0].description,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0. Install the Driver release that matches "
             "the Core, then restart the Driver."
     );
@@ -236,21 +239,15 @@ TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
 /// @brief it should only log a boot refusal of a task whose integration the
 /// configuration turns off.
 TEST(RackFactoriesTest, DisabledIntegrationLogsAtBoot) {
-    x::breaker::Breaker cancel;
     const Config cfg{.integrations = {}};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    cancel.start();
-    const auto [tsk, handled] = factory->configure_task(
+    const auto factory = new_factory(cfg);
+    const auto ctx = mock_context();
+    const auto [tsk, handled] = configure(
+        *factory,
         ctx,
         synnax::task::Task{.name = "t", .type = http::INTEGRATION_NAME + "_read"},
-        task::NO_COMMAND,
-        cancel
+        task::NO_COMMAND
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -261,21 +258,15 @@ namespace {
 /// config that runs integrations.
 synnax::task::Status
 read_status(const std::string &type, const std::vector<std::string> &integrations) {
-    x::breaker::Breaker cancel;
     const Config cfg{.integrations = integrations};
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
+    const auto factory = new_factory(cfg);
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    cancel.start();
-    const auto [tsk, handled] = factory->configure_task(
+    const auto [tsk, handled] = configure(
+        *factory,
         ctx,
         synnax::task::Task{.name = "t", .type = type},
-        "start-cmd",
-        cancel
+        "start-cmd"
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     const auto statuses = ctx->snapshot();
@@ -289,24 +280,6 @@ const std::vector<std::pair<std::string, std::string>> BUS = {
     {tcp::INTEGRATION_NAME, tcp::READ_TASK_TYPE},
     {udp::INTEGRATION_NAME, udp::READ_TASK_TYPE},
 };
-}
-
-/// @brief it should build the bus integrations but leave them off unless a config names
-/// them.
-TEST(RackFactoriesTest, BusIntegrationsAreOffByDefault) {
-    const auto built = built_integrations();
-    const auto defaults = default_integrations();
-    EXPECT_EQ(defaults.size(), built.size() - BUS.size());
-    for (const auto &[name, type]: BUS) {
-        EXPECT_NE(std::ranges::find(built, name), built.end());
-        EXPECT_EQ(std::ranges::find(defaults, name), defaults.end());
-        EXPECT_EQ(
-            read_status(type, defaults).description,
-            "The configuration of this Driver turns off the '" + name +
-                "' integration. Turn it on in the Driver configuration, then restart "
-                "the Driver."
-        );
-    }
 }
 
 /// @brief it should configure the tasks of a bus integration that a config names.

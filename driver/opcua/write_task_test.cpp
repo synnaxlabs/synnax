@@ -20,6 +20,7 @@
 #include "driver/opcua/testutil/server.h"
 #include "driver/opcua/testutil/testutil.h"
 #include "driver/opcua/write_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/secret/testutil/testutil.h"
 
@@ -36,7 +37,7 @@ protected:
     std::shared_ptr<connection::Pool> conn_pool;
     std::shared_ptr<secret::Reader> reader;
     connection::Config conn_cfg;
-    synnax::device::Device dev;
+    synnax::opcua::server::Server opc_server;
 
     // Command channels for different data types
     synnax::channel::Channel bool_cmd_channel;
@@ -107,26 +108,23 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        conn_cfg.endpoint = "opc.tcp://0.0.0.0:4840";
+        server = std::make_unique<testutil::Server>(
+            testutil::ServerConfig::create_default()
+        );
+        server->start();
+        ASSERT_TRUE(server->wait_until_ready());
+
+        conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
 
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("opc_write_device"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
-            .name = "my_device",
-            .properties = x::json::json::object(
-                {{"connection", testutil::connection_json(conn_cfg)}}
-            ),
-        };
-        ASSERT_NIL(client->devices.create(this->dev));
+        this->opc_server = ASSERT_NIL_P(
+            testutil::create_server(*client, rack.key, {.endpoint = conn_cfg.endpoint})
+        );
 
         x::json::json task_cfg = {
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"key", "NS=2;I=1"},
@@ -211,10 +209,10 @@ protected:
         auto p = x::json::Parser(task_cfg);
         this->cfg = std::make_unique<WriteTaskConfig>(client, p);
 
-        // Use the comprehensive default server configuration
-        auto server_cfg = testutil::ServerConfig::create_default();
-
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         reader = std::make_shared<secret::Reader>(client, secret::Config{});
         auto reads = std::make_shared<std::vector<::x::telem::Frame>>();
 
@@ -232,7 +230,7 @@ protected:
         );
         fr.emplace(
             this->uint32_cmd_channel.key,
-            x::telem::Series(static_cast<uint32_t>(12345), x::telem::UINT32_T)
+            x::telem::Series(static_cast<uint32_t>(54321), x::telem::UINT32_T)
         );
         fr.emplace(
             this->uint64_cmd_channel.key,
@@ -279,10 +277,6 @@ protected:
         );
 
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
-
-        server = std::make_unique<testutil::Server>(server_cfg);
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
     }
 
     std::unique_ptr<common::WriteTask> create_task() {
@@ -301,14 +295,14 @@ protected:
         );
     }
 
-    static constexpr std::uint16_t SECURED_PORT = 4862;
-    synnax::device::Device secured_dev;
+    synnax::opcua::server::Server secured_server;
     synnax::channel::Channel secured_cmd_channel;
 
-    /// @brief creates a command channel, and a device for the secured server that
-    /// presents server_cert. The device logs in as username with the password in
+    /// @brief creates a command channel, and a stored server for the secured server
+    /// that presents server_cert. It logs in as username with the password in
     /// password_secret when username is not empty.
-    void create_secured_device(
+    void create_secured_server(
+        const std::string &endpoint,
         const x::x509::Certificate &server_cert,
         const std::string &username = "",
         const x::uuid::UUID &password_secret = {}
@@ -319,28 +313,18 @@ protected:
             true
         ));
         const auto rack = ASSERT_NIL_P(ctx->client->racks.create("secured_write_rack"));
-        connection::Config secured_cfg;
-        secured_cfg.endpoint = "opc.tcp://localhost:" + std::to_string(SECURED_PORT);
-        secured_cfg.security_mode = "SignAndEncrypt";
-        secured_cfg.security_policy = "Basic256Sha256";
-        secured_cfg.server_certificate_item = secret::testutil::create_certificate(
-            *ctx->client,
-            server_cert.pem()
+        auto conn = testutil::secured_connection(
+            endpoint,
+            secret::testutil::create_certificate(*ctx->client, server_cert.pem())
         );
-        secured_cfg.username = username;
-        secured_cfg.password_secret = password_secret;
-        this->secured_dev = synnax::device::Device{
-            .key = make_unique_channel_name("secured_write_device"),
-            .rack = rack.key,
-            .location = secured_cfg.endpoint,
-            .make = "opc",
-            .model = "OPC UA Server",
-            .name = "Secured Write Device",
-            .properties = x::json::json::object(
-                {{"connection", testutil::connection_json(secured_cfg)}}
-            ),
-        };
-        ASSERT_NIL(ctx->client->devices.create(this->secured_dev));
+        if (!username.empty())
+            conn.auth = synnax::opcua::server::UsernameAuth{
+                .username = username,
+                .password = password_secret,
+            };
+        this->secured_server = ASSERT_NIL_P(
+            testutil::create_server(*ctx->client, rack.key, conn)
+        );
     }
 
     /// @brief creates a sink that writes the secured command channel to node_id.
@@ -348,7 +332,7 @@ protected:
     create_secured_sink(const std::string &node_id) const {
         x::json::json task_cfg = {
             {"data_saving_disabled", false},
-            {"device", this->secured_dev.key},
+            {"device", this->secured_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"node_id", node_id},
@@ -392,6 +376,13 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     EXPECT_EQ(second_state.message, "Stopped task");
 }
 
+/// @brief reads the first value of the node, or the zero value when the read fails.
+template<typename T>
+T read_value(const std::shared_ptr<UA_Client> &client, const std::string &node) {
+    auto [series, err] = testutil::simple_read(client, node);
+    return err ? T{} : series.template at<T>(0);
+}
+
 TEST_F(TestWriteTask, testWriteValuesArePersisted) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
@@ -401,31 +392,15 @@ TEST_F(TestWriteTask, testWriteValuesArePersisted) {
         1
     );
 
-    // Give the write task time to process the frame
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-    // Connect and read back the values to verify they were written
+    // The frame reaches the task through the mock streamer, so the writes land later.
     auto client = ASSERT_NIL_P(
         connection::connect(conn_cfg, {}, "[test.write_verification] ")
     );
-
-    // Verify boolean value (should be 1)
-    const auto bool_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestBoolean")
-    );
-    EXPECT_EQ(bool_result.at<uint8_t>(0), 1);
-
-    // Verify uint32 value (should be 12345)
-    const auto uint32_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestUInt32")
-    );
-    EXPECT_EQ(uint32_result.at<uint32_t>(0), 12345);
-
-    // Verify float value (should be 2.718f)
-    const auto float_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestFloat")
-    );
-    EXPECT_FLOAT_EQ(float_result.at<float>(0), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<float>(client, "NS=1;S=TestFloat"), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<uint32_t>(client, "NS=1;S=TestUInt32"), 54321);
+    // The server starts the boolean at true, so this check must follow a check that
+    // waits for the write.
+    ASSERT_EVENTUALLY_EQ(read_value<uint8_t>(client, "NS=1;S=TestBoolean"), 1);
 }
 
 /// @brief when a frame contains multiple samples for a channel, only the last
@@ -510,9 +485,9 @@ TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
     ASSERT_NIL(sink->stop());
 }
 
-/// @brief it should retrieve the device again when its connection breaks, so a changed
+/// @brief it should retrieve the server again when its connection breaks, so a changed
 /// endpoint takes effect without configuring the task again.
-TEST_F(TestWriteTask, testReconnectUsesUpdatedDevice) {
+TEST_F(TestWriteTask, testReconnectUsesUpdatedServer) {
     auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
@@ -521,19 +496,18 @@ TEST_F(TestWriteTask, testReconnectUsesUpdatedDevice) {
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto moved_server_cfg = testutil::ServerConfig::create_default();
-    moved_server_cfg.port = 4858;
     testutil::Server moved_server(moved_server_cfg);
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
     auto moved_cfg = conn_cfg;
-    moved_cfg.endpoint = "opc.tcp://localhost:4858";
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        this->dev.key,
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(moved_cfg)}
-        )}
-    ));
+    moved_cfg.endpoint = moved_server.endpoint();
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            this->opc_server.key.to_string(),
+            {.endpoint = moved_cfg.endpoint}
+        )
+    );
     server->stop();
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
@@ -594,7 +568,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     ));
     x::json::json task_cfg = {
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
              {{"node_id", "NS=99;I=99999"},
@@ -672,7 +646,7 @@ TEST_F(TestWriteTask, testWritesNamespaceURINode) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:open62541.server.application;s=TestUInt32"
     );
@@ -696,7 +670,7 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:missing;s=TestUInt32"
     );
@@ -725,7 +699,7 @@ TEST_F(TestWriteTask, testConvertsCommandToNodeType) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "NS=1;S=TestUInt32"
     );
@@ -751,7 +725,7 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "NS=1;S=TestUInt32"
     );
@@ -775,7 +749,7 @@ TEST_F(TestWriteTask, testNamespaceAddedAfterStart) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "nsu=urn:late;s=Late"
     );
@@ -807,8 +781,13 @@ TEST_F(TestWriteTask, testNodeAddedAfterStart) {
         x::telem::FLOAT64_T,
         true
     ));
-    const auto
-        sink = sink_for(ctx->client, conn_pool, this->dev.key, cmd.key, "NS=1;S=Late");
+    const auto sink = sink_for(
+        ctx->client,
+        conn_pool,
+        this->opc_server.key.to_string(),
+        cmd.key,
+        "NS=1;S=Late"
+    );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(97.0));
@@ -909,13 +888,12 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     const auto old = ASSERT_NIL_P(store->current());
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto server_cfg = testutil::ServerConfig::create_default();
-    server_cfg.port = SECURED_PORT;
     server_cfg.identity = server_id;
     server_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(server_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
-    this->create_secured_device(server_id.certificate);
+    this->create_secured_server(secured->endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
@@ -926,6 +904,7 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     ASSERT_NIL(sink->write(fr));
     const auto next = ASSERT_NIL_P(store->regenerate());
     secured->stop();
+    server_cfg.port = secured->port();
     server_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(server_cfg);
     secured->start();
@@ -934,26 +913,26 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     ASSERT_NIL(sink->stop());
 }
 
-/// @brief it should log in to the device's server with the password in its secret.
+/// @brief it should log in to the server with the password in its secret.
 TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto server_cfg = testutil::ServerConfig::create_default();
-    server_cfg.port = SECURED_PORT;
     server_cfg.identity = server_id;
     server_cfg.users = {{"user", x::x509::testutil::KEY}};
     testutil::Server secured(server_cfg);
     secured.start();
     ASSERT_TRUE(secured.wait_until_ready());
-    this->create_secured_device(
+    this->create_secured_server(
+        secured.endpoint(),
         server_id.certificate,
         "user",
         secret::testutil::create_secret(*ctx->client)
     );
     reader = std::make_shared<secret::Reader>(
         std::make_shared<synnax::Synnax>(
-            rack_client_config(*ctx->client, this->secured_dev.rack)
+            rack_client_config(*ctx->client, this->secured_server.rack)
         ),
-        secret::Config{.rack = this->secured_dev.rack}
+        secret::Config{.rack = this->secured_server.rack}
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -973,12 +952,11 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
     conn_pool = std::make_shared<connection::Pool>(store);
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto server_cfg = testutil::ServerConfig::create_default();
-    server_cfg.port = SECURED_PORT;
     server_cfg.identity = server_id;
     testutil::Server secured(server_cfg);
     secured.start();
     ASSERT_TRUE(secured.wait_until_ready());
-    this->create_secured_device(server_id.certificate);
+    this->create_secured_server(secured.endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=99;I=99999");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
@@ -997,7 +975,7 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
 TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     x::json::json task_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -1022,7 +1000,7 @@ TEST_F(TestWriteTask, testUnboundDisabledChannel) {
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},

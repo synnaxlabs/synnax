@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -235,6 +236,9 @@ var _ = Describe("Storage stream read failures", func() {
 		good, bad channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
+		if runtime.GOOS == "windows" {
+			Skip("Windows does not remove a file that Cesium holds open")
+		}
 		dir := GinkgoT().TempDir()
 		layer := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: dir,

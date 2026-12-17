@@ -34,8 +34,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is used to propagate user changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates user changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider

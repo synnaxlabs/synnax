@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 gives each stored user a built-in role from its legacy permissions. It
+// reads the mapping that the policy version 0 migration saves.
 package v0
 
 import (

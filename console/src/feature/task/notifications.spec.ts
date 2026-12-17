@@ -15,18 +15,21 @@ import { describe, expect, it } from "vitest";
 
 import { Task } from "@/feature/task";
 import { createTestDevice } from "@/platform/device/testutil";
+import type { Notifications } from "@/platform/notifications";
 import { checkInUse } from "@/platform/notifications/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 // The Core creates only the task types it knows.
-const SCANNER = { make: "ethercat", scanType: "ethercat_scan" } satisfies Task.Scanner;
+const SCANNER = { make: "ethercat", scanType: "ethercat_scan" };
 const OTHER_SCAN_TYPE = "opc_scan";
 
 const IN_PLACE_TYPE = "file_browser";
 
-const RULE = Task.createNotificationRule([SCANNER], [IN_PLACE_TYPE]);
+const RULE = Task.createNotificationRule(Task.createScanners([SCANNER]), [
+  IN_PLACE_TYPE,
+]);
 
 const createRack = async (): Promise<rack.Rack> =>
   await client.racks.create({ name: uniqueName("rack") });
@@ -89,17 +92,43 @@ describe("Task.createNotificationRule", () => {
     });
   });
 
+  const createIsShown =
+    (shown: resource.ID[]): Notifications.IsShown =>
+    async (id) =>
+      shown.some((s) => s.type === id.type && s.key === id.key);
+
+  describe("statesInPlace", () => {
+    const checkStatesInPlace = async (
+      key: string,
+      shown: resource.ID[] = [],
+    ): Promise<boolean | undefined> =>
+      await RULE.statesInPlace?.({ client, key, isShown: createIsShown(shown) });
+
+    it("should show the state of a shown task in place", async () => {
+      const tsk = await createTask(await createRack(), { internal: false });
+      expect(await checkStatesInPlace(tsk.key, [task.resourceID(tsk.key)])).toBe(true);
+    });
+
+    it("should not show the state of a task that is not shown in place", async () => {
+      const tsk = await createTask(await createRack(), { internal: false });
+      const other = await createTask(await createRack(), { internal: false });
+      expect(await checkStatesInPlace(tsk.key, [task.resourceID(other.key)])).toBe(
+        false,
+      );
+    });
+
+    it("should not show the state of a task of an in-place type in place", async () => {
+      const tsk = await createTask(await createRack(), { type: IN_PLACE_TYPE });
+      expect(await checkStatesInPlace(tsk.key)).toBe(false);
+    });
+  });
+
   describe("repliesInPlace", () => {
     const checkRepliesInPlace = async (
       key: string,
       shown: resource.ID[] = [],
     ): Promise<boolean | undefined> =>
-      await RULE.repliesInPlace?.({
-        client,
-        key,
-        isShown: async (id) =>
-          shown.some((s) => s.type === id.type && s.key === id.key),
-      });
+      await RULE.repliesInPlace?.({ client, key, isShown: createIsShown(shown) });
 
     it("should show the replies of a shown task in place", async () => {
       const tsk = await createTask(await createRack(), { internal: false });

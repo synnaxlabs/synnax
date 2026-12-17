@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -34,6 +35,261 @@ var (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Address", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Address) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Address
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Address{Index: 2, SubIndex: 3}),
+			Entry("zero values", v0.Address{Index: 0, SubIndex: 0}),
+		)
+	})
+	Describe("Calibration", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Calibration) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Calibration
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Calibration{
+				DataType:       telem.DataType("test_1"),
+				Index:          3,
+				GainSubIndex:   4,
+				OffsetSubIndex: 5,
+				Divisor:        5.5,
+				RawOffset:      false,
+			}),
+			Entry("zero values", v0.Calibration{
+				DataType:       telem.DataType(""),
+				Index:          0,
+				GainSubIndex:   0,
+				OffsetSubIndex: 0,
+				Divisor:        0,
+				RawOffset:      false,
+			}),
+		)
+	})
+	Describe("CatalogEntry", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.CatalogEntry) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.CatalogEntry
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.CatalogEntry{
+				Index:      2,
+				SubIndex:   3,
+				OnlyReadBy: new(string("test_3")),
+				Calibration: new(v0.Calibration{
+					DataType:       telem.DataType("test_5"),
+					Index:          7,
+					GainSubIndex:   8,
+					OffsetSubIndex: 9,
+					Divisor:        9.5,
+					RawOffset:      false,
+				}),
+			}),
+			Entry("zero values", v0.CatalogEntry{
+				Index:       0,
+				SubIndex:    0,
+				OnlyReadBy:  nil,
+				Calibration: nil,
+			}),
+		)
+	})
+	Describe("CatalogInput", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.CatalogInput) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.CatalogInput
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.CatalogInput{
+				Entries: []v0.CatalogEntry{
+					{
+						Index:      3,
+						SubIndex:   4,
+						OnlyReadBy: new(string("test_4")),
+						Calibration: new(v0.Calibration{
+							DataType:       telem.DataType("test_6"),
+							Index:          8,
+							GainSubIndex:   9,
+							OffsetSubIndex: 10,
+							Divisor:        10.5,
+							RawOffset:      true,
+						}),
+					},
+				},
+				Settings: []v0.Setting{
+					{
+						Index:    14,
+						SubIndex: 15,
+						Name:     "test_15",
+						DataType: telem.DataType("test_16"),
+						Default:  17.5,
+						Value:    new(float64(18.5)),
+						Unit:     "test_19",
+						Options:  []v0.Option{{Value: 21.5, Name: "test_22"}},
+						Min:      new(float64(23.5)),
+						Max:      new(float64(24.5)),
+						VisibleWhen: []v0.Condition{
+							{
+								Index:    27,
+								SubIndex: 28,
+								Values:   []float64{28.5},
+								Above:    new(float64(29.5)),
+							},
+						},
+					},
+				},
+				Requires: []v0.Requirement{
+					{
+						When: []v0.Condition{
+							{
+								Index:    33,
+								SubIndex: 34,
+								Values:   []float64{34.5},
+								Above:    new(float64(35.5)),
+							},
+						},
+						Then: v0.Condition{
+							Index:    38,
+							SubIndex: 39,
+							Values:   []float64{39.5},
+							Above:    new(float64(40.5)),
+						},
+						Message: "test_41",
+					},
+				},
+			}),
+			Entry("zero values", v0.CatalogInput{
+				Entries:  []v0.CatalogEntry{},
+				Settings: []v0.Setting{},
+				Requires: []v0.Requirement{},
+			}),
+			Entry("empty collections", v0.CatalogInput{
+				Entries:  []v0.CatalogEntry{},
+				Settings: []v0.Setting{},
+				Requires: []v0.Requirement{},
+			}),
+		)
+	})
+	Describe("CatalogMode", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.CatalogMode) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.CatalogMode
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.CatalogMode{
+				Index:      2,
+				SubIndex:   3,
+				Value:      3.5,
+				Unlisted:   false,
+				Shared:     true,
+				SharedWith: new(string("test_6")),
+				OnlyReadBy: new(string("test_7")),
+				Bus:        new(uint8(9)),
+				OpMode: new(v0.OpModeChoice{
+					Index:          11,
+					AssignActivate: 12,
+					Sync0Cycle:     new(telem.TimeSpan(13)),
+					Sync1Cycle:     new(telem.TimeSpan(14)),
+				}),
+				UnlistedAssignActivate: new(uint16(15)),
+				Switch: []v0.StartupParameter{
+					{Variant: v0.Int8StartupParameter{
+						StartupParameterBase: fullyPopulatedStartupParameterBase,
+						Value:                17,
+					}},
+				},
+			}),
+			Entry("zero values", v0.CatalogMode{
+				Index:                  0,
+				SubIndex:               0,
+				Value:                  0,
+				Unlisted:               false,
+				Shared:                 false,
+				SharedWith:             nil,
+				OnlyReadBy:             nil,
+				Bus:                    nil,
+				OpMode:                 nil,
+				UnlistedAssignActivate: nil,
+				Switch:                 []v0.StartupParameter{},
+			}),
+			Entry("empty collections", v0.CatalogMode{
+				Index:      2,
+				SubIndex:   3,
+				Value:      3.5,
+				Unlisted:   false,
+				Shared:     true,
+				SharedWith: new(string("test_6")),
+				OnlyReadBy: new(string("test_7")),
+				Bus:        new(uint8(9)),
+				OpMode: new(v0.OpModeChoice{
+					Index:          11,
+					AssignActivate: 12,
+					Sync0Cycle:     new(telem.TimeSpan(13)),
+					Sync1Cycle:     new(telem.TimeSpan(14)),
+				}),
+				UnlistedAssignActivate: new(uint16(15)),
+				Switch:                 []v0.StartupParameter{},
+			}),
+		)
+	})
+	Describe("Condition", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Condition) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Condition
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Condition{
+				Index:    2,
+				SubIndex: 3,
+				Values:   []float64{3.5},
+				Above:    new(float64(4.5)),
+			}),
+			Entry("zero values", v0.Condition{
+				Index:    0,
+				SubIndex: 0,
+				Values:   []float64{},
+				Above:    nil,
+			}),
+			Entry("empty collections", v0.Condition{
+				Index:    2,
+				SubIndex: 3,
+				Values:   []float64{},
+				Above:    new(float64(4.5)),
+			}),
+		)
+	})
 	Describe("InputEntry", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.InputEntry) {
@@ -119,6 +375,21 @@ var _ = Describe("Codec", func() {
 				Sync0Cycle:     nil,
 				Sync1Cycle:     nil,
 			}),
+		)
+	})
+	Describe("Option", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Option) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Option
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Option{Value: 1.5, Name: "test_2"}),
+			Entry("zero values", v0.Option{Value: 0, Name: ""}),
 		)
 	})
 	Describe("OutputEntry", func() {
@@ -245,6 +516,262 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("Requirement", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Requirement) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Requirement
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Requirement{
+				When: []v0.Condition{
+					{
+						Index:    3,
+						SubIndex: 4,
+						Values:   []float64{4.5},
+						Above:    new(float64(5.5)),
+					},
+				},
+				Then: v0.Condition{
+					Index:    8,
+					SubIndex: 9,
+					Values:   []float64{9.5},
+					Above:    new(float64(10.5)),
+				},
+				Message: "test_11",
+			}),
+			Entry("zero values", v0.Requirement{
+				When: []v0.Condition{},
+				Then: v0.Condition{
+					Index:    0,
+					SubIndex: 0,
+					Values:   []float64{},
+					Above:    nil,
+				},
+				Message: "",
+			}),
+			Entry("empty collections", v0.Requirement{
+				When: []v0.Condition{},
+				Then: v0.Condition{
+					Index:    4,
+					SubIndex: 5,
+					Values:   []float64{},
+					Above:    new(float64(6.5)),
+				},
+				Message: "test_7",
+			}),
+		)
+	})
+	Describe("Setting", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Setting) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Setting
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Setting{
+				Index:    2,
+				SubIndex: 3,
+				Name:     "test_3",
+				DataType: telem.DataType("test_4"),
+				Default:  5.5,
+				Value:    new(float64(6.5)),
+				Unit:     "test_7",
+				Options:  []v0.Option{{Value: 9.5, Name: "test_10"}},
+				Min:      new(float64(11.5)),
+				Max:      new(float64(12.5)),
+				VisibleWhen: []v0.Condition{
+					{
+						Index:    15,
+						SubIndex: 16,
+						Values:   []float64{16.5},
+						Above:    new(float64(17.5)),
+					},
+				},
+			}),
+			Entry("zero values", v0.Setting{
+				Index:       0,
+				SubIndex:    0,
+				Name:        "",
+				DataType:    telem.DataType(""),
+				Default:     0,
+				Value:       nil,
+				Unit:        "",
+				Options:     []v0.Option{},
+				Min:         nil,
+				Max:         nil,
+				VisibleWhen: []v0.Condition{},
+			}),
+			Entry("empty collections", v0.Setting{
+				Index:       2,
+				SubIndex:    3,
+				Name:        "test_3",
+				DataType:    telem.DataType("test_4"),
+				Default:     5.5,
+				Value:       new(float64(6.5)),
+				Unit:        "test_7",
+				Options:     []v0.Option{},
+				Min:         new(float64(9.5)),
+				Max:         new(float64(10.5)),
+				VisibleWhen: []v0.Condition{},
+			}),
+		)
+	})
+	Describe("Settings", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Settings) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Settings
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Settings{
+				Device: []v0.Setting{
+					{
+						Index:    3,
+						SubIndex: 4,
+						Name:     "test_4",
+						DataType: telem.DataType("test_5"),
+						Default:  6.5,
+						Value:    new(float64(7.5)),
+						Unit:     "test_8",
+						Options:  []v0.Option{{Value: 10.5, Name: "test_11"}},
+						Min:      new(float64(12.5)),
+						Max:      new(float64(13.5)),
+						VisibleWhen: []v0.Condition{
+							{
+								Index:    16,
+								SubIndex: 17,
+								Values:   []float64{17.5},
+								Above:    new(float64(18.5)),
+							},
+						},
+					},
+				},
+				Channels: []v0.CatalogInput{
+					{
+						Entries: []v0.CatalogEntry{
+							{
+								Index:      22,
+								SubIndex:   23,
+								OnlyReadBy: new(string("test_23")),
+								Calibration: new(v0.Calibration{
+									DataType:       telem.DataType("test_25"),
+									Index:          27,
+									GainSubIndex:   28,
+									OffsetSubIndex: 29,
+									Divisor:        29.5,
+									RawOffset:      false,
+								}),
+							},
+						},
+						Settings: []v0.Setting{
+							{
+								Index:    33,
+								SubIndex: 34,
+								Name:     "test_34",
+								DataType: telem.DataType("test_35"),
+								Default:  36.5,
+								Value:    new(float64(37.5)),
+								Unit:     "test_38",
+								Options:  []v0.Option{{Value: 40.5, Name: "test_41"}},
+								Min:      new(float64(42.5)),
+								Max:      new(float64(43.5)),
+								VisibleWhen: []v0.Condition{
+									{
+										Index:    46,
+										SubIndex: 47,
+										Values:   []float64{47.5},
+										Above:    new(float64(48.5)),
+									},
+								},
+							},
+						},
+						Requires: []v0.Requirement{
+							{
+								When: []v0.Condition{
+									{
+										Index:    52,
+										SubIndex: 53,
+										Values:   []float64{53.5},
+										Above:    new(float64(54.5)),
+									},
+								},
+								Then: v0.Condition{
+									Index:    57,
+									SubIndex: 58,
+									Values:   []float64{58.5},
+									Above:    new(float64(59.5)),
+								},
+								Message: "test_60",
+							},
+						},
+					},
+				},
+				Mode: new(v0.CatalogMode{
+					Index:      63,
+					SubIndex:   64,
+					Value:      64.5,
+					Unlisted:   true,
+					Shared:     false,
+					SharedWith: new(string("test_67")),
+					OnlyReadBy: new(string("test_68")),
+					Bus:        new(uint8(70)),
+					OpMode: new(v0.OpModeChoice{
+						Index:          72,
+						AssignActivate: 73,
+						Sync0Cycle:     new(telem.TimeSpan(74)),
+						Sync1Cycle:     new(telem.TimeSpan(75)),
+					}),
+					UnlistedAssignActivate: new(uint16(76)),
+					Switch: []v0.StartupParameter{
+						{Variant: v0.Int8StartupParameter{
+							StartupParameterBase: fullyPopulatedStartupParameterBase,
+							Value:                78,
+						}},
+					},
+				}),
+			}),
+			Entry("zero values", v0.Settings{
+				Device:   []v0.Setting{},
+				Channels: []v0.CatalogInput{},
+				Mode:     nil,
+			}),
+			Entry("empty collections", v0.Settings{
+				Device:   []v0.Setting{},
+				Channels: []v0.CatalogInput{},
+				Mode: new(v0.CatalogMode{
+					Index:      5,
+					SubIndex:   6,
+					Value:      6.5,
+					Unlisted:   true,
+					Shared:     false,
+					SharedWith: new(string("test_9")),
+					OnlyReadBy: new(string("test_10")),
+					Bus:        new(uint8(12)),
+					OpMode: new(v0.OpModeChoice{
+						Index:          14,
+						AssignActivate: 15,
+						Sync0Cycle:     new(telem.TimeSpan(16)),
+						Sync1Cycle:     new(telem.TimeSpan(17)),
+					}),
+					UnlistedAssignActivate: new(uint16(18)),
+					Switch:                 []v0.StartupParameter{},
+				}),
+			}),
+		)
+	})
 	Describe("Slave", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Slave) {
@@ -301,36 +828,117 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				SwitchedAt: new(telem.TimeStamp(35)),
-				Identifier: "test_35",
+				Settings: new(v0.Settings{
+					Device: []v0.Setting{
+						{
+							Index:    38,
+							SubIndex: 39,
+							Name:     "test_39",
+							DataType: telem.DataType("test_40"),
+							Default:  41.5,
+							Value:    new(float64(42.5)),
+							Unit:     "test_43",
+							Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
+							Min:      new(float64(47.5)),
+							Max:      new(float64(48.5)),
+							VisibleWhen: []v0.Condition{
+								{
+									Index:    51,
+									SubIndex: 52,
+									Values:   []float64{52.5},
+									Above:    new(float64(53.5)),
+								},
+							},
+						},
+					},
+					Channels: []v0.CatalogInput{
+						{
+							Entries: []v0.CatalogEntry{
+								{
+									Index:       57,
+									SubIndex:    58,
+									OnlyReadBy:  new(string("test_58")),
+									Calibration: new(v0.Calibration{}),
+								},
+							},
+							Settings: []v0.Setting{
+								{
+									Index:       62,
+									SubIndex:    63,
+									Name:        "test_63",
+									DataType:    telem.DataType("test_64"),
+									Default:     65.5,
+									Value:       new(float64(66.5)),
+									Unit:        "test_67",
+									Options:     []v0.Option{{}},
+									Min:         new(float64(69.5)),
+									Max:         new(float64(70.5)),
+									VisibleWhen: []v0.Condition{{}},
+								},
+							},
+							Requires: []v0.Requirement{
+								{
+									When:    []v0.Condition{{}},
+									Then:    v0.Condition{},
+									Message: "test_75",
+								},
+							},
+						},
+					},
+					Mode: new(v0.CatalogMode{
+						Index:      78,
+						SubIndex:   79,
+						Value:      79.5,
+						Unlisted:   false,
+						Shared:     true,
+						SharedWith: new(string("test_82")),
+						OnlyReadBy: new(string("test_83")),
+						Bus:        new(uint8(85)),
+						OpMode: new(v0.OpModeChoice{
+							Index:          87,
+							AssignActivate: 88,
+							Sync0Cycle:     new(telem.TimeSpan(89)),
+							Sync1Cycle:     new(telem.TimeSpan(90)),
+						}),
+						UnlistedAssignActivate: new(uint16(91)),
+						Switch: []v0.StartupParameter{
+							{Variant: v0.Int8StartupParameter{
+								StartupParameterBase: fullyPopulatedStartupParameterBase,
+								Value:                93,
+							}},
+						},
+					}),
+				}),
+				Identifier: "test_93",
 				Disabled:   false,
 				OpMode: new(v0.OpModeChoice{
-					Index:          39,
-					AssignActivate: 40,
-					Sync0Cycle:     new(telem.TimeSpan(41)),
-					Sync1Cycle:     new(telem.TimeSpan(42)),
+					Index:          97,
+					AssignActivate: 98,
+					Sync0Cycle:     new(telem.TimeSpan(99)),
+					Sync1Cycle:     new(telem.TimeSpan(100)),
 				}),
 				StartupParameters: []v0.StartupParameter{
 					{Variant: v0.Int8StartupParameter{
 						StartupParameterBase: fullyPopulatedStartupParameterBase,
-						Value:                44,
+						Value:                102,
 					}},
 				},
-				ReadIndex:       new(channel.Key(45)),
-				WriteStateIndex: new(channel.Key(46)),
+				ReadIndex:       new(channel.Key(103)),
+				WriteStateIndex: new(channel.Key(104)),
 				ReadBindings: []v0.ReadBinding{
 					{
-						Index:    48,
-						SubIndex: 49,
+						Index:    106,
+						SubIndex: 107,
 						Samples:  v0.Samples("raw"),
-						Channel:  channel.Key(51),
+						Channel:  channel.Key(109),
 					},
 				},
 				WriteBindings: []v0.WriteBinding{
 					{
-						Index:    53,
-						SubIndex: 54,
-						Command:  channel.Key(55),
-						State:    new(channel.Key(56)),
+						Index:    111,
+						SubIndex: 112,
+						Command:  channel.Key(113),
+						State:    new(channel.Key(114)),
 					},
 				},
 			}),
@@ -346,6 +954,7 @@ var _ = Describe("Codec", func() {
 				PDOs:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 				OpModes:           []v0.OpMode{},
 				SwitchedAt:        nil,
+				Settings:          nil,
 				Identifier:        "",
 				Disabled:          false,
 				OpMode:            nil,
@@ -367,21 +976,46 @@ var _ = Describe("Codec", func() {
 				PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 				OpModes:     []v0.OpMode{},
 				SwitchedAt:  new(telem.TimeStamp(14)),
-				Identifier:  "test_14",
-				Disabled:    true,
+				Settings: new(v0.Settings{
+					Device:   []v0.Setting{},
+					Channels: []v0.CatalogInput{},
+					Mode: new(v0.CatalogMode{
+						Index:      19,
+						SubIndex:   20,
+						Value:      20.5,
+						Unlisted:   true,
+						Shared:     false,
+						SharedWith: new(string("test_23")),
+						OnlyReadBy: new(string("test_24")),
+						Bus:        new(uint8(26)),
+						OpMode: new(v0.OpModeChoice{
+							Index:          28,
+							AssignActivate: 29,
+							Sync0Cycle:     new(telem.TimeSpan(30)),
+							Sync1Cycle:     new(telem.TimeSpan(31)),
+						}),
+						UnlistedAssignActivate: new(uint16(32)),
+						Switch:                 []v0.StartupParameter{},
+					}),
+				}),
+				Identifier: "test_33",
+				Disabled:   false,
 				OpMode: new(v0.OpModeChoice{
-					Index:          18,
-					AssignActivate: 19,
-					Sync0Cycle:     new(telem.TimeSpan(20)),
-					Sync1Cycle:     new(telem.TimeSpan(21)),
+					Index:          37,
+					AssignActivate: 38,
+					Sync0Cycle:     new(telem.TimeSpan(39)),
+					Sync1Cycle:     new(telem.TimeSpan(40)),
 				}),
 				StartupParameters: []v0.StartupParameter{},
-				ReadIndex:         new(channel.Key(23)),
-				WriteStateIndex:   new(channel.Key(24)),
+				ReadIndex:         new(channel.Key(42)),
+				WriteStateIndex:   new(channel.Key(43)),
 				ReadBindings:      []v0.ReadBinding{},
 				WriteBindings:     []v0.WriteBinding{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Slave]()).To(Equal("ethercat_slave"))
+		})
 	})
 	Describe("StartupParameter", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -482,6 +1116,211 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeAddress(b *testing.B) {
+	seed := v0.Address{Index: 2, SubIndex: 3}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Address
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCalibration(b *testing.B) {
+	seed := v0.Calibration{
+		DataType:       telem.DataType("test_1"),
+		Index:          3,
+		GainSubIndex:   4,
+		OffsetSubIndex: 5,
+		Divisor:        5.5,
+		RawOffset:      false,
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Calibration
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCatalogEntry(b *testing.B) {
+	seed := v0.CatalogEntry{
+		Index:      2,
+		SubIndex:   3,
+		OnlyReadBy: new(string("test_3")),
+		Calibration: new(v0.Calibration{
+			DataType:       telem.DataType("test_5"),
+			Index:          7,
+			GainSubIndex:   8,
+			OffsetSubIndex: 9,
+			Divisor:        9.5,
+			RawOffset:      false,
+		}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.CatalogEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCatalogInput(b *testing.B) {
+	seed := v0.CatalogInput{
+		Entries: []v0.CatalogEntry{
+			{
+				Index:      3,
+				SubIndex:   4,
+				OnlyReadBy: new(string("test_4")),
+				Calibration: new(v0.Calibration{
+					DataType:       telem.DataType("test_6"),
+					Index:          8,
+					GainSubIndex:   9,
+					OffsetSubIndex: 10,
+					Divisor:        10.5,
+					RawOffset:      true,
+				}),
+			},
+		},
+		Settings: []v0.Setting{
+			{
+				Index:    14,
+				SubIndex: 15,
+				Name:     "test_15",
+				DataType: telem.DataType("test_16"),
+				Default:  17.5,
+				Value:    new(float64(18.5)),
+				Unit:     "test_19",
+				Options:  []v0.Option{{Value: 21.5, Name: "test_22"}},
+				Min:      new(float64(23.5)),
+				Max:      new(float64(24.5)),
+				VisibleWhen: []v0.Condition{
+					{
+						Index:    27,
+						SubIndex: 28,
+						Values:   []float64{28.5},
+						Above:    new(float64(29.5)),
+					},
+				},
+			},
+		},
+		Requires: []v0.Requirement{
+			{
+				When: []v0.Condition{
+					{
+						Index:    33,
+						SubIndex: 34,
+						Values:   []float64{34.5},
+						Above:    new(float64(35.5)),
+					},
+				},
+				Then: v0.Condition{
+					Index:    38,
+					SubIndex: 39,
+					Values:   []float64{39.5},
+					Above:    new(float64(40.5)),
+				},
+				Message: "test_41",
+			},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.CatalogInput
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCatalogMode(b *testing.B) {
+	seed := v0.CatalogMode{
+		Index:      2,
+		SubIndex:   3,
+		Value:      3.5,
+		Unlisted:   false,
+		Shared:     true,
+		SharedWith: new(string("test_6")),
+		OnlyReadBy: new(string("test_7")),
+		Bus:        new(uint8(9)),
+		OpMode: new(v0.OpModeChoice{
+			Index:          11,
+			AssignActivate: 12,
+			Sync0Cycle:     new(telem.TimeSpan(13)),
+			Sync1Cycle:     new(telem.TimeSpan(14)),
+		}),
+		UnlistedAssignActivate: new(uint16(15)),
+		Switch: []v0.StartupParameter{
+			{Variant: v0.Int8StartupParameter{
+				StartupParameterBase: fullyPopulatedStartupParameterBase,
+				Value:                17,
+			}},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.CatalogMode
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCondition(b *testing.B) {
+	seed := v0.Condition{
+		Index:    2,
+		SubIndex: 3,
+		Values:   []float64{3.5},
+		Above:    new(float64(4.5)),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Condition
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeInputEntry(b *testing.B) {
 	seed := v0.InputEntry{
 		Name:      "test_1",
@@ -547,6 +1386,23 @@ func BenchmarkEncodeDecodeOpModeChoice(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.OpModeChoice
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeOption(b *testing.B) {
+	seed := v0.Option{Value: 1.5, Name: "test_2"}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Option
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -665,6 +1521,198 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeRequirement(b *testing.B) {
+	seed := v0.Requirement{
+		When: []v0.Condition{
+			{
+				Index:    3,
+				SubIndex: 4,
+				Values:   []float64{4.5},
+				Above:    new(float64(5.5)),
+			},
+		},
+		Then: v0.Condition{
+			Index:    8,
+			SubIndex: 9,
+			Values:   []float64{9.5},
+			Above:    new(float64(10.5)),
+		},
+		Message: "test_11",
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Requirement
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeSetting(b *testing.B) {
+	seed := v0.Setting{
+		Index:    2,
+		SubIndex: 3,
+		Name:     "test_3",
+		DataType: telem.DataType("test_4"),
+		Default:  5.5,
+		Value:    new(float64(6.5)),
+		Unit:     "test_7",
+		Options:  []v0.Option{{Value: 9.5, Name: "test_10"}},
+		Min:      new(float64(11.5)),
+		Max:      new(float64(12.5)),
+		VisibleWhen: []v0.Condition{
+			{
+				Index:    15,
+				SubIndex: 16,
+				Values:   []float64{16.5},
+				Above:    new(float64(17.5)),
+			},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Setting
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeSettings(b *testing.B) {
+	seed := v0.Settings{
+		Device: []v0.Setting{
+			{
+				Index:    3,
+				SubIndex: 4,
+				Name:     "test_4",
+				DataType: telem.DataType("test_5"),
+				Default:  6.5,
+				Value:    new(float64(7.5)),
+				Unit:     "test_8",
+				Options:  []v0.Option{{Value: 10.5, Name: "test_11"}},
+				Min:      new(float64(12.5)),
+				Max:      new(float64(13.5)),
+				VisibleWhen: []v0.Condition{
+					{
+						Index:    16,
+						SubIndex: 17,
+						Values:   []float64{17.5},
+						Above:    new(float64(18.5)),
+					},
+				},
+			},
+		},
+		Channels: []v0.CatalogInput{
+			{
+				Entries: []v0.CatalogEntry{
+					{
+						Index:      22,
+						SubIndex:   23,
+						OnlyReadBy: new(string("test_23")),
+						Calibration: new(v0.Calibration{
+							DataType:       telem.DataType("test_25"),
+							Index:          27,
+							GainSubIndex:   28,
+							OffsetSubIndex: 29,
+							Divisor:        29.5,
+							RawOffset:      false,
+						}),
+					},
+				},
+				Settings: []v0.Setting{
+					{
+						Index:    33,
+						SubIndex: 34,
+						Name:     "test_34",
+						DataType: telem.DataType("test_35"),
+						Default:  36.5,
+						Value:    new(float64(37.5)),
+						Unit:     "test_38",
+						Options:  []v0.Option{{Value: 40.5, Name: "test_41"}},
+						Min:      new(float64(42.5)),
+						Max:      new(float64(43.5)),
+						VisibleWhen: []v0.Condition{
+							{
+								Index:    46,
+								SubIndex: 47,
+								Values:   []float64{47.5},
+								Above:    new(float64(48.5)),
+							},
+						},
+					},
+				},
+				Requires: []v0.Requirement{
+					{
+						When: []v0.Condition{
+							{
+								Index:    52,
+								SubIndex: 53,
+								Values:   []float64{53.5},
+								Above:    new(float64(54.5)),
+							},
+						},
+						Then: v0.Condition{
+							Index:    57,
+							SubIndex: 58,
+							Values:   []float64{58.5},
+							Above:    new(float64(59.5)),
+						},
+						Message: "test_60",
+					},
+				},
+			},
+		},
+		Mode: new(v0.CatalogMode{
+			Index:      63,
+			SubIndex:   64,
+			Value:      64.5,
+			Unlisted:   true,
+			Shared:     false,
+			SharedWith: new(string("test_67")),
+			OnlyReadBy: new(string("test_68")),
+			Bus:        new(uint8(70)),
+			OpMode: new(v0.OpModeChoice{
+				Index:          72,
+				AssignActivate: 73,
+				Sync0Cycle:     new(telem.TimeSpan(74)),
+				Sync1Cycle:     new(telem.TimeSpan(75)),
+			}),
+			UnlistedAssignActivate: new(uint16(76)),
+			Switch: []v0.StartupParameter{
+				{Variant: v0.Int8StartupParameter{
+					StartupParameterBase: fullyPopulatedStartupParameterBase,
+					Value:                78,
+				}},
+			},
+		}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Settings
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeSlave(b *testing.B) {
 	seed := v0.Slave{
 		Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -711,36 +1759,117 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 			},
 		},
 		SwitchedAt: new(telem.TimeStamp(35)),
-		Identifier: "test_35",
+		Settings: new(v0.Settings{
+			Device: []v0.Setting{
+				{
+					Index:    38,
+					SubIndex: 39,
+					Name:     "test_39",
+					DataType: telem.DataType("test_40"),
+					Default:  41.5,
+					Value:    new(float64(42.5)),
+					Unit:     "test_43",
+					Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
+					Min:      new(float64(47.5)),
+					Max:      new(float64(48.5)),
+					VisibleWhen: []v0.Condition{
+						{
+							Index:    51,
+							SubIndex: 52,
+							Values:   []float64{52.5},
+							Above:    new(float64(53.5)),
+						},
+					},
+				},
+			},
+			Channels: []v0.CatalogInput{
+				{
+					Entries: []v0.CatalogEntry{
+						{
+							Index:       57,
+							SubIndex:    58,
+							OnlyReadBy:  new(string("test_58")),
+							Calibration: new(v0.Calibration{}),
+						},
+					},
+					Settings: []v0.Setting{
+						{
+							Index:       62,
+							SubIndex:    63,
+							Name:        "test_63",
+							DataType:    telem.DataType("test_64"),
+							Default:     65.5,
+							Value:       new(float64(66.5)),
+							Unit:        "test_67",
+							Options:     []v0.Option{{}},
+							Min:         new(float64(69.5)),
+							Max:         new(float64(70.5)),
+							VisibleWhen: []v0.Condition{{}},
+						},
+					},
+					Requires: []v0.Requirement{
+						{
+							When:    []v0.Condition{{}},
+							Then:    v0.Condition{},
+							Message: "test_75",
+						},
+					},
+				},
+			},
+			Mode: new(v0.CatalogMode{
+				Index:      78,
+				SubIndex:   79,
+				Value:      79.5,
+				Unlisted:   false,
+				Shared:     true,
+				SharedWith: new(string("test_82")),
+				OnlyReadBy: new(string("test_83")),
+				Bus:        new(uint8(85)),
+				OpMode: new(v0.OpModeChoice{
+					Index:          87,
+					AssignActivate: 88,
+					Sync0Cycle:     new(telem.TimeSpan(89)),
+					Sync1Cycle:     new(telem.TimeSpan(90)),
+				}),
+				UnlistedAssignActivate: new(uint16(91)),
+				Switch: []v0.StartupParameter{
+					{Variant: v0.Int8StartupParameter{
+						StartupParameterBase: fullyPopulatedStartupParameterBase,
+						Value:                93,
+					}},
+				},
+			}),
+		}),
+		Identifier: "test_93",
 		Disabled:   false,
 		OpMode: new(v0.OpModeChoice{
-			Index:          39,
-			AssignActivate: 40,
-			Sync0Cycle:     new(telem.TimeSpan(41)),
-			Sync1Cycle:     new(telem.TimeSpan(42)),
+			Index:          97,
+			AssignActivate: 98,
+			Sync0Cycle:     new(telem.TimeSpan(99)),
+			Sync1Cycle:     new(telem.TimeSpan(100)),
 		}),
 		StartupParameters: []v0.StartupParameter{
 			{Variant: v0.Int8StartupParameter{
 				StartupParameterBase: fullyPopulatedStartupParameterBase,
-				Value:                44,
+				Value:                102,
 			}},
 		},
-		ReadIndex:       new(channel.Key(45)),
-		WriteStateIndex: new(channel.Key(46)),
+		ReadIndex:       new(channel.Key(103)),
+		WriteStateIndex: new(channel.Key(104)),
 		ReadBindings: []v0.ReadBinding{
 			{
-				Index:    48,
-				SubIndex: 49,
+				Index:    106,
+				SubIndex: 107,
 				Samples:  v0.Samples("raw"),
-				Channel:  channel.Key(51),
+				Channel:  channel.Key(109),
 			},
 		},
 		WriteBindings: []v0.WriteBinding{
 			{
-				Index:    53,
-				SubIndex: 54,
-				Command:  channel.Key(55),
-				State:    new(channel.Key(56)),
+				Index:    111,
+				SubIndex: 112,
+				Command:  channel.Key(113),
+				State:    new(channel.Key(114)),
 			},
 		},
 	}
@@ -816,6 +1945,426 @@ func BenchmarkEncodeDecodeWriteBinding(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeAddress(f *testing.F) {
+	{
+		seed := v0.Address{Index: 2, SubIndex: 3}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Address{Index: 0, SubIndex: 0}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Address
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Address
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCalibration(f *testing.F) {
+	{
+		seed := v0.Calibration{
+			DataType:       telem.DataType("test_1"),
+			Index:          3,
+			GainSubIndex:   4,
+			OffsetSubIndex: 5,
+			Divisor:        5.5,
+			RawOffset:      false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Calibration{
+			DataType:       telem.DataType(""),
+			Index:          0,
+			GainSubIndex:   0,
+			OffsetSubIndex: 0,
+			Divisor:        0,
+			RawOffset:      false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Calibration
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Calibration
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCatalogEntry(f *testing.F) {
+	{
+		seed := v0.CatalogEntry{
+			Index:      2,
+			SubIndex:   3,
+			OnlyReadBy: new(string("test_3")),
+			Calibration: new(v0.Calibration{
+				DataType:       telem.DataType("test_5"),
+				Index:          7,
+				GainSubIndex:   8,
+				OffsetSubIndex: 9,
+				Divisor:        9.5,
+				RawOffset:      false,
+			}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.CatalogEntry{
+			Index:       0,
+			SubIndex:    0,
+			OnlyReadBy:  nil,
+			Calibration: nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.CatalogEntry
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.CatalogEntry
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCatalogInput(f *testing.F) {
+	{
+		seed := v0.CatalogInput{
+			Entries: []v0.CatalogEntry{
+				{
+					Index:      3,
+					SubIndex:   4,
+					OnlyReadBy: new(string("test_4")),
+					Calibration: new(v0.Calibration{
+						DataType:       telem.DataType("test_6"),
+						Index:          8,
+						GainSubIndex:   9,
+						OffsetSubIndex: 10,
+						Divisor:        10.5,
+						RawOffset:      true,
+					}),
+				},
+			},
+			Settings: []v0.Setting{
+				{
+					Index:    14,
+					SubIndex: 15,
+					Name:     "test_15",
+					DataType: telem.DataType("test_16"),
+					Default:  17.5,
+					Value:    new(float64(18.5)),
+					Unit:     "test_19",
+					Options:  []v0.Option{{Value: 21.5, Name: "test_22"}},
+					Min:      new(float64(23.5)),
+					Max:      new(float64(24.5)),
+					VisibleWhen: []v0.Condition{
+						{
+							Index:    27,
+							SubIndex: 28,
+							Values:   []float64{28.5},
+							Above:    new(float64(29.5)),
+						},
+					},
+				},
+			},
+			Requires: []v0.Requirement{
+				{
+					When: []v0.Condition{
+						{
+							Index:    33,
+							SubIndex: 34,
+							Values:   []float64{34.5},
+							Above:    new(float64(35.5)),
+						},
+					},
+					Then: v0.Condition{
+						Index:    38,
+						SubIndex: 39,
+						Values:   []float64{39.5},
+						Above:    new(float64(40.5)),
+					},
+					Message: "test_41",
+				},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.CatalogInput{
+			Entries:  []v0.CatalogEntry{},
+			Settings: []v0.Setting{},
+			Requires: []v0.Requirement{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.CatalogInput{
+			Entries:  []v0.CatalogEntry{},
+			Settings: []v0.Setting{},
+			Requires: []v0.Requirement{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.CatalogInput
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.CatalogInput
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCatalogMode(f *testing.F) {
+	{
+		seed := v0.CatalogMode{
+			Index:      2,
+			SubIndex:   3,
+			Value:      3.5,
+			Unlisted:   false,
+			Shared:     true,
+			SharedWith: new(string("test_6")),
+			OnlyReadBy: new(string("test_7")),
+			Bus:        new(uint8(9)),
+			OpMode: new(v0.OpModeChoice{
+				Index:          11,
+				AssignActivate: 12,
+				Sync0Cycle:     new(telem.TimeSpan(13)),
+				Sync1Cycle:     new(telem.TimeSpan(14)),
+			}),
+			UnlistedAssignActivate: new(uint16(15)),
+			Switch: []v0.StartupParameter{
+				{Variant: v0.Int8StartupParameter{
+					StartupParameterBase: fullyPopulatedStartupParameterBase,
+					Value:                17,
+				}},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.CatalogMode{
+			Index:                  0,
+			SubIndex:               0,
+			Value:                  0,
+			Unlisted:               false,
+			Shared:                 false,
+			SharedWith:             nil,
+			OnlyReadBy:             nil,
+			Bus:                    nil,
+			OpMode:                 nil,
+			UnlistedAssignActivate: nil,
+			Switch:                 []v0.StartupParameter{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.CatalogMode{
+			Index:      2,
+			SubIndex:   3,
+			Value:      3.5,
+			Unlisted:   false,
+			Shared:     true,
+			SharedWith: new(string("test_6")),
+			OnlyReadBy: new(string("test_7")),
+			Bus:        new(uint8(9)),
+			OpMode: new(v0.OpModeChoice{
+				Index:          11,
+				AssignActivate: 12,
+				Sync0Cycle:     new(telem.TimeSpan(13)),
+				Sync1Cycle:     new(telem.TimeSpan(14)),
+			}),
+			UnlistedAssignActivate: new(uint16(15)),
+			Switch:                 []v0.StartupParameter{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.CatalogMode
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.CatalogMode
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCondition(f *testing.F) {
+	{
+		seed := v0.Condition{
+			Index:    2,
+			SubIndex: 3,
+			Values:   []float64{3.5},
+			Above:    new(float64(4.5)),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Condition{
+			Index:    0,
+			SubIndex: 0,
+			Values:   []float64{},
+			Above:    nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Condition{
+			Index:    2,
+			SubIndex: 3,
+			Values:   []float64{},
+			Above:    new(float64(4.5)),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Condition
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Condition
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeInputEntry(f *testing.F) {
@@ -967,6 +2516,45 @@ func FuzzDecodeOpModeChoice(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.OpModeChoice
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeOption(f *testing.F) {
+	{
+		seed := v0.Option{Value: 1.5, Name: "test_2"}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Option{Value: 0, Name: ""}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Option
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Option
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -1204,6 +2792,355 @@ func FuzzDecodeReadBinding(f *testing.F) {
 	})
 }
 
+func FuzzDecodeRequirement(f *testing.F) {
+	{
+		seed := v0.Requirement{
+			When: []v0.Condition{
+				{
+					Index:    3,
+					SubIndex: 4,
+					Values:   []float64{4.5},
+					Above:    new(float64(5.5)),
+				},
+			},
+			Then: v0.Condition{
+				Index:    8,
+				SubIndex: 9,
+				Values:   []float64{9.5},
+				Above:    new(float64(10.5)),
+			},
+			Message: "test_11",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Requirement{
+			When: []v0.Condition{},
+			Then: v0.Condition{
+				Index:    0,
+				SubIndex: 0,
+				Values:   []float64{},
+				Above:    nil,
+			},
+			Message: "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Requirement{
+			When: []v0.Condition{},
+			Then: v0.Condition{
+				Index:    4,
+				SubIndex: 5,
+				Values:   []float64{},
+				Above:    new(float64(6.5)),
+			},
+			Message: "test_7",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Requirement
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Requirement
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSetting(f *testing.F) {
+	{
+		seed := v0.Setting{
+			Index:    2,
+			SubIndex: 3,
+			Name:     "test_3",
+			DataType: telem.DataType("test_4"),
+			Default:  5.5,
+			Value:    new(float64(6.5)),
+			Unit:     "test_7",
+			Options:  []v0.Option{{Value: 9.5, Name: "test_10"}},
+			Min:      new(float64(11.5)),
+			Max:      new(float64(12.5)),
+			VisibleWhen: []v0.Condition{
+				{
+					Index:    15,
+					SubIndex: 16,
+					Values:   []float64{16.5},
+					Above:    new(float64(17.5)),
+				},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Setting{
+			Index:       0,
+			SubIndex:    0,
+			Name:        "",
+			DataType:    telem.DataType(""),
+			Default:     0,
+			Value:       nil,
+			Unit:        "",
+			Options:     []v0.Option{},
+			Min:         nil,
+			Max:         nil,
+			VisibleWhen: []v0.Condition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Setting{
+			Index:       2,
+			SubIndex:    3,
+			Name:        "test_3",
+			DataType:    telem.DataType("test_4"),
+			Default:     5.5,
+			Value:       new(float64(6.5)),
+			Unit:        "test_7",
+			Options:     []v0.Option{},
+			Min:         new(float64(9.5)),
+			Max:         new(float64(10.5)),
+			VisibleWhen: []v0.Condition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Setting
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Setting
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSettings(f *testing.F) {
+	{
+		seed := v0.Settings{
+			Device: []v0.Setting{
+				{
+					Index:    3,
+					SubIndex: 4,
+					Name:     "test_4",
+					DataType: telem.DataType("test_5"),
+					Default:  6.5,
+					Value:    new(float64(7.5)),
+					Unit:     "test_8",
+					Options:  []v0.Option{{Value: 10.5, Name: "test_11"}},
+					Min:      new(float64(12.5)),
+					Max:      new(float64(13.5)),
+					VisibleWhen: []v0.Condition{
+						{
+							Index:    16,
+							SubIndex: 17,
+							Values:   []float64{17.5},
+							Above:    new(float64(18.5)),
+						},
+					},
+				},
+			},
+			Channels: []v0.CatalogInput{
+				{
+					Entries: []v0.CatalogEntry{
+						{
+							Index:      22,
+							SubIndex:   23,
+							OnlyReadBy: new(string("test_23")),
+							Calibration: new(v0.Calibration{
+								DataType:       telem.DataType("test_25"),
+								Index:          27,
+								GainSubIndex:   28,
+								OffsetSubIndex: 29,
+								Divisor:        29.5,
+								RawOffset:      false,
+							}),
+						},
+					},
+					Settings: []v0.Setting{
+						{
+							Index:    33,
+							SubIndex: 34,
+							Name:     "test_34",
+							DataType: telem.DataType("test_35"),
+							Default:  36.5,
+							Value:    new(float64(37.5)),
+							Unit:     "test_38",
+							Options:  []v0.Option{{Value: 40.5, Name: "test_41"}},
+							Min:      new(float64(42.5)),
+							Max:      new(float64(43.5)),
+							VisibleWhen: []v0.Condition{
+								{
+									Index:    46,
+									SubIndex: 47,
+									Values:   []float64{47.5},
+									Above:    new(float64(48.5)),
+								},
+							},
+						},
+					},
+					Requires: []v0.Requirement{
+						{
+							When: []v0.Condition{
+								{
+									Index:    52,
+									SubIndex: 53,
+									Values:   []float64{53.5},
+									Above:    new(float64(54.5)),
+								},
+							},
+							Then: v0.Condition{
+								Index:    57,
+								SubIndex: 58,
+								Values:   []float64{58.5},
+								Above:    new(float64(59.5)),
+							},
+							Message: "test_60",
+						},
+					},
+				},
+			},
+			Mode: new(v0.CatalogMode{
+				Index:      63,
+				SubIndex:   64,
+				Value:      64.5,
+				Unlisted:   true,
+				Shared:     false,
+				SharedWith: new(string("test_67")),
+				OnlyReadBy: new(string("test_68")),
+				Bus:        new(uint8(70)),
+				OpMode: new(v0.OpModeChoice{
+					Index:          72,
+					AssignActivate: 73,
+					Sync0Cycle:     new(telem.TimeSpan(74)),
+					Sync1Cycle:     new(telem.TimeSpan(75)),
+				}),
+				UnlistedAssignActivate: new(uint16(76)),
+				Switch: []v0.StartupParameter{
+					{Variant: v0.Int8StartupParameter{
+						StartupParameterBase: fullyPopulatedStartupParameterBase,
+						Value:                78,
+					}},
+				},
+			}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Settings{
+			Device:   []v0.Setting{},
+			Channels: []v0.CatalogInput{},
+			Mode:     nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Settings{
+			Device:   []v0.Setting{},
+			Channels: []v0.CatalogInput{},
+			Mode: new(v0.CatalogMode{
+				Index:      5,
+				SubIndex:   6,
+				Value:      6.5,
+				Unlisted:   true,
+				Shared:     false,
+				SharedWith: new(string("test_9")),
+				OnlyReadBy: new(string("test_10")),
+				Bus:        new(uint8(12)),
+				OpMode: new(v0.OpModeChoice{
+					Index:          14,
+					AssignActivate: 15,
+					Sync0Cycle:     new(telem.TimeSpan(16)),
+					Sync1Cycle:     new(telem.TimeSpan(17)),
+				}),
+				UnlistedAssignActivate: new(uint16(18)),
+				Switch:                 []v0.StartupParameter{},
+			}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Settings
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Settings
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeSlave(f *testing.F) {
 	{
 		seed := v0.Slave{
@@ -1251,36 +3188,117 @@ func FuzzDecodeSlave(f *testing.F) {
 				},
 			},
 			SwitchedAt: new(telem.TimeStamp(35)),
-			Identifier: "test_35",
+			Settings: new(v0.Settings{
+				Device: []v0.Setting{
+					{
+						Index:    38,
+						SubIndex: 39,
+						Name:     "test_39",
+						DataType: telem.DataType("test_40"),
+						Default:  41.5,
+						Value:    new(float64(42.5)),
+						Unit:     "test_43",
+						Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
+						Min:      new(float64(47.5)),
+						Max:      new(float64(48.5)),
+						VisibleWhen: []v0.Condition{
+							{
+								Index:    51,
+								SubIndex: 52,
+								Values:   []float64{52.5},
+								Above:    new(float64(53.5)),
+							},
+						},
+					},
+				},
+				Channels: []v0.CatalogInput{
+					{
+						Entries: []v0.CatalogEntry{
+							{
+								Index:       57,
+								SubIndex:    58,
+								OnlyReadBy:  new(string("test_58")),
+								Calibration: new(v0.Calibration{}),
+							},
+						},
+						Settings: []v0.Setting{
+							{
+								Index:       62,
+								SubIndex:    63,
+								Name:        "test_63",
+								DataType:    telem.DataType("test_64"),
+								Default:     65.5,
+								Value:       new(float64(66.5)),
+								Unit:        "test_67",
+								Options:     []v0.Option{{}},
+								Min:         new(float64(69.5)),
+								Max:         new(float64(70.5)),
+								VisibleWhen: []v0.Condition{{}},
+							},
+						},
+						Requires: []v0.Requirement{
+							{
+								When:    []v0.Condition{{}},
+								Then:    v0.Condition{},
+								Message: "test_75",
+							},
+						},
+					},
+				},
+				Mode: new(v0.CatalogMode{
+					Index:      78,
+					SubIndex:   79,
+					Value:      79.5,
+					Unlisted:   false,
+					Shared:     true,
+					SharedWith: new(string("test_82")),
+					OnlyReadBy: new(string("test_83")),
+					Bus:        new(uint8(85)),
+					OpMode: new(v0.OpModeChoice{
+						Index:          87,
+						AssignActivate: 88,
+						Sync0Cycle:     new(telem.TimeSpan(89)),
+						Sync1Cycle:     new(telem.TimeSpan(90)),
+					}),
+					UnlistedAssignActivate: new(uint16(91)),
+					Switch: []v0.StartupParameter{
+						{Variant: v0.Int8StartupParameter{
+							StartupParameterBase: fullyPopulatedStartupParameterBase,
+							Value:                93,
+						}},
+					},
+				}),
+			}),
+			Identifier: "test_93",
 			Disabled:   false,
 			OpMode: new(v0.OpModeChoice{
-				Index:          39,
-				AssignActivate: 40,
-				Sync0Cycle:     new(telem.TimeSpan(41)),
-				Sync1Cycle:     new(telem.TimeSpan(42)),
+				Index:          97,
+				AssignActivate: 98,
+				Sync0Cycle:     new(telem.TimeSpan(99)),
+				Sync1Cycle:     new(telem.TimeSpan(100)),
 			}),
 			StartupParameters: []v0.StartupParameter{
 				{Variant: v0.Int8StartupParameter{
 					StartupParameterBase: fullyPopulatedStartupParameterBase,
-					Value:                44,
+					Value:                102,
 				}},
 			},
-			ReadIndex:       new(channel.Key(45)),
-			WriteStateIndex: new(channel.Key(46)),
+			ReadIndex:       new(channel.Key(103)),
+			WriteStateIndex: new(channel.Key(104)),
 			ReadBindings: []v0.ReadBinding{
 				{
-					Index:    48,
-					SubIndex: 49,
+					Index:    106,
+					SubIndex: 107,
 					Samples:  v0.Samples("raw"),
-					Channel:  channel.Key(51),
+					Channel:  channel.Key(109),
 				},
 			},
 			WriteBindings: []v0.WriteBinding{
 				{
-					Index:    53,
-					SubIndex: 54,
-					Command:  channel.Key(55),
-					State:    new(channel.Key(56)),
+					Index:    111,
+					SubIndex: 112,
+					Command:  channel.Key(113),
+					State:    new(channel.Key(114)),
 				},
 			},
 		}
@@ -1303,6 +3321,7 @@ func FuzzDecodeSlave(f *testing.F) {
 			PDOs:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 			OpModes:           []v0.OpMode{},
 			SwitchedAt:        nil,
+			Settings:          nil,
 			Identifier:        "",
 			Disabled:          false,
 			OpMode:            nil,
@@ -1331,17 +3350,39 @@ func FuzzDecodeSlave(f *testing.F) {
 			PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 			OpModes:     []v0.OpMode{},
 			SwitchedAt:  new(telem.TimeStamp(14)),
-			Identifier:  "test_14",
-			Disabled:    true,
+			Settings: new(v0.Settings{
+				Device:   []v0.Setting{},
+				Channels: []v0.CatalogInput{},
+				Mode: new(v0.CatalogMode{
+					Index:      19,
+					SubIndex:   20,
+					Value:      20.5,
+					Unlisted:   true,
+					Shared:     false,
+					SharedWith: new(string("test_23")),
+					OnlyReadBy: new(string("test_24")),
+					Bus:        new(uint8(26)),
+					OpMode: new(v0.OpModeChoice{
+						Index:          28,
+						AssignActivate: 29,
+						Sync0Cycle:     new(telem.TimeSpan(30)),
+						Sync1Cycle:     new(telem.TimeSpan(31)),
+					}),
+					UnlistedAssignActivate: new(uint16(32)),
+					Switch:                 []v0.StartupParameter{},
+				}),
+			}),
+			Identifier: "test_33",
+			Disabled:   false,
 			OpMode: new(v0.OpModeChoice{
-				Index:          18,
-				AssignActivate: 19,
-				Sync0Cycle:     new(telem.TimeSpan(20)),
-				Sync1Cycle:     new(telem.TimeSpan(21)),
+				Index:          37,
+				AssignActivate: 38,
+				Sync0Cycle:     new(telem.TimeSpan(39)),
+				Sync1Cycle:     new(telem.TimeSpan(40)),
 			}),
 			StartupParameters: []v0.StartupParameter{},
-			ReadIndex:         new(channel.Key(23)),
-			WriteStateIndex:   new(channel.Key(24)),
+			ReadIndex:         new(channel.Key(42)),
+			WriteStateIndex:   new(channel.Key(43)),
 			ReadBindings:      []v0.ReadBinding{},
 			WriteBindings:     []v0.WriteBinding{},
 		}

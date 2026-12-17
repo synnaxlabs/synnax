@@ -18,6 +18,7 @@ import { NI } from "@/feature/ni";
 import {
   createHardware,
   createNIDevice,
+  createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
@@ -55,7 +56,6 @@ const createChannel = (
     ...NI.Task.createAIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.AIChannel;
 
@@ -388,14 +388,11 @@ describe("AnalogRead", () => {
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.analogInput.index).not.toBe(0);
-    expect(updated.properties.analogInput.channels["0"]).toBe(c0.channel);
-    expect(updated.properties.analogInput.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.analogInput.index);
+    const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(updated.channels.index).not.toBe(0);
+    expect(updated.channels.channels["0"]).toBe(c0.channel);
+    expect(updated.channels.channels["1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_ai_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -487,13 +484,8 @@ describe("AnalogRead", () => {
         firstTask.config.channels[0].channel,
       );
     });
-    const dvc = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(dvc.properties.analogInput.channels["0"]).toBe(
-      firstTask.config.channels[0].channel,
-    );
+    const [dvc] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(dvc.channels.channels["0"]).toBe(firstTask.config.channels[0].channel);
   });
 
   it("should mark the channel list when the task has no channels", async () => {
@@ -510,7 +502,7 @@ describe("AnalogRead", () => {
   it("should mark the device field when a channel has no device", async () => {
     const { container } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [createChannel("ai_voltage", 0, { device: "" })],
+      channels: [createChannel("ai_voltage", 0, { device: undefined })],
     });
     await clickDeploy(container);
     expect(await screen.findByText("Device is required")).toBeTruthy();
@@ -837,6 +829,87 @@ describe("AnalogRead ports", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Minimum value").value).toBe("1"),
     );
     expect(fieldInvalid("Minimum value")).toBe(false);
+  });
+
+  it("should set the range from a range of the device", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_ranged",
+        range: { lower: -10, upper: 10 },
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_ranged"));
+    await selectFromDropdown("±10 V", "±1 V");
+    const min = screen.getByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(min.value).toBe("-1"));
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("1");
+  });
+
+  it("should end a held range with a range of the device", async () => {
+    const dev = await createDevice();
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_ranged",
+        range: { lower: -10, upper: 10 },
+      }),
+    ]);
+    // A second client reads the Core, not the cache the form writes to.
+    const reader = createTestClient();
+    const savedRange = async () => {
+      const saved = await reader.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      const [c] = saved.config.channels;
+      assert("range" in c);
+      return [c.range.lower, c.range.upper];
+    };
+    fireEvent.click(await findChannelListItem("chan_ranged"));
+    commitFieldInput(screen.getByLabelText("Minimum value"), "20");
+    await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
+    await selectFromDropdown("Custom", "±1 V");
+    await waitFor(async () => expect(await savedRange()).toEqual([-1, 1]));
+    expect(fieldInvalid("Minimum value")).toBe(false);
+  });
+
+  it("should offer no range of the device to a channel with a custom scale", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_scaled",
+        range: { lower: -10, upper: 10 },
+        customScale: {
+          type: "linear",
+          slope: 10,
+          yIntercept: 0,
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_scaled"));
+    await screen.findByLabelText("Minimum value");
+    expect(screen.queryByText("Custom")).toBeNull();
+    expect(screen.queryByText("±10 psi")).toBeNull();
+  });
+
+  it("should offer no range of the device to a current through an external shunt", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_current", 0, {
+        device: dev.key,
+        name: "chan_shunt",
+        range: { lower: 0, upper: 0.5 },
+        shuntResistorLoc: "External",
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_shunt"));
+    await screen.findByLabelText("Minimum value");
+    expect(screen.queryByText("Custom")).toBeNull();
   });
 
   it("should name the values that fit in no range", async () => {
@@ -1487,6 +1560,26 @@ describe("AnalogRead ports", () => {
     fireEvent.click(cell(grid, "ai3"));
     await waitFor(async () => expect(await savedPorts(draft.key)).toEqual([0, 3]));
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should add a channel on a typed NI device of the rack from the ports view", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    await selectFromDropdown("Add device", other.name);
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(saved.config.channels.map(({ device }) => device)).toEqual([
+        dev.key,
+        other.key,
+      ]);
+    });
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {

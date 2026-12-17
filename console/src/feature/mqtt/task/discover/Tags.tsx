@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
+import { type mqtt, status } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
@@ -15,7 +15,7 @@ import { id, map } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
 import {
   type HeldEntry,
   nodeKey,
@@ -29,22 +29,22 @@ export type TagPicks = Map<string, SparkplugTag>;
 interface Listing {
   /** Names the listen, so each one opens a fresh, fully expanded tree. */
   key: string;
-  nodes: Device.BrowsedSparkplugNode[];
+  nodes: Broker.BrowsedSparkplugNode[];
 }
 
 interface NodeTags {
-  tags: Device.BrowsedSparkplugTag[] | null;
+  tags: Broker.BrowsedSparkplugTag[] | null;
   loading: boolean;
   error?: status.Status;
 }
 
 const ALL_NODES = { group: "", edgeNode: "" };
 
-const NO_NODES: Device.BrowsedSparkplugNode[] = [];
+const NO_NODES: Broker.BrowsedSparkplugNode[] = [];
 
 const toTag = (
-  { group, edgeNode }: Device.BrowsedSparkplugNode,
-  t: Device.BrowsedSparkplugTag,
+  { group, edgeNode }: Broker.BrowsedSparkplugNode,
+  t: Broker.BrowsedSparkplugTag,
 ): SparkplugTag => ({
   group,
   edgeNode,
@@ -53,15 +53,15 @@ const toTag = (
   dataType: t.dataType,
 });
 
-const inNode = (tag: SparkplugTag, node: Device.BrowsedSparkplugNode) =>
+const inNode = (tag: SparkplugTag, node: Broker.BrowsedSparkplugNode) =>
   tag.group === node.group && tag.edgeNode === node.edgeNode;
 
-const pickedIn = (picks: TagPicks, node: Device.BrowsedSparkplugNode): SparkplugTag[] =>
+const pickedIn = (picks: TagPicks, node: Broker.BrowsedSparkplugNode): SparkplugTag[] =>
   [...picks.values()].filter((t) => inNode(t, node));
 
 const replaceNodePicks = (
   picks: TagPicks,
-  node: Device.BrowsedSparkplugNode,
+  node: Broker.BrowsedSparkplugNode,
   picked: SparkplugTag[],
 ): TagPicks => {
   const next = new Map(picks);
@@ -85,7 +85,7 @@ const SKELETON: ICD.Picker.SkeletonItem[] = [
 ];
 
 export interface TagPickerProps {
-  device: Device.Device;
+  device: Pick<mqtt.broker.Broker, "key" | "name" | "rack">;
   /** What the task holds now. */
   entries: HeldEntry[];
   value: TagPicks;
@@ -109,7 +109,7 @@ export const TagPicker = ({
   const valueRef = useSyncedRef(value);
   const { result, listen, follow, reads } = ICD.Picker.useListen<Listing, NodeTags>(
     async (client) => {
-      const { nodes } = await Device.browseSparkplug(client, device, ALL_NODES);
+      const { nodes } = await Broker.browseSparkplug(client, device, ALL_NODES);
       return { key: id.create(), nodes };
     },
     { message: "Failed to list tags", name: device.name },
@@ -118,13 +118,13 @@ export const TagPicker = ({
   const listing = result.data;
 
   const loadTags = async (
-    node: Device.BrowsedSparkplugNode,
-  ): Promise<Device.BrowsedSparkplugTag[] | null> => {
+    node: Broker.BrowsedSparkplugNode,
+  ): Promise<Broker.BrowsedSparkplugTag[] | null> => {
     const key = nodeKey(node);
     reads.set(key, { tags: null, loading: true });
     try {
       const answer = await follow((client) =>
-        Device.browseSparkplug(client, device, node),
+        Broker.browseSparkplug(client, device, node),
       );
       if (answer == null) return null;
       reads.set(key, { tags: answer.tags, loading: false });
@@ -155,8 +155,8 @@ export const TagPicker = ({
     entries.flatMap((e) => (e.type === "sparkplug" ? [tagKey(e)] : [])),
   );
   const freeTags = (
-    node: Device.BrowsedSparkplugNode,
-    list: Device.BrowsedSparkplugTag[],
+    node: Broker.BrowsedSparkplugNode,
+    list: Broker.BrowsedSparkplugTag[],
   ) =>
     list
       .filter((t) => t.supported)
@@ -213,7 +213,7 @@ export const TagPicker = ({
   const loading = result.variant === "loading";
   const asking = nodes.find((n) => reads.get(nodeKey(n))?.loading === true);
   let statusText = pluralize("edge node", nodes.length, true);
-  if (loading) statusText = Device.LISTENING;
+  if (loading) statusText = Broker.LISTENING;
   else if (asking != null) statusText = `Asking ${asking.edgeNode} for its tags`;
 
   let tree: ReactNode;
@@ -313,7 +313,7 @@ export const TagPicker = ({
   return (
     <>
       <ICD.Picker.Status
-        duration={Device.BROWSE_DURATION}
+        duration={Broker.BROWSE_DURATION}
         status={statusText}
         loading={loading || asking != null}
         onListen={listen}

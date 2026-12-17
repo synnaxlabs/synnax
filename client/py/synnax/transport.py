@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import functools
 import ssl
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -44,6 +46,31 @@ _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
+# The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
+_MIN_POST_QUANTUM_OPENSSL = (3, 5)
+
+
+class PostQuantumTLSWarning(UserWarning):
+    """Warns that the OpenSSL of this Python build cannot use post-quantum key exchange
+    with the Core."""
+
+
+# The cache warns once per process. The default warning filter cannot, because a change
+# to the warning filters clears its record of the warnings it showed.
+@functools.cache
+def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
+    if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:
+        return
+    found = ".".join(str(v) for v in openssl_version[:3])
+    warnings.warn(
+        "Post-quantum key exchange with the Core is not available. This Python "
+        f"links OpenSSL {found}, and the X25519MLKEM768 key exchange needs OpenSSL "
+        "3.5 or later, so the connection uses only classical key exchange. Use a "
+        "Python build that links OpenSSL 3.5 or later, such as python.org Python "
+        "3.13.16+ or 3.14.6+.",
+        PostQuantumTLSWarning,
+        stacklevel=1,
+    )
 
 
 def _unreachable_middleware(url: URL) -> Middleware:
@@ -80,6 +107,7 @@ class Transport:
         keep_alive_timeout: CrudeTimeSpan | None = None,
         max_retries: int = 3,
         ca_cert: str | None = None,
+        openssl_version: tuple[int, ...] = ssl.OPENSSL_VERSION_INFO,
     ) -> None:
         """
         :param registry: Decodes the errors that the Core returns.
@@ -99,12 +127,16 @@ class Transport:
             number is seconds.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
+        :param openssl_version: The version of the OpenSSL that Python links. When
+            secure is True and the version is before 3.5, the client warns once per
+            process with a PostQuantumTLSWarning, because it cannot use post-quantum
+            key exchange.
         :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
             under one second but not zero, or if keep_alive_timeout is not longer than a
             nonzero keep_alive.
         """
         if ca_cert is not None and not secure:
-            raise ValueError("ca_cert requires secure=True")
+            raise ValueError("ca_cert requires TLS, so insecure must be False")
         open_timeout = TimeSpan.from_seconds(open_timeout)
         read_timeout = TimeSpan.from_seconds(read_timeout)
         interval = TimeSpan.from_seconds(keep_alive)
@@ -121,6 +153,8 @@ class Transport:
             ssl_context = ssl.create_default_context(cafile=ca_cert)
         elif secure:
             ssl_context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        if secure:
+            _warn_post_quantum(openssl_version)
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)

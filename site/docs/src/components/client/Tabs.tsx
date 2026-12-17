@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Client } from "@/components/client/choice";
+import type { choice } from "@/components/client/choice";
 import { INFO } from "@/components/client/Client";
 import { Tabs as Base } from "@/components/tabs";
 
 const TABS = INFO.map(({ key, ...c }) => ({ ...c, tabKey: key }));
 
-export type TabsProps = Base.FilterProps<Client>;
+export type TabsProps = Base.FilterProps<choice.Client>;
 
 export const Tabs = (props: TabsProps) => (
   <Base.Tabs queryParamKey="client" tabs={TABS} {...props} />

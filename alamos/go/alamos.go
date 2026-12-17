@@ -18,15 +18,15 @@
 // The Logger (L) is an enhanced version of zap's logger that provides no-op logging
 // when nil.
 //
-// The Tracer (T) is uses both open-telemetry and go's internal tracing APIs to provide
-// tracing. It can also propagate tracing information across RPC boundaries.
+// The Tracer (T) uses OpenTelemetry to provide tracing. It can also propagate tracing
+// information across RPC boundaries.
 //
 // The Reporter (R) allows for attaching metadata to the instrumentation, and is ideal
 // for recording the configuration of the application.
 package alamos
 
 // Instrumentation is the Alamos core data type, and represents a collection of
-// instrumentation tools: a logger, a devTracer, and a reporter.
+// instrumentation tools: a logger, a tracer, and a reporter.
 //
 // The zero-value represents a no-op instrumentation that does no logging, tracing, or
 // reporting. We recommend embedding Instrumentation within the configs of your
@@ -47,9 +47,15 @@ package alamos
 // with the With* options:
 //
 //	// define a tracing config
-//	tracingConfig := tracing.Properties{}
-//	devTracer := tracing.NewTracer(tracingConfig)
-//	ins := alamos.Name(alamos.WithTracer(devTracer))
+//	tracingConfig := alamos.TracingConfig{
+//		OtelProvider:   provider,
+//		OtelPropagator: propagator,
+//	}
+//	devTracer, err := alamos.NewTracer(tracingConfig)
+//	if err != nil {
+//		return err
+//	}
+//	ins := alamos.New("dev", alamos.WithTracer(devTracer))
 //
 // Use the same approach to configure the Logger and Reporter.
 //
@@ -90,11 +96,6 @@ func New(key string, options ...Option) Instrumentation {
 		t.otel = t.config.OtelProvider.Tracer(ins.Meta.Key)
 		ins.T = &t
 	}
-	if ins.R != nil {
-		r := *ins.R
-		r.meta = ins.Meta
-		ins.R = &r
-	}
 	return ins
 }
 
@@ -116,7 +117,7 @@ func (i Instrumentation) Child(key string) Instrumentation {
 		Meta: meta,
 		L:    i.L.child(meta),
 		T:    i.T.child(meta),
-		R:    i.R.sub(meta),
+		R:    i.R.sub(),
 	}
 	i.children[key] = ins
 	return ins

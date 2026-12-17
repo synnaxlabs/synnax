@@ -48,7 +48,7 @@ class Order(BaseModel):
     """Is a sort of devices.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -142,7 +142,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the devices to retrieve. An absent where selects all of them.
         search_term: Keeps the devices that match the term, closest match first.
-        order: Sorts the devices. An absent order sorts them by key.
+        order: Sorts the devices. An absent order returns them in no set order.
         after: Starts the devices strictly past this position in their order.
         limit: Is the most devices to return.
         include_status: Includes the status of each record.
@@ -203,9 +203,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

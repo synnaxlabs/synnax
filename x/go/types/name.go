@@ -47,7 +47,7 @@ func PluralName[T any]() string {
 // PackageName extracts the package name from a reflect.Type. It returns the last
 // component of the package path, which is typically the package name. For example,
 // given a type from "github.com/user/project/pkg", it returns "pkg". If the type has no
-// package path or the path is empty, it returns "unknown".
+// package path, it returns an empty string.
 func PackageName(t reflect.Type) string {
 	pkgPath := t.PkgPath()
 	parts := strings.Split(pkgPath, "/")
@@ -120,6 +120,7 @@ func chanPrefix(dir reflect.ChanDir) string {
 		return "<-chan "
 	case reflect.BothDir:
 		return "chan "
+	default:
+		panic(fmt.Sprintf("types: invalid channel direction %d", dir))
 	}
-	panic(fmt.Sprintf("types: invalid channel direction %d", dir))
 }

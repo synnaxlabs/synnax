@@ -24,13 +24,29 @@ func (s *Symbol) SuggestSimilar(
 	name string,
 	maxSuggestions int,
 ) []string {
-	results, err := s.Search(ctx, name)
-	if err != nil || len(results) == 0 {
+	syms := s.suggestSimilar(ctx, name, maxSuggestions, keepAll)
+	names := make([]string, len(syms))
+	for i, sym := range syms {
+		names[i] = sym.Name
+	}
+	return names
+}
+
+// suggestSimilar is SuggestSimilar over the symbols that keep accepts. It returns the
+// symbols, closest first.
+func (s *Symbol) suggestSimilar(
+	ctx context.Context,
+	name string,
+	maxSuggestions int,
+	keep func(*Symbol) bool,
+) []*Symbol {
+	results := s.search(ctx, name, keep)
+	if len(results) == 0 {
 		return nil
 	}
 
 	type suggestion struct {
-		name     string
+		sym      *Symbol
 		distance int
 	}
 
@@ -40,7 +56,7 @@ func (s *Symbol) SuggestSimilar(
 			continue
 		}
 		suggestions = append(suggestions, suggestion{
-			name:     r.Name,
+			sym:      r,
 			distance: compare.LevenshteinDistance(name, r.Name),
 		})
 	}
@@ -49,12 +65,12 @@ func (s *Symbol) SuggestSimilar(
 		if suggestions[i].distance != suggestions[j].distance {
 			return suggestions[i].distance < suggestions[j].distance
 		}
-		return suggestions[i].name < suggestions[j].name
+		return suggestions[i].sym.Name < suggestions[j].sym.Name
 	})
 
-	result := make([]string, 0, maxSuggestions)
+	result := make([]*Symbol, 0, maxSuggestions)
 	for i := 0; i < len(suggestions) && i < maxSuggestions; i++ {
-		result = append(result, suggestions[i].name)
+		result = append(result, suggestions[i].sym)
 	}
 	return result
 }

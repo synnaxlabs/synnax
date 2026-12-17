@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 /** Zod schema for validating record keys. Can be either a string or number. */
 export const keyZ = z.union([z.string(), z.number()]);
@@ -22,8 +22,7 @@ export type Key = z.infer<typeof keyZ>;
 export const unknownZ = () => z.record(keyZ, z.unknown());
 
 /**
- * Represents a record with unknown values and string/number keys.
- * This is a generic type for objects where the value types are not known.
+ * A record with unknown values and string or number keys.
  */
 export interface Unknown extends z.infer<ReturnType<typeof unknownZ>> {}
 
@@ -49,8 +48,7 @@ export type Entries<T> = Array<
 >;
 
 /**
- * Converts a record object into an array of key-value tuples. This is a type-safe
- * wrapper around Object.entries().
+ * A type-safe wrapper around Object.entries().
  * @returns An array of [key, value] tuples
  *
  * @example

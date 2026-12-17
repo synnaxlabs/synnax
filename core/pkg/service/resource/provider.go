@@ -76,8 +76,14 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	Key func(ID) (K, error)
 	// Name returns the name of a record.
 	Name func(*E) string
-	// Hidden returns whether Search and List leave a record out. Nil hides nothing.
+	// Hidden returns whether Search and List leave a record out. Search checks only the
+	// records of the keys it returns, so Hidden holds only for an index with no
+	// secondary text. Nil hides nothing.
 	Hidden func(*E) bool
+	// HiddenKey returns whether Search and List leave out the record with a key. Search
+	// leaves the key out before it ranks, so the key never shapes a result. Nil hides
+	// nothing.
+	HiddenKey func(K) bool
 }
 
 // TableProvider is a Provider for the records of one Gorp table.
@@ -104,7 +110,7 @@ func (p *TableProvider[K, E]) Search(
 		res, err := p.cfg.Search.Search(ctx, snap, search.Query[K]{
 			Term: q.Term,
 			Except: func(key K) bool {
-				return hidden.Contains(key) ||
+				return hidden.Contains(key) || p.hiddenKey(key) ||
 					(q.Except != nil && q.Except(p.cfg.ID(key)))
 			},
 			Limit: q.Limit,
@@ -178,10 +184,11 @@ func (p *TableProvider[K, E]) List(
 	except func(ID) bool,
 ) ([]Resource, error) {
 	q := p.cfg.Table.NewRetrieve().Limit(limit)
-	if except != nil || p.cfg.Hidden != nil {
+	if except != nil || p.cfg.Hidden != nil || p.cfg.HiddenKey != nil {
 		q = q.Where(gorp.Match(func(_ gorp.Context, e *E) (bool, error) {
-			hidden := p.cfg.Hidden != nil && p.cfg.Hidden(e)
-			return !hidden && (except == nil || !except(p.cfg.ID((*e).GorpKey()))), nil
+			key := (*e).GorpKey()
+			hidden := p.hiddenKey(key) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
+			return !hidden && (except == nil || !except(p.cfg.ID(key))), nil
 		}))
 	}
 	var entries []E
@@ -189,6 +196,10 @@ func (p *TableProvider[K, E]) List(
 		return nil, err
 	}
 	return p.resources(entries), nil
+}
+
+func (p *TableProvider[K, E]) hiddenKey(key K) bool {
+	return p.cfg.HiddenKey != nil && p.cfg.HiddenKey(key)
 }
 
 func (p *TableProvider[K, E]) resources(entries []E) []Resource {

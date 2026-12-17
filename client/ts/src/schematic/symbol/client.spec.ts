@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
@@ -15,7 +15,13 @@ import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  expectLive,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -192,7 +198,8 @@ describe("Symbol Client", () => {
       expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
-    it("should combine a group with a where", async () => {
+    // Creates a valve and a pump in a group g, and a valve in another group.
+    const createGroupedValves = async () => {
       const g = await createSymbolGroup();
       const [kept] = await client.schematics.symbols.create({
         symbols: [
@@ -205,6 +212,11 @@ describe("Symbol Client", () => {
         data: SYMBOL_DATA,
         group: (await createSymbolGroup()).key,
       });
+      return { g, kept, outsider };
+    };
+
+    it("should combine a group with a where", async () => {
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         where: {
           and: [{ groups: [g.key] }, { key: { in: [kept.key, outsider.key] } }],
@@ -214,18 +226,7 @@ describe("Symbol Client", () => {
     });
 
     it("should combine a group with a flat filter", async () => {
-      const g = await createSymbolGroup();
-      const [kept] = await client.schematics.symbols.create({
-        symbols: [
-          { name: "valve", data: SYMBOL_DATA, group: g.key },
-          { name: "pump", data: SYMBOL_DATA, group: g.key },
-        ],
-      });
-      const outsider = await client.schematics.symbols.create({
-        name: "valve",
-        data: SYMBOL_DATA,
-        group: (await createSymbolGroup()).key,
-      });
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         groups: [g.key],
         key: [kept.key, outsider.key],
@@ -656,6 +657,55 @@ describe("Symbol Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign symbol it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.schematics.symbols.watch({
+          where: { key: { in: [key] } },
+          includeUses: true,
+        });
+        // Lists the foreign symbol that the list with uses does not match.
+        const others = c.schematics.symbols.watch({
+          where: { key: { in: [otherKey] } },
+        });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        const create = async (k: schematic.symbol.Key) =>
+          await client.schematics.symbols.create({
+            key: k,
+            name: id.create(),
+            data: SYMBOL_DATA,
+            group: symbolGroup.key,
+          });
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          await create(otherKey);
+          await expect
+            .poll(() => others.getCached()?.records.map((s) => s.key))
+            .toEqual([otherKey]);
+          // Past the debounce of a refetch that the symbol could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/schematic/symbol/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          await create(key);
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map((s) => ({ key: s.key, uses: s.uses })),
+            )
+            .toEqual([{ key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
   });
 
   describe("retrieveBuiltins", () => {

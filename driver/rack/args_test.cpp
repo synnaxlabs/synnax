@@ -13,6 +13,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/args/args.h"
+#include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -74,5 +75,93 @@ TEST(ArgsTest, RejectBothIntegrationFlags) {
         err.data().find("cannot be used with --disable-integrations"),
         std::string::npos
     );
+}
+
+/// @brief it should wait for the Core for three hours before its first run by default.
+TEST(ArgsTest, StartupTimeoutDefault) {
+    EXPECT_EQ(Config{}.retry.startup_timeout, 3 * x::telem::HOUR);
+}
+
+/// @brief it should read the startup timeout in seconds from --startup-timeout.
+TEST(ArgsTest, StartupTimeoutFlag) {
+    x::errors::Error err;
+    const auto cfg = load({"--startup-timeout", "90"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.retry.startup_timeout, 90 * x::telem::SECOND);
+}
+
+/// @brief it should reject a negative startup timeout.
+TEST(ArgsTest, RejectNegativeStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "-1"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+}
+
+/// @brief it should reject a startup timeout that is not a number.
+TEST(ArgsTest, RejectNaNStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "nan"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+}
+
+/// @brief it should reject a startup timeout too long to hold in nanoseconds.
+TEST(ArgsTest, RejectOverflowingStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "1e10"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+}
+
+/// @brief it should reject a negative or NaN Arc calculation reload delay.
+TEST(ArgsTest, RejectInvalidCalculationReloadDelay) {
+    for (const auto &delay: {"-1", "nan", "1e10"}) {
+        x::errors::Error err;
+        load({"--calculation-reload-delay", delay}, err);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    }
+}
+
+/// @brief it should read the Arc calculation reload delay from its flag.
+TEST(ArgsTest, CalculationReloadDelay) {
+    x::errors::Error err;
+    const auto cfg = load({"--calculation-reload-delay", "0.25"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.arc.calculation_reload_delay, 250 * x::telem::MILLISECOND);
+}
+
+/// @brief it should read a zero startup timeout from SYNNAX_DRIVER_STARTUP_TIMEOUT.
+TEST(ArgsTest, StartupTimeoutEnv) {
+    x::env::set("SYNNAX_DRIVER_STARTUP_TIMEOUT", "0");
+    Config cfg;
+    const auto err = cfg.load_env();
+    x::env::unset("SYNNAX_DRIVER_STARTUP_TIMEOUT");
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.retry.startup_timeout, x::telem::TimeSpan::ZERO());
+}
+
+/// @brief it should read the Core warning delay from --core-warning-delay.
+TEST(ArgsTest, CoreWarningDelayFlag) {
+    x::errors::Error err;
+    const auto cfg = load({"--core-warning-delay", "5"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.manager.core_warning_delay, x::telem::SECOND * 5);
+}
+
+/// @brief it should read the Core warning delay from SYNNAX_DRIVER_CORE_WARNING_DELAY.
+TEST(ArgsTest, CoreWarningDelayEnv) {
+    x::env::set("SYNNAX_DRIVER_CORE_WARNING_DELAY", "7");
+    Config cfg;
+    const auto err = cfg.load_env();
+    x::env::unset("SYNNAX_DRIVER_CORE_WARNING_DELAY");
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.manager.core_warning_delay, x::telem::SECOND * 7);
+}
+
+/// @brief it should reject a Core warning delay of zero, over an hour, or not finite.
+TEST(ArgsTest, RejectOutOfRangeCoreWarningDelay) {
+    for (const auto *delay: {"0", "-1", "3601", "1e300", "nan", "inf", "1e-12"}) {
+        x::errors::Error err;
+        load({"--core-warning-delay", delay}, err);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    }
 }
 }

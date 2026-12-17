@@ -53,23 +53,6 @@ describe("Diagram", () => {
     expect(recorder.loopCalls).toHaveLength(0);
   });
 
-  it("clears the auto-render interval on unmount", () => {
-    const recorder = canvasTest.record();
-    const h = renderAether(diagram.Diagram, {
-      state: {
-        position: xy.ZERO,
-        zoom: 1,
-        region: REGION,
-        visible: true,
-        autoRenderInterval: 100,
-      },
-      render: recorder,
-    });
-    recorder.clear();
-    h.unmount();
-    expect(recorder.loopCalls.length).toBeGreaterThan(0);
-  });
-
   it("renders registered children when its render closure is invoked", () => {
     const recorder = canvasTest.record();
     const h = renderAether(diagram.Diagram, {

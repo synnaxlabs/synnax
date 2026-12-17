@@ -10,8 +10,6 @@
 package status_test
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json/v2"
 	"uuid"
 
@@ -110,6 +108,19 @@ var _ = Describe("Service.Set", func() {
 		Entry("task field type", taskOwner, map[string]any{"running": "yes"}),
 		Entry("task data array", taskOwner, map[string]any{"data": []any{1, 2}}),
 		Entry("channel string", channelOwner, "not an object"),
+	)
+
+	It(
+		"Should reject an owner of an unknown type at the owner path",
+		func(ctx SpecContext) {
+			s := newStatus(&resource.ID{Type: "nope", Key: "1"}, nil)
+			Expect(set(ctx, s)).Error().To(MatchError(
+				And(
+					ContainSubstring("statuses.0.owner"),
+					ContainSubstring("unknown owner type nope"),
+				),
+			))
+		},
 	)
 
 	DescribeTable(
@@ -401,12 +412,7 @@ var _ = Describe("Service.Set access", func() {
 
 func createRack(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	var local [2]byte
-	MustSucceed(rand.Read(local[:]))
-	r := rack.Rack{
-		Key:  rack.Key(65536 + uint32(binary.BigEndian.Uint16(local[:]))),
-		Name: "rack",
-	}
+	r := rack.Rack{Name: "rack"}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())

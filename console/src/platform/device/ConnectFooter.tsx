@@ -12,13 +12,12 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
 import type { Rack } from "@/platform/rack";
-import { Triggers } from "@/platform/triggers";
 
 export interface ConnectFooterProps {
   /** The result of `Rack.useBlockedReason`. A reason blocks Connect. */
@@ -41,9 +40,10 @@ export const ConnectFooter = ({
   const busy = variant === "loading";
   Modals.useBusy(busy);
   let summary: ReactElement | null = null;
-  if (reason != null) summary = <Status.Summary variant="warning" {...reason} />;
+  if (reason != null)
+    summary = <Status.Summary variant="warning" center={false} {...reason} />;
   else if (variant !== "success")
-    summary = <Status.Summary variant={variant} message={message} />;
+    summary = <Status.Summary variant={variant} message={message} center={false} />;
   return (
     <Modal.Footer>
       <Nav.Bar.Start gap="small">
@@ -60,7 +60,7 @@ export const ConnectFooter = ({
           variant="outlined"
           onClick={onCancel}
           disabled={busy}
-          triggerIndicator={PTriggers.ESCAPE}
+          shortcut={Shortcut.CANCEL_COMMAND}
         >
           Cancel
         </Button.Button>
@@ -68,8 +68,8 @@ export const ConnectFooter = ({
           status={status.keepVariants(variant, "loading")}
           onClick={onConnect}
           variant="filled"
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
           disabled={reason != null}
         >
           Connect

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -54,12 +55,18 @@ func openServices(
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
 		DB:      node.DB,
@@ -505,7 +512,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(1, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcC.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -581,7 +587,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(1, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcD.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -659,13 +664,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
-						// Note: Diamond pattern causes alignment increment, this is
-						// expected behavior
+						// The diamond's second read increments the alignment.
 						Expect(
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(2, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcE.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -673,8 +676,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[0].Alignment,
 						).To(Equal(telem.NewAlignment(0, 0)))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
-						// Note: Diamond pattern causes alignment increment, this is
-						// expected behavior
 						Expect(
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(2, 0)))
@@ -685,9 +686,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				)
 
 				It("Should detect circular dependencies", func(ctx SpecContext) {
-					// This test verifies that circular dependencies are caught by the
-					// topological sort.
-
 					// Create a simple 2-node cycle: A -> B -> A
 					calcA := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "calc_circ_a",
@@ -1975,9 +1973,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				virtualErr := SatisfyAll(
 					MatchError(query.ErrUnsupported),
 					MatchError(
-						ContainSubstring(
-							"cannot open an iterator on a virtual channel",
-						),
+						ContainSubstring("cannot open iterator on virtual channel"),
 					),
 				)
 				create := func(ctx SpecContext, chs ...*channel.Channel) {
@@ -1988,6 +1984,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						})).To(Succeed())
 					}
 				}
+
+				It("Should reject a read of a virtual channel", func(ctx SpecContext) {
+					virtual := &channel.Channel{
+						Name:     "virt_read",
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					create(ctx, virtual)
+					Expect(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{virtual.Key()},
+						Bounds: telem.TimeRangeMax,
+					})).Error().To(SatisfyAll(
+						MatchError(query.ErrUnsupported),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"channel <%d>: cannot open iterator on virtual channel",
+							virtual.Key(),
+						))),
+					))
+				})
 
 				It("Should reject a calculation over a virtual channel alone", func(
 					ctx SpecContext,

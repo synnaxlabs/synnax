@@ -24,6 +24,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -31,6 +32,18 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// keysWithPrefix returns the keys in db that start with prefix.
+func keysWithPrefix(db *gorp.DB, prefix string) []string {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	var keys []string
+	for ok := iter.First(); ok; ok = iter.Next() {
+		keys = append(keys, string(iter.Key()))
+	}
+	Expect(iter.Close()).To(Succeed())
+	return keys
+}
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() grant.ServiceConfig {
@@ -118,6 +131,15 @@ var _ = Describe("Service", func() {
 			Expect(grant.OpenService(ctx, grant.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
+
+		It("Should store grants and their migrations under the name Grant",
+			func(ctx SpecContext) {
+				create(ctx)
+				Expect(keysWithPrefix(db, "gorp.Grant")).
+					To(ConsistOf(HaveLen(len("gorp.Grant") + len(uuid.UUID{}))))
+				Expect(keysWithPrefix(db, "gorp.migration.Grant")).
+					To(Equal([]string{"gorp.migration.Grant"}))
+			})
 	})
 
 	Describe("Writer", func() {

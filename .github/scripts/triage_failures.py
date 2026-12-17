@@ -1,0 +1,855 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Sorts the CI jobs that failed since the last sweep and acts on each.
+
+    python3 triage_failures.py --run-id <id> --out <dir> [--dry-run]
+
+It reads the runs that ended between the start of the last successful sweep that was
+not a dry run and the start of this one: CI runs in the merge queue, scheduled Nightly
+runs, and runs of a push to main. A merge queue run that ends cancelled counts only
+when a job in it failed or timed out. It sorts each failed job into one category:
+
+- infra: failure_log.py found a fault of the runner, the disk, the memory, the network,
+  a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
+  run is infra, it reruns the failed jobs one time: only on the first attempt, only
+  while the merge group still exists, and only on the newest run of a push or schedule.
+- own: a merge queue job that also failed on the newest CI run of the pull request.
+  A job that the pull request's CI does not run, such as Integration, is never own.
+  When only the merge groups of one pull request have failed it, in this sweep and in
+  the runs its issue links, its note says so.
+- known: a test with an open `flake` issue, an open pull request that names its file
+  in its title, or a file in `.github/flakes.json`.
+- new: all other failures.
+
+It files one issue with the `flake` label for each failed test that is known or new,
+and comments on that issue when the test fails again. The issue body holds the test's
+key, so a test gets one issue. A job that the issue already links gets no second
+comment. A job with more than MAX_TESTS failed tests gets no issues, since one cause
+such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
+write is sent one time.
+
+Slack posts only when a person should act: a new failure of one test, which has no open
+issue; a new job failure with no single test on main, in Nightly, or in the merge
+groups of more than one pull request within QUEUE_LOOKBACK; a known flake with no open
+issue and no open fix; or a known flake whose issue reaches RATE failures in
+RATE_WINDOW during this sweep. It does not post a known flake with an open issue below
+that rate, a failure that one pull request caused, an infra fault, a job that an
+earlier successful sweep handled, or a run it could not read. When nothing qualifies,
+it does not post.
+
+It writes to <out>:
+
+- slack.json, a Slack payload, only when a failure qualifies for Slack.
+- issues.json, the issues it filed or commented on. This is the hook for agents: the
+  shepherd or the dispatcher can take the open `flake` issues from here.
+- summary.md, every failure for the step summary.
+
+A failed request for one run does not stop the others, and that run does not post.
+The sweep leaves an annotation that lists it, and the next sweeps read it again, up
+to MAX_TRIES sweeps in all. Then the summary lists it as given up. --dry-run makes
+no change on GitHub. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from failure_log import FailedTest, Verdict, flaky, read
+
+WORKFLOW = "report.ci-failures.yaml"
+# The run name of a sweep that is not a dry run.
+LIVE = "Sweep"
+# The job of the workflow that holds the annotation of the runs a sweep could not read.
+SWEEP_JOB = "Sweep failed jobs"
+UNREAD = "Unread runs"
+MAX_TRIES = 3
+SOURCES = (
+    "actions/workflows/ci.yaml/runs?event=merge_group",
+    "actions/workflows/nightly.yaml/runs?event=schedule",
+    "actions/runs?event=push&branch=main",
+)
+# Workflows of a push to main that are not builds or tests.
+IGNORED = ("agent.", "dispatch.", "relay.", "report.", "merge.", "review.", "label.")
+GATES = ("OK", "Fail fast", "Wake the shepherd")
+FAILED = ("failure", "timed_out")
+RUN_FAILED = (*FAILED, "startup_failure")
+FIRST_WINDOW = timedelta(minutes=30)
+MAX_WINDOW = timedelta(hours=6)
+# A run can wait for runners and the groups ahead of it for hours before it ends.
+CREATED = timedelta(hours=6)
+MAX_TESTS = 5
+# A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
+RATE = 5
+RATE_WINDOW = timedelta(hours=24)
+# How far back a job failure with no single test counts the pull requests it failed.
+QUEUE_LOOKBACK = timedelta(hours=6)
+TIMED_OUT = "exceeded the maximum execution time"
+LABEL = "flake"
+MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
+# File names too common to tie a pull request title to one test.
+GENERIC = {"test", "tests", "spec", "index", "client", "main", "util", "utils", "types"}
+MAX_TAIL = 6_000
+AGAIN = "Failed again."
+MAX_SLACK = 3_500
+RUN_FIELDS = (
+    "{id, name, path, event, status, conclusion, run_attempt, head_branch, head_sha,"
+    " updated_at, html_url, workflow_id, display_title}"
+)
+_QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
+_QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
+
+Api = Callable[..., str]
+Run = dict[str, Any]
+Job = dict[str, Any]
+Category = Literal["infra", "own", "known", "new"]
+
+
+@dataclass(kw_only=True)
+class Failure:
+    run: Run
+    job: Job
+    verdict: Verdict
+    category: Category
+    # None when the failure is the whole job.
+    test: FailedTest | None = None
+    note: str = ""
+    issue: int | None = None
+    # The pull request of a merge queue run.
+    pr: int | None = None
+    # The pull request's own CI does not run the job.
+    queue_only: bool = False
+    # An earlier sweep handled the failure.
+    seen: bool = False
+    # A person should act, so Slack posts it.
+    alert: bool = False
+
+    def what(self) -> str:
+        if self.test:
+            return self.test.key()
+        return self.verdict.reason
+
+    def group(self) -> str:
+        """Returns the key of the failures that share one digest line."""
+        if self.test:
+            return self.test.key()
+        return f"{self.verdict.reason}: {self.job['name']}"
+
+
+@dataclass(kw_only=True)
+class Result:
+    failures: list[Failure] = field(default_factory=list)
+    # The outcome of the rerun of each run that had only infra failures, by run ID.
+    reruns: dict[int, str] = field(default_factory=dict)
+    # The runs for which a request failed.
+    errors: list[Run] = field(default_factory=list)
+    # The sweeps that tried each unread run so far, by run ID, for the next sweep.
+    unread: dict[int, int] = field(default_factory=dict)
+    # The unread runs that MAX_TRIES sweeps tried.
+    given_up: list[Run] = field(default_factory=list)
+
+
+def _time(text: str) -> datetime:
+    return datetime.fromisoformat(text.strip())
+
+
+def _rows(api: Api, path: str, jq: str) -> list[dict[str, Any]]:
+    out = api(path, "--paginate", "--jq", f"{jq} | tojson")
+    return [json.loads(line) for line in out.split("\n") if line]
+
+
+def window(api: Api, repo: str, run_id: int) -> tuple[datetime, datetime]:
+    """Returns the start of the last successful sweep that was not a dry run and the
+    start of this one. The first sweep looks back FIRST_WINDOW, and no sweep looks back
+    past MAX_WINDOW."""
+    until = _time(api(f"repos/{repo}/actions/runs/{run_id}", "--jq", ".run_started_at"))
+    last = api(
+        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=20",
+        "--jq",
+        f'[.workflow_runs[] | select(.display_title == "{LIVE}")][0].run_started_at'
+        " // empty",
+    ).strip()
+    since = _time(last) if last else until - FIRST_WINDOW
+    return max(since, until - MAX_WINDOW), until
+
+
+def unread(api: Api, repo: str) -> dict[int, int]:
+    """Returns the runs that the last successful sweep could not read, with the number
+    of sweeps that tried each, from the annotation of its job."""
+    last = api(
+        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=20",
+        "--jq",
+        f'[.workflow_runs[] | select(.display_title == "{LIVE}")][0].id // empty',
+    ).strip()
+    if not last:
+        return {}
+    jobs = api(
+        f"repos/{repo}/actions/runs/{last}/jobs?per_page=100",
+        *("--jq", f'.jobs[] | select(.name == "{SWEEP_JOB}") | .id'),
+    ).split()
+    for job_id in jobs:
+        out = api(
+            f"repos/{repo}/check-runs/{job_id}/annotations?per_page=100",
+            *("--paginate", "--jq", f'.[] | select(.title == "{UNREAD}") | .message'),
+        ).strip()
+        if out:
+            tries = json.loads(out.splitlines()[0])
+            return {int(k): int(v) for k, v in tries.items()}
+    return {}
+
+
+def _unread(run: Run, job: Job, since: datetime | None) -> bool:
+    """Returns True unless job is of an earlier attempt of run and ended before
+    since."""
+    attempt = run["run_attempt"]
+    if since is None or (job.get("run_attempt") or attempt) >= attempt:
+        return True
+    return bool(job.get("completed_at")) and _time(job["completed_at"]) >= since
+
+
+def watched(run: Run, since: datetime, until: datetime) -> bool:
+    """Returns True if run ended in the window with a conclusion worth a look."""
+    name = run["path"].split("/")[-1]
+    return (
+        run["status"] == "completed"
+        and since <= _time(run["updated_at"]) < until
+        and (
+            run["conclusion"] in RUN_FAILED
+            or (run["event"] == "merge_group" and run["conclusion"] == "cancelled")
+        )
+        and not name.startswith(IGNORED)
+    )
+
+
+def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
+    """Returns the jobs of run that failed. A job that reached its timeout ends
+    cancelled with a runner. In the merge queue, Fail fast cancels every job of a run
+    when one fails or is cancelled, so a run with no failed job returns the cancelled
+    job that ended first, for the caller to check for a timeout. When since is given,
+    a job of an earlier attempt that ended before since is left out, since the sweep
+    of that window read it."""
+    jobs = [
+        j
+        for j in jobs
+        if j["name"].split(" / ")[-1] not in GATES and _unread(run, j, since)
+    ]
+    if run["event"] == "merge_group":
+        out = [j for j in jobs if j["conclusion"] in FAILED]
+        cancelled = [
+            j for j in jobs if j["conclusion"] == "cancelled" and j.get("runner_id")
+        ]
+        if out or not cancelled:
+            return out
+        return [min(cancelled, key=lambda j: j.get("completed_at") or "")]
+    return [
+        j
+        for j in jobs
+        if j["conclusion"] in FAILED
+        or (
+            j["conclusion"] == "cancelled"
+            and bool(j.get("runner_id"))
+            and run["conclusion"] != "cancelled"
+        )
+    ]
+
+
+def _mentions(title: str, test: FailedTest) -> bool:
+    stem = test.file.split("/")[-1].split(".")[0]
+    if len(stem) < 4 or stem.lower() in GENERIC:
+        return False
+    return re.search(rf"(?<![\w.]){re.escape(stem)}(?!\w)", title) is not None
+
+
+class Sweep:
+    """Holds what one sweep has read, so it reads each item from GitHub one time.
+    api sends reads through the retrying gh_api.sh, and write sends each write one
+    time, since a write that failed can still have landed."""
+
+    def __init__(
+        self,
+        *,
+        api: Api,
+        write: Api,
+        repo: str,
+        flakes: list[dict[str, Any]],
+        dry_run: bool,
+    ) -> None:
+        self.api = api
+        self.write = write
+        self.repo = repo
+        self.flakes = flakes
+        self.dry_run = dry_run
+        # For each pull request, its newest CI run's job names and failed job names.
+        self._pr_jobs: dict[int, tuple[set[str], set[str]]] = {}
+        self._issues: dict[str, int] | None = None
+        # The text of each issue and its comments, which holds the jobs it names.
+        self._issue_text: dict[int, str] = {}
+        # The issues whose comments are in _issue_text.
+        self._read: set[int] = set()
+        # The failures each issue recorded, as the time and the text: its body, and
+        # each comment of a later failure.
+        self._records: dict[int, list[tuple[datetime, str]]] = {}
+        self._bodies: dict[int, str] = {}
+        # The merge queue runs before the window, sorted.
+        self._lookback: dict[int, list[Failure]] | None = None
+        self._fix_prs: list[dict[str, Any]] | None = None
+        # The keys of the issues this sweep filed, which make no test known.
+        self._filed: set[str] = set()
+        self.touched: list[dict[str, Any]] = []
+
+    def runs(self, since: datetime, until: datetime) -> list[Run]:
+        created = (since - CREATED).strftime("%Y-%m-%dT%H:%M:%SZ")
+        jq = f".workflow_runs[] | {RUN_FIELDS}"
+        runs = []
+        for source in SOURCES:
+            path = f"repos/{self.repo}/{source}&created=>={created}&per_page=100"
+            runs += [r for r in _rows(self.api, path, jq) if watched(r, since, until)]
+        return runs
+
+    def run(self, run_id: int) -> Run:
+        [run] = _rows(self.api, f"repos/{self.repo}/actions/runs/{run_id}", RUN_FIELDS)
+        return run
+
+    def jobs(self, run_id: int) -> list[Job]:
+        return _rows(
+            self.api,
+            f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100",
+            ".jobs[] | {id, name, conclusion, runner_id, html_url, completed_at,"
+            " run_attempt}",
+        )
+
+    def annotations(self, job: Job) -> str:
+        try:
+            return self.api(
+                f"repos/{self.repo}/check-runs/{job['id']}/annotations?per_page=100",
+                *("--paginate", "--jq", ".[].message"),
+            )
+        except subprocess.CalledProcessError:
+            return ""
+
+    def verdict(self, job: Job, annotations: str) -> Verdict:
+        try:
+            log = self.api(
+                f"repos/{self.repo}/actions/jobs/{job['id']}/logs",
+                "--allow-escape-sequences",
+            )
+        except subprocess.CalledProcessError:
+            # GitHub keeps no log for a job whose runner was lost.
+            log = ""
+        return read(log, annotations)
+
+    def pr_jobs(self, pr: int) -> tuple[set[str], set[str]]:
+        """Returns the job names and the failed job names of the newest CI run of the
+        head of pr."""
+        if pr not in self._pr_jobs:
+            sha = self.api(f"repos/{self.repo}/pulls/{pr}", "--jq", ".head.sha")
+            newest = self.api(
+                f"repos/{self.repo}/actions/workflows/ci.yaml/runs?head_sha="
+                f"{sha.strip()}&event=pull_request&per_page=1",
+                *("--jq", ".workflow_runs[0].id // empty"),
+            ).strip()
+            jobs = self.jobs(int(newest)) if newest else []
+            self._pr_jobs[pr] = (
+                {j["name"] for j in jobs},
+                {j["name"] for j in jobs if j["conclusion"] in FAILED},
+            )
+        return self._pr_jobs[pr]
+
+    def issues(self) -> dict[str, int]:
+        """Returns the open flake issues by test key."""
+        if self._issues is None:
+            rows = _rows(
+                self.api,
+                f"repos/{self.repo}/issues?labels={LABEL}&state=open&per_page=100",
+                ".[] | select(.pull_request | not) | {number, body, created_at}",
+            )
+            self._issues = {}
+            for row in rows:
+                match = MARKER.search(row["body"] or "")
+                if match:
+                    self._issues[match.group(1)] = row["number"]
+                    self._issue_text[row["number"]] = row["body"]
+                    self._bodies[row["number"]] = row["body"]
+                    if row.get("created_at"):
+                        opened = _time(row["created_at"])
+                        self._records[row["number"]] = [(opened, row["body"])]
+        return self._issues
+
+    def _names(self, number: int, url: str) -> bool:
+        """Returns True if issue number or one of its comments links url."""
+        if number not in self._read:
+            comments = _rows(
+                self.api,
+                f"repos/{self.repo}/issues/{number}/comments?per_page=100",
+                ".[] | {created_at, body}",
+            )
+            for c in comments:
+                body = c["body"] or ""
+                self._issue_text[number] = self._issue_text.get(number, "") + body
+                if body.startswith(AGAIN):
+                    records = self._records.setdefault(number, [])
+                    records.append((_time(c["created_at"]), body))
+            self._read.add(number)
+        return _links(self._issue_text[number], url)
+
+    def issue_prs(self, key: str) -> set[int]:
+        """Returns the pull requests of the merge groups that the issue of key links."""
+        number = self.issues().get(key)
+        if number is None:
+            return set()
+        if number:
+            self._names(number, "")
+        return {int(n) for n in _QUEUE_PR.findall(self._issue_text.get(number, ""))}
+
+    def rate(self, key: str, since: datetime, jobs: set[str]) -> int:
+        """Returns how many failures the open issue of key recorded since since, not
+        counting the records that link one of jobs."""
+        number = self.issues().get(key)
+        if not number:
+            return 0
+        self._names(number, "")
+        return sum(
+            1
+            for t, text in self._records.get(number, [])
+            if t >= since and not any(_links(text, j) for j in jobs)
+        )
+
+    def opened_for(self, key: str, jobs: set[str]) -> bool:
+        """Returns True if the issue of key opened for one of jobs: this sweep filed it,
+        or a sweep that failed before its Slack post did."""
+        if key in self._filed:
+            return True
+        body = self._bodies.get(self.issues().get(key) or 0, "")
+        return any(_links(body, j) for j in jobs)
+
+    def queue_prs(self, group: str, since: datetime, until: datetime) -> set[int]:
+        """Returns the pull requests whose merge groups had a new failure of group in
+        the runs that ended from since to until. It skips a run it cannot read."""
+        if self._lookback is None:
+            self._lookback = {}
+            try:
+                runs = self.runs(since, until)
+            except subprocess.CalledProcessError as e:
+                print(f"Runs before the window: {e}", file=sys.stderr)
+                runs = []
+            for run in runs:
+                if run["event"] != "merge_group":
+                    continue
+                try:
+                    self._lookback[run["id"]] = self.sort(run)
+                except subprocess.CalledProcessError as e:
+                    print(f"Run {run['id']}: {e}", file=sys.stderr)
+        return {
+            f.pr
+            for failures in self._lookback.values()
+            for f in failures
+            if f.pr and f.category == "new" and f.group() == group
+        }
+
+    def fix_pr(self, test: FailedTest) -> int | None:
+        """Returns an open pull request whose title names a flake and, as a whole word,
+        the name of the test file."""
+        if self._fix_prs is None:
+            self._fix_prs = _rows(
+                self.api,
+                "search/issues?q="
+                + f"repo:{self.repo}+is:pr+is:open+in:title+flake&per_page=100",
+                ".items[] | {number, title}",
+            )
+        return next(
+            (p["number"] for p in self._fix_prs if _mentions(p["title"], test)), None
+        )
+
+    def known(self, test: FailedTest) -> str | None:
+        """Returns why test is a known flake, or None."""
+        notes = []
+        if test.key() in self.issues() and test.key() not in self._filed:
+            notes.append(f"issue #{self.issues()[test.key()]}")
+        pr = self.fix_pr(test)
+        if pr:
+            notes.append(f"fix open in #{pr}")
+        entry = flaky(test, self.flakes)
+        if entry:
+            fixes = ", ".join(f"#{n}" for n in entry["fixes"])
+            notes.append(f"fixed {len(entry['fixes'])} times before ({fixes})")
+        return "; ".join(notes) or None
+
+    def file(self, failure: Failure) -> None:
+        """Files an issue for the failed test, or comments on its open issue. A job
+        that the issue already links was handled by an earlier sweep, so it is marked
+        seen and gets no comment."""
+        assert failure.test
+        key = failure.test.key()
+        url = failure.job["html_url"]
+        tail = failure.verdict.tail[-MAX_TAIL:]
+        where = (
+            f"- Job: [{failure.job['name']}]({url})\n"
+            f"- Run: [{failure.run['name']}: {failure.run['display_title']}]"
+            f"({failure.run['html_url']}), `{failure.run['event']}` on "
+            f"`{failure.run['head_branch']}`\n"
+        )
+        log = f"<details><summary>Log tail</summary>\n\n````text\n{tail}\n````\n\n"
+        log += "</details>\n"
+        if key in self.issues():
+            number = self.issues()[key]
+            failure.issue = number or None
+            if number and self._names(number, url):
+                failure.seen = True
+                return
+            body = f"{AGAIN}\n\n{where}\n{log}"
+            if not self.dry_run:
+                self.write(
+                    f"repos/{self.repo}/issues/{number}/comments",
+                    *("-X", "POST", "-f", f"body={body}"),
+                )
+            self._issue_text[number] = self._issue_text.get(number, "") + body
+            self.touched.append({"number": number, "key": key, "new": False})
+            return
+        known = f"\nKnown before: {failure.note}.\n" if failure.note else ""
+        body = (
+            f"<!-- flake-key: {key} -->\n`{key}` failed in CI.\n\n{where}{known}\n"
+            f"{log}\nTo fix it: reproduce the failure, find the cause, and fix it "
+            "there. The CI failure sweep comments here each time the test fails "
+            "again.\n"
+        )
+        number = 0
+        if not self.dry_run:
+            out = self.write(
+                f"repos/{self.repo}/issues",
+                *("-X", "POST", "-f", f"title=Flaky test: {key}"[:256]),
+                *("-f", f"body={body}", "-f", f"labels[]={LABEL}"),
+                *("--jq", ".number"),
+            )
+            number = int(out)
+        self.issues()[key] = number
+        self._issue_text[number] = body
+        self._read.add(number)
+        self._filed.add(key)
+        self.touched.append({"number": number, "key": key, "new": True})
+        failure.issue = number or None
+
+    def rerun(self, run: Run) -> str:
+        """Reruns the failed jobs of run if it is safe and returns the outcome."""
+        if run["run_attempt"] != 1:
+            return "not rerun: it was rerun before"
+        if run["event"] == "merge_group":
+            try:
+                self.api(f"repos/{self.repo}/git/ref/heads/{run['head_branch']}")
+            except subprocess.CalledProcessError:
+                match = _QUEUE.match(run["head_branch"] or "")
+                pr = f" #{match.group(1)}" if match else ""
+                return f"not rerun: the group left the queue; requeue{pr} if it left"
+        else:
+            newest = self.api(
+                f"repos/{self.repo}/actions/workflows/{run['workflow_id']}/runs?"
+                f"branch={run['head_branch']}&event={run['event']}&per_page=1",
+                *("--jq", ".workflow_runs[0].id"),
+            ).strip()
+            if newest != str(run["id"]):
+                return "not rerun: a newer run exists"
+        if not self.dry_run:
+            path = f"repos/{self.repo}/actions/runs/{run['id']}/rerun-failed-jobs"
+            self.write(path, "-X", "POST")
+        return "rerun"
+
+    def sort(self, run: Run, since: datetime | None = None) -> list[Failure]:
+        """Sorts the failed jobs of run. It reads only, so a sweep can sort every run
+        before it acts."""
+        if run["conclusion"] == "startup_failure":
+            job = {"id": 0, "name": run["name"], "html_url": run["html_url"]}
+            verdict = Verdict(
+                kind="unknown", reason="startup failure", tests=(), tail=""
+            )
+            return [Failure(run=run, job=job, verdict=verdict, category="new")]
+        match = _QUEUE.match(run["head_branch"] or "")
+        pr = int(match.group(1)) if match else None
+        out: list[Failure] = []
+        for job in failed_jobs(run, self.jobs(run["id"]), since):
+            annotations = self.annotations(job)
+            # A cancelled job in the merge queue counts only when it timed out. Each
+            # job that a run cancels logs that the operation was canceled, so only
+            # GitHub's timeout annotation tells.
+            if (
+                job["conclusion"] == "cancelled"
+                and run["event"] == "merge_group"
+                and TIMED_OUT not in annotations
+            ):
+                continue
+            verdict = self.verdict(job, annotations)
+            if verdict.kind == "collateral":
+                continue
+            failure = Failure(run=run, job=job, verdict=verdict, category="new", pr=pr)
+            if verdict.kind == "infra":
+                failure.category = "infra"
+            elif pr:
+                names, failed = self.pr_jobs(pr)
+                if job["name"] in failed:
+                    failure.category = "own"
+                    failure.note = f"also failed on #{pr}"
+                failure.queue_only = job["name"] not in names
+            if (
+                failure.category != "new"
+                or not verdict.tests
+                or len(verdict.tests) > MAX_TESTS
+            ):
+                if failure.category == "new" and verdict.tests:
+                    failure.note = f"{len(verdict.tests)} tests failed"
+                out.append(failure)
+                continue
+            out += [replace(failure, test=test) for test in verdict.tests]
+        return out
+
+
+def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
+    """Notes a failure of a job that the pull request's CI never runs when only the
+    merge groups of one pull request have failed it. It counts the pull requests of
+    this sweep and of the merge groups that the test's issue links, so the count
+    reaches past one sweep."""
+    queue_only = [
+        f for f in failures if f.queue_only and f.pr and f.category in ("new", "known")
+    ]
+    prs: dict[str, set[int]] = {}
+    for f in queue_only:
+        prs.setdefault(f.group(), set()).add(f.pr or 0)
+    for f in queue_only:
+        seen = set(prs[f.group()])
+        if f.test:
+            seen |= sweeper.issue_prs(f.test.key())
+        if len(seen) > 1:
+            continue
+        note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not run"
+        note += " this job"
+        f.note = f"{f.note}; {note}" if f.note else note
+
+
+def sweep(
+    sweeper: Sweep,
+    since: datetime,
+    until: datetime,
+    unread: dict[int, int] | None = None,
+) -> Result:
+    """Sorts the runs that ended in the window and the runs in unread, then acts on
+    them. A failed request for one run does not stop the other runs. The result keeps
+    that run for the next sweep, until MAX_TRIES sweeps have tried it."""
+    unread = unread or {}
+    result = Result()
+    to_read = sweeper.runs(since, until)
+    ids = {r["id"] for r in to_read}
+    for run_id in sorted(set(unread) - ids):
+        try:
+            to_read.append(sweeper.run(run_id))
+        except subprocess.CalledProcessError as e:
+            print(f"Run {run_id}: {e}", file=sys.stderr)
+            url = f"https://github.com/{sweeper.repo}/actions/runs/{run_id}"
+            result.errors.append({"id": run_id, "name": "Run", "html_url": url})
+    for run in to_read:
+        try:
+            start = None if run["id"] in unread else since
+            result.failures += sweeper.sort(run, start)
+        except subprocess.CalledProcessError as e:
+            print(f"Run {run['id']}: {e}", file=sys.stderr)
+            result.errors.append(run)
+    runs: dict[int, list[Failure]] = {}
+    for f in result.failures:
+        runs.setdefault(f.run["id"], []).append(f)
+    for failures in runs.values():
+        run = failures[0].run
+        try:
+            for f in failures:
+                if f.test and f.category in ("new", "known"):
+                    note = sweeper.known(f.test)
+                    f.category, f.note = ("known", note) if note else ("new", "")
+                    sweeper.file(f)
+            if all(f.category == "infra" for f in failures):
+                result.reruns[run["id"]] = sweeper.rerun(run)
+        except subprocess.CalledProcessError as e:
+            print(f"Run {run['id']}: {e}", file=sys.stderr)
+            result.errors.append(run)
+    errored = {r["id"] for r in result.errors}
+    result.failures = [f for f in result.failures if f.run["id"] not in errored]
+    _queue_only(result.failures, sweeper)
+    _alert(result.failures, sweeper, since, until)
+    for run in {r["id"]: r for r in result.errors}.values():
+        tries = unread.get(run["id"], 0) + 1
+        if tries < MAX_TRIES:
+            result.unread[run["id"]] = tries
+        else:
+            result.given_up.append(run)
+    return result
+
+
+def _alert(
+    failures: list[Failure], sweeper: Sweep, since: datetime, until: datetime
+) -> None:
+    """Marks the failures that a person should act on, which Slack posts. An issue or
+    comment that links a job of this sweep came from this sweep, or from a sweep that
+    failed before its Slack post, so it counts as this sweep's own."""
+    fresh: dict[str, int] = {}
+    jobs: dict[str, set[str]] = {}
+    prs: dict[str, set[int]] = {}
+    for f in failures:
+        if f.test and f.category == "known":
+            fresh[f.group()] = fresh.get(f.group(), 0) + 1
+            jobs.setdefault(f.group(), set()).add(f.job["html_url"])
+        if f.pr:
+            prs.setdefault(f.group(), set()).add(f.pr)
+    for f in failures:
+        if f.category not in ("new", "known"):
+            continue
+        if f.category == "new":
+            if f.test or not f.pr:
+                f.alert = True
+                continue
+            group = prs[f.group()]
+            if len(group) == 1:
+                lookback = since - QUEUE_LOOKBACK
+                group |= sweeper.queue_prs(f.group(), lookback, since)
+            f.alert = len(group) > 1
+            continue
+        if not f.test:
+            continue
+        key = f.test.key()
+        if sweeper.opened_for(key, jobs[key]):
+            f.alert = sweeper.fix_pr(f.test) is None
+            continue
+        before = sweeper.rate(key, until - RATE_WINDOW, jobs[key])
+        after = before + fresh[key]
+        if before < RATE <= after:
+            f.alert = True
+            hours = int(RATE_WINDOW.total_seconds() // 3600)
+            f.note += f"; failed {after} times in {hours} hours"
+
+
+def _links(text: str, url: str) -> bool:
+    """Returns True if the Markdown text links url."""
+    return f"({url})" in text
+
+
+def _slack(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _line(group: list[Failure], result: Result, repo_url: str) -> str:
+    """Returns one line for the failures of one test, or of one cause in one job."""
+    first = group[0]
+    jobs = [f"<{first.job['html_url']}|{_slack(first.job['name'])}>"]
+    jobs += [f"<{f.job['html_url']}|{i}>" for i, f in enumerate(group[1:], 2)]
+    parts = [f"• `{_slack(first.what())}` in {', '.join(jobs)}"]
+    if first.category == "infra":
+        outcomes = {
+            result.reruns.get(f.run["id"], "not rerun: other jobs failed")
+            for f in group
+        }
+        parts += sorted(_slack(o) for o in outcomes)
+    if first.note:
+        parts.append(_slack(first.note))
+    if first.issue:
+        parts.append(f"<{repo_url}/issues/{first.issue}|#{first.issue}>")
+    return ", ".join(parts)
+
+
+SECTIONS: tuple[tuple[Category, str], ...] = (
+    ("new", "*New*"),
+    ("known", "*Known flakes*"),
+)
+
+
+def digest(result: Result, since: datetime, repo_url: str) -> str | None:
+    """Returns the Slack text of the failures that a person should act on, or None
+    when there are none."""
+    shown = [f for f in result.failures if f.alert]
+    if not shown:
+        return None
+    lines = [f"*CI failures since {since:%H:%M} UTC*"]
+    for category, title in SECTIONS:
+        groups: dict[str, list[Failure]] = {}
+        for f in shown:
+            if f.category == category:
+                groups.setdefault(f.group(), []).append(f)
+        if groups:
+            lines += [title, *(_line(g, result, repo_url) for g in groups.values())]
+    text = "\n".join(lines)
+    if len(text) > MAX_SLACK:
+        text = text[:MAX_SLACK].rsplit("\n", 1)[0] + "\n… more in the run summary."
+    return text
+
+
+def summary(result: Result) -> str:
+    if not result.failures and not result.errors:
+        return "No failed jobs.\n"
+    rows = ["| Category | Job | Failure | Note |", "|---|---|---|---|"]
+    for f in result.failures:
+        note = f.note or result.reruns.get(f.run["id"], "")
+        if f.seen:
+            note = f"{note} (handled before)".strip()
+        cell = f.what().replace("|", "\\|")
+        rows.append(
+            f"| {f.category} | [{f.job['name']}]({f.job['html_url']}) | `{cell}` |"
+            f" {note} |"
+        )
+    given_up = {r["id"] for r in result.given_up}
+    for r in {r["id"]: r for r in result.errors}.values():
+        if r["id"] in given_up:
+            note = f"given up after {MAX_TRIES} sweeps"
+        else:
+            note = f"try {result.unread[r['id']]} of {MAX_TRIES}; the next sweep"
+            note += " tries again"
+        rows.append(f"| error | [{r['name']}]({r['html_url']}) | not read | {note} |")
+    return "\n".join(rows) + "\n"
+
+
+def _gh_api(*args: str) -> str:
+    return subprocess.run(
+        [str(Path(__file__).parent / "gh_api.sh"), *args],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+
+
+def _gh_write(*args: str) -> str:
+    return subprocess.run(
+        ["gh", "api", *args], check=True, stdout=subprocess.PIPE, text=True
+    ).stdout
+
+
+def main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv[1:])
+    repo = os.environ["GITHUB_REPOSITORY"]
+    root = Path(__file__).resolve().parents[1]
+    flakes = json.loads((root / "flakes.json").read_text())
+    since, until = window(_gh_api, repo, args.run_id)
+    sweeper = Sweep(
+        api=_gh_api, write=_gh_write, repo=repo, flakes=flakes, dry_run=args.dry_run
+    )
+    result = sweep(sweeper, since, until, unread(_gh_api, repo))
+    if result.unread:
+        print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
+    args.out.mkdir(parents=True, exist_ok=True)
+    text = digest(result, since, f"https://github.com/{repo}")
+    if text:
+        (args.out / "slack.json").write_text(json.dumps({"text": text}))
+    (args.out / "issues.json").write_text(json.dumps(sweeper.touched, indent=2))
+    (args.out / "summary.md").write_text(summary(result))
+
+
+if __name__ == "__main__":
+    main(sys.argv)

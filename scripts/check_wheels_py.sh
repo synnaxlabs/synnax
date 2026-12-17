@@ -39,14 +39,14 @@ def read_write(client: sy.Synnax) -> float:
     data = client.channels.create(
         name="data", index=index.key, data_type=sy.DataType.FLOAT32
     )
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
     with client.open_writer(start, [index.key, data.key]) as writer:
         writer.write({index.key: [start], data.key: np.array([1.0], np.float32)})
     with client.open_streamer(data.key) as streamer:
         frame = streamer.read(timeout=sy.TimeSpan.SECOND)
         if frame is None:
             return 0.0
-    series = data.read(sy.TimeRange(start, sy.TimeStamp.now()))
+    series = data.read(sy.TimeRange(start, sy.Timestamp.now()))
     return float(series.to_numpy().mean())
 EOF
 

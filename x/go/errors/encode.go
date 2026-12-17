@@ -31,11 +31,11 @@ func (p Payload) Error() string { return p.Type + "---" + p.Data }
 // ParsePayload parses the text of Payload.Error. Text in any other form becomes the
 // data of a payload of type TypeUnknown.
 func ParsePayload(d string) Payload {
-	a := strings.Split(d, "---")
-	if len(a) != 2 {
+	typ, data, ok := strings.Cut(d, "---")
+	if !ok {
 		return Payload{Type: TypeUnknown, Data: d}
 	}
-	return Payload{Type: a[0], Data: a[1]}
+	return Payload{Type: typ, Data: data}
 }
 
 // EncodeFunc encodes err into a payload, or returns false if it does not handle err.

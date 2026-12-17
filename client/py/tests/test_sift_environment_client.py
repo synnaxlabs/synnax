@@ -57,6 +57,8 @@ class TestSiftEnvironmentClient:
         assert got.transport.type == "tls"
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.environment == created.key
 
     def test_create_rack_without_sift(
         self, client: sy.Synnax, api_key: secret.Secret

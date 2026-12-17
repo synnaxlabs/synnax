@@ -12,19 +12,26 @@ import {
   device,
   type framer,
   group,
+  mqtt,
   panel,
   project,
   query,
   rack,
+  type resource,
+  sift,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
-import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Errors, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -47,6 +54,8 @@ import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Modals } from "@/platform/modals";
+import type { Notifications } from "@/platform/notifications";
+import { Forward } from "@/platform/notifications/testutil";
 import type { Forms, FormTabProps } from "@/platform/task/Form";
 import type { Integration } from "@/platform/task/integration";
 import type { PlotChannels } from "@/platform/task/plot";
@@ -62,7 +71,6 @@ import {
   findDialogTriggerByText,
   getBySelector,
   getIconButton,
-  getSwitchInput,
   HaulProvider,
   renderHookWithConsole,
   renderLazy,
@@ -82,24 +90,36 @@ const TASK_FORM_READS = [
   panel.TYPE_RESOURCE_ID,
   project.TYPE_RESOURCE_ID,
   group.TYPE_RESOURCE_ID,
+  mqtt.broker.TYPE_RESOURCE_ID,
+  sift.environment.TYPE_RESOURCE_ID,
 ];
 
 /**
  * Creates a client that may read and update tasks but only read channels, so specs can
  * check the channel-rename gates on task context menus.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createChannelReadOnlyClient = async (client: Client): Promise<Client> =>
+export const createChannelReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
   await createTestClientWithGrants(client, {
-    retrieve: TASK_FORM_READS,
+    retrieve: [...TASK_FORM_READS, ...reads],
     update: [task.TYPE_RESOURCE_ID],
   });
 
 /**
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createTaskReadOnlyClient = async (client: Client): Promise<Client> =>
-  await createTestClientWithGrants(client, { retrieve: TASK_FORM_READS });
+export const createTaskReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
+  await createTestClientWithGrants(client, {
+    retrieve: [...TASK_FORM_READS, ...reads],
+  });
 
 export type TaskFormValues = Record<string, unknown>;
 
@@ -455,6 +475,11 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
    * callback receives the notification list on every change.
    */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /**
+   * When provided, the Console notifies the status writes of the Core by these rules,
+   * as the main window does.
+   */
+  forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
 }
@@ -524,12 +549,14 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, onCaughtError, analytics = Analytics.NOOP } = options;
+  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
     (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+  // The forwarder misses a status that the Core writes before its stream is live.
+  if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
   const { wrapper } = await createConsoleWrapper({ client: as, store });
   const tab: panel.Tab = {
@@ -554,6 +581,7 @@ const renderTaskFormTabSteps = async (
               <Form taskKey={taskKey} />
               {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
             </PanelScopes>
+            {forward != null && <Forward rules={forward} />}
           </Tree.Provider>
         </HaulProvider>
       </RegistryProvider>
@@ -563,27 +591,13 @@ const renderTaskFormTabSteps = async (
   return { ...result, ...created, store, tabKey: tab.key };
 };
 
-// The default fallback resolves source maps, which outlasts the warm-up.
-const NoFallback = (): null => null;
-
 /**
  * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
  * cold load counts against the hook timeout and not the first spec that renders a form.
  */
 export const preloadForms = (forms: Forms): void =>
   beforeAll(async () => {
-    // The forms render outside a panel tab, so each one fails once its module loads.
-    const { unmount } = await renderLazy(
-      <>
-        {Object.entries(forms).map(([type, Form]) => (
-          <Errors.Boundary key={type} FallbackComponent={NoFallback}>
-            <Form taskKey="" />
-          </Errors.Boundary>
-        ))}
-      </>,
-      { onCaughtError: () => {} },
-    );
-    unmount();
+    await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
   });
 
 /**
@@ -638,20 +652,6 @@ export const countFailedSaves = (statuses: Status.NotificationSpec[]): number =>
     .reduce((n, { count }) => n + count, 0);
 
 /**
- * Toggles the switch labeled label, then waits for the Core to refuse the save, the
- * form to undo it, and the failure to show. The form sends its edits in order, so each
- * earlier edit has saved or failed by then.
- */
-export const toggleRefused = async (label: string): Promise<void> => {
-  const before = getSwitchInput(label).checked;
-  fireEvent.click(getSwitchInput(label));
-  expect(getSwitchInput(label).checked).toBe(!before);
-  await waitFor(() => expect(getSwitchInput(label).checked).toBe(before));
-  // The form undoes the edit before it reports the failure.
-  await act(async () => {});
-};
-
-/**
  * Finds the channel list row showing the text, such as a port or a channel name. The
  * details header for the selected channel shows the same text, so a plain text query is
  * ambiguous.
@@ -684,6 +684,17 @@ export const findListButton = async (name: string): Promise<HTMLElement> => {
     getBySelector<HTMLElement>(document, ".console-panes__list"),
   );
   return await within(list).findByRole("button", { name });
+};
+
+/**
+ * Clicks the button with name under the list of a task form's panes once it is
+ * enabled. A form can disable it while a query loads, and a disabled button swallows
+ * the click.
+ */
+export const clickListButton = async (name: string): Promise<void> => {
+  const button = await findListButton(name);
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(button);
 };
 
 /** Finds the details pane of a task form's panes. */
@@ -720,17 +731,36 @@ export const getChannelItemStatus = (
  * Opens the dialog select whose trigger currently shows triggerText and clicks the
  * option showing optionText. Options are queried inside the open dialog, since the
  * option's text may also appear on other closed triggers in the form.
+ *
+ * @param search - The placeholder of the dialog's search field. Other specs share the
+ * Core, so the first page of a list of Core records can leave the option out. With it,
+ * the option is searched for and clicked once the search answers.
  */
 export const selectFromDropdown = async (
   triggerText: string,
   optionText: string,
+  search?: string,
 ): Promise<void> => {
   fireEvent.click(await findDialogTriggerByText(triggerText));
-  const option = await waitFor(() => {
+  const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
-    return within(dialogs[dialogs.length - 1]).getByText(optionText);
+    return dialogs[dialogs.length - 1];
   });
-  fireEvent.click(option);
+  if (search != null)
+    fireEvent.change(within(dialog).getByPlaceholderText(search), {
+      target: { value: optionText },
+    });
+  const option = await waitFor(() => {
+    if (search == null) return within(dialog).getByText(optionText);
+    const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(
+      "option",
+    );
+    if (first?.textContent?.includes(optionText) !== true || rest.length > 0)
+      throw new Error(`the search for ${optionText} has not answered`);
+    return first;
+  });
+  // A new value can re-render form parts that suspend on their first query.
+  await act(async () => fireEvent.click(option));
 };
 
 /**
@@ -955,4 +985,13 @@ export const clickRedeploy = async (): Promise<void> => {
     return b;
   });
   fireEvent.click(button);
+};
+
+/** Hovers Redeploy once it shows, then waits for its tooltip to read text. */
+export const expectRedeployTooltip = async (text: string): Promise<void> => {
+  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }));
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  await waitFor(async () =>
+    expect((await screen.findByRole("tooltip")).textContent).toBe(text),
+  );
 };

@@ -12,12 +12,14 @@ import type { PluginOption } from "vite";
 
 import { reactCompiler } from "./compiler.js";
 import { declarations } from "./declarations.js";
-import { checkExports } from "./modules.js";
+import { checkExports, packageExports } from "./modules.js";
+import { namespaceExports, namespaceImports } from "./namespaces.js";
 import { ENTRY, transpile } from "./transpile.js";
 
 export { reactCompiler } from "./compiler.js";
 export { type Layer, layers, lyraLayers, plutoLayers } from "./layers.js";
 export { discoverModules, moduleExports, packageExports } from "./modules.js";
+export { namespaceExports } from "./namespaces.js";
 
 export interface Options {
   name: string;
@@ -49,6 +51,13 @@ export interface Options {
    * @default false
    */
   reactCompiled?: boolean;
+  /**
+   * Whether the package exports a subpath for each namespace that `src/index.ts`
+   * exports, named after the namespace. `package.json` exports must match
+   * {@link namespaceExports}. Needs `transpiled`.
+   * @default false
+   */
+  namespaces?: boolean;
 }
 
 export const lib = ({
@@ -57,6 +66,7 @@ export const lib = ({
   modules = false,
   transpiled = false,
   reactCompiled = false,
+  namespaces = false,
 }: Options): PluginOption[] => {
   const prod = isProd();
   console.log(`\x1b[34m Synnax - ${prod ? "Production" : "Development"} mode\x1b[0m`);
@@ -74,7 +84,18 @@ export const lib = ({
           },
         }),
         configResolved: (config) => {
-          if (modules) checkExports(config.root);
+          if (modules)
+            checkExports(
+              config.root,
+              packageExports(config.root),
+              "the modules under src/",
+            );
+          if (namespaces)
+            checkExports(
+              config.root,
+              namespaceExports(config.root),
+              "the namespaces of src/index.ts",
+            );
         },
       },
       transpile(modules, reactCompiled),
@@ -109,6 +130,7 @@ export const lib = ({
             this.error(`${chunk.fileName} bundles Zod`);
       },
     },
+    namespaceImports(),
     declarations(),
   ];
 };

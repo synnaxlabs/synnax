@@ -19,11 +19,11 @@ package actions
 
 import (
 	"context"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -34,21 +34,19 @@ func CoreOnlyError(what string) error {
 }
 
 // Scoped wraps an action sequence with the targeted entry key, the dispatch-batch
-// identifier supplied by the originating client, and the number of the batch.
-// Subscribers compare Seq against the last value they applied for the same
-// Key to decide whether the frame is fresh or a stale echo. DispatchKey is carried
-// verbatim so the originating client can match the echo against the set of outstanding
-// local replays it registered before sending, and skip a redundant reduce when no
-// foreign action interleaved.
+// identifier supplied by the originating client, and the number of its commit.
+// Subscribers compare Seq against the Seq of a retrieve response to skip a batch that
+// the response already holds. DispatchKey is carried verbatim so the originating client
+// can match the echo against the set of outstanding local replays it registered before
+// sending, and skip a redundant reduce when no foreign action interleaved.
 type Scoped[K comparable, A any] struct {
 	// Key identifies the entry the action sequence targets.
 	Key K `json:"key"`
 	// DispatchKey is the client-generated batch identifier carried verbatim
 	// from the originating dispatch onto every echo.
 	DispatchKey string `json:"dispatch_key"`
-	// Seq is the number of the batch. A batch takes a higher number than every batch
-	// that an earlier commit or the same commit attached before it, so Seq rises for
-	// each Key. Numbers that an aborted transaction took are skipped.
+	// Seq is the gorp.Commit.Seq of the commit that applied the batch. The batches of
+	// one commit share it.
 	Seq uint64 `json:"seq"`
 	// Actions is the action sequence applied in order. Subscribers receive the
 	// sequence verbatim; reducing it is the consumer's responsibility.
@@ -87,25 +85,52 @@ func NoneAdded[A any](err error) (DispatchResponse[A], error) {
 	return DispatchResponse[A]{Actions: []A{}}, nil
 }
 
+// Added returns the response to a dispatch to which the Core added the actions added.
+// It returns a zero response and err when err is not nil.
+func Added[A any](added []A, err error) (DispatchResponse[A], error) {
+	if err != nil {
+		return DispatchResponse[A]{}, err
+	}
+	return DispatchResponse[A]{Actions: added}, nil
+}
+
 // State attaches the action batches of one service to the transactions that apply
 // them. Construct it once in OpenService and hand Dispatcher() to each Writer.
 type State[K comparable, A any] struct {
 	db       *gorp.DB
 	attached *gorp.Attachment[Scoped[K, A]]
-	// seq is the number of the last batch attached. A batch attaches under the write
-	// lock of db, so the numbers rise in commit order.
-	seq atomic.Uint64
+	// dropped holds the keys whose batches a commit leaves out.
+	dropped *gorp.Attachment[K]
 }
 
 // NewState constructs a State on db.
 func NewState[K comparable, A any](db *gorp.DB) *State[K, A] {
-	return &State[K, A]{db: db, attached: gorp.NewAttachment[Scoped[K, A]]()}
+	return &State[K, A]{
+		db:       db,
+		attached: gorp.NewAttachment[Scoped[K, A]](),
+		dropped:  gorp.NewAttachment[K](),
+	}
 }
 
 // Of returns the action batches that the transaction of c attached, in the order that
-// it attached them. The readers of c share the batches, so a reader must not modify
-// them.
-func (s *State[K, A]) Of(c gorp.Commit) []Scoped[K, A] { return s.attached.Of(c) }
+// it attached them, without the batches on the keys that it dropped. Each batch carries
+// the Seq of c. The batches share their actions with the other readers of c, so a
+// reader must not modify the actions.
+func (s *State[K, A]) Of(c gorp.Commit) []Scoped[K, A] {
+	attached := s.attached.Of(c)
+	if len(attached) == 0 {
+		return nil
+	}
+	gone := set.New(s.dropped.Of(c)...)
+	batches := make([]Scoped[K, A], 0, len(attached))
+	for _, b := range attached {
+		if !gone.Contains(b.Key) {
+			b.Seq = c.Seq
+			batches = append(batches, b)
+		}
+	}
+	return batches
+}
 
 // OnChange calls handler with each batch that Of returns for each commit of the DB. The
 // handler runs on the committing goroutine, as the readers of gorp.DB.Observe do. The
@@ -139,14 +164,20 @@ func (d Dispatcher[K, A]) WithDispatchKey(dispatchKey string) Dispatcher[K, A] {
 	return d
 }
 
-// Attach attaches actions on the entry with key to tx as one batch with the next
-// number, after the batches attached to tx before. The commit of tx delivers them. It
-// panics when tx is a DB.
+// Attach attaches actions on the entry with key to tx as one batch, after the batches
+// attached to tx before. The commit of tx delivers them. It panics when tx is a DB.
 func (d Dispatcher[K, A]) Attach(tx gorp.Tx, key K, actions ...A) {
 	d.state.attached.Add(tx, Scoped[K, A]{
 		Key:         key,
 		DispatchKey: d.dispatchKey,
-		Seq:         d.state.seq.Add(1),
 		Actions:     actions,
 	})
+}
+
+// Drop leaves out of the commit of tx each batch on the entries with keys, including
+// the batches that tx attaches after the call. Call it when tx deletes the entries, so
+// that no reader applies an action to an entry that the commit removes. It panics when
+// tx is a DB.
+func (d Dispatcher[K, A]) Drop(tx gorp.Tx, keys ...K) {
+	d.state.dropped.Add(tx, keys...)
 }

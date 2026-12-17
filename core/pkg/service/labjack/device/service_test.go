@@ -44,7 +44,7 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -61,9 +61,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
@@ -202,14 +204,14 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("an output command", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
-					AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 						device.AnalogOutputPortDac0: {Command: ch},
 					},
 				}
 			}),
 			Entry("an output state", func(ch, other channel.Key) device.T7Ports {
 				return device.T7Ports{
-					DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 						device.T7DigitalPortDio0: {Command: other, State: new(ch)},
 					},
 				}
@@ -254,13 +256,13 @@ var _ = Describe("Service", func() {
 					device.T7AnalogInputPortAin0:  ch[0],
 					device.T7AnalogInputPortAin48: ch[1],
 				},
-				AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+				AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 					device.AnalogOutputPortDac1: {Command: ch[2], State: new(ch[3])},
 				},
 				DigitalInput: map[device.T7DigitalPort]channel.Key{
 					device.T7DigitalPortDio0: ch[4],
 				},
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio19: {Command: ch[5], State: new(ch[6])},
 				},
 			})
@@ -314,7 +316,7 @@ var _ = Describe("Service", func() {
 				},
 			}, "ports.digital_input: DIO20 addresses the attached Mux80"),
 			Entry("digital output", device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio22: {Command: 1},
 				},
 			}, "ports.digital_output: DIO22 addresses the attached Mux80"),
@@ -485,9 +487,9 @@ var _ = Describe("Service", func() {
 			Entry("T4", device.ModelT4, func(ch []channel.Key) device.PortsVariant {
 				return device.T4Ports{
 					AnalogInput:  map[device.T4AnalogInputPort]channel.Key{},
-					AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput: map[device.T4DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T4DigitalPort]device.CommandStatePair{
+					DigitalOutput: map[device.T4DigitalPort]channel.CommandStatePair{
 						device.T4DigitalPortDio4: {Command: ch[0], State: new(ch[1])},
 					},
 				}
@@ -497,9 +499,9 @@ var _ = Describe("Service", func() {
 					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
 						device.T7AnalogInputPortAin0: ch[0],
 					},
-					AnalogOutput:  map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput:  map[device.T7DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{},
+					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{},
 				}
 			}),
 			Entry("T8", device.ModelT8, func(ch []channel.Key) device.PortsVariant {
@@ -507,9 +509,9 @@ var _ = Describe("Service", func() {
 					AnalogInput: map[device.T8AnalogInputPort]channel.Key{
 						device.T8AnalogInputPortAin7: ch[0],
 					},
-					AnalogOutput:  map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput:  map[device.T8DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T8DigitalPort]device.CommandStatePair{},
+					DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{},
 				}
 			}),
 		)
@@ -540,7 +542,7 @@ var _ = Describe("Service", func() {
 				DigitalInput: map[device.T7DigitalPort]channel.Key{
 					device.T7DigitalPortDio0: 1,
 				},
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio0: {Command: 2},
 				},
 			}, device.ModelT7, "ports.digital_output: DIO0 is also a digital input"),
@@ -548,7 +550,7 @@ var _ = Describe("Service", func() {
 				DigitalInput: map[device.T8DigitalPort]channel.Key{
 					device.T8DigitalPortDio0: 1,
 				},
-				DigitalOutput: map[device.T8DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{
 					device.T8DigitalPortDio0: {Command: 2},
 				},
 			}, device.ModelT8, "ports.digital_output: DIO0 is also a digital input"),
@@ -767,6 +769,38 @@ var _ = Describe("Service", func() {
 				uuid.New(),
 				configuration(device.T7Ports{})...,
 			)).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := device.Device{
+				Rack:   rackKey,
+				Name:   "T7-0003",
+				Serial: nextSerial(),
+				Ports: device.Ports{Variant: device.T7Ports{
+					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+						device.T7AnalogInputPortAin0: kept,
+						device.T7AnalogInputPortAin1: 999999,
+					},
+				}},
+			}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			ports, ok := d.Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{
+					device.T7AnalogInputPortAin0: kept,
+				},
+			))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
 		})
 	})
 

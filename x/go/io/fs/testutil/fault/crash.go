@@ -113,7 +113,7 @@ func (c *crash) image(n *node, p string) *node {
 	out := &node{dir: n.dir, modTime: n.modTime, id: n.id}
 	if !n.dir {
 		out.data = c.data(n, hashPath(p))
-		out.durable = slices.Clone(out.data)
+		out.durable = out.data.clone()
 		return out
 	}
 	entries := c.dir(n)
@@ -133,11 +133,11 @@ func (c *crash) keeps(rate float64, kind, file uint64, index int64) bool {
 
 // data returns the bytes that the crash leaves in the file n. A block that does not
 // survive keeps its durable bytes, and reads as zeros past the durable length.
-func (c *crash) data(n *node, file uint64) []byte {
-	size, rate := int64(len(n.data)), c.cfg.DataSurvivalRate
-	out := slices.Clone(n.durable)
-	if size < int64(len(out)) && c.keeps(rate, drawCut, file, 0) {
-		out = out[:size]
+func (c *crash) data(n *node, file uint64) content {
+	size, rate := n.data.size, c.cfg.DataSurvivalRate
+	out := n.durable.clone()
+	if size < out.size && c.keeps(rate, drawCut, file, 0) {
+		out.resize(size)
 	}
 	for b := range n.dirty.all() {
 		from := b * blockSize
@@ -150,10 +150,10 @@ func (c *crash) data(n *node, file uint64) []byte {
 				draw(c.cfg.RunKey, drawTornSize, file, uint64(b))*float64(to-from),
 			)
 		}
-		if to > int64(len(out)) {
-			out = resized(out, to)
+		if to > out.size {
+			out.resize(to)
 		}
-		copy(out[from:to], n.data[from:to])
+		out.takeRange(&n.data, from, to)
 	}
 	return out
 }

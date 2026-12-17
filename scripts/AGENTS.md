@@ -9,7 +9,10 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. It skips a formatter it cannot find.
+  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
+  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
+  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
+  `golangci-lint fmt` does, because analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
 - `clang_format.sh <path>` / `clang_format.sh --files <f1> <f2> ...` — formats
@@ -27,6 +30,9 @@ easy to get wrong by hand.
   `bazel build --config=clang-tidy <targets>`.
 - `clang_tidy_wrapper.sh` — the clang-tidy the Bazel aspect runs. Never call it
   directly.
+- `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
+  `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
+  Include the client modules the file uses instead. The C++ test job runs it.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 
@@ -122,6 +128,33 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 - `agent/run` — runs Claude Code or Codex headless, then opens a PR, comments on a PR,
   or writes a report under a GitHub App bot identity. `--dry-run` pushes nothing. The
   module docstring in `agent/agent.py` lists the flags and the environment.
+- `python3 scripts/agent/pr_board.py [N ...] [--mine] [--format text|markdown|json]` —
+  the live state and readiness of PRs from one batched, fully paged GraphQL query. Use
+  it, not `gh pr view` or `gh pr checks` loops, for any PR status. It caches each PR for
+  60 s in `~/.cache/synnax-agent/pr`, so parallel sessions share one API budget.
+  `--fleet NAME` reads the PRs of a fleet.
+- `python3 scripts/agent/fleet.py NAME add-pr|remove-pr|add-agent|decision|show` — keeps
+  a session's PRs, agents, and open decisions in
+  `~/.cache/synnax-agent/fleet/NAME.json`, so a restarted session can pick them up.
+- `python3 scripts/agent/pr_watch.py` — watches the PRs of every fleet under launchd and
+  appends each change (review, score, CI failure, conflict, dequeue, ready, merge) as a
+  JSON line to `~/.cache/synnax-agent/events/NAME.jsonl`. GitHub events
+  (`gh event listen`, one subscription per PR) drive it, with a full poll every 15
+  minutes. It reads queued PRs, and PRs GitHub refuses a subscription for, every 3
+  minutes, and writes a `watch_mode` line when that starts and ends. A session watches
+  that file with `tail -n 0 -F`. Run `pr_watch.py install` once from the main checkout
+  to load the launchd agent.
+
+An agent in an isolated worktree runs these by path with literal arguments, so the
+worktree guard accepts them:
+
+- `agent/git-sync-pr <pr>` — from the PR's head branch: fetches, merges the remote head
+  and a `main` or `release/` base, and pushes with no force. It never merges a stacked
+  child's parent; the stack's owner restacks with `gh stack`. It stops when the remote
+  head was force-pushed, and refuses to push when someone pushed after the fetch; run it
+  again. Its last line gives the pushed SHA.
+- `agent/gh-thread-reply <pr> <thread id> <body file>` — replies to a review thread of
+  that PR with the file's text. `agent/gh-thread-resolve <thread id>` resolves one.
 
 ## Toolchain bootstrap
 
@@ -149,13 +182,27 @@ A pool in `pools.py` must use the label the workflows request (`windows-test-bot
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
 they set the labels of a runner GitHub lists, and register a runner it does not list.
 `STARTS` in `agent_deploy.py` gives each pool's runner name prefix and labels by the
-instance's `Name` tag; a new pool needs an entry.
+instance's `Name` tag; a new pool needs an entry. The build bots also carry the
+`ubuntu-cpp-bot` label, so they take C++ jobs. Once every C++ instance is up and none is
+on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
+build bot stays up while C++ jobs wait.
 
 `seats.py` starts a stopped agent or review seat (`infra/agent-runner`) when a job that
 asks for its labels queues. It finds a seat by its instance tags, because the seat
 runners belong to the organization. A seat stops itself when it is idle. Each seat it
 starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
+
+The Core on the box stores the scaler log in `runner_scaler_history`, one line per
+sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
+`<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
+`starting <runners>` when the scaler starts instances, `borrowing <runners>` when it
+starts the instances of another pool whose runners carry the label, `none needed` when
+runners cover the queue, `none ready to start` when a stopped instance waits out its
+last command, and `none to start` when no stopped instance is left.
+`<Pool>: 0 jobs queued` ends the queue. A closed gate hides the queue, so it logs no
+end. `<runner> online <span> after its start` is when a runner in a `starting` or
+`borrowing` line connects. Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
@@ -166,6 +213,10 @@ the box.
 `agent.py` runs on each runner. From the box, `agent_deploy.py` starts each stopped
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
+
+A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
+instance the `RunnerAgent` tag, with the name its agent reports under as the value. It
+needs no `STARTS` entry. The deploy never stops its agent and never starts the host.
 
 The `Sync - Runner webhook ranges` workflow runs `hook_ranges.py` daily. It keeps the
 controller's TCP 9091 rules in sync with the `hooks` ranges in GitHub's meta API.

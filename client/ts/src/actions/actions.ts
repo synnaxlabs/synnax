@@ -9,7 +9,7 @@
 
 import { caseconv, deep, narrow, patch, record, zod } from "@synnaxlabs/x";
 import { current, type Draft, isDraft, produce } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Result returned by a single per-variant action handler. `inverse` is the
@@ -324,3 +324,21 @@ export interface DispatchPayload<K, A> {
  */
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
+
+/**
+ * createBuilder returns a function that makes the builder of one type of action. The
+ * builder parses an action that holds its payload in field with actionZ, so it throws
+ * a zod.ParseError that names label and the action type for a bad payload.
+ */
+export const createBuilder =
+  <A extends { type: string }>(label: string, actionZ: z.ZodType<A>) =>
+  <T extends A["type"]>(
+    type: T,
+    field: Exclude<keyof Extract<A, { type: T }>, "type">,
+  ) =>
+  (payload: unknown): A =>
+    zod.parse(
+      actionZ,
+      { type, [field]: payload },
+      { label: `${label} ${type} action` },
+    );

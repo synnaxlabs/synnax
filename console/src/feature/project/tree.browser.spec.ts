@@ -131,6 +131,21 @@ describe("project tree item", () => {
     expect(archive).toContain(`${logName}.json`);
   });
 
+  it("should leave out the create items on a project that is not open", async () => {
+    const [p, open] = await Promise.all([createProject(), createProject()]);
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [projectResource(p.key, p.name)],
+      store: await createStoreWithActive(open.key),
+    });
+    expect(await screen.findByText("Import components")).toBeTruthy();
+    expect(screen.queryByText("Create line plot")).toBeNull();
+    expect(screen.queryByText("Create log")).toBeNull();
+    expect(screen.queryByText("Create table")).toBeNull();
+    expect(screen.queryByText("Create schematic")).toBeNull();
+  });
+
   it("should create a log inside the project from the context menu", async () => {
     const p = await createProject();
     assertDefined(Item.ContextMenu);
@@ -299,7 +314,7 @@ describe("permission to write the project", () => {
       client: await roles.get("Viewer"),
       resources: [projectResource(p.key, p.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
     expect(screen.queryByText("New Line Plot")).toBeNull();

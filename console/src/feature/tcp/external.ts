@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/tcp/ContextMenuItems";
-export * from "@/feature/tcp/device";
+export * from "@/feature/tcp/server";
+export * from "@/feature/tcp/task";
+export { ContextMenuItems } from "@/feature/tcp/task/integration";
+export * from "@/feature/tcp/tree";

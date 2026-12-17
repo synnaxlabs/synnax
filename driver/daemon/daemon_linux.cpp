@@ -62,8 +62,8 @@ AmbientCapabilities=CAP_NET_RAW
 # Watchdog configuration
 WatchdogSec=30s
 
-# State directory
-StateDirectory=synnax
+# State directory. The service user owns data, and root keeps synnax-driver.
+StateDirectory=synnax synnax-driver/data
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax
@@ -177,15 +177,12 @@ x::errors::Error load_env() {
 }
 
 x::errors::Error install_service() {
-    // Check if service exists and is running
     LOG(INFO) << "Checking for existing service";
     if (fs::exists(SYSTEMD_SERVICE_PATH)) {
         LOG(INFO) << "Existing service found, stopping and removing it";
         if (int result = system("systemctl stop synnax-driver"); result != 0)
             LOG(WARNING) << "Failed to stop existing service (may not be running)";
-        // Give it a moment to stop
         std::this_thread::sleep_for(std::chrono::seconds(2));
-        // Uninstall the existing service
         if (auto err = uninstall_service()) return err;
     }
 
@@ -240,8 +237,7 @@ x::errors::Error uninstall_service() {
     if (system("systemctl daemon-reload") != 0)
         return x::errors::Error("Failed to reload systemd");
 
-    // Note: We intentionally don't remove the binary or user
-    // in case there are existing configurations or data we want to preserve
+    // The binary and the user stay, since configurations or data can depend on them.
     return x::errors::NIL;
 }
 
@@ -373,12 +369,11 @@ x::errors::Error restart_service() {
 }
 
 std::string get_log_file_path() {
-    // For systemd, logs are in the journal
+    // systemd keeps the logs in the journal.
     return "";
 }
 
 x::errors::Error view_logs() {
-    // For systemd, we use journalctl
     int result = system("journalctl -fu synnax-driver");
     // Exit code 130 indicates Ctrl+C termination
     if (result != 0 && WEXITSTATUS(result) != 130)

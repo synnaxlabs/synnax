@@ -54,7 +54,6 @@ class Setpoint(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-            # Navigate to Properties > Control tab
             self.open_properties_tab()
             click_past(self.page.get_by_text("Control").last)
             self.set_channel(section="Command", channel_name=channel_name)
@@ -69,7 +68,6 @@ class Setpoint(Symbol):
         self.notifications.close_all()
         self.click()
 
-        # Fill the input and set the value
         value_input = self.locator.locator("input[type='number'], input").first
         value_input.fill(str(value))
         set_button = self.locator.locator("button").filter(has_text="Set")

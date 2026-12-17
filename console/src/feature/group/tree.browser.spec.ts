@@ -137,7 +137,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.getByText("Ungroup")).toBeTruthy();
-    expect(screen.getByText("Copy properties")).toBeTruthy();
+    expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
@@ -391,8 +391,8 @@ describe("a group and its child selected in flat search results", () => {
     assertDefined(outerRow);
     fireEvent.click(innerRow);
     // A Shift-click selects without opening the group.
-    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft" });
-    fireEvent.click(outerRow);
+    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    fireEvent.click(outerRow, { shiftKey: true });
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft" });
     await act(async () => {
       fireEvent.contextMenu(outerRow);
@@ -443,7 +443,7 @@ describe("permission to write the group", () => {
       client: await roles.get("Viewer"),
       resources: [groupResource(g)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("New group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

@@ -676,5 +676,48 @@ var _ = Describe("Inheritance", func() {
 				Expect(owned(fields)).To(Equal([]string{"Base.port"}))
 			},
 		)
+
+		Describe("Generic types", func() {
+			const generic = `
+				@go output "pkg/test"
+
+				Base struct<T> {
+					start T
+				}
+
+				Gain struct<G> {
+					gain G
+				}
+
+				Chan union on type extends Base<int64> {
+					builtin {
+						units string = "c"
+					}
+					scaled Gain<float32>
+				}
+			`
+			// types names each field with its type.
+			types := func(fields []resolver.OwnedField) []string {
+				names := make([]string, len(fields))
+				for i, f := range fields {
+					names[i] = f.Field.Name + " " + f.Field.Type.Name
+				}
+				return names
+			}
+
+			It("Should apply the type arguments of a generic base", func() {
+				form, v, table := analyzeUnion(generic, "builtin")
+				fields := resolver.VariantFields(form, v, "go", table)
+				Expect(types(fields)).To(Equal([]string{"start int64", "units string"}))
+			})
+
+			It("Should apply the type arguments of a generic named payload", func() {
+				form, v, table := analyzeUnion(generic, "scaled")
+				fields := resolver.VariantFields(form, v, "go", table)
+				Expect(
+					types(fields),
+				).To(Equal([]string{"start int64", "gain float32"}))
+			})
+		})
 	})
 })

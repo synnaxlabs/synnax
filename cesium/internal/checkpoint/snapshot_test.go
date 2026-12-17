@@ -39,17 +39,19 @@ func sample(pointers int) *state.Snapshot {
 	open := state.Segment{
 		ID: 12, Clock: 5, Version: 1, DataType: 7, Length: 0, TailCRC: 0xABCD,
 	}
-	for i := range pointers {
-		open.Pointers = append(open.Pointers, state.Pointer{
+	ps := make([]state.Pointer, pointers)
+	for i := range ps {
+		ps[i] = state.Pointer{
 			First:     telem.TimeStamp(1000 + 10*i),
 			Last:      telem.TimeStamp(1000 + 10*i + 4),
 			Alignment: telem.NewAlignment(uint32(10+i), 0),
 			Offset:    uint32(40 * i),
 			Length:    40,
 			Samples:   5,
-		})
+		}
 		open.Length += 40
 	}
+	open.Pointers = state.NewPointers(ps...)
 	return &state.Snapshot{
 		Sequence: 77,
 		Limits:   state.Limits{Segments: 64, Alignments: 1 << 20, Parts: 3},
@@ -58,28 +60,28 @@ func sample(pointers int) *state.Snapshot {
 				state.Segment{
 					ID: 2, Clock: 5, Version: 1, DataType: 7, Sealed: true,
 					Length: 24, TailCRC: 0x1234,
-					Pointers: []state.Pointer{{
+					Pointers: state.NewPointers(state.Pointer{
 						First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0),
 						Offset: 0, Length: 24, Samples: 3,
-					}},
+					}),
 				},
 				open,
 			),
 			state.NewChannel(6, state.Segment{
 				ID: 3, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 9,
-				Pointers: []state.Pointer{{
+				Pointers: state.NewPointers(state.Pointer{
 					First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0),
 					Offset: 0, Length: 12, Samples: 3,
-				}},
+				}),
 			}),
 			state.NewChannel(9,
 				state.Segment{ID: 4, Clock: 5, Version: 1, DataType: 1, Sealed: true},
 				state.Segment{
 					ID: 20, Clock: 7, Version: 1, DataType: 1, Length: 8,
-					Pointers: []state.Pointer{{
+					Pointers: state.NewPointers(state.Pointer{
 						First: 50, Last: 50, Alignment: telem.NewAlignment(2, 7),
 						Offset: 0, Length: 8, Samples: 1,
-					}},
+					}),
 				},
 			),
 		},

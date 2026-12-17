@@ -108,38 +108,42 @@ class TestStatusClient:
         )
         assert client.statuses.retrieve(key=created.key).labels == [lbl.key]
 
-    def test_edit_labels_add(self, client: sy.Synnax) -> None:
-        """Should add labels and keep the ones the status holds."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        created = client.statuses.set(
-            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
-        )
-        client.statuses.edit_labels(created.key, added=[b.key])
-        labels = client.statuses.retrieve(key=created.key).labels
-        assert set(labels) == {a.key, b.key}
-
-    def test_edit_labels_remove(self, client: sy.Synnax) -> None:
-        """Should remove labels and keep the others."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
+    @pytest.mark.parametrize(
+        ("held", "added", "removed", "expected"),
+        [
+            (["a"], ["b"], [], ["a", "b"]),
+            (["a", "b"], [], ["a"], ["b"]),
+            (["a"], ["b"], ["a"], ["b"]),
+        ],
+        ids=["add", "remove", "add_and_remove"],
+    )
+    def test_edit_labels(
+        self,
+        client: sy.Synnax,
+        held: list[str],
+        added: list[str],
+        removed: list[str],
+        expected: list[str],
+    ) -> None:
+        """Should add and remove labels, and keep the others the status holds."""
+        labels = {
+            n: client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for n in ("a", "b")
+        }
         created = client.statuses.set(
             sy.Status(
-                variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key, b.key]
+                variant=sy.status.VARIANT_INFO,
+                message="Labeled",
+                labels=[labels[n] for n in held],
             )
         )
-        client.statuses.edit_labels(created.key, removed=[a.key])
-        assert client.statuses.retrieve(key=created.key).labels == [b.key]
-
-    def test_edit_labels_add_and_remove(self, client: sy.Synnax) -> None:
-        """Should add and remove labels in one edit."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        created = client.statuses.set(
-            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
+        client.statuses.edit_labels(
+            created.key,
+            added=[labels[n] for n in added],
+            removed=[labels[n] for n in removed],
         )
-        client.statuses.edit_labels(created.key, added=[b.key], removed=[a.key])
-        assert client.statuses.retrieve(key=created.key).labels == [b.key]
+        stored = client.statuses.retrieve(key=created.key).labels
+        assert sorted(stored) == sorted(labels[n] for n in expected)
 
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
@@ -254,57 +258,35 @@ class TestStatusClient:
         for i, variant in enumerate(variants):
             assert created[i].variant == variant
 
-    def test_retrieve_with_single_variant_filter(self, client: sy.Synnax) -> None:
-        """Should filter statuses by a single variant."""
+    @pytest.mark.parametrize(
+        ("stored", "variants"),
+        [
+            (["success", "error", "warning"], ["error"]),
+            (["info", "error", "success"], ["info", "success"]),
+            (["info"], ["error"]),
+        ],
+    )
+    def test_retrieve_with_variant_filter(
+        self,
+        client: sy.Synnax,
+        stored: list[sy.status.Variant],
+        variants: list[sy.status.Variant],
+    ) -> None:
+        """Should keep only the statuses of the filtered variants."""
         statuses: list[sy.Status[None]] = [
-            sy.Status(
-                variant=sy.status.VARIANT_SUCCESS,
-                message="Success status",
-            ),
-            sy.Status(
-                variant=sy.status.VARIANT_ERROR,
-                message="Error status",
-            ),
-            sy.Status(
-                variant=sy.status.VARIANT_WARNING,
-                message="Warning status",
-            ),
+            sy.Status(variant=v, message=f"{v} status") for v in stored
         ]
         created = client.statuses.set(statuses)
-        keys = [s.key for s in created]
 
-        results = client.statuses.retrieve(keys=keys, variants=["error"])
+        results = client.statuses.retrieve(
+            keys=[s.key for s in created], variants=variants
+        )
 
-        assert len(results) == 1
-        assert results[0].variant == sy.status.VARIANT_ERROR
-        assert results[0].message == "Error status"
-
-    def test_retrieve_with_multiple_variant_filter(self, client: sy.Synnax) -> None:
-        """Should filter statuses by multiple variants."""
-        statuses: list[sy.Status[None]] = [
-            sy.Status(
-                variant=sy.status.VARIANT_INFO,
-                message="Info status",
-            ),
-            sy.Status(
-                variant=sy.status.VARIANT_ERROR,
-                message="Error status",
-            ),
-            sy.Status(
-                variant=sy.status.VARIANT_SUCCESS,
-                message="Success status",
-            ),
-        ]
-        created = client.statuses.set(statuses)
-        keys = [s.key for s in created]
-
-        results = client.statuses.retrieve(keys=keys, variants=["info", "success"])
-
-        assert len(results) == 2
-        result_variants = {s.variant for s in results}
-        assert "info" in result_variants
-        assert "success" in result_variants
-        assert "error" not in result_variants
+        assert sorted(s.variant for s in results) == sorted(
+            v for v in stored if v in variants
+        )
+        for r in results:
+            assert r.message == f"{r.variant} status"
 
     def test_where(self, client: sy.Synnax) -> None:
         """Should keep statuses that match a filter tree and the other filters."""
@@ -391,18 +373,6 @@ class TestStatusClient:
         """Should reject a field set to None, since it would select every status."""
         with pytest.raises(sy.ValidationError, match="variant is None"):
             untyped(client.statuses.retrieve)(variant=None)
-
-    def test_retrieve_with_no_matching_variants(self, client: sy.Synnax) -> None:
-        """Should return empty when no statuses match the variant filter."""
-        status: sy.Status[None] = sy.Status(
-            variant=sy.status.VARIANT_INFO,
-            message="Info only",
-        )
-        created = client.statuses.set(status)
-
-        results = client.statuses.retrieve(keys=[created.key], variants=["error"])
-
-        assert len(results) == 0
 
     def test_status_with_description(self, client: sy.Synnax) -> None:
         """Should create status with description."""

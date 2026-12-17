@@ -10,19 +10,12 @@
 import { type channel, type device, ni, type Synnax } from "@synnaxlabs/client";
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
-import { useByKeys, useTypedByKeys } from "@/feature/ni/device/queries";
-import { type Device, SCHEMAS } from "@/feature/ni/device/types";
-import {
-  fromTyped,
-  toView,
-  useConfigDeviceKeys,
-  type View,
-} from "@/feature/ni/device/view";
-import { FLAGS } from "@/flags";
-import { Device as PlatformDevice } from "@/platform/device";
+import { useTypedByKeys } from "@/feature/ni/device/queries";
+import { fromTyped, type View } from "@/feature/ni/device/view";
+import type { Device as PlatformDevice } from "@/platform/device";
 
 /** The key the channel of the built-in temperature sensor is stored under. */
-export const BUILT_IN_TEMP_KEY = "boardTempSensor";
+export const BUILTIN_TEMP_KEY = "boardTempSensor";
 
 /**
  * The channels that the read tasks of one kind keep on a device: an index, and a
@@ -52,7 +45,7 @@ interface ChannelsByKind {
 
 /**
  * A kind of port whose channels a task stores on a device. Channels are keyed by port
- * number, by {@link BUILT_IN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
+ * number, by {@link BUILTIN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
  */
 export type ChannelKind = keyof ChannelsByKind;
 
@@ -61,37 +54,6 @@ export interface Target<K extends ChannelKind> extends View {
   configured: boolean;
   channels: ChannelsByKind[K];
 }
-
-const genericTarget = <K extends ChannelKind>(d: Device, kind: K): Target<K> => ({
-  ...toView(d),
-  configured: d.configured ?? false,
-  channels: deep.copy(d.properties[kind]),
-});
-
-const retrieveGeneric = async <K extends ChannelKind>(
-  client: Synnax,
-  keys: device.Key[],
-  kind: K,
-): Promise<Target<K>[]> =>
-  (await client.devices.retrieve({ key: keys, schemas: SCHEMAS })).map((d) =>
-    genericTarget(d, kind),
-  );
-
-const writeGeneric = async <K extends ChannelKind>(
-  client: Synnax,
-  key: device.Key,
-  kind: K,
-  before: ChannelsByKind[K],
-  after: ChannelsByKind[K],
-): Promise<void> => {
-  const { properties } = await client.devices.retrieve({ key, schemas: SCHEMAS });
-  await PlatformDevice.setProperties(
-    client,
-    { key, properties: { ...properties, [kind]: after } },
-    { ...properties, [kind]: before },
-    SCHEMAS,
-  );
-};
 
 /** Applies the changes from before to after onto stored, and keeps other keys. */
 const mergeMap = <V>(
@@ -151,7 +113,12 @@ const parseLineKey = (key: string): [number, number] => {
   return [port, line];
 };
 
-const toPair = ({ command, state }: ni.device.CommandStatePair) => ({
+interface Pair {
+  command?: channel.Key;
+  state?: channel.Key;
+}
+
+const toPair = ({ command, state }: Pair) => ({
   command: orZero(command),
   state: orZero(state),
 });
@@ -175,7 +142,7 @@ const TYPED_CHANNELS: {
     index: orZero(index),
     channels: {
       ...channels,
-      ...(temperature == null ? {} : { [BUILT_IN_TEMP_KEY]: temperature }),
+      ...(temperature == null ? {} : { [BUILTIN_TEMP_KEY]: temperature }),
     },
   }),
   counterInput: ({ counterInput }) => ({
@@ -220,11 +187,11 @@ const byPort = <V>(channels: Record<string, V>): Map<number, Record<number, V>> 
 };
 
 const TO_TYPED: {
-  [K in ChannelKind]: (c: ChannelsByKind[K]) => Partial<ni.device.ConfigurationUpdate>;
+  [K in ChannelKind]: (c: ChannelsByKind[K]) => Partial<ni.device.Configuration>;
 } = {
   analogInput: ({
     index,
-    channels: { [BUILT_IN_TEMP_KEY]: temperature, ...ports },
+    channels: { [BUILTIN_TEMP_KEY]: temperature, ...ports },
   }) => ({
     analogInput: {
       index: orAbsent(index),
@@ -262,7 +229,9 @@ const TO_TYPED: {
         {
           stateIndex: orAbsent(stateIndex),
           lines: Object.fromEntries(
-            Object.entries(lines).map(([l, pair]) => [l, fromPair(pair)]),
+            Object.entries(lines).flatMap(([l, { command, state }]) =>
+              command === 0 ? [] : [[l, { command, state: orAbsent(state) }]],
+            ),
           ),
         },
       ]),
@@ -279,14 +248,21 @@ const typedTarget = <K extends ChannelKind>(
   channels: TYPED_CHANNELS[kind](d),
 });
 
-const retrieveTyped = async <K extends ChannelKind>(
+/** Retrieves the devices that a task configures, with their channels of the kind. */
+export const retrieveTargets = async <K extends ChannelKind>(
   client: Synnax,
   keys: device.Key[],
   kind: K,
 ): Promise<Target<K>[]> =>
   (await client.ni.devices.retrieve(keys)).map((d) => typedTarget(d, kind));
 
-const writeTyped = async <K extends ChannelKind>(
+/**
+ * Applies the changes from before to after to the channels of the kind on the device,
+ * and keeps the keys that another write stored since before. A write of the same kind
+ * that lands between the retrieve and the set is lost, as the set replaces the whole
+ * kind.
+ */
+export const writeChannels = async <K extends ChannelKind>(
   client: Synnax,
   key: device.Key,
   kind: K,
@@ -311,36 +287,10 @@ const writeTyped = async <K extends ChannelKind>(
 };
 
 /**
- * Retrieves the devices that a task configures, with their channels of the kind. Reads
- * the typed device table when `typedNIDevices` is on.
+ * The devices the keys name, with their channels of the kind, or undefined until they
+ * resolve or on failure.
  */
-export const retrieveTargets = FLAGS.typedNIDevices ? retrieveTyped : retrieveGeneric;
-
-/**
- * Applies the changes from before to after to the channels of the kind on the device,
- * and keeps the keys that another write stored since before. Writes the typed device
- * table when `typedNIDevices` is on. On that table, a write of the same kind that lands
- * between the retrieve and the set is lost, as the set replaces the whole kind.
- */
-export const writeChannels = FLAGS.typedNIDevices ? writeTyped : writeGeneric;
-
-const useGeneric = <K extends ChannelKind>(
-  keys: device.Key[],
-  kind: K,
-): Target<K>[] | undefined => useByKeys(keys)?.map((d) => genericTarget(d, kind));
-
-const useTyped = <K extends ChannelKind>(
+export const useTargets = <K extends ChannelKind>(
   keys: device.Key[],
   kind: K,
 ): Target<K>[] | undefined => useTypedByKeys(keys)?.map((d) => typedTarget(d, kind));
-
-/**
- * The devices the keys name, with their channels of the kind, or undefined until they
- * resolve or on failure. Reads the typed device table when `typedNIDevices` is on.
- */
-export const useTargets = FLAGS.typedNIDevices ? useTyped : useGeneric;
-
-/** The device the form's config names, with its channels of the kind. */
-export const useTargetFromConfig = <K extends ChannelKind>(
-  kind: K,
-): Target<K> | undefined => useTargets(useConfigDeviceKeys(), kind)?.[0];

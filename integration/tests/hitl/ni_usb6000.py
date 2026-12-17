@@ -21,10 +21,12 @@ from tests.driver.ni_task import (
     NIDigitalWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import create_channel, create_index
+from tests.hitl.loopback import open_loopback
 from x import spatial
 
-_LOCATION = "Dev1"
+LOCATION = "Dev1"
+"""The NI MAX alias of the real USB-6000. The alias USB-6000 is a simulated device."""
 # From either start level, the input must follow at least one rise and one fall.
 _LEVELS = (1, 0, 1)
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
@@ -34,18 +36,19 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
     """Reads voltage from four inputs."""
 
     task_name = "HITL USB-6000 Analog Read"
-    device_locations = [_LOCATION]
+    device_locations = [LOCATION]
     simulated = False
     SAMPLE_RATE = 1000 * sy.Rate.HZ
     STREAM_RATE = 25 * sy.Rate.HZ
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "hitl_usb6000_ai_time")
         return [
             sy.ni.AIVoltageChannel(
+                device=devices[LOCATION].key,
                 port=i,
                 channel=create_channel(
                     client,
@@ -65,7 +68,7 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
     """Reads P0.1 and P0.3."""
 
     task_name = "HITL USB-6000 Digital Read"
-    device_locations = [_LOCATION]
+    device_locations = [LOCATION]
     simulated = False
     # Digital reads are software timed.
     SAMPLE_RATE = 100 * sy.Rate.HZ
@@ -73,11 +76,12 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
         idx = create_index(client, "hitl_usb6000_di_time")
         return [
             sy.ni.DIChannel(
+                device=devices[LOCATION].key,
                 port=0,
                 line=line,
                 channel=create_channel(
@@ -95,15 +99,16 @@ class USB6000DigitalWrite(NIDigitalWriteTaskCase):
     """Writes P0.0 and P0.2."""
 
     task_name = "HITL USB-6000 Digital Write"
-    device_locations = [_LOCATION]
+    device_locations = [LOCATION]
     simulated = False
     command_values: list[list[float]] | None = [[1, 0], [0, 1]]
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
-        return [_create_output(client, line) for line in (0, 2)]
+        device = devices[LOCATION]
+        return [_create_output(client, device, line) for line in (0, 2)]
 
 
 class USB6000DigitalLoopback(USB6000DigitalRead):
@@ -141,8 +146,11 @@ class USB6000AnalogLoopback(USB6000AnalogRead):
         )
 
 
-def _create_output(client: sy.Synnax, line: int) -> sy.ni.DOChannel:
+def _create_output(
+    client: sy.Synnax, device: sy.ni.device.Device, line: int
+) -> sy.ni.DOChannel:
     return sy.ni.DOChannel(
+        device=device.key,
         cmd_channel=create_channel(
             client,
             name=f"hitl_usb6000_do_cmd_{line}",
@@ -175,33 +183,19 @@ def _loop_back(
 
     :raises AssertionError: If the input does not reach a level within _LEVEL_TIMEOUT.
     """
-    output = _create_output(client, line)
+    output = _create_output(client, retrieve_present_device(client, LOCATION), line)
     write = sy.ni.DigitalWriteTask(
         name=f"HITL USB-6000 Line {line} Write",
-        device=retrieve_present_device(client, _LOCATION).key,
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )
-    client.tasks.configure(write)
-    cmd_index = client.channels.retrieve(output.cmd_channel).index
-    try:
-        with (
-            read.run(timeout=timeout),
-            write.run(timeout=timeout),
-            client.open_streamer([input_key]) as streamer,
-            client.open_writer(
-                sy.TimeStamp.now(),
-                [output.cmd_channel, cmd_index],
-                enable_auto_commit=True,
-            ) as writer,
-        ):
-            for level in _LEVELS:
-                writer.write({output.cmd_channel: level, cmd_index: sy.TimeStamp.now()})
-                _wait_for_level(streamer, input_key, level, level_of)
-    finally:
-        # The Core refuses to delete a channel that a task uses.
-        client.tasks.delete(write.key)
-        delete_channels(client, [output.cmd_channel, output.state_channel])
+    with open_loopback(client, read, write, [output], [input_key], timeout) as (
+        streamer,
+        command,
+    ):
+        for level in _LEVELS:
+            command([level])
+            _wait_for_level(streamer, input_key, level, level_of)
 
 
 def _wait_for_level(

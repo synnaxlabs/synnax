@@ -30,14 +30,9 @@ class PressureBridgeTwoPointLinear(Analog):
         physical_value_two (float): Physical value two for scaling
         electrical_value_one (float): Electrical value one for scaling
         electrical_value_two (float): Electrical value two for scaling
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
+
+    chan_type = "Pressure bridge two-point linear"
 
     def __init__(
         self,
@@ -58,13 +53,7 @@ class PressureBridgeTwoPointLinear(Analog):
         electrical_value_two: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Pressure bridge two-point linear",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Pressure units", pressure_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

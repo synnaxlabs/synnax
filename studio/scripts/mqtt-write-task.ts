@@ -19,8 +19,8 @@ export const integrations = ["modbus"];
 /**
  * Docs `reference/hardware/mqtt/write-task` (Create an MQTT write task): open Add
  * targets, add a command topic by name in its prompt, because a command topic publishes
- * nothing until a command arrives, set its pointer and JSON type, add a static field,
- * and start the task.
+ * nothing until a command arrives, set its pointer and type, add a field with a fixed
+ * value, and start the task.
  */
 export default serverTaskScript(MQTT, {
   item: "Create write task",
@@ -49,22 +49,32 @@ export default serverTaskScript(MQTT, {
     );
     await session.hold(800);
 
+    const addField = form
+      .getByRole("button", { name: "Add field", exact: true })
+      .first();
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "position");
     await setText(session, form, "Pointer", "/position");
-    await choose(session, form, "JSON type", "Number");
+    await choose(session, form, "Type", "Float");
     await session.click(
-      form.getByRole("button", { name: "Static", exact: true }).first(),
+      form.getByRole("treeitem").getByText("plant/valve/set", { exact: true }).first(),
+      { text: true },
     );
     await session.hold(600);
-    const pointer = form.getByPlaceholder("/field", { exact: true }).first();
-    await session.waitFor(pointer);
-    // Scroll the pane to its end. Starting the task adds a line above the field.
-    await session.page.mouse.wheel(0, 200);
-    await session.settle(300);
-    await session.click(pointer);
-    await session.type("/source");
-    await session.hold(300);
-    await session.click(form.getByPlaceholder("value", { exact: true }).first());
-    await session.type("synnax");
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "source");
+    await setText(session, form, "Pointer", "/source");
+    await choose(session, form, "Type", "String");
+    await session.click(
+      form
+        .getByRole("group", { name: "Source" })
+        .getByRole("button", { name: "Value", exact: true })
+        .first(),
+    );
+    await session.hold(400);
+    await setText(session, form, "Value", "synnax");
     await session.hold(600);
   },
 });

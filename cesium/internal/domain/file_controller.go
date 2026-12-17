@@ -16,12 +16,14 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -68,13 +70,17 @@ type fileController struct {
 const counterFile = "counter" + extension
 
 func openFileController(cfg Config) (*fileController, error) {
+	sizes, err := dataFileSizes(cfg.FS)
+	if err != nil {
+		return nil, err
+	}
 	counterF, err := cfg.FS.Open(counterFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
-	counter, err := xio.NewInt32Counter(counterF)
+	counter, err := openCounter(counterF, lo.Max(lo.Keys(sizes)))
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, counterF.Close())
 	}
 	fc := &fileController{
 		Config:      cfg,
@@ -82,42 +88,65 @@ func openFileController(cfg Config) (*fileController, error) {
 		counterFile: counterF,
 	}
 	fc.writers.open = make(map[uint16]controlledWriter, cfg.MaxDescriptors)
+	fc.writers.unopened = make(set.Set[uint16])
+	for key, size := range sizes {
+		if size < int64(cfg.FileSize) {
+			fc.writers.unopened.Add(key)
+		}
+	}
 	fc.readers.files = make(map[uint16]*fileReaders)
-	if fc.writers.unopened, err = fc.scanUnopenedFiles(); err != nil {
+	return fc, nil
+}
+
+// openCounter opens the file key counter in f. Its writes are not synced, so a crash
+// can leave it short, zero, or behind the data files, and a damaged read can give any
+// value. A counter shorter than 4 bytes or past the largest file key counts as none,
+// and the counter starts at no less than highest, so no key is used twice.
+func openCounter(f fs.File, highest uint16) (*xio.Int32Counter, error) {
+	counter, err := xio.NewInt32Counter(f)
+	if errors.Is(err, io.ErrUnexpectedEOF) ||
+		(err == nil && uint32(counter.Value()) > math.MaxUint16) {
+		if err = f.Truncate(0); err == nil {
+			counter, err = xio.NewInt32Counter(f)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
-	return fc, nil
+	if behind := int32(highest) - counter.Value(); behind > 0 {
+		if _, err = counter.Add(behind); err != nil {
+			return nil, err
+		}
+	}
+	return counter, nil
+}
+
+// dataFileSizes returns the size of each data file in fsys by its key.
+func dataFileSizes(fsys fs.FS) (map[uint16]int64, error) {
+	infos, err := fsys.List("")
+	if err != nil {
+		return nil, err
+	}
+	sizes := make(map[uint16]int64, len(infos))
+	for _, info := range infos {
+		stem, ok := strings.CutSuffix(info.Name(), extension)
+		if !ok {
+			continue
+		}
+		// The counter and index files, and key 0, name no data file.
+		if key, err := strconv.ParseUint(stem, 10, 16); err == nil && key > 0 {
+			sizes[uint16(key)] = info.Size()
+		}
+	}
+	return sizes, nil
 }
 
 // realFileSizeCap returns the maximum allowed size of a file — though it may be
 // exceeded if commits are sparse. fc.Config.FileSize is the nominal file size to not
-// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore
-// the real size is 1.25 * the nominal size.
+// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore the
+// real size is 1.25 * the nominal size.
 func (fc *fileController) realFileSizeCap() telem.Size {
 	return telem.Size(math.Round(1.25 * float64(fc.FileSize)))
-}
-
-func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
-	unopened := make(set.Set[uint16])
-	for i := 1; i <= int(fc.counter.Value()); i++ {
-		e, err := fc.FS.Exists(fileKeyToName(uint16(i)))
-		if err != nil {
-			return nil, err
-		}
-		if !e {
-			continue
-		}
-
-		s, err := fc.FS.Stat(fileKeyToName(uint16(i)))
-		if err != nil {
-			return nil, err
-		}
-		if s.Size() < int64(fc.FileSize) {
-			unopened.Add(uint16(i))
-		}
-	}
-
-	return unopened, nil
 }
 
 // acquireWriter acquires a writer for a file in the file system. The order it acquires
@@ -131,7 +160,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 // handle to a new file, as governed by counter.
 func (fc *fileController) acquireWriter(
 	ctx context.Context,
-) (key uint16, size int64, w xio.TrackedWriteCloser, err error) {
+) (key uint16, size int64, w *controlledWriter, err error) {
 	ctx, span := fc.T.Bench(ctx, "acquire_writer")
 	defer span.End()
 	err = fc.waitForHandle(ctx, func() (acquired bool, err error) {
@@ -143,7 +172,7 @@ func (fc *fileController) acquireWriter(
 
 func (fc *fileController) tryAcquireWriter(
 	ctx context.Context,
-) (uint16, int64, xio.TrackedWriteCloser, bool, error) {
+) (uint16, int64, *controlledWriter, bool, error) {
 	fc.writers.RLock()
 	for fileKey, w := range fc.writers.open {
 		s, err := fc.FS.Stat(fileKeyToName(fileKey))
@@ -543,7 +572,7 @@ func (fc *fileController) close() error {
 }
 
 type controlledWriter struct {
-	xio.TrackedWriteCloser
+	*xio.TrackedWriteCloser
 	controllerEntry
 }
 

@@ -14,7 +14,6 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/connection/checker.h"
-#include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/os/os.h"
 
@@ -125,17 +124,16 @@ x::errors::Error Config::enroll() {
 }
 
 std::pair<Config, x::errors::Error>
-Config::login(x::args::Parser &args, const synnax::Config &conn) {
+Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     Config cfg;
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;
     if (!saved.api_key.empty()) {
-        // Each client applies SYNNAX_CA_CERT, so the comparison does too.
-        x::env::Parser env("SYNNAX");
+        // Each client applies SYNNAX_CLIENT_CA_CERT, so the comparison does too.
         auto conn_pair = conn;
-        conn_pair.override_tls_default(env);
+        conn_pair.override_tls_default();
         auto saved_pair = saved;
-        saved_pair.override_tls_default(env);
+        saved_pair.override_tls_default();
         const auto [conn_tls, conn_err] = conn_pair.tls();
         if (conn_err) return {cfg, conn_err};
         const auto [saved_tls, saved_err] = saved_pair.tls();
@@ -179,10 +177,10 @@ x::errors::Error Config::load_remote() {
     auto [rack, err] = client.racks.retrieve(rack_key);
     if (err) return err;
     this->rack = rack;
-    this->rack.version = SYNNAX_DRIVER_VERSION;
+    this->rack.version = driver::version::get();
     this->remote_info.cluster_key = cluster_key;
     if (!synnax::connection::versions_compatible(
-            SYNNAX_DRIVER_VERSION,
+            driver::version::get(),
             core.node_version
         ))
         this->incompatible_core_version = core.node_version;
@@ -195,7 +193,7 @@ x::errors::Error Config::load_remote() {
     return client.racks.dispatch(
         this->rack.key,
         {
-            synnax::rack::set({.path = {"version"}, .value = SYNNAX_DRIVER_VERSION}),
+            synnax::rack::set({.path = {"version"}, .value = driver::version::get()}),
             synnax::rack::set(
                 {.path = {"integrations"}, .value = this->rack.integrations}
             ),
@@ -216,7 +214,7 @@ x::errors::Error Config::check_core() const {
                 ". The Driver stops so that it can start again on the new cluster"
         );
     const bool incompatible = !synnax::connection::versions_compatible(
-        SYNNAX_DRIVER_VERSION,
+        driver::version::get(),
         core.node_version
     );
     if (incompatible != this->incompatible_core_version.has_value())

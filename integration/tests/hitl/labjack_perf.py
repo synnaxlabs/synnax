@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 
 import synnax as sy
+from framework.test_case import TestCase
 from tests.hitl import latency
 from tests.hitl.labjack import LabJackAnalogLoopback, LabJackAnalogRead
 from tests.hitl.read_rate import ReadRateCase
@@ -21,21 +22,50 @@ _COMMANDS = 500
 # The first commands are slow while the Core opens its relays to the Driver.
 _WARMUP = 20
 _INPUT_TIMEOUT_S = 5
-# DAC0 steps between the two levels, and AIN0 reads a step once it crosses the middle.
 _LOW_V = 0.5
 _HIGH_V = 3.5
-_MIDDLE_V = (_LOW_V + _HIGH_V) / 2
-# About three times what the station measures: 4 ms at the median and 7 ms at p99.
+# About three times the 4 ms median and 7 ms p99 of the T4, and twice the 5.6 ms and
+# 10.2 ms that the T7 of server-2 measures across the office network.
 _MAX_MEDIAN_MS = 12
 _MAX_P99_MS = 20
 
 
-def _above_middle(volts: float) -> bool:
-    return volts > _MIDDLE_V
+def _past(middle: float, rising: bool) -> Callable[[float], bool]:
+    return (lambda v: v > middle) if rising else (lambda v: v < middle)
 
 
-def _below_middle(volts: float) -> bool:
-    return volts < _MIDDLE_V
+def measure_loopback[V: (int, float)](
+    case: TestCase,
+    streamer: sy.Streamer,
+    key: int,
+    command: Callable[[V], None],
+    *,
+    input_name: str,
+    low: V,
+    high: V,
+) -> None:
+    """Sends command values that switch between high and low, and times each until the
+    last value of key in streamer passes the middle of the two. Fails case when the
+    input misses a value for 5 seconds, or when the times are over their limits."""
+    middle = (low + high) / 2
+    latencies_ms: list[float] = []
+    for i in range(_WARMUP + _COMMANDS):
+        rising = i % 2 == 0
+        value = high if rising else low
+        start = time.perf_counter()
+        command(value)
+        if not latency.wait_for(
+            streamer, key, _past(middle, rising), timeout_s=_INPUT_TIMEOUT_S
+        ):
+            case.fail(f"{input_name} did not read {value} in {_INPUT_TIMEOUT_S} s")
+        latencies_ms.append((time.perf_counter() - start) * 1000)
+    latency.check(
+        case,
+        "command_to_input",
+        latencies_ms[_WARMUP:],
+        max_median_ms=_MAX_MEDIAN_MS,
+        max_p99_ms=_MAX_P99_MS,
+    )
 
 
 class LabJackAnalogReadRate(ReadRateCase[sy.labjack.ReadTask], LabJackAnalogRead):
@@ -61,22 +91,12 @@ class LabJackLoopbackLatency(LabJackAnalogLoopback):
         inputs: list[int],
         command: Callable[[float], None],
     ) -> None:
-        latencies_ms: list[float] = []
-        for i in range(_WARMUP + _COMMANDS):
-            level, reached = (
-                (_HIGH_V, _above_middle) if i % 2 == 0 else (_LOW_V, _below_middle)
-            )
-            start = time.perf_counter()
-            command(level)
-            if not latency.wait_for(
-                streamer, inputs[0], reached, timeout_s=_INPUT_TIMEOUT_S
-            ):
-                self.fail(f"AIN0 did not read {level} V in {_INPUT_TIMEOUT_S} s")
-            latencies_ms.append((time.perf_counter() - start) * 1000)
-        latency.check(
+        measure_loopback(
             self,
-            "command_to_input",
-            latencies_ms[_WARMUP:],
-            max_median_ms=_MAX_MEDIAN_MS,
-            max_p99_ms=_MAX_P99_MS,
+            streamer,
+            inputs[0],
+            command,
+            input_name="AIN0",
+            low=_LOW_V,
+            high=_HIGH_V,
         )

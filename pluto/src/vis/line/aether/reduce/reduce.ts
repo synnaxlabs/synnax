@@ -26,7 +26,7 @@ interface Points {
 }
 
 // The series a pair draws. Its span moves as a live series closes, so it never caches.
-type Drawn = Omit<DrawOperation, "span">;
+type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch">;
 
 const SAMPLE_INDEX_MASK = 0xffffffffn;
 
@@ -551,7 +551,9 @@ export class Reducer {
       drawn.add(pair);
       const reduced = pair.update(chainOf(op, after, groupSize), preceded);
       const last = out.at(-1);
-      if (reduced.length > 0) reduced.forEach((r) => out.push({ ...r, span: op.span }));
+      const { span, clock, stretch } = op;
+      if (reduced.length > 0)
+        reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
       else if (last != null && touching(last, op))
         out[out.length - 1] = {
           ...last,

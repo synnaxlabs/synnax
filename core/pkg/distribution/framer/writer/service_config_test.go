@@ -30,10 +30,11 @@ var _ = Describe("ServiceConfig", func() {
 		func(ctx SpecContext, drop func(*writer.ServiceConfig), field string) {
 			db := MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 			cfg := writer.ServiceConfig{
-				TS:           db,
-				Writes:       confluence.NewStream[relay.Response](1),
-				RelayStopped: make(chan struct{}),
-				Clock:        timetestutil.NewClock(time.Unix(0, 0)),
+				TS:                db,
+				Writes:            confluence.NewStream[relay.Response](1),
+				RelayStopped:      make(chan struct{}),
+				Clock:             timetestutil.NewClock(time.Unix(0, 0)),
+				PointerLogEnabled: new(false),
 			}
 			Expect(cfg.Validate()).To(Succeed())
 			drop(&cfg)
@@ -49,5 +50,10 @@ var _ = Describe("ServiceConfig", func() {
 			"relay_stopped",
 		),
 		Entry("clock", func(c *writer.ServiceConfig) { c.Clock = nil }, "clock"),
+		Entry(
+			"pointer log enabled",
+			func(c *writer.ServiceConfig) { c.PointerLogEnabled = nil },
+			"pointer_log_enabled",
+		),
 	)
 })

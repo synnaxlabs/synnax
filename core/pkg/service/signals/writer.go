@@ -78,6 +78,13 @@ func (p *Provider) add(
 	return nil
 }
 
+// Ready returns a channel that closes once Run has opened its writer, or has returned.
+// Run opens its writer on its own goroutine, so a caller that needs the goroutines of
+// the writer to exist waits on Ready.
+func (p *Provider) Ready() <-chan struct{} { return p.ready }
+
+func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
+
 // Run writes each commit of the DB to the channels that PublishTable and PublishActions
 // created, as one frame, until Close or until ctx ends. The committing goroutine writes
 // the frame, and waits while the writer is full. A commit before Run starts, or after
@@ -87,6 +94,7 @@ func (p *Provider) add(
 func (p *Provider) Run(ctx context.Context) (err error) {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	defer p.markReady()
 	p.mu.Lock()
 	if p.mu.closed {
 		p.mu.Unlock()
@@ -112,6 +120,7 @@ func (p *Provider) Run(ctx context.Context) (err error) {
 // frames it holds while ctx is live.
 func (p *Provider) run(ctx, runCtx context.Context) error {
 	if len(p.feeds) == 0 {
+		p.markReady()
 		<-runCtx.Done()
 		return nil
 	}
@@ -156,6 +165,7 @@ func (p *Provider) run(ctx, runCtx context.Context) error {
 		stopped:  sCtx.Stopped(),
 	}
 	disconnect := p.cfg.DB.Observe().OnChange(w.write)
+	p.markReady()
 	select {
 	case <-runCtx.Done():
 	case <-sCtx.Done():

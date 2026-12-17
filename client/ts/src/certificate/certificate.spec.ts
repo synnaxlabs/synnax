@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
@@ -17,8 +17,10 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import {
   CERTIFICATE,
+  countRequests,
   createTestClient,
   expectLive,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -149,14 +151,14 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
       expect(c).toMatchObject({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
@@ -172,7 +174,7 @@ describe("Certificate", () => {
         {
           name: "Retrieve 2",
           source: "file",
-          certificatePath: "/tmp/a.crt",
+          path: "/tmp/a.crt",
           rack: r.key,
         },
       ]);
@@ -223,7 +225,7 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "Kept",
         source: "file",
-        certificatePath: "/tmp/kept.crt",
+        path: "/tmp/kept.crt",
         rack: r.key,
       });
       const retrieved = await createTestClient().certificates.retrieve({
@@ -239,11 +241,11 @@ describe("Certificate", () => {
         client.racks.create({ name: "Other" }),
       ]);
       const [kept] = await client.certificates.create([
-        { name: "On rack", source: "file", certificatePath: "/a.crt", rack: r.key },
+        { name: "On rack", source: "file", path: "/a.crt", rack: r.key },
         {
           name: "On other rack",
           source: "file",
-          certificatePath: "/b.crt",
+          path: "/b.crt",
           rack: other.key,
         },
         { name: "Stored", source: "stored", pem: PEM },
@@ -264,11 +266,11 @@ describe("Certificate", () => {
       try {
         expect((await list.retrieve()).records).toEqual([]);
         const [added] = await client.certificates.create([
-          { name: "Watched", source: "file", certificatePath: "/a.crt", rack: r.key },
+          { name: "Watched", source: "file", path: "/a.crt", rack: r.key },
           {
             name: "Unwatched",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: other.key,
           },
         ]);
@@ -289,11 +291,11 @@ describe("Certificate", () => {
         {
           name: "Keyed file",
           source: "file",
-          certificatePath: "/a.crt",
+          path: "/a.crt",
           privateKeyFile: "client.pem",
           rack: r.key,
         },
-        { name: "Bare file", source: "file", certificatePath: "/b.crt", rack: r.key },
+        { name: "Bare file", source: "file", path: "/b.crt", rack: r.key },
       ]);
       const key = created.map((c) => c.key);
       const retrieve = async (keyed: boolean) =>
@@ -327,7 +329,7 @@ describe("Certificate", () => {
             key: key[2],
             name: "Keyed file",
             source: "file",
-            certificatePath: "/a.crt",
+            path: "/a.crt",
             privateKeyFile: "client.pem",
             rack: r.key,
           },
@@ -335,7 +337,7 @@ describe("Certificate", () => {
             key: key[3],
             name: "Bare file",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: r.key,
           },
         ]);
@@ -348,6 +350,56 @@ describe("Certificate", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign certificate it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const client = createTestClient();
+        const writer = createTestClient();
+        await waitForStreamLive(client.connection);
+        const list = client.certificates.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign certificate that the list with uses does not match.
+        const others = client.certificates.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(client);
+          const other = await writer.certificates.create({
+            name: otherName,
+            source: "stored",
+            pem: PEM,
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the certificate could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/certificate/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await writer.certificates.create({
+            name: `${prefix}-0`,
+            source: "stored",
+            pem: PEM,
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
 
     it("should search for certificates by name", async () => {
       const client = createTestClient();

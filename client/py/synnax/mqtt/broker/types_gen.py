@@ -25,7 +25,7 @@ from synnax import (
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, telem, validate
+from x import filter, net, payload, telem, validate
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -55,7 +55,7 @@ class Order(BaseModel):
     """Is a sort of brokers.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -110,7 +110,7 @@ class PlainRead(BaseModel):
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -248,7 +248,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the brokers to retrieve. An absent where selects all of them.
         search_term: Keeps the brokers that match the term, closest match first.
-        order: Sorts the brokers. An absent order sorts them by key.
+        order: Sorts the brokers. An absent order returns them in no set order.
         after: Starts the brokers strictly past this position in their order.
         limit: Is the most brokers to return.
         include_status: Includes the status of each record.
@@ -314,9 +314,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         brokers: Are the brokers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     brokers: list[Broker] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

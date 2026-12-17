@@ -11,3 +11,9 @@ rules:
   # actionlint rejects the $/ form that this audit asks for.
   self-repository:
     disable: true
+  # These reusable workflows have no permissions key, so their jobs take the caller's
+  # grant: only warm.go.yaml grants actions write, to delete older caches.
+  excessive-permissions:
+    ignore:
+      - build.core.cross.yaml
+      - test.go.yaml

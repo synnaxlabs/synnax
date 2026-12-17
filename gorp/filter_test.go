@@ -91,6 +91,10 @@ func boundIDEQ(v int32) gorp.BoundFilter[bindCtx, int32, entry] {
 	})
 }
 
+var neverMatch = gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
+	return false, nil
+})
+
 var _ = Describe("Filter Combinators", func() {
 	var (
 		entries []entry
@@ -507,9 +511,6 @@ var _ = Describe("Filter Combinators", func() {
 		containsDataRaw := func(_, value []byte) (bool, error) {
 			return bytes.Contains(value, []byte("data")), nil
 		}
-		neverMatch := gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
-			return false, nil
-		})
 
 		It(
 			"Or(MatchRaw(true), neverMatch) should match every entry",

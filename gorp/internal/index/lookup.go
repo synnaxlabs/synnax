@@ -13,8 +13,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-
-	"github.com/synnaxlabs/x/set"
 )
 
 // Lookup is an exact-match index from values of type V to the primary keys of type K
@@ -29,14 +27,15 @@ type Lookup[S Scope, K, V comparable] struct {
 	overlay    overlay[S, *delta[K, V]]
 }
 
-// NewLookup returns an empty Lookup that waits for its bulk load.
-func NewLookup[S Scope, K, V comparable]() *Lookup[S, K, V] {
+// NewLookup returns an empty Lookup that waits for its bulk load. retained is as in
+// NewMulti.
+func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
 	l := &Lookup[S, K, V]{
 		population: newPopulation(),
 		forward:    make(map[V][]K),
 		reverse:    make(map[K]V),
 	}
-	l.overlay.create, l.overlay.flush = newDelta[K, V], l.flush
+	l.overlay.create, l.overlay.flush = newDelta[K, V](retained), l.flush
 	return l
 }
 
@@ -91,9 +90,9 @@ func (l *Lookup[S, K, V]) StageDelete(scope S, key K) {
 	l.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -104,11 +103,9 @@ func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := l.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
-		committed.Add(l.forward[v]...)
-	}
-	return mergeValues(&l.overlay, scope, committed, values), nil
+	return orderedKeys(&l.overlay, scope, values, func(keys []K, v V) []K {
+		return append(keys, l.forward[v]...)
+	}), nil
 }
 
 // Value returns the value that key maps to, with the changes of scope applied, and

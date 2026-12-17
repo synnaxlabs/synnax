@@ -10,6 +10,8 @@
 package defaults_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -40,8 +42,17 @@ const source = `
 		y int32 = 2
 	}
 
+	LinearParams struct { slope float64 = 1 }
+	NoneParams struct {}
+
+	Scale union on type {
+		linear LinearParams
+		none   NoneParams
+	}
+
 	Task struct {
 		name   string  = "task"
+		sep    string  = "\u0001F"
 		count  int32   = 3
 		ratio  float64 = 0.5
 		tiny   float64 = 0.0000001
@@ -53,6 +64,7 @@ const source = `
 		empty  Point   = {}
 		tags   string[] = ["a", "b"]
 		key    uuid     = create
+		scale  Scale    = none
 	}
 `
 
@@ -92,6 +104,7 @@ var _ = Describe("Renderer", func() {
 				Expect(literal(field)).To(Equal(expected))
 			},
 			Entry("a string", "name", `"task"`),
+			Entry("a hex escape before a hex digit", "sep", `"\x01""F"`),
 			Entry("an integer", "count", "3"),
 			Entry("a float", "ratio", "0.500000"),
 			Entry("a small float", "tiny", "1e-07"),
@@ -104,8 +117,24 @@ var _ = Describe("Renderer", func() {
 			Entry("an array", "tags", `{"a", "b"}`),
 		)
 
+		It("Should construct a union variant in place", func() {
+			renderer.TypeName = func(typeRef resolution.TypeRef) string {
+				return "::synnax::task::" + strings.TrimPrefix(typeRef.Name, "task.")
+			}
+			Expect(literal("scale")).To(Equal(
+				"::synnax::task::Scale{std::in_place_type<::synnax::task::NoneScale>}",
+			))
+		})
+
 		It("Should render nothing for an unsupported default", func() {
 			Expect(literal("key")).To(BeEmpty())
+		})
+	})
+
+	Describe("InPlaceVariant", func() {
+		It("Should construct the variant in place", func() {
+			Expect(defaults.InPlaceVariant("Scale", "NoneScale")).
+				To(Equal("Scale{std::in_place_type<NoneScale>}"))
 		})
 	})
 

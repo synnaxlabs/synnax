@@ -50,7 +50,8 @@ This server simulates:
 - **Command variables** (command_0, command_1, command_2): Writable float values
 
 The server runs on `opc.tcp://127.0.0.1:4841/` by default (port 4842 with `--tls`, port
-4843 for TLS with username/password) and prints node IDs on startup.
+4843 for TLS with username/password). On startup, it prints the node IDs of the command
+variables.
 
 ### 2. Connect from the Console
 
@@ -150,7 +151,8 @@ This example:
 **What you'll see**: Real-time sine wave values from my_float_0 and my_float_1.
 
 **Node IDs**: The example uses node IDs like `NS=2;I=8` to identify OPC UA variables.
-These IDs are printed by `server.py` on startup.
+`server.py` prints only the IDs of the command variables. Find other IDs with a browser
+such as UaExpert.
 
 ### 5. Read array data from OPC UA nodes
 
@@ -256,7 +258,7 @@ find current IDs.
 
 ### Read channels
 
-- **InputChannel**: Generic read channel for any OPC UA variable
+- **ReadChannel**: Generic read channel for any OPC UA variable
   - `channel`: Synnax channel key
   - `node_id`: OPC UA node identifier (e.g., `"NS=2;I=8"`)
   - `data_type`: Synnax data type (e.g., `"float32"`, `"uint16"`, `"boolean"`)
@@ -264,7 +266,7 @@ find current IDs.
 
 ### Write channels
 
-- **OutputChannel**: Generic write channel for any writable OPC UA variable
+- **WriteChannel**: Generic write channel for any writable OPC UA variable
   - `cmd_channel`: Synnax command channel key
   - `node_id`: OPC UA node identifier
   - Use for any writable OPC UA variable
@@ -345,7 +347,7 @@ sim.start()  # Starts on opc.tcp://127.0.0.1:4843/
 sim.stop()
 ```
 
-All three server variants expose the same full set of variables (floats, bools, arrays,
+All four server variants expose the same full set of variables (floats, bools, arrays,
 commands, timestamps).
 
 **Note**: The default `OPCUASim` uses no encryption for simplicity. For production

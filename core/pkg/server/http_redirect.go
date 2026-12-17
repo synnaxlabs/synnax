@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
@@ -59,13 +60,13 @@ func reachable(host string) bool {
 	return ip == nil || (!ip.IsLoopback() && !ip.IsUnspecified())
 }
 
-// splitRequestHost returns the host and port of the Host header of r. The port is empty
-// when the header has none.
+// splitRequestHost returns the host and port of the Host header of r, with no brackets
+// around an IPv6 host. The port is empty when the header has none.
 func splitRequestHost(r *http.Request) (host, port string) {
 	if host, port, err := net.SplitHostPort(r.Host); err == nil {
 		return host, port
 	}
-	return r.Host, ""
+	return strings.TrimSuffix(strings.TrimPrefix(r.Host, "["), "]"), ""
 }
 
 func certCovers(cfg *tls.Config, host string) bool {

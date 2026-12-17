@@ -18,7 +18,6 @@ cc_library(
         "service.cpp",
         "start.cpp",
         "version.cpp",
-        "//driver/version",
     ],
     hdrs = ["cmd.h"],
     linkopts = select({
@@ -36,6 +35,7 @@ cc_library(
     deps = [
         "//driver/daemon",
         "//driver/rack",
+        "//driver/version",
         "//x/cpp/args",
         "//x/cpp/breaker",
         "//x/cpp/cli",

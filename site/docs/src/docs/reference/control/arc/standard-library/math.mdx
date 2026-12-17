@@ -1,8 +1,8 @@
 ---
 title: "`math`"
 description:
-  "Look up math.avg, math.min, math.max, math.derivative, the float checks, and the
-  float constants of the Arc math module."
+  "Look up math.abs, math.avg, math.min, math.max, math.derivative, the float checks,
+  and the float constants of the Arc math module."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -10,9 +10,10 @@ import { Field } from "@/components/field";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The `math` module gives running statistics and rates of change of a numeric value, and
-checks and constants for NaN and infinity. Import it with `import math`. `avg`, `min`,
-`max`, and `derivative` are flow functions: a function body cannot call them.
+The `math` module gives running statistics and rates of change of a numeric value, the
+absolute value of a number, and checks and constants for NaN and infinity. Import it
+with `import math`. `avg`, `min`, `max`, and `derivative` are flow functions: a function
+body cannot call them.
 
 `avg`, `min`, and `max` share these parameters:
 
@@ -44,6 +45,25 @@ started. A window starts again with the trigger that ends the old window. Synnax
 
 <Divider.Divider x />
 
+## `abs`
+
+Gives the absolute value of a number.
+
+- Input -> a numeric value, in the parentheses.
+- Output -> a value of the same type as the input.
+- Runs -> in an expression, a function body, or at the start of a flow.
+
+```arc channels="tank_pt, tank_pt_setpoint, tank_pt_error"
+import math
+
+math.abs(tank_pt - tank_pt_setpoint) -> tank_pt_error
+```
+
+The minimum of a signed integer type wraps and stays negative, so `math.abs` of an `i8`
+-128 gives -128.
+
+<Divider.Divider x />
+
 ## `avg`
 
 Gives the average of all trigger values since the window started.
@@ -59,9 +79,10 @@ import math
 tank_pt -> math.avg(duration=5s) -> tank_pt_avg
 ```
 
-An integer trigger gives an integer average, rounded toward zero. On the Core, the sum
-uses the trigger type, so it can overflow and loses precision. Use a float trigger. A
-Driver sums in `f64`.
+An integer trigger gives an integer average, rounded toward zero. The Core sums integers
+exactly and floats in `f64`. A Driver sums in `f64`, so a large integer trigger can lose
+precision on a Driver, and values near the top of the `i64` or `u64` range can give a
+wrong average.
 
 <Divider.Divider x />
 

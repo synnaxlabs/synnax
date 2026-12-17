@@ -25,10 +25,7 @@ namespace arc::runtime::scheduler {
 using namespace testutil;
 
 namespace {
-const node::Cycle JUMP_CYCLE{
-    .elapsed = x::telem::MICROSECOND,
-    .reason = node::RunReason::TimerTick
-};
+const node::Cycle JUMP_CYCLE = tick(x::telem::MICROSECOND);
 
 /// @brief activates a scope on trigger's truthy output.
 std::vector<ir::Activation> triggered() {

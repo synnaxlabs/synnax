@@ -258,7 +258,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await client.statuses.editLabels(alarmKey(name), { added: [key] });
     }
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await favorite(
       session,
       ALARMS.map((a) => a.name),

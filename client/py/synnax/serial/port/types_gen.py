@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import rack as rack_, status as status_
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
@@ -51,6 +51,11 @@ FLOW_CONTROL_SOFTWARE: Literal["software"] = "software"
 
 FlowControl = Literal["none", "hardware", "software"]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -72,16 +77,55 @@ class Line(BaseModel):
     flow_control: FlowControl = "none"
 
 
+class ReadChannels(BaseModel):
+    """Holds the channels that a deploy made for one message.
+
+    Attributes:
+        index: Is the index channel of the message's fields.
+        channels: Maps the pointer of each JSON field, and the key of each other field,
+            to the channel that holds it.
+    """
+
+    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
+
+
+class WriteChannel(BaseModel):
+    """Holds the command channel that a deploy made for one bound field.
+
+    Attributes:
+        channel: Is the command channel of the bound field.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of ports.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
+
+
 class StatusDetails(BaseModel):
     """Identifies the port and rack that a status pertains to.
 
     Attributes:
         rack: Is the key of the rack the port belongs to.
         port: Is the key of the port.
+        connected: Is true when a task on the port holds it open.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     port: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
@@ -127,9 +171,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the port at the position.
+        name: Is the name of the port at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -141,6 +187,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the ports to retrieve. An absent where selects all of them.
         search_term: Keeps the ports that match the term, closest match first.
+        order: Sorts the ports. An absent order returns them in no set order.
         after: Starts the ports strictly past this position in their order.
         limit: Is the most ports to return.
         include_status: Includes the status of each record.
@@ -150,6 +197,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -164,6 +212,12 @@ class Port(BaseModel):
         name: Is a human-readable name for the port.
         path: Is the path that opens the port, such as /dev/ttyUSB0 or COM3.
         line: Is the framing and speed of the characters on the port.
+        reads: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        writes: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
         status: Is the current status of the port.
     """
 
@@ -172,6 +226,8 @@ class Port(BaseModel):
     name: str = Field(min_length=1)
     path: str = Field(min_length=1)
     line: Line
+    reads: dict[str, ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
 
     @_override
@@ -184,9 +240,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         ports: Are the ports the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     ports: list[Port] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -221,8 +221,8 @@ func sourcesEqual(a, b map[string][]byte) bool {
 }
 
 // DiscoverSchemas finds every .oracle file under <repoRoot>/schemas and returns the
-// repo-relative paths in sorted order. This is the discovery helper sync, generate, and
-// check share; it is the only correct way to build Options.Schemas from a glob.
+// repo-relative paths in sorted order. The sync, check, fmt, and surface commands use
+// it. It is the only correct way to build Options.Schemas from a glob.
 func DiscoverSchemas(repoRoot string) ([]string, error) {
 	abs, err := globOracleSchemas(repoRoot)
 	if err != nil {

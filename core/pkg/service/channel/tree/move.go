@@ -1,0 +1,310 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package tree
+
+import (
+	"context"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/set"
+)
+
+// PlanMove returns the plan of the move of the channels keys to the channel folder to,
+// or out of any folder for nil, as seen by snap, with the picks of opts, and the token
+// that ApplyMove checks. A channel that moves onto the path of a tombstone heals it.
+// Each record that holds the deleted channel through a link that the heal moves is an
+// entry with the effect retarget, or keep when picked, and the choices retarget and
+// keep. The tombstone is an entry with the effect delete and its path, and offers no
+// choice. A record that holds the deleted channel only through links that a heal leaves
+// counts in Plan.Kept. A pick that its entry does not offer, or a folder that is not a
+// channel folder, fails with a validation error.
+func (s *Service) PlanMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+	to *group.Key,
+	opts impact.PlanOptions,
+) (impact.Plan, error) {
+	chosen, err := impact.NewPicks(opts)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	p, _, err := s.planMove(ctx, snap, keys, to, chosen)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	p.Token = impact.Token(moveChange, p.Records, p)
+	return p, nil
+}
+
+// ApplyMove moves the channels keys to the channel folder to in tx, or out of any
+// folder for nil, and heals each tombstone at a new path with the picks of opts, as
+// PlanMove plans. It plans the move in tx, as PlanMove does, and fails with an
+// impact.PlanChangedError before any write when opts.Token names another plan. An empty
+// token skips the check. With no picks and no token, the plan it returns holds no
+// entries; otherwise it holds the entries that it applied. A channel whose new path
+// holds a channel fails the move, as channel.Writer.SetGroup does.
+func (s *Service) ApplyMove(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys []channel.Key,
+	to *group.Key,
+	opts impact.ApplyOptions,
+) (impact.Plan, error) {
+	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	p, h, err := s.planMove(ctx, tx, keys, to, chosen)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	if opts.Token != "" {
+		if t := impact.Token(moveChange, p.Records, p); t != opts.Token {
+			p.Token = t
+			return impact.Plan{}, impact.PlanChangedError{Plan: p}
+		}
+		p.Token = opts.Token
+	}
+	w := s.cfg.Channel.NewWriter(tx)
+	if err = w.SetGroup(ctx, to, keys...); err != nil {
+		return impact.Plan{}, err
+	}
+	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
+		return impact.Plan{}, err
+	}
+	if len(opts.Picks) == 0 && opts.Token == "" {
+		return impact.Plan{Records: p.Records}, nil
+	}
+	return p, nil
+}
+
+// Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
+// with dispatchKey on their broadcast. When the actions change the path of the channel,
+// or of the index that it takes along, it heals the tombstone at each new path with the
+// defaults, as a move with no picks does.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	dispatchKey string,
+	key channel.Key,
+	acts ...channel.Action,
+) ([]channel.Action, error) {
+	before, err := s.reach(ctx, tx, key)
+	if err != nil {
+		return nil, err
+	}
+	w := s.cfg.Channel.NewWriter(tx).WithDispatchKey(dispatchKey)
+	computed, err := w.Apply(ctx, key, acts...)
+	if err != nil {
+		return nil, err
+	}
+	after, err := s.retrieve(ctx, tx, channel.KeysFromChannels(before))
+	if err != nil {
+		return nil, err
+	}
+	var moved []channel.Key
+	for _, b := range before {
+		if a := after[b.Key()]; a.Name != b.Name || !sameGroup(a.Group, b.Group) {
+			moved = append(moved, b.Key())
+		}
+	}
+	if len(moved) == 0 {
+		return computed, nil
+	}
+	if err = w.Heal(ctx, nil, moved...); err != nil {
+		return nil, err
+	}
+	return computed, nil
+}
+
+// reach returns the channel with key and, when it is calculated and has an index of its
+// own, that index, as snap sees them.
+func (s *Service) reach(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key channel.Key,
+) ([]channel.Channel, error) {
+	var ch channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(key)).
+		Entry(&ch).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	if !ch.IsCalculated() || ch.LocalIndex == 0 {
+		return []channel.Channel{ch}, nil
+	}
+	var idx channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(ch.Index())).
+		Entry(&idx).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return []channel.Channel{ch, idx}, nil
+}
+
+// retrieve returns the channels with keys by key, as snap sees them.
+func (s *Service) retrieve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+) (map[channel.Key]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	byKey := make(map[channel.Key]channel.Channel, len(channels))
+	for _, c := range channels {
+		byKey[c.Key()] = c
+	}
+	return byKey, nil
+}
+
+// sameGroup reports whether a and b name the same folder, or both name none.
+func sameGroup(a, b *group.Key) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// planMove returns the plan of the move of keys to to with chosen, as PlanMove
+// describes, with no token, and the heals that applying it makes.
+func (s *Service) planMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+	to *group.Key,
+	chosen impact.Picks,
+) (impact.Plan, healing, error) {
+	records := channel.ResourceIDsFromKeys(keys)
+	if to != nil {
+		_, folder, err := s.channelFolders(ctx, snap, []group.Key{*to})
+		if err != nil {
+			return impact.Plan{}, healing{}, err
+		}
+		records = append(records, folder...)
+	}
+	moves := make(map[channel.Key]*group.Key, len(keys))
+	for _, k := range keys {
+		moves[k] = to
+	}
+	h, err := s.planHeals(ctx, snap, moves, nil, &chosen)
+	if err != nil {
+		return impact.Plan{}, healing{}, err
+	}
+	return impact.Plan{Records: records, Entries: h.entries, Kept: h.kept}, h, nil
+}
+
+// healing is the plan of the heals of a move, and what applying it leaves.
+type healing struct {
+	// heals are the heals that the move makes.
+	heals []channel.Heal
+	// entries are the entries of the records that hold a healed tombstone's deleted
+	// channel, and of the healed tombstones, sorted by record.
+	entries []impact.Entry
+	// kept is the number of records that hold a deleted channel only through links that
+	// a heal leaves.
+	kept uint32
+	// keep holds the records whose entries take keep.
+	keep set.Set[resource.ID]
+}
+
+// planHeals returns the heals that moving each channel of moves to the folder that it
+// maps to, and renaming each channel of renames to the name that it maps to, make, as
+// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
+// offers no choice when chosen is nil.
+func (s *Service) planHeals(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[channel.Key]*group.Key,
+	renames map[channel.Key]string,
+	chosen *impact.Picks,
+) (healing, error) {
+	heals, err := s.cfg.Channel.Heals(ctx, snap, moves, renames)
+	if err != nil || len(heals) == 0 {
+		return healing{}, err
+	}
+	h := healing{heals: heals}
+	listed := make(set.Set[resource.ID])
+	tombstones := make([]channel.Tombstone, len(heals))
+	for i, heal := range heals {
+		tombstones[i] = heal.Tombstone
+		for _, holder := range heal.Holders {
+			record := s.cfg.RecordOf(holder)
+			if listed.Contains(record) {
+				continue
+			}
+			e := impact.Entry{Record: record, Effect: impact.EffectRetarget}
+			if chosen != nil {
+				e.Choices = []impact.Effect{impact.EffectRetarget, impact.EffectKeep}
+				e.Default = new(impact.EffectRetarget)
+				if e.Effect, err = chosen.Of(e); err != nil {
+					return healing{}, err
+				}
+			}
+			listed.Add(record)
+			if e.Effect == impact.EffectKeep {
+				if h.keep == nil {
+					h.keep = make(set.Set[resource.ID])
+				}
+				h.keep.Add(record)
+			}
+			h.entries = append(h.entries, e)
+		}
+	}
+	kept := make(set.Set[resource.ID])
+	for _, heal := range heals {
+		for _, holder := range heal.Kept {
+			if record := s.cfg.RecordOf(holder); !listed.Contains(record) {
+				kept.Add(record)
+			}
+		}
+	}
+	h.kept = uint32(len(kept))
+	deleted, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
+	if err != nil {
+		return healing{}, err
+	}
+	h.entries = append(h.entries, deleted...)
+	slices.SortFunc(h.entries, impact.CompareEntries)
+	return h, nil
+}
+
+// apply heals each channel of h in the transaction of w, and leaves on the deleted
+// channel each holder whose record takes keep, by recordOf.
+func (h healing) apply(
+	ctx context.Context,
+	w channel.Writer,
+	recordOf func(gorp.Target) resource.ID,
+) error {
+	if len(h.heals) == 0 {
+		return nil
+	}
+	keys := make([]channel.Key, len(h.heals))
+	for i, heal := range h.heals {
+		keys[i] = heal.Channel
+	}
+	var keep func(gorp.Target) bool
+	if len(h.keep) > 0 {
+		keep = func(holder gorp.Target) bool { return h.keep.Contains(recordOf(holder)) }
+	}
+	return w.Heal(ctx, keep, keys...)
+}

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { color, schematic } from "@synnaxlabs/client";
-import { box, xy } from "@synnaxlabs/x";
+import { box, type location, xy } from "@synnaxlabs/x";
 
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Labels } from "@/schematic/edge/common/lines/labels";
@@ -69,6 +69,9 @@ export interface Pipe {
   /** unfinished is true for a pipe a person is still drawing. Its corners stay where
    * the pen put them, and the router draws the leg to each handle. */
   unfinished?: boolean;
+  /** replaced is true for a pipe a person draws again. It draws nothing, but keeps the
+   * sides it takes at its tees, so the pull turns no other end. */
+  replaced?: boolean;
   /** segments is a path dragged before bends existed. It draws only when bends is
    * empty. Both empty means the router draws the line. */
   segments: schematic.Segment[];
@@ -78,6 +81,9 @@ export interface Pipe {
   tubular: boolean;
   /** width is the full width the line draws, extra lines included. */
   width: number;
+  /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
+   * equal rank cross by the default rule. Defaults to 0. */
+  rank?: number;
   /** label is the text written along the pipe, and where a person placed each copy of
    * it. Absent or blank text writes none. */
   label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
@@ -95,6 +101,8 @@ export interface Line {
   strokeWidth: number;
   /** width is the full width the line draws. */
   width: number;
+  /** rank sets which line passes over where two lines cross. */
+  rank?: number;
   color?: color.Ref;
   tubular: boolean;
   /** labels are the copies of the line's label that it draws. */
@@ -198,6 +206,81 @@ const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
   return fits ? bends : [];
 };
 
+/** Resolved is a pipe and the bodies at its ends. */
+interface Resolved {
+  pipe: Pipe;
+  source: Body;
+  target: Body;
+}
+
+/** sidesOf returns the sides of `from` that p lies on, farthest first. */
+const sidesOf = (from: xy.XY, p: xy.XY): location.Outer[] => {
+  const d = xy.sub(p, from);
+  const across: location.Outer | null =
+    Math.abs(d.x) > SAME ? (d.x < 0 ? "left" : "right") : null;
+  const along: location.Outer | null =
+    Math.abs(d.y) > SAME ? (d.y < 0 ? "top" : "bottom") : null;
+  const sides = Math.abs(d.x) >= Math.abs(d.y) ? [across, along] : [along, across];
+  return sides.filter((side) => side != null);
+};
+
+/**
+ * face turns each end of a drawn pipe that would hook back over its tee: an end whose
+ * nearest corner lies behind or beside the port it joins. The end turns to a side of
+ * the tee that the corner lies on and no other end uses, so a moved tee drags the
+ * corner at its angle. Every other end keeps its port. A pipe a person is still drawing
+ * takes no side, so it never turns another end. A pipe it replaces keeps its sides.
+ */
+const face = (resolved: Resolved[]): Resolved[] => {
+  const used = new Map<string, Set<location.Outer>>();
+  const claim = (node: string, side: location.Outer): void => {
+    const sides = used.get(node) ?? new Set();
+    sides.add(side);
+    used.set(node, sides);
+  };
+  interface Hook {
+    index: number;
+    first: boolean;
+    end: End;
+    center: xy.XY;
+    corner: xy.XY;
+  }
+  const hooks: Hook[] = [];
+  resolved.forEach(({ pipe, source, target }, index) => {
+    if (pipe.unfinished === true) return;
+    const drawn = pipe.bends.length > 0;
+    for (const [end, body, first] of [
+      [pipe.source, source, true],
+      [pipe.target, target, false],
+    ] as const) {
+      if (body.routing !== "center") continue;
+      const center = box.center(body.box);
+      const corner = first ? pipe.bends[0] : pipe.bends[pipe.bends.length - 1];
+      const out = Route.OUTWARD[end.handle.orientation];
+      if (drawn && xy.dot(xy.sub(corner, center), out) <= SAME)
+        hooks.push({ index, first, end, center, corner });
+      else claim(end.node, end.handle.orientation);
+    }
+  });
+  // Hooks turn in key order, so the order of the pipes never changes a side.
+  const keyOf = (h: Hook): string => resolved[h.index].pipe.key;
+  hooks.sort((a, b) =>
+    keyOf(a) !== keyOf(b) ? (keyOf(a) < keyOf(b) ? -1 : 1) : a.first ? -1 : 1,
+  );
+  const out = resolved.map((r) => ({ ...r, pipe: { ...r.pipe } }));
+  for (const { index, first, end, center, corner } of hooks) {
+    const taken = used.get(end.node);
+    const side =
+      sidesOf(center, corner).find((s) => taken?.has(s) !== true) ??
+      end.handle.orientation;
+    claim(end.node, side);
+    const turned = { ...end, handle: { ...end.handle, orientation: side } };
+    if (first) out[index].pipe.source = turned;
+    else out[index].pipe.target = turned;
+  }
+  return out;
+};
+
 const SOURCE_LEG = ":source";
 const TARGET_LEG = ":target";
 
@@ -237,9 +320,11 @@ const legOf = (
  * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
  * path keeps it. The router draws every other pipe clear of every body, keepout, and
- * drawn path. Lines that meet at a center straighten into tees, and each crossing
- * bridges exactly one of its two lines. Labels go where `Labels.place` puts them. A
- * pipe whose symbol is missing, or that the router cannot draw, is left out.
+ * drawn path. A pipe a person is still drawing routes after the others, so it never
+ * moves them, and it never decides where a tee sits. Lines that meet at a center
+ * straighten into tees, and each crossing bridges exactly one of its two lines. Labels
+ * go where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
+ * cannot draw, is left out.
  */
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
   const obstacles: Route.Obstacle[] = [];
@@ -249,23 +334,28 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       obstacles.push({ key: b.key, box: b.box });
     b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
   }
-  const resolved = pipes.flatMap((pipe) => {
-    const source = bodies.get(pipe.source.node);
-    const target = bodies.get(pipe.target.node);
-    return source == null || target == null ? [] : [{ pipe, source, target }];
-  });
+  const resolved = face(
+    pipes.flatMap((pipe): Resolved[] => {
+      const source = bodies.get(pipe.source.node);
+      const target = bodies.get(pipe.target.node);
+      return source == null || target == null ? [] : [{ pipe, source, target }];
+    }),
+  ).filter(({ pipe }) => pipe.replaced !== true);
   const square = new Map<string, xy.XY[]>();
   const fixed: Route.Fixed[] = [];
-  const requests: Route.Request[] = [];
+  const settled: Route.Request[] = [];
+  const unfinished: Route.Request[] = [];
   const drawn = new Map<string, xy.XY[]>();
   for (const { pipe, source, target } of resolved) {
+    const requests = pipe.unfinished === true ? unfinished : settled;
     const bends =
       pipe.bends.length === 0 || pipe.unfinished === true
         ? pipe.bends
         : settle(pipe, source, target);
     if (bends.length > 0) {
       drawn.set(pipe.key, bends);
-      fixed.push({ key: pipe.key, points: bends, width: pipe.width });
+      if (pipe.unfinished !== true)
+        fixed.push({ key: pipe.key, points: bends, width: pipe.width });
       if (!xy.equals(endOf(pipe.source, source), bends[0], SAME))
         requests.push(legOf(pipe, pipe.source, source, bends[0], true));
       if (!xy.equals(endOf(pipe.target, target), bends[bends.length - 1], SAME))
@@ -293,7 +383,21 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       width: pipe.width,
     });
   }
-  const routed = Route.route({ requests, obstacles, fixed, cache, budget });
+  const routed = Route.route({ requests: settled, obstacles, fixed, cache, budget });
+  if (unfinished.length > 0) {
+    const widthOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe.width]));
+    const laid = settled.flatMap((r): Route.Fixed[] => {
+      const points = routed.get(r.key);
+      const width = widthOf.get(r.owner ?? r.key);
+      return points == null || width == null ? [] : [{ key: r.key, points, width }];
+    });
+    const after = Route.route({
+      requests: unfinished,
+      obstacles,
+      fixed: [...fixed, ...laid],
+    });
+    for (const [key, points] of after) routed.set(key, points);
+  }
   for (const [key, points] of routed) square.set(key, points);
   for (const { pipe, source, target } of resolved) {
     const bends = drawn.get(pipe.key);
@@ -321,15 +425,24 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
         at: box.center(body.box),
         ends: [],
       };
-      j.ends.push({ line: pipe.key, first, passive: !pipe.tubular });
+      j.ends.push({
+        line: pipe.key,
+        first,
+        passive: !pipe.tubular || pipe.unfinished === true,
+      });
       junctions.set(end.node, j);
     }
   // A center with one line has no tee to straighten.
   const tees = [...junctions.values()].filter((j) => j.ends.length > 1);
   // Signal lines follow a tube through a tee. A tee of signal lines alone joins as one.
-  for (const j of tees)
-    if (j.ends.every((e) => e.passive === true))
-      for (const e of j.ends) e.passive = false;
+  const drawing = new Set(
+    resolved.filter(({ pipe }) => pipe.unfinished === true).map(({ pipe }) => pipe.key),
+  );
+  for (const j of tees) {
+    const placed = j.ends.filter((e) => !drawing.has(e.line));
+    if (placed.every((e) => e.passive === true))
+      for (const e of placed) e.passive = false;
+  }
   const joined = Route.join(square, tees);
   const lines: Line[] = [];
   for (const { pipe } of resolved) {
@@ -343,6 +456,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       variant: pipe.variant,
       strokeWidth: pipe.strokeWidth,
       width: pipe.width,
+      rank: pipe.rank,
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],

@@ -7,14 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { errors, url } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, it } from "vitest";
 
 // The channel module loads first, before errors and impact. Decoding the error below
 // must not need impact's schema, which reads the channel module as it loads.
 import { channel } from "@/channel";
 import { impact } from "@/impact";
 import { PlanChangedError } from "@/index";
+import { Transport } from "@/transport";
+
+// A transport registers the decoders of every error the Core sends.
+beforeAll(
+  () =>
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), insecure: true }),
+);
 
 describe("planOf", () => {
   it("should parse the plan that a decoded plan-changed error carries", () => {
@@ -28,17 +35,6 @@ describe("planOf", () => {
         },
       ],
       kept: 0,
-      hidden: {
-        restrict: 0,
-        cascade: 0,
-        detach: 1,
-        rename: 0,
-        delete: 0,
-        drop: 0,
-        retarget: 0,
-        keep: 0,
-        updateText: 0,
-      },
       token: "0123456789abcdef",
       records: keys.map((key) => channel.resourceID(key)),
     };

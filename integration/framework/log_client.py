@@ -30,7 +30,7 @@ class LogMode(Enum):
 class LogEntry:
     """A single log entry with timestamp, level, source name, and message."""
 
-    timestamp: sy.TimeStamp
+    timestamp: sy.Timestamp
     level: int
     name: str
     message: str
@@ -89,7 +89,7 @@ class SynnaxChannelSink:
             retrieve_if_name_exists=True,
         )
         self._writer = client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[self._channel.key],
             name=f"{channel_name}_writer",
         )
@@ -138,7 +138,7 @@ class LogClient:
     def raw(self, message: str) -> None:
         """Emit a message without timestamp or name prefix."""
         entry = LogEntry(
-            timestamp=sy.TimeStamp.now(),
+            timestamp=sy.Timestamp.now(),
             level=logging.INFO,
             name="",
             message=message,
@@ -169,7 +169,7 @@ class LogClient:
 
     def _log(self, level: int, message: str) -> None:
         entry = LogEntry(
-            timestamp=sy.TimeStamp.now(),
+            timestamp=sy.Timestamp.now(),
             level=level,
             name=self._name,
             message=message,

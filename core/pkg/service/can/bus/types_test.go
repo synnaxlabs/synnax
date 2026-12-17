@@ -1,0 +1,103 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package bus_test
+
+import (
+	"encoding/json/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Bus", func() {
+	valid := bus.Bus{
+		Key:        uuid.New(),
+		Rack:       1,
+		Name:       "Engine bus",
+		Backend:    bus.BackendSocketcan,
+		Interface:  "can0",
+		Bitrate:    500000,
+		Fd:         &bus.FD{DataBitrate: 2000000},
+		ListenOnly: true,
+		Reads: map[string]bus.ReadChannels{
+			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/rpm": 2}},
+		},
+		Writes: map[string]bus.WriteChannel{"target#cmd": {Channel: 3}},
+	}
+	with := func(change func(*bus.Bus)) bus.Bus {
+		b := valid
+		change(&b)
+		return b
+	}
+
+	It("Should keep the bus through JSON", func() {
+		var got bus.Bus
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(valid)), &got)).To(Succeed())
+		Expect(got).To(Equal(valid))
+	})
+
+	It("Should apply the defaults", func() {
+		var got bus.Bus
+		Expect(json.Unmarshal(
+			[]byte(`{"rack":1,"name":"Engine bus","interface":"can0"}`),
+			&got,
+		)).To(Succeed())
+		Expect(got.Backend).To(Equal(bus.BackendSocketcan))
+		Expect(got.Bitrate).To(Equal(uint32(500000)))
+		Expect(got.Fd).To(BeNil())
+		Expect(got.ListenOnly).To(BeFalse())
+		Expect(got.Reads).To(BeEmpty())
+		Expect(got.Writes).To(BeEmpty())
+	})
+
+	It("Should apply the CAN FD data bitrate default", func() {
+		var got bus.Bus
+		Expect(json.Unmarshal(
+			[]byte(`{"rack":1,"name":"Engine bus","interface":"can0","fd":{}}`),
+			&got,
+		)).To(Succeed())
+		Expect(got.Fd).To(Equal(&bus.FD{DataBitrate: 2000000}))
+	})
+
+	It("Should accept a valid bus", func() {
+		Expect(valid.Validate()).To(Succeed())
+	})
+
+	DescribeTable(
+		"Should reject an invalid bus",
+		func(b bus.Bus, field string) {
+			Expect(b.Validate()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field)),
+			))
+		},
+		Entry("with no rack", with(func(b *bus.Bus) { b.Rack = 0 }), "rack"),
+		Entry("with no name", with(func(b *bus.Bus) { b.Name = "" }), "name"),
+		Entry(
+			"with no interface",
+			with(func(b *bus.Bus) { b.Interface = "" }),
+			"interface",
+		),
+		Entry("with a bitrate of zero", with(func(b *bus.Bus) {
+			b.Bitrate = 0
+		}), "bitrate"),
+		Entry("with a CAN FD data bitrate of zero", with(func(b *bus.Bus) {
+			b.Fd = &bus.FD{}
+		}), "data_bitrate"),
+		Entry("with an unknown backend", with(func(b *bus.Bus) {
+			b.Backend = "pcan"
+		}), "backend"),
+	)
+})

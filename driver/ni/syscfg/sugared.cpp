@@ -113,6 +113,17 @@ x::errors::Error SugaredAPI::NextResource(
     return process_error(status);
 }
 
+x::errors::Error SugaredAPI::NextExpertInfo(
+    NISysCfgEnumExpertHandle expertEnumHandle,
+    char expertName[],
+    char displayName[],
+    char version[]
+) {
+    return process_error(
+        syscfg->NextExpertInfo(expertEnumHandle, expertName, displayName, version)
+    );
+}
+
 x::errors::Error SugaredAPI::GetResourceProperty(
     NISysCfgResourceHandle resourceHandle,
     NISysCfgResourceProperty propertyID,

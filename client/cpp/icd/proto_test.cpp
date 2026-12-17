@@ -164,10 +164,7 @@ const x::json::json FULL_ICD = {
 };
 
 void expect_round_trips(const x::json::json &j) {
-    const auto ic = parse_icd(j);
-    const auto pb = ASSERT_NIL_P(ic.to_proto());
-    const auto parsed = ASSERT_NIL_P(ICD::from_proto(pb));
-    EXPECT_EQ(parsed.to_json(), ic.to_json());
+    x::testutil::expect_proto_round_trip(parse_icd(j));
 }
 
 /// @brief expects the value that j parses to to come back from protobuf as j.
@@ -345,18 +342,22 @@ TEST(RetrieveRequest, RoundTripsProto) {
         {"search_term", "rig"},
         {"after", {{"key", KEY_B}}},
         {"limit", 10},
+        {"include_uses", true},
     });
 }
 
 /// @brief it should round trip a retrieve request that selects every ICD through
 /// protobuf.
 TEST(RetrieveRequest, RoundTripsEmptyProto) {
-    expect_request_round_trips<RetrieveRequest>({{"search_term", ""}});
+    expect_request_round_trips<RetrieveRequest>({
+        {"search_term", ""},
+        {"include_uses", false},
+    });
 }
 
 /// @brief it should round trip a retrieve response through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
-    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}});
+    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}, {"seq", 7}});
 }
 
 /// @brief it should reject a cursor key that is not a UUID.

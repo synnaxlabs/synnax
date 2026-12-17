@@ -153,9 +153,25 @@ set_values(std::vector<Field> &fields, const icd::WriteMessage &wm) {
     return std::nullopt;
 }
 
-/// @brief replaces the sample of last with sample i of s, a series of the data type of
-/// last.
+/// @brief returns why a write of msg that puts no field on a channel sends nothing: msg
+/// has no fields, has only its identifier field, or has fields on no channel.
+std::string unsent(const icd::Message &msg) {
+    if (std::visit([](const auto &p) { return p.fields.empty(); }, msg.payload))
+        return "has no fields";
+    if (const auto *b = std::get_if<icd::BinaryPayload>(&msg.payload);
+        b != nullptr && b->fields.size() == 1 && b->identifier.has_value())
+        if (const auto *id = std::get_if<icd::FieldIdentifier>(&*b->identifier);
+            id != nullptr && icd::base(b->fields.front()).key == id->field)
+            return "has only its identifier field";
+    return "has no field on a channel";
+}
+
+/// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
+    if (last.data_type() != s.data_type()) {
+        last = s.sample(static_cast<int>(i));
+        return;
+    }
     last.clear();
     if (s.data_type().is_variable()) {
         last.write(s.at<std::string>(static_cast<int>(i)));
@@ -178,8 +194,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
             Writer{},
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "message " + wm.message.to_string() + " does not exist in ICD " +
-                    ic.name
+                "the ICD " + ic.name + " does not have the message"
             ),
         };
     const auto refuse = [&msg](const std::string &message) {
@@ -194,7 +209,13 @@ std::pair<Writer, x::errors::Error> Writer::create(
     if (std::ranges::none_of(wm.bindings, [](const icd::WriteBinding &b) {
             return std::holds_alternative<icd::ChannelWriteBinding>(b);
         }))
-        return refuse("binds no channels");
+        return {
+            Writer{},
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message \"" + msg->name + "\" " + unsent(*msg)
+            ),
+        };
     Writer w;
     std::vector<codec::Binding> bindings;
     for (const auto &b: wm.bindings) {

@@ -13,11 +13,16 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/arc/proto.gen.h"
+#include "client/cpp/arc/json.gen.h"
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
+#include "arc/cpp/graph/json.gen.h"
+#include "arc/cpp/program/json.gen.h"
+#include "arc/cpp/text/json.gen.h"
 #include "core/pkg/api/arc/pb/arc.pb.h"
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
 
@@ -31,6 +36,25 @@ using CreateClient = freighter::
 using RetrieveClient = freighter::
     UnaryClient<grpc::arc::RetrieveRequest, ::api::arc::pb::RetrieveResponse>;
 
+/// @brief Freighter client for compiling the calculations that channels read.
+using CalculationsClient = freighter::
+    UnaryClient<grpc::arc::CalculationsRequest, grpc::arc::CalculationsResponse>;
+
+/// @brief the calculated channels that a program reads, compiled.
+struct Calculations {
+    /// @brief the calculated channels that the program reads, nested ones included,
+    /// dependencies first.
+    std::vector<Calculation> calculations;
+    /// @brief every channel that the Core read to compile the calculations, including
+    /// the ones that it left out. A change to any of them can change the calculations.
+    std::vector<channel::Key> channels;
+    /// @brief the requested channels whose calculation the Core left out, as its
+    /// expression, or one that it reads, does not compile. A channel created or renamed
+    /// to a name that such an expression uses can bring it back. channels does not
+    /// include a name that resolves to no channel.
+    std::vector<channel::Key> omitted;
+};
+
 /// @brief Client for managing Arc automation programs in a Synnax cluster.
 /// @details Provides methods to create and retrieve Arc programs.
 /// Arc programs can contain visual graph representations and/or text-based source code.
@@ -42,9 +66,11 @@ public:
     /// @brief Constructs an Arc client with the given transport clients.
     /// @param retrieve_client Client for retrieving Arc programs.
     /// @param create_client Client for creating Arc programs.
+    /// @param calculations_client Client for compiling calculations.
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<CreateClient> create_client
+        std::shared_ptr<CreateClient> create_client,
+        std::shared_ptr<CalculationsClient> calculations_client
     );
 
     /// @brief Creates a new Arc program in the Synnax cluster.
@@ -71,10 +97,15 @@ public:
     /// @brief retrieves the Arc program with the given key.
     /// @param key the key of the Arc program.
     /// @param options the options of the retrieve.
+    /// @param canceler ends the retrieve from another thread, which then returns
+    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
     /// @returns the Arc program, and an error that matches NOT_FOUND when no program
     /// has the key.
-    [[nodiscard]] std::pair<Arc, x::errors::Error>
-    retrieve(const Key &key, const RetrieveOptions &options = {}) const;
+    [[nodiscard]] std::pair<Arc, x::errors::Error> retrieve(
+        const Key &key,
+        const RetrieveOptions &options = {},
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
     /// @brief retrieves the Arc program with the given name.
     /// @param name the name of the Arc program.
@@ -104,20 +135,37 @@ public:
     /// @param where the filter that the programs match. An empty filter matches all
     /// programs.
     /// @param options the options of the retrieve.
-    [[nodiscard]] std::pair<std::vector<Arc>, x::errors::Error>
-    retrieve(const Where &where, const RetrieveOptions &options = {}) const;
+    /// @param canceler ends the retrieve from another thread, which then returns
+    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    [[nodiscard]] std::pair<std::vector<Arc>, x::errors::Error> retrieve(
+        const Where &where,
+        const RetrieveOptions &options = {},
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
     /// @brief retrieves the one Arc program that where selects.
     /// @param where the filter that the program matches.
     /// @param options the options of the retrieve.
+    /// @param canceler ends the retrieve from another thread, which then returns
+    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
     /// @returns the Arc program, and an error that matches NOT_FOUND when no program
     /// matches, MULTIPLE_RESULTS when more than one does, or VALIDATION when options
     /// set a limit or a cursor.
     [[nodiscard]] std::pair<Arc, x::errors::Error> retrieve(
         const Where &where,
         x::filter::One,
-        const RetrieveOptions &options = {}
+        const RetrieveOptions &options = {},
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     ) const;
+
+    /// @brief compiles the calculated channels that a program reading channels needs.
+    /// A channel that does not exist is left out.
+    /// @param channels the keys of the channels that the program reads.
+    /// @returns the calculations, and an error that matches access denied when the
+    /// subject cannot retrieve a channel in them. That includes each nested calculated
+    /// channel and the index the Core creates for it, named `<channel>_time`.
+    [[nodiscard]] std::pair<Calculations, x::errors::Error>
+    calculations(const std::vector<channel::Key> &channels) const;
 
 private:
     /// @brief Client for retrieving Arc programs.
@@ -125,6 +173,9 @@ private:
 
     /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
+
+    /// @brief Client for compiling calculations.
+    std::shared_ptr<CalculationsClient> calculations_client;
 };
 
 }

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type device } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   connectionConfigZ as baseConnectionConfigZ,

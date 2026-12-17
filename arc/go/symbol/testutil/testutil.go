@@ -84,6 +84,8 @@ func FirstChildOfKind(s *symbol.Symbol, kind symbol.Kind) (*symbol.Symbol, error
 // must not be imported from production packages.
 type StaticResolver []symbol.Symbol
 
+var _ symbol.Resolver = StaticResolver(nil)
+
 // With returns a copy of the resolver with s appended. It does not change r.
 func (r StaticResolver) With(s symbol.Symbol) StaticResolver {
 	return append(slices.Clip(r), s)
@@ -112,6 +114,21 @@ func (r StaticResolver) Resolve(
 		}
 	}
 	return nil, errors.Wrapf(query.ErrNotFound, "symbol %s not found", name)
+}
+
+// ResolveKey looks up the entry whose ID is key by scanning the slice. It returns
+// query.ErrNotFound (wrapped) when no entry has the key.
+func (r StaticResolver) ResolveKey(
+	_ context.Context,
+	key uint32,
+) (*symbol.Symbol, error) {
+	for i := range r {
+		if uint32(r[i].ID) == key {
+			sym := r[i]
+			return &sym, nil
+		}
+	}
+	return nil, errors.Wrapf(query.ErrNotFound, "symbol with key %d not found", key)
 }
 
 // Search returns entries whose name has the given prefix or is within a

@@ -21,28 +21,39 @@ import (
 )
 
 var _ = Describe("Literal expressions in flows", func() {
+	// expectOut runs source for three cycles, each triggered by sample on the channel
+	// trigger, and expects the last value written to out to be expected as type dt.
+	expectOut := func(
+		ctx SpecContext,
+		source, trigger string,
+		sample telem.Series,
+		dt types.Type,
+		expected float64,
+	) {
+		GinkgoHelper()
+		dataType := MustBeOk(dt.ToTelem())
+		h := newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
+			trigger: {types.FromTelem(sample.DataType), 100},
+			"out":   {dt, 200},
+		}),
+			channels.Digest{Key: 100, DataType: sample.DataType},
+			channels.Digest{Key: 200, DataType: dataType},
+		)
+		defer h.Close(ctx)
+		for range 3 {
+			h.Step(ctx, 100, sample)
+		}
+		out, _ := h.Flush()
+		series := out.Get(200).Series
+		Expect(series).ToNot(BeEmpty())
+		want := telem.NewSeriesFromAny(expected, dataType).Data
+		last := series[len(series)-1].Data
+		Expect(last[len(last)-len(want):]).To(Equal(want))
+	}
+
 	DescribeTable("Should write a literal expression at the sink's type",
 		func(ctx SpecContext, source string, dt types.Type, expected float64) {
-			dataType := MustBeOk(dt.ToTelem())
-			h := newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
-				"x":   {types.U8(), 100},
-				"out": {dt, 200},
-			}),
-				channels.Digest{Key: 100, DataType: telem.Uint8T},
-				channels.Digest{Key: 200, DataType: dataType},
-			)
-			defer h.Close(ctx)
-			for range 3 {
-				h.Ingest(100, telem.NewSeriesV[uint8](1))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			series := out.Get(200).Series
-			Expect(series).ToNot(BeEmpty())
-			want := telem.NewSeriesFromAny(expected, dataType).Data
-			last := series[len(series)-1].Data
-			Expect(last[len(last)-len(want):]).To(Equal(want))
+			expectOut(ctx, source, "x", telem.NewSeriesV[uint8](1), dt, expected)
 		},
 		Entry("integers to i32", "x -> 1 + 2 -> out", types.I32(), 3.0),
 		Entry("integers to u8", "x -> 1 + 2 -> out", types.U8(), 3.0),
@@ -57,28 +68,9 @@ var _ = Describe("Literal expressions in flows", func() {
 
 	DescribeTable("Should write a stage reassignment at the variable's type",
 		func(ctx SpecContext, decl, value string, dt types.Type, expected float64) {
-			dataType := MustBeOk(dt.ToTelem())
-			h := newRuntimeHarness(ctx, "sequence main {\n "+decl+"\n stage a {\n v = "+
-				value+"\n v -> out\n }\n}\ngo => main",
-				channelSymbols(map[string]channelDef{
-					"go":  {types.Bool(), 100},
-					"out": {dt, 200},
-				}),
-				channels.Digest{Key: 100, DataType: telem.BooleanT},
-				channels.Digest{Key: 200, DataType: dataType},
-			)
-			defer h.Close(ctx)
-			for range 3 {
-				h.Ingest(100, telem.NewSeriesV(true))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			series := out.Get(200).Series
-			Expect(series).ToNot(BeEmpty())
-			want := telem.NewSeriesFromAny(expected, dataType).Data
-			last := series[len(series)-1].Data
-			Expect(last[len(last)-len(want):]).To(Equal(want))
+			source := "sequence main {\n " + decl + "\n stage a {\n v = " + value +
+				"\n v -> out\n }\n}\ngo => main"
+			expectOut(ctx, source, "go", telem.NewSeriesV(true), dt, expected)
 		},
 		Entry("i32", "v i32 := 0", "1 + 2", types.I32(), 3.0),
 		Entry("f32", "v f32 := 0.0", "1.5 * 2.0", types.F32(), 3.0),
@@ -87,27 +79,8 @@ var _ = Describe("Literal expressions in flows", func() {
 
 	DescribeTable("Should write a computed value at its declared type",
 		func(ctx SpecContext, source string, dt types.Type, expected float64) {
-			dataType := MustBeOk(dt.ToTelem())
-			h := newRuntimeHarness(ctx, strings.ReplaceAll(source, "T", dt.String()),
-				channelSymbols(map[string]channelDef{
-					"go":  {types.Bool(), 100},
-					"out": {dt, 200},
-				}),
-				channels.Digest{Key: 100, DataType: telem.BooleanT},
-				channels.Digest{Key: 200, DataType: dataType},
-			)
-			defer h.Close(ctx)
-			for range 3 {
-				h.Ingest(100, telem.NewSeriesV(true))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			series := out.Get(200).Series
-			Expect(series).ToNot(BeEmpty())
-			want := telem.NewSeriesFromAny(expected, dataType).Data
-			last := series[len(series)-1].Data
-			Expect(last[len(last)-len(want):]).To(Equal(want))
+			source = strings.ReplaceAll(source, "T", dt.String())
+			expectOut(ctx, source, "go", telem.NewSeriesV(true), dt, expected)
 		},
 		Entry(
 			"a stateful initializer",

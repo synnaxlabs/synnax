@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Starts an agent on each agent-ready Linear issue whose blockers are done, at most the
-# cap of open agent issues per Linear project. A push to main runs it because a merged
+# cap of open agent issues per Linear project. The bugs that the weekly recording triage
+# files have no project, so they share one cap. A push to main runs it because a merged
 # PR can unblock the next phase. Runs queue instead of overlapping, so an issue the last
 # run moved to In Progress is never dispatched twice.
 
@@ -57,9 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Select issues
         id: select

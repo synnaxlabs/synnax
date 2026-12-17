@@ -118,7 +118,7 @@ class _TestConductor:
         try:
             self.range = self.client.ranges.create(
                 name=self.name,
-                time_range=sy.TimeRange(start=sy.TimeStamp.now(), end=sy.TimeStamp.MAX),
+                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
             )
         except Exception as e:
             raise RuntimeError("Failed to create range") from e
@@ -409,13 +409,15 @@ The layout and inspection workflow are identical between local dev and CI.
    ```bash
    jq '.tests[] | select(.status | IN("FAILED", "TIMEOUT", "KILLED"))' summary.json
    ```
-3. **Drill into `tests/<case>/`** for the raw artifacts behind a section:
+3. **Drill into the test's `bundle_dir`** for the raw artifacts behind a section.
+   A test that ran again has one bundle for each attempt: `tests/<case>/`, then
+   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:
    ```bash
-   pnpm dlx --package @playwright/test playwright trace open tests/<case>/trace.zip
+   pnpm dlx --package @playwright/test playwright trace open <bundle_dir>/trace.zip
    pnpm dlx --package @playwright/test playwright trace actions --errors-only
    pnpm dlx --package @playwright/test playwright trace action <id>
    pnpm dlx --package @playwright/test playwright trace requests --failed
@@ -565,6 +567,11 @@ All matching is case-insensitive substring.
         help="Standalone Driver binary for tests that restart a Core under a Driver",
     )
     parser.add_argument(
+        "--release-driver-binary",
+        type=Path,
+        help="Driver binary stamped with a release minor",
+    )
+    parser.add_argument(
         "--browsers",
         type=_positive,
         help="Most Console tests that run at once (default: no limit)",
@@ -588,7 +595,18 @@ def run_options(args: argparse.Namespace) -> RunOptions:
         driver_rack=args.driver or DEFAULT_OPTIONS.driver_rack,
         core_binary=args.core_binary,
         driver_binary=args.driver_binary,
+        release_driver_binary=args.release_driver_binary,
     )
+
+
+def target_filter(args: argparse.Namespace) -> TargetFilter:
+    """Returns the filter of the tests that the parsed command line selects."""
+    selected = parse_target(args.target) if args.target else TargetFilter()
+    if args.filter:
+        selected.flag_filter = split_csv(args.filter)
+    if args.exclude:
+        selected.exclude = split_csv(args.exclude)
+    return selected
 
 
 def main() -> None:
@@ -599,7 +617,6 @@ def main() -> None:
     options = run_options(args)
     server_log_path = Path(os.environ.get("SYNNAX_SERVER_LOG", server_log.DEFAULT_PATH))
 
-    # Create connection object
     connection = SynnaxConnection(
         server_address=args.server,
         port=args.port,
@@ -609,7 +626,6 @@ def main() -> None:
         ca_cert=args.ca_cert,
     )
 
-    # Create and run test conductor
     conductor = _TestConductor(
         options=options,
         server_log_path=server_log_path,
@@ -622,19 +638,7 @@ def main() -> None:
     )
 
     try:
-        if args.target:
-            target_filter = parse_target(args.target)
-            if args.filter:
-                target_filter.case_filter = split_csv(args.filter)
-        elif args.filter:
-            target_filter = TargetFilter(case_filter=split_csv(args.filter))
-        else:
-            target_filter = TargetFilter()
-
-        if args.exclude:
-            target_filter.exclude = split_csv(args.exclude)
-
-        conductor.load(target_filter)
+        conductor.load(target_filter(args))
         conductor.run_sequence()
         conductor.wait_for_completion()
 
@@ -650,7 +654,7 @@ def main() -> None:
         # Update conductor range end time
         if conductor.range is not None:
             try:
-                conductor.client.ranges.set_end(conductor.range.key, sy.TimeStamp.now())
+                conductor.client.ranges.set_end(conductor.range.key, sy.Timestamp.now())
             except Exception as e:
                 conductor.log(f"Warning: Failed to finalize conductor range: {e}")
 

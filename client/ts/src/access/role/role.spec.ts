@@ -16,7 +16,7 @@ import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithRole,
   expectDeleted,
@@ -159,7 +159,7 @@ describe("role", () => {
 
     it("should throw when no built-in role carries the name", async () => {
       await expect(
-        createTestClientWithRole(client, "Nobody" as BuiltInRole),
+        createTestClientWithRole(client, "Nobody" as BuiltinRole),
       ).rejects.toThrow(NotFoundError);
     });
   });

@@ -12,20 +12,43 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY]
+    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
+    [--transcript PATH --transcript-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
              --pr, behave as comment.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
-    report   Write the final message to stdout, the step summary, and the `report`
-             step output. The agent may push and open PRs itself, as the App.
+    report   Write the report to stdout, the step summary, and the `report` step
+             output. The report is `report.md` in AGENT_OUT_DIR when the agent
+             writes one, else its final message. A run that fails or times out still
+             writes the report file. The agent may push and open PRs itself, as the
+             App.
 
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded. It uses the agent's login in place.
+discarded. The log and the step summary show at most how Claude Code ended: counts and
+tool names that quote none of its text. It uses the agent's login in place.
+
+--sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
+and socat. They get no network, no privilege change, and none of SECRETS. Outside the
+working directory, the agent's output directory, and each --add-dir directory, they read
+no home directory, and Claude's file tools read nothing. They write only to those
+directories and a temporary directory. The tools that write files or reach the network
+outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
+
+--resume-minutes, for Claude Code, resumes a session that ends with more than N of its
+--timeout-minutes left, at most MAX_RESUMES times, and tells it the minutes left. An
+agent that ends its turn early then goes on with its task.
+
+--transcript writes the CLI output of each run of the session, encrypted to the GPG
+public key file KEY, to PATH. For Claude Code, that is the stream of every message and
+tool result. The file is written even when the run fails or times out. A key that
+cannot encrypt fails the wrapper before the agent starts. It takes no --recipient, whose
+agent keeps nothing but its report.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -36,37 +59,52 @@ time, in Unix seconds, as the `limited-until` step output and exits with LIMITED
 Claude rejects the token of its login, the wrapper writes the time the agent started, in
 Unix seconds, as the `login-broken` step output and exits with REJECTED.
 
-Environment: AGENT_DEFAULT picks the agent when --agent is absent. GH_TOKEN is the
-GitHub App installation token for `gh` and for Git pushes. AGENT_GIT_NAME and
-AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
-screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
-login authenticates the CLI. pr and comment need a clean checkout.
+--app names the GitHub App that `gh` and Git act as, and --app-key-fd the open file
+descriptor to read its private key from. The wrapper mints an installation token at
+start and every 45 minutes while the agent runs, so a run can outlast the hour a token
+lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
+logins.
+
+Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
+the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
+default model. AGENT_GIT_NAME and AGENT_GIT_EMAIL are the bot identity for commits.
+BLOB_READ_WRITE_TOKEN stores screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when
+set. A Claude Code or Codex login authenticates the CLI. pr and comment need a clean
+checkout. AGENT_DEADLINE, the Unix time the job stops the agent, gives the minutes a
+Claude Code run left.
 """
 
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Sequence
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 AGENTS = ("claude", "codex")
 OUTPUTS = ("pr", "comment", "report")
+# Without a model, Claude Code uses its login's default, which differs by seat.
+CLAUDE_MODEL = "claude-opus-5-5"
 BASE = "main"
 BLOB_API = "https://vercel.com/api/blob"
 BLOB_API_VERSION = "13"
@@ -75,8 +113,36 @@ TEMPLATE = Path(".github/pull_request_template.md")
 LINEAR_URL = "https://linear.app/synnax/issue/"
 LIMITED = 75
 REJECTED = 77
+GITHUB_API = "https://api.github.com"
+# The permissions of the token that agent.yaml mints before the wrapper starts.
+PERMISSIONS = {
+    "actions": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "write",
+    "pull_requests": "write",
+}
+REFRESH_SECONDS = 45 * 60
+RETRY_SECONDS = 60
+MAX_RESUMES = 3
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
-CLAUDE_SETTINGS = '{"attribution":{"commit":"","pr":""}}'
+ATTRIBUTION = {"commit": "", "pr": ""}
+# The sandbox confines shell commands only, so the tools that write or reach the network
+# on their own are off.
+UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
+DOCKER_SOCKET = "/run/docker.sock"
+# The read block re-opens the global Git configuration, which can hold a token.
+GLOBAL_GIT_CONFIG = ("~/.gitconfig", "~/.config/git")
+# Sandboxed commands never get the logins of the agent CLIs or the secrets of the job.
+SECRETS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "BLOB_READ_WRITE_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "SYNNAX_LICENSE_KEY",
+)
 
 
 @dataclass(kw_only=True)
@@ -86,7 +152,7 @@ class Options:
     output: str
     model: str | None = None
     max_turns: int | None = None
-    timeout_minutes: int = 60
+    timeout_minutes: float = 60
     pr: int | None = None
     title: str | None = None
     labels: list[str] = field(default_factory=list)
@@ -95,6 +161,13 @@ class Options:
     dry_run: bool = False
     bin: str | None = None
     recipient: Path | None = None
+    sandbox: bool = False
+    add_dirs: list[Path] = field(default_factory=list)
+    app: str | None = None
+    app_key_fd: int | None = None
+    resume_minutes: int | None = None
+    transcript: Path | None = None
+    transcript_key: Path | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -115,6 +188,19 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--bin", help="path to the agent CLI, if not on PATH")
     p.add_argument("--recipient", type=Path, help="GPG public key file")
+    p.add_argument("--sandbox", action="store_true")
+    p.add_argument(
+        "--add-dir",
+        type=Path,
+        action="append",
+        default=[],
+        help="directory the sandboxed agent may read and write",
+    )
+    p.add_argument("--app", help="client ID of the GitHub App")
+    p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
+    p.add_argument("--resume-minutes", type=int)
+    p.add_argument("--transcript", type=Path, help="file for the encrypted output")
+    p.add_argument("--transcript-key", type=Path, help="GPG public key file")
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -124,16 +210,35 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--output comment needs --pr")
     if a.agent == "codex" and a.max_turns is not None:
         p.error("codex has no turn limit: use --timeout-minutes")
+    if a.agent == "codex" and a.sandbox:
+        p.error("--sandbox runs only Claude Code")
+    if a.agent == "codex" and a.resume_minutes is not None:
+        p.error("--resume-minutes resumes only Claude Code")
+    if a.resume_minutes is not None and a.resume_minutes < 1:
+        p.error("--resume-minutes must be at least 1")
+    if a.add_dir and not a.sandbox:
+        p.error("--add-dir needs --sandbox")
     if a.recipient is not None and a.output != "report":
         p.error("--recipient needs --output report")
+    if (a.app is None) != (a.app_key_fd is None):
+        p.error("--app and --app-key-fd go together")
+    if (a.transcript is None) != (a.transcript_key is None):
+        p.error("--transcript and --transcript-key go together")
+    if a.transcript is not None and a.recipient is not None:
+        p.error("--transcript takes no --recipient: a private agent keeps no output")
+    if a.app is not None and a.recipient is not None:
+        p.error("--recipient takes no --app: a private agent gets no token")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
+    model = a.model
+    if model is None and a.agent == "claude":
+        model = env.get("AGENT_MODEL") or CLAUDE_MODEL
     return Options(
         prompt=text.strip(),
         agent=a.agent,
         output=a.output,
-        model=a.model,
+        model=model,
         max_turns=a.max_turns,
         timeout_minutes=a.timeout_minutes,
         pr=a.pr,
@@ -144,6 +249,13 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         dry_run=a.dry_run,
         bin=str(Path(a.bin).resolve()) if a.bin and os.sep in a.bin else a.bin,
         recipient=a.recipient.resolve() if a.recipient else None,
+        sandbox=a.sandbox,
+        add_dirs=[path.resolve() for path in a.add_dir],
+        app=a.app,
+        app_key_fd=a.app_key_fd,
+        resume_minutes=a.resume_minutes,
+        transcript=a.transcript.resolve() if a.transcript else None,
+        transcript_key=a.transcript_key.resolve() if a.transcript_key else None,
     )
 
 
@@ -179,6 +291,16 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    if opts.sandbox:
+        dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
+        lines += [
+            "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
+            f" are off: write files with shell commands, under `{out}`.",
+            f"Outside the repo, you can read only {dirs}. Name each path in full,"
+            " and do not use `cd` or `xargs`: Claude Code refuses `xargs` and a path"
+            " in `$PWD` or `$TMPDIR`, and can refuse a relative path or inline code"
+            " after a `cd`.",
+        ]
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
@@ -202,19 +324,58 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.recipient is not None:
         lines.append(
-            "Your final message is a private report. Never commit, push, or write to"
-            " GitHub or any other service."
+            "Your final message is a private report. If your instructions ask for"
+            f" `{out}/report.md`, that file replaces it. Never commit, push, or write"
+            " to GitHub or any other service."
         )
     else:
-        lines.append("Your final message is the report. Keep it short.")
+        lines.append(
+            "Your final message is the report. Keep it short. If your instructions ask"
+            f" for `{out}/report.md`, that file replaces it."
+        )
     return "\n".join(f"- {line}" for line in lines)
 
 
-def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
+def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
+    if not opts.sandbox:
+        return {"attribution": ATTRIBUTION}
+    sandbox = {
+        "enabled": True,
+        "failIfUnavailable": True,
+        "allowUnsandboxedCommands": False,
+        # Without strictAllowlist, a skipped permission check allows any host.
+        "network": {"strictAllowlist": True, "allowedDomains": []},
+        "filesystem": {"denyRead": [DOCKER_SOCKET, *GLOBAL_GIT_CONFIG]},
+        "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in SECRETS]},
+    }
+    # The home directories hold the runner registrations, the logins, and the tokens of
+    # the other jobs on the machine. Claude Code loads skills from an --add-dir
+    # directory, which a sandboxed command can write, but not from these.
+    permissions = {
+        "blockReadsOutsideWorkingDirectories": True,
+        "additionalDirectories": [str(out), *map(str, opts.add_dirs)],
+    }
+    return {"attribution": ATTRIBUTION, "permissions": permissions, "sandbox": sandbox}
+
+
+def agent_command(
+    opts: Options,
+    *,
+    prompt: str,
+    out: Path,
+    session: str | None = None,
+    resume: bool = False,
+) -> list[str]:
+    """Returns the CLI command that runs prompt. For Claude Code, session names the
+    session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
-        cmd += ["--verbose"]
-        cmd += ["--dangerously-skip-permissions", "--settings", CLAUDE_SETTINGS]
+        cmd += ["--verbose", "--dangerously-skip-permissions"]
+        if session is not None:
+            cmd += ["--resume" if resume else "--session-id", session]
+        if opts.sandbox:
+            cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
+        cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
     else:
@@ -274,7 +435,8 @@ def run_agent(
     quiet discards its stderr.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
-    started outlives it.
+    started outlives it. A TimeoutExpired holds the stdout up to the kill as its
+    output.
     """
     proc = subprocess.Popen(
         cmd,
@@ -286,12 +448,14 @@ def run_agent(
     )
     try:
         stdout, _ = proc.communicate(timeout=seconds)
-    except BaseException:
+    except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
         else:
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        stdout, _ = proc.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            e.output = stdout
         raise
     return proc.returncode, stdout
 
@@ -327,10 +491,15 @@ def refusal(events: Iterable[dict[str, Any]]) -> tuple[int | None, bool]:
     return until, rejected
 
 
-def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
+def stream_events(stream: str) -> list[dict[str, Any]]:
+    """Returns the events of a Claude Code stream-json run."""
+    # Not splitlines: an event can quote a file that holds \x85 or \u2028.
+    return [json.loads(line) for line in stream.split("\n") if line.strip()]
+
+
+def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, bool]:
     """Returns the final message of a Claude Code stream-json run, whether the run
     failed, and its refusal."""
-    events = [json.loads(line) for line in stream.splitlines()]
     message, failed = "", True
     for event in events:
         if event["type"] == "result":
@@ -338,29 +507,219 @@ def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
     return message, failed, *refusal(events)
 
 
-def run_cli(
-    opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
+# The API error codes of a Claude Code assistant event, as of Claude Code 2.1.336.
+API_ERRORS = frozenset(
+    {
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+        "billing_error",
+        "rate_limit",
+        "overloaded",
+        "invalid_request",
+        "model_not_found",
+        "server_error",
+        "unknown",
+        "max_output_tokens",
+        "cloud_credential_error",
+    }
+)
+
+
+# The codes that Claude Code itself gives a permission denial outside auto mode, as of
+# Claude Code 2.1.336. Any other code comes from a host's hook.
+DENIALS = frozenset(
+    {
+        "outside_reads_blocked",
+        "classifier_transcript_too_long",
+        "memory_paused",
+        "call_got_no_result",
+        "save_held_by_check",
+    }
+)
+
+
+def run_summary(
+    events: list[dict[str, Any]], *, minutes_left: int | None = None
 ) -> str:
-    """Runs the agent CLI and returns its final message on stdout.
+    """Returns how a Claude Code stream-json run ended, in counts and names that quote
+    none of its text, so a private run can print it to a public log. A tool that
+    Claude Code did not offer, an unknown API error, or a denial with no fixed code
+    shows as "other", because the model writes the tool name. minutes_left is what the
+    run left of its budget."""
+    model = ""
+    offered: set[str] = set()
+    calls: Counter[str] = Counter()
+    failures: Counter[str] = Counter()
+    denials: Counter[str] = Counter()
+    tools: dict[str, str] = {}
+    errors: list[str] = []
+    end: dict[str, Any] = {}
+    for event in events:
+        kind, subtype = event["type"], event.get("subtype")
+        if kind == "system" and subtype == "init":
+            offered = set(event["tools"])
+            model = event.get("model") or ""
+        elif kind == "system" and subtype == "permission_denied":
+            tool = event["tool_name"] if event["tool_name"] in offered else "other"
+            code = event.get("decision_reason_code")
+            denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
+        elif kind == "result":
+            end = event
+        elif kind == "assistant" and event.get("error"):
+            errors.append(event["error"] if event["error"] in API_ERRORS else "other")
+        if kind not in ("assistant", "user"):
+            continue
+        content = event["message"]["content"]
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                name = block["name"] if block["name"] in offered else "other"
+                tools[block["id"]] = name
+                calls[name] += 1
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                failures[tools.get(block["tool_use_id"], "other")] += 1
+    used = ", ".join(
+        f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
+        for name, n in sorted(calls.items())
+    )
+    stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
+    ended = (
+        f"ended with {end.get('subtype', 'no subtype')}{stop} after"
+        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        if end
+        else "ended with no result"
+    )
+    denied = ", ".join(f"{name} {n}" for name, n in sorted(denials.items()))
+    cost = end.get("total_cost_usd")
+    final = "".join(
+        (
+            f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            f" Final message: {len(end.get('result') or '')} characters."
+            if end
+            else "",
+            f" Budget left: {minutes_left} min." if minutes_left is not None else "",
+        )
+    )
+    return (
+        f"Claude Code{f' ({model})' if model else ''} {ended}."
+        f" Tools: {used or 'none'}. Denied: {denied or 'none'}."
+        f" API errors: {', '.join(errors) or 'none'}.{final}"
+    )
+
+
+def log_summary(events: list[dict[str, Any]]) -> None:
+    """Prints run_summary to stderr and the step summary, with the minutes the run
+    left before AGENT_DEADLINE. An event that the summary cannot read prints only the
+    type of its error, so a change to Claude Code's stream never fails the agent."""
+    deadline = os.environ.get("AGENT_DEADLINE")
+    left = max(0, (int(deadline) - int(time.time())) // 60) if deadline else None
+    try:
+        summary = run_summary(events, minutes_left=left)
+    except (KeyError, TypeError, AttributeError) as e:
+        summary = f"Could not summarize how Claude Code ended: {type(e).__name__}."
+    print(summary, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(summary + "\n\n")
+
+
+def run_cli(
+    opts: Options,
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    quiet: bool = False,
+    seconds: float | None = None,
+    streams: list[str] | None = None,
+) -> str:
+    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
+    final message on stdout. Prints how a Claude Code run ended to stderr and the step
+    summary. Appends the CLI output to streams, even when the run times out.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
     """
     started = int(time.time())
-    code, stdout = run_agent(
-        cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
-    )
+    try:
+        if seconds is None:
+            seconds = opts.timeout_minutes * 60
+        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
+    except subprocess.TimeoutExpired as e:
+        if streams is not None and isinstance(e.output, str):
+            streams.append(e.output)
+        if opts.agent == "claude" and isinstance(e.output, str):
+            # The kill can cut the last line.
+            stream = e.output[: e.output.rfind("\n") + 1]
+            log_summary(stream_events(stream))
+        raise
+    if streams is not None:
+        streams.append(stdout)
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
-    message, failed, until, rejected = claude_result(stdout)
+    events = stream_events(stdout)
+    log_summary(events)
+    message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)
     if failed and rejected:
         raise LoginRejected(message, started=started)
     if code != 0 or failed:
         raise subprocess.CalledProcessError(code, cmd[:1], output=message)
+    return message
+
+
+def resume_prompt(minutes: int) -> str:
+    return (
+        f"{minutes} minutes are left before this session stops. Go on with the task:"
+        " take the next item you have not done, as your instructions say. Stop only"
+        " when nothing is left or your instructions say to stop. End with the report of"
+        " the whole session."
+    )
+
+
+def run_session(
+    opts: Options,
+    *,
+    prompt: str,
+    out: Path,
+    env: dict[str, str],
+    quiet: bool = False,
+    streams: list[str] | None = None,
+) -> str:
+    """Runs the agent on prompt within --timeout-minutes and returns its final
+    message. With --resume-minutes, resumes the session while more than that many
+    minutes are left, at most MAX_RESUMES times. A resume that fails or times out
+    ends the session with the message of the last run that finished. Raises as
+    run_cli does for the first run, and on a usage limit or a rejected login. Appends
+    the output of each run to streams."""
+    deadline = time.monotonic() + opts.timeout_minutes * 60
+    session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
+    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
+    message = run_cli(opts, cmd, env=env, quiet=quiet, streams=streams)
+    if opts.resume_minutes is None:
+        return message
+    for _ in range(MAX_RESUMES):
+        left = deadline - time.monotonic()
+        if left <= opts.resume_minutes * 60:
+            break
+        print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
+        cmd = agent_command(
+            opts,
+            prompt=resume_prompt(int(left // 60)),
+            out=out,
+            session=session,
+            resume=True,
+        )
+        try:
+            message = run_cli(
+                opts, cmd, env=env, quiet=quiet, seconds=left, streams=streams
+            )
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+            print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
+            break
     return message
 
 
@@ -466,6 +825,14 @@ def find_images(opts: Options, *, out: Path) -> list[Path]:
     return [p for p in images if p.suffix.lower() in IMAGE_SUFFIXES]
 
 
+def write_report(env: dict[str, str], report: str) -> None:
+    """Writes report to the step summary and the `report` step output."""
+    if path := env.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(report + "\n")
+    write_output(env, name="report", value=report)
+
+
 def write_output(env: dict[str, str], *, name: str, value: str) -> None:
     """Appends a step output, in the delimited form that allows several lines."""
     if path := env.get("GITHUB_OUTPUT"):
@@ -494,17 +861,148 @@ def git_identity(env: dict[str, str]) -> dict[str, str]:
     }
 
 
-def git_auth(env: dict[str, str]) -> dict[str, str]:
-    """Authenticates Git to GitHub with GH_TOKEN, through the environment only."""
-    token = env.get("GH_TOKEN")
-    if not token:
-        return env
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def sign(data: bytes, *, key: bytes) -> bytes:
+    """Signs data with RSA SHA-256 through openssl. The PEM key reaches openssl through
+    a pipe, never a file or an environment."""
+    read_end, write_end = os.pipe()
+    # A PEM key fits in the pipe buffer, so the write cannot block.
+    with os.fdopen(write_end, "wb") as w:
+        w.write(key)
+    try:
+        cmd = ["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{read_end}"]
+        done = subprocess.run(
+            cmd, input=data, capture_output=True, pass_fds=(read_end,), check=True
+        )
+    finally:
+        os.close(read_end)
+    return done.stdout
+
+
+def app_jwt(client_id: str, *, key: bytes, now: int) -> str:
+    """Returns a JSON Web Token that authenticates as the GitHub App until nine minutes
+    after now, in Unix seconds."""
+    header = _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+    # Backdated, since GitHub rejects a token issued later than its own clock.
+    claims = {"iat": now - 60, "exp": now + 540, "iss": client_id}
+    payload = f"{header}.{_b64url(json.dumps(claims).encode())}"
+    return f"{payload}.{_b64url(sign(payload.encode(), key=key))}"
+
+
+@dataclass(kw_only=True)
+class App:
+    """A GitHub App installed on repo, as `owner/name`."""
+
+    client_id: str
+    key: bytes
+    repo: str
+    api: str = GITHUB_API
+
+    def mint(self) -> str:
+        """Returns a new installation token for repo alone, with PERMISSIONS. Raises
+        HTTPError when GitHub rejects the App."""
+        jwt = app_jwt(self.client_id, key=self.key, now=int(time.time()))
+        installation = self._call(f"/repos/{self.repo}/installation", jwt=jwt)["id"]
+        body = {"repositories": [self.repo.split("/")[1]], "permissions": PERMISSIONS}
+        path = f"/app/installations/{installation}/access_tokens"
+        return str(self._call(path, jwt=jwt, body=body)["token"])
+
+    def _call(self, path: str, *, jwt: str, body: Any = None) -> Any:
+        req = urllib.request.Request(
+            f"{self.api}{path}",
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "accept": "application/vnd.github+json",
+                "authorization": f"Bearer {jwt}",
+                "x-github-api-version": "2022-11-28",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=60) as res:
+            return json.load(res)
+
+
+def keep_token(
+    app: App,
+    *,
+    path: Path,
+    masked: bool,
+    refresh: float = REFRESH_SECONDS,
+    retry: float = RETRY_SECONDS,
+) -> Callable[[], None]:
+    """Writes a new token of app to path, then starts a thread that replaces it every
+    refresh seconds, and retry seconds after a failed attempt. masked prints each token
+    to stdout as a GitHub Actions mask command first, so no log shows it.
+
+    Returns a function that stops the thread and waits for it. Stop it before any other
+    write to stdout, which could split a mask command. Raises when the first mint
+    fails.
+    """
+
+    def write() -> None:
+        token = app.mint()
+        if masked:
+            print(f"::add-mask::{token}", flush=True)
+        staged = path.with_name(f"{path.name}.new")
+        staged.write_text(token)
+        staged.replace(path)
+
+    def loop() -> None:
+        wait = refresh
+        while not stop.wait(wait):
+            try:
+                write()
+                wait = refresh
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+                print(f"Failed to refresh the App token: {e!r}", file=sys.stderr)
+                wait = retry
+
+    def halt() -> None:
+        stop.set()
+        thread.join()
+
+    write()
+    stop = threading.Event()
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    return halt
+
+
+def gh_auth(env: dict[str, str], *, token: Path) -> dict[str, str]:
+    """Returns env with a `gh` first on PATH that runs the real one with the token in
+    the file token, read again on every call."""
+    gh = shutil.which("gh", path=env.get("PATH"))
+    if gh is None:
+        sys.exit("gh is not on PATH")
+    bin_dir = token.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    shim = bin_dir / "gh"
+    shim.write_text(
+        f"#!/bin/sh\nGH_TOKEN=$(cat {shlex.quote(str(token))})\nexport GH_TOKEN\n"
+        f'exec {shlex.quote(gh)} "$@"\n'
+    )
+    shim.chmod(0o755)
+    return {**env, "PATH": f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"}
+
+
+def git_auth(env: dict[str, str], *, token: Path) -> dict[str, str]:
+    """Returns env with Git authenticating to GitHub with the token in the file token,
+    read again on every call, through the environment only."""
+    helper = (
+        '!f() { test "$1" = get && echo username=x-access-token'
+        f' && echo "password=$(cat {shlex.quote(str(token))})"; }}; f'
+    )
+    key = "credential.https://github.com.helper"
     return {
         **env,
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+        "GIT_CONFIG_COUNT": "2",
+        # The empty helper drops the helpers of the system and user configuration.
+        "GIT_CONFIG_KEY_0": key,
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": key,
+        "GIT_CONFIG_VALUE_1": helper,
     }
 
 
@@ -528,8 +1026,6 @@ def deliver(argv: Sequence[str]) -> int:
     if pushes and not opts.dry_run:
         if not env.get("AGENT_GIT_NAME") or not env.get("AGENT_GIT_EMAIL"):
             sys.exit("AGENT_GIT_NAME and AGENT_GIT_EMAIL must name the bot identity")
-        if not env.get("GH_TOKEN"):
-            sys.exit("GH_TOKEN must hold the GitHub App installation token")
         if not env.get("BLOB_READ_WRITE_TOKEN"):
             sys.exit("BLOB_READ_WRITE_TOKEN must hold the Vercel Blob read-write token")
     root = Path(
@@ -540,11 +1036,30 @@ def deliver(argv: Sequence[str]) -> int:
     os.chdir(root)
     if pushes and subprocess.check_output(["git", "status", "--porcelain"], text=True):
         sys.exit("The checkout has uncommitted changes, which would ship with the PR")
+    if opts.transcript_key is not None:
+        try:
+            encrypt("", recipient=opts.transcript_key)
+        except RuntimeError as e:
+            sys.exit(f"--transcript-key cannot encrypt: {e}")
     # The runner deletes RUNNER_TEMP after each job, even a cancelled one.
     out = Path(tempfile.mkdtemp(prefix="agent-", dir=env.get("RUNNER_TEMP")))
     (out / "images").mkdir()
-    r = Runner(dry_run=opts.dry_run, env=git_auth(env))
     repo = env.get("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+    gh_env = git_env = env
+    stop_refresh: Callable[[], None] | None = None
+    if opts.app is not None and opts.app_key_fd is not None:
+        with open(opts.app_key_fd, "rb") as f:
+            key = f.read()
+        api = env.get("GITHUB_API_URL", GITHUB_API)
+        app = App(client_id=opts.app, key=key, repo=repo, api=api)
+        # Apart from out, which the agent knows.
+        app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
+        token_file = app_dir / "token"
+        masked = env.get("GITHUB_ACTIONS") == "true"
+        stop_refresh = keep_token(app, path=token_file, masked=masked)
+        gh_env = gh_auth(env, token=token_file)
+        git_env = git_auth(gh_env, token=token_file)
+    r = Runner(dry_run=opts.dry_run, env=git_env)
 
     head = ""
     if opts.pr is not None:
@@ -574,12 +1089,27 @@ def deliver(argv: Sequence[str]) -> int:
         opts.prompt if opts.agent == "claude" else skill_prompt(opts.prompt, root=root)
     )
     prompt = f"{prompt}\n\nHow to deliver:\n{instructions(opts, out=out)}"
-    cmd = agent_command(opts, prompt=prompt, out=out)
     if opts.recipient is not None:
         try:
             agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_cli(opts, cmd, env=agent_env, quiet=True)
-            message = read(out / "last-message.md") or stdout.strip()
+            try:
+                stdout = run_session(
+                    opts, prompt=prompt, out=out, env=agent_env, quiet=True
+                )
+            except BaseException:
+                # A run cut short still delivers the findings written so far.
+                if partial := read(out / "report.md"):
+                    write_output(
+                        env,
+                        name="report",
+                        value=encrypt(partial, recipient=opts.recipient),
+                    )
+                raise
+            message = (
+                read(out / "report.md")
+                or read(out / "last-message.md")
+                or stdout.strip()
+            )
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
             )
@@ -588,16 +1118,37 @@ def deliver(argv: Sequence[str]) -> int:
         return 0
     # A report agent delivers its own work, so it gets Git push access as the App.
     report = opts.output == "report" and not opts.dry_run
-    agent_env = git_auth(env) if report else env
+    agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
-    stdout = run_cli(opts, cmd, env=agent_env)
-    message = read(out / "last-message.md") or stdout.strip()
+    streams: list[str] = []
+    try:
+        stdout = run_session(
+            opts, prompt=prompt, out=out, env=agent_env, streams=streams
+        )
+    except BaseException:
+        # A run cut short by its time limit or an error still delivers the report file,
+        # which names the PRs the agent opened.
+        if opts.output == "report" and (partial := read(out / "report.md")):
+            write_report(env, partial)
+        raise
+    finally:
+        # The last token lives at least 15 more minutes, which delivery fits in.
+        if stop_refresh is not None:
+            stop_refresh()
+        if opts.transcript is not None and opts.transcript_key is not None:
+            # The key worked at start, and a lost transcript must not change how the run
+            # ends.
+            try:
+                opts.transcript.write_text(
+                    encrypt("".join(streams), recipient=opts.transcript_key)
+                )
+            except (RuntimeError, OSError) as e:
+                print(f"The transcript was not written: {e}", file=sys.stderr)
+    message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
     if opts.output == "report":
-        if path := env.get("GITHUB_STEP_SUMMARY"):
-            Path(path).write_text(message + "\n")
-        write_output(env, name="report", value=message)
+        write_report(env, message)
         print(message)
         return 0
 

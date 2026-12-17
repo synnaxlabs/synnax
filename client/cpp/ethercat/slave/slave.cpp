@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/ethercat/slave/proto.gen.h"
 #include "client/cpp/ethercat/slave/slave.h"
 
 namespace synnax::ethercat::slave {
@@ -69,18 +70,9 @@ std::pair<Slave, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Slave{}, errors::paged_one_error()};
-    auto [slaves, err] = this->retrieve(where, options);
-    if (err) return {Slave{}, err};
-    if (const auto one_err = errors::check_one(
-            "slave",
-            where.to_json(),
-            options.search_term,
-            slaves.size()
-        ))
-        return {Slave{}, one_err};
-    return {std::move(slaves[0]), x::errors::NIL};
+    return errors::retrieve_one("slave", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error

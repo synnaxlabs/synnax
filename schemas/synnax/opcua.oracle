@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/opcua_server"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -77,23 +77,23 @@ WriteChannel struct extends BaseChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    sample_rate      telem.Rate = 50 {
+    sample_rate      telem.Rate = 50Hz {
         @doc value "is the per-channel hardware sample rate, in Hertz."
         @ts type   "number"
     }
-    stream_rate      telem.Rate = 25 {
+    stream_rate      telem.Rate = 25Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
         @ts type   "number"
     }
-    device           device.Key = "" {
-        @doc value     "is the key of the device representing the OPC UA server."
+    device           opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task reads from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
     sampling         Sampling = unary {
         @doc value "is how the task samples each node."
     }
-    channels         ReadChannel[] {
+    channels         ReadChannel[]     {
         @doc value "are the OPC UA nodes the task acquires."
     }
     nan_fill_enabled bool = false {
@@ -112,8 +112,13 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    channels WriteChannel[] {
+WriteConfig struct extends task.PersistConfig {
+    device   opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task writes to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels WriteChannel[]    {
         @doc value "are the OPC UA nodes the task drives."
     }
 

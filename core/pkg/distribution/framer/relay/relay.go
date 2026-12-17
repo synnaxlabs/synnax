@@ -249,9 +249,7 @@ func (r *Relay) connectToDelta(
 		return nil, nil, errStopped
 	}
 	return s, func() {
-		// NOTE: This area is a source of concurrency bugs. BE CAREFUL. We need to make
-		// sure we drain the frames in a SEPARATE goroutine. This prevents deadlocks
-		// inside the relay.
+		// Drain the frames in a separate goroutine, or the relay deadlocks.
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			for range s.responses {

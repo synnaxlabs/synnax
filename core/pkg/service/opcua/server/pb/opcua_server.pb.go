@@ -102,7 +102,7 @@ type SecuredChannel struct {
 	// Driver certificate.
 	ClientCertificate *string `protobuf:"bytes,2,opt,name=client_certificate,json=clientCertificate,proto3,oneof" json:"client_certificate,omitempty"`
 	// server_trust is which server certificates the Driver trusts.
-	ServerTrust   *ServerTrust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
+	ServerTrust   *Trust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -151,7 +151,7 @@ func (x *SecuredChannel) GetClientCertificate() string {
 	return ""
 }
 
-func (x *SecuredChannel) GetServerTrust() *ServerTrust {
+func (x *SecuredChannel) GetServerTrust() *Trust {
 	if x != nil {
 		return x.ServerTrust
 	}
@@ -1052,26 +1052,26 @@ func (x *AuthCertificatePayload) GetCertificate() string {
 	return ""
 }
 
-type ServerTrustFirstUsePayload struct {
+type TrustFirstUsePayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ServerTrustFirstUsePayload) Reset() {
-	*x = ServerTrustFirstUsePayload{}
+func (x *TrustFirstUsePayload) Reset() {
+	*x = TrustFirstUsePayload{}
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ServerTrustFirstUsePayload) String() string {
+func (x *TrustFirstUsePayload) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ServerTrustFirstUsePayload) ProtoMessage() {}
+func (*TrustFirstUsePayload) ProtoMessage() {}
 
-func (x *ServerTrustFirstUsePayload) ProtoReflect() protoreflect.Message {
+func (x *TrustFirstUsePayload) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1083,12 +1083,12 @@ func (x *ServerTrustFirstUsePayload) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ServerTrustFirstUsePayload.ProtoReflect.Descriptor instead.
-func (*ServerTrustFirstUsePayload) Descriptor() ([]byte, []int) {
+// Deprecated: Use TrustFirstUsePayload.ProtoReflect.Descriptor instead.
+func (*TrustFirstUsePayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{15}
 }
 
-type ServerTrustPinnedPayload struct {
+type TrustPinnedPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// certificate is the only server certificate that the Driver trusts.
 	Certificate   string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
@@ -1096,20 +1096,20 @@ type ServerTrustPinnedPayload struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ServerTrustPinnedPayload) Reset() {
-	*x = ServerTrustPinnedPayload{}
+func (x *TrustPinnedPayload) Reset() {
+	*x = TrustPinnedPayload{}
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ServerTrustPinnedPayload) String() string {
+func (x *TrustPinnedPayload) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ServerTrustPinnedPayload) ProtoMessage() {}
+func (*TrustPinnedPayload) ProtoMessage() {}
 
-func (x *ServerTrustPinnedPayload) ProtoReflect() protoreflect.Message {
+func (x *TrustPinnedPayload) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1121,38 +1121,38 @@ func (x *ServerTrustPinnedPayload) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ServerTrustPinnedPayload.ProtoReflect.Descriptor instead.
-func (*ServerTrustPinnedPayload) Descriptor() ([]byte, []int) {
+// Deprecated: Use TrustPinnedPayload.ProtoReflect.Descriptor instead.
+func (*TrustPinnedPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{16}
 }
 
-func (x *ServerTrustPinnedPayload) GetCertificate() string {
+func (x *TrustPinnedPayload) GetCertificate() string {
 	if x != nil {
 		return x.Certificate
 	}
 	return ""
 }
 
-type ServerTrustValidationDisabledPayload struct {
+type TrustValidationDisabledPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ServerTrustValidationDisabledPayload) Reset() {
-	*x = ServerTrustValidationDisabledPayload{}
+func (x *TrustValidationDisabledPayload) Reset() {
+	*x = TrustValidationDisabledPayload{}
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ServerTrustValidationDisabledPayload) String() string {
+func (x *TrustValidationDisabledPayload) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ServerTrustValidationDisabledPayload) ProtoMessage() {}
+func (*TrustValidationDisabledPayload) ProtoMessage() {}
 
-func (x *ServerTrustValidationDisabledPayload) ProtoReflect() protoreflect.Message {
+func (x *TrustValidationDisabledPayload) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1164,8 +1164,8 @@ func (x *ServerTrustValidationDisabledPayload) ProtoReflect() protoreflect.Messa
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ServerTrustValidationDisabledPayload.ProtoReflect.Descriptor instead.
-func (*ServerTrustValidationDisabledPayload) Descriptor() ([]byte, []int) {
+// Deprecated: Use TrustValidationDisabledPayload.ProtoReflect.Descriptor instead.
+func (*TrustValidationDisabledPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{17}
 }
 
@@ -1213,7 +1213,7 @@ type SecuritySignPayload struct {
 	// Driver certificate.
 	ClientCertificate *string `protobuf:"bytes,2,opt,name=client_certificate,json=clientCertificate,proto3,oneof" json:"client_certificate,omitempty"`
 	// server_trust is which server certificates the Driver trusts.
-	ServerTrust   *ServerTrust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
+	ServerTrust   *Trust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1262,7 +1262,7 @@ func (x *SecuritySignPayload) GetClientCertificate() string {
 	return ""
 }
 
-func (x *SecuritySignPayload) GetServerTrust() *ServerTrust {
+func (x *SecuritySignPayload) GetServerTrust() *Trust {
 	if x != nil {
 		return x.ServerTrust
 	}
@@ -1277,7 +1277,7 @@ type SecuritySignAndEncryptPayload struct {
 	// Driver certificate.
 	ClientCertificate *string `protobuf:"bytes,2,opt,name=client_certificate,json=clientCertificate,proto3,oneof" json:"client_certificate,omitempty"`
 	// server_trust is which server certificates the Driver trusts.
-	ServerTrust   *ServerTrust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
+	ServerTrust   *Trust `protobuf:"bytes,3,opt,name=server_trust,json=serverTrust,proto3" json:"server_trust,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1326,7 +1326,7 @@ func (x *SecuritySignAndEncryptPayload) GetClientCertificate() string {
 	return ""
 }
 
-func (x *SecuritySignAndEncryptPayload) GetServerTrust() *ServerTrust {
+func (x *SecuritySignAndEncryptPayload) GetServerTrust() *Trust {
 	if x != nil {
 		return x.ServerTrust
 	}
@@ -1579,33 +1579,33 @@ func (*Auth_Username) isAuth_Variant() {}
 
 func (*Auth_Certificate) isAuth_Variant() {}
 
-// ServerTrust is which server certificates the Driver trusts.
-type ServerTrust struct {
+// Trust is which server certificates the Driver trusts.
+type Trust struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Variant:
 	//
-	//	*ServerTrust_FirstUse
-	//	*ServerTrust_Pinned
-	//	*ServerTrust_ValidationDisabled
-	Variant       isServerTrust_Variant `protobuf_oneof:"variant"`
+	//	*Trust_FirstUse
+	//	*Trust_Pinned
+	//	*Trust_ValidationDisabled
+	Variant       isTrust_Variant `protobuf_oneof:"variant"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ServerTrust) Reset() {
-	*x = ServerTrust{}
+func (x *Trust) Reset() {
+	*x = Trust{}
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ServerTrust) String() string {
+func (x *Trust) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ServerTrust) ProtoMessage() {}
+func (*Trust) ProtoMessage() {}
 
-func (x *ServerTrust) ProtoReflect() protoreflect.Message {
+func (x *Trust) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1617,66 +1617,66 @@ func (x *ServerTrust) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ServerTrust.ProtoReflect.Descriptor instead.
-func (*ServerTrust) Descriptor() ([]byte, []int) {
+// Deprecated: Use Trust.ProtoReflect.Descriptor instead.
+func (*Trust) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{24}
 }
 
-func (x *ServerTrust) GetVariant() isServerTrust_Variant {
+func (x *Trust) GetVariant() isTrust_Variant {
 	if x != nil {
 		return x.Variant
 	}
 	return nil
 }
 
-func (x *ServerTrust) GetFirstUse() *ServerTrustFirstUsePayload {
+func (x *Trust) GetFirstUse() *TrustFirstUsePayload {
 	if x != nil {
-		if x, ok := x.Variant.(*ServerTrust_FirstUse); ok {
+		if x, ok := x.Variant.(*Trust_FirstUse); ok {
 			return x.FirstUse
 		}
 	}
 	return nil
 }
 
-func (x *ServerTrust) GetPinned() *ServerTrustPinnedPayload {
+func (x *Trust) GetPinned() *TrustPinnedPayload {
 	if x != nil {
-		if x, ok := x.Variant.(*ServerTrust_Pinned); ok {
+		if x, ok := x.Variant.(*Trust_Pinned); ok {
 			return x.Pinned
 		}
 	}
 	return nil
 }
 
-func (x *ServerTrust) GetValidationDisabled() *ServerTrustValidationDisabledPayload {
+func (x *Trust) GetValidationDisabled() *TrustValidationDisabledPayload {
 	if x != nil {
-		if x, ok := x.Variant.(*ServerTrust_ValidationDisabled); ok {
+		if x, ok := x.Variant.(*Trust_ValidationDisabled); ok {
 			return x.ValidationDisabled
 		}
 	}
 	return nil
 }
 
-type isServerTrust_Variant interface {
-	isServerTrust_Variant()
+type isTrust_Variant interface {
+	isTrust_Variant()
 }
 
-type ServerTrust_FirstUse struct {
-	FirstUse *ServerTrustFirstUsePayload `protobuf:"bytes,1,opt,name=first_use,json=firstUse,proto3,oneof"`
+type Trust_FirstUse struct {
+	FirstUse *TrustFirstUsePayload `protobuf:"bytes,1,opt,name=first_use,json=firstUse,proto3,oneof"`
 }
 
-type ServerTrust_Pinned struct {
-	Pinned *ServerTrustPinnedPayload `protobuf:"bytes,2,opt,name=pinned,proto3,oneof"`
+type Trust_Pinned struct {
+	Pinned *TrustPinnedPayload `protobuf:"bytes,2,opt,name=pinned,proto3,oneof"`
 }
 
-type ServerTrust_ValidationDisabled struct {
-	ValidationDisabled *ServerTrustValidationDisabledPayload `protobuf:"bytes,3,opt,name=validation_disabled,json=validationDisabled,proto3,oneof"`
+type Trust_ValidationDisabled struct {
+	ValidationDisabled *TrustValidationDisabledPayload `protobuf:"bytes,3,opt,name=validation_disabled,json=validationDisabled,proto3,oneof"`
 }
 
-func (*ServerTrust_FirstUse) isServerTrust_Variant() {}
+func (*Trust_FirstUse) isTrust_Variant() {}
 
-func (*ServerTrust_Pinned) isServerTrust_Variant() {}
+func (*Trust_Pinned) isTrust_Variant() {}
 
-func (*ServerTrust_ValidationDisabled) isServerTrust_Variant() {}
+func (*Trust_ValidationDisabled) isTrust_Variant() {}
 
 // Security is the message security of a connection.
 type Security struct {
@@ -1866,11 +1866,11 @@ var File_core_pkg_service_opcua_server_pb_opcua_server_proto protoreflect.FileDe
 
 const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\n" +
-	"3core/pkg/service/opcua/server/pb/opcua_server.proto\x12\x17service.opcua_server.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xe5\x01\n" +
+	"3core/pkg/service/opcua/server/pb/opcua_server.proto\x12\x17service.opcua_server.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xdf\x01\n" +
 	"\x0eSecuredChannel\x12?\n" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
-	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12G\n" +
-	"\fserver_trust\x18\x03 \x01(\v2$.service.opcua_server.pb.ServerTrustR\vserverTrustB\x15\n" +
+	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
+	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
 	"\x13_client_certificate\"\xe9\x02\n" +
 	"\n" +
 	"Connection\x12\x1a\n" +
@@ -1942,21 +1942,21 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\bpassword\x18\x02 \x01(\tH\x00R\bpassword\x88\x01\x01B\v\n" +
 	"\t_password\":\n" +
 	"\x16AuthCertificatePayload\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\tR\vcertificate\"\x1c\n" +
-	"\x1aServerTrustFirstUsePayload\"<\n" +
-	"\x18ServerTrustPinnedPayload\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\tR\vcertificate\"&\n" +
-	"$ServerTrustValidationDisabledPayload\"\x15\n" +
-	"\x13SecurityNonePayload\"\xea\x01\n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\"\x16\n" +
+	"\x14TrustFirstUsePayload\"6\n" +
+	"\x12TrustPinnedPayload\x12 \n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\" \n" +
+	"\x1eTrustValidationDisabledPayload\"\x15\n" +
+	"\x13SecurityNonePayload\"\xe4\x01\n" +
 	"\x13SecuritySignPayload\x12?\n" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
-	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12G\n" +
-	"\fserver_trust\x18\x03 \x01(\v2$.service.opcua_server.pb.ServerTrustR\vserverTrustB\x15\n" +
-	"\x13_client_certificate\"\xf4\x01\n" +
+	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
+	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
+	"\x13_client_certificate\"\xee\x01\n" +
 	"\x1dSecuritySignAndEncryptPayload\x12?\n" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
-	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12G\n" +
-	"\fserver_trust\x18\x03 \x01(\v2$.service.opcua_server.pb.ServerTrustR\vserverTrustB\x15\n" +
+	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
+	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
 	"\x13_client_certificate\"\x83\x01\n" +
 	"\x15UnresolvedReadPayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
@@ -1972,11 +1972,11 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\tanonymous\x18\x01 \x01(\v2-.service.opcua_server.pb.AuthAnonymousPayloadH\x00R\tanonymous\x12J\n" +
 	"\busername\x18\x02 \x01(\v2,.service.opcua_server.pb.AuthUsernamePayloadH\x00R\busername\x12S\n" +
 	"\vcertificate\x18\x03 \x01(\v2/.service.opcua_server.pb.AuthCertificatePayloadH\x00R\vcertificateB\t\n" +
-	"\avariant\"\xab\x02\n" +
-	"\vServerTrust\x12R\n" +
-	"\tfirst_use\x18\x01 \x01(\v23.service.opcua_server.pb.ServerTrustFirstUsePayloadH\x00R\bfirstUse\x12K\n" +
-	"\x06pinned\x18\x02 \x01(\v21.service.opcua_server.pb.ServerTrustPinnedPayloadH\x00R\x06pinned\x12p\n" +
-	"\x13validation_disabled\x18\x03 \x01(\v2=.service.opcua_server.pb.ServerTrustValidationDisabledPayloadH\x00R\x12validationDisabledB\t\n" +
+	"\avariant\"\x93\x02\n" +
+	"\x05Trust\x12L\n" +
+	"\tfirst_use\x18\x01 \x01(\v2-.service.opcua_server.pb.TrustFirstUsePayloadH\x00R\bfirstUse\x12E\n" +
+	"\x06pinned\x18\x02 \x01(\v2+.service.opcua_server.pb.TrustPinnedPayloadH\x00R\x06pinned\x12j\n" +
+	"\x13validation_disabled\x18\x03 \x01(\v27.service.opcua_server.pb.TrustValidationDisabledPayloadH\x00R\x12validationDisabledB\t\n" +
 	"\avariant\"\x81\x02\n" +
 	"\bSecurity\x12B\n" +
 	"\x04none\x18\x01 \x01(\v2,.service.opcua_server.pb.SecurityNonePayloadH\x00R\x04none\x12B\n" +
@@ -2012,40 +2012,40 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP() []by
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_goTypes = []any{
-	(SecurityPolicy)(0),                          // 0: service.opcua_server.pb.SecurityPolicy
-	(*SecuredChannel)(nil),                       // 1: service.opcua_server.pb.SecuredChannel
-	(*Connection)(nil),                           // 2: service.opcua_server.pb.Connection
-	(*Read)(nil),                                 // 3: service.opcua_server.pb.Read
-	(*Write)(nil),                                // 4: service.opcua_server.pb.Write
-	(*StatusDetails)(nil),                        // 5: service.opcua_server.pb.StatusDetails
-	(*Server)(nil),                               // 6: service.opcua_server.pb.Server
-	(*WhereList)(nil),                            // 7: service.opcua_server.pb.WhereList
-	(*UuidList)(nil),                             // 8: service.opcua_server.pb.UuidList
-	(*UuidSet)(nil),                              // 9: service.opcua_server.pb.UuidSet
-	(*RackKeyList)(nil),                          // 10: service.opcua_server.pb.RackKeyList
-	(*RackKeySet)(nil),                           // 11: service.opcua_server.pb.RackKeySet
-	(*Where)(nil),                                // 12: service.opcua_server.pb.Where
-	(*AuthAnonymousPayload)(nil),                 // 13: service.opcua_server.pb.AuthAnonymousPayload
-	(*AuthUsernamePayload)(nil),                  // 14: service.opcua_server.pb.AuthUsernamePayload
-	(*AuthCertificatePayload)(nil),               // 15: service.opcua_server.pb.AuthCertificatePayload
-	(*ServerTrustFirstUsePayload)(nil),           // 16: service.opcua_server.pb.ServerTrustFirstUsePayload
-	(*ServerTrustPinnedPayload)(nil),             // 17: service.opcua_server.pb.ServerTrustPinnedPayload
-	(*ServerTrustValidationDisabledPayload)(nil), // 18: service.opcua_server.pb.ServerTrustValidationDisabledPayload
-	(*SecurityNonePayload)(nil),                  // 19: service.opcua_server.pb.SecurityNonePayload
-	(*SecuritySignPayload)(nil),                  // 20: service.opcua_server.pb.SecuritySignPayload
-	(*SecuritySignAndEncryptPayload)(nil),        // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload
-	(*UnresolvedReadPayload)(nil),                // 22: service.opcua_server.pb.UnresolvedReadPayload
-	(*UnresolvedWritePayload)(nil),               // 23: service.opcua_server.pb.UnresolvedWritePayload
-	(*Auth)(nil),                                 // 24: service.opcua_server.pb.Auth
-	(*ServerTrust)(nil),                          // 25: service.opcua_server.pb.ServerTrust
-	(*Security)(nil),                             // 26: service.opcua_server.pb.Security
-	(*Unresolved)(nil),                           // 27: service.opcua_server.pb.Unresolved
-	(*pb.Status)(nil),                            // 28: service.status.pb.Status
-	(*pb1.String)(nil),                           // 29: x.filter.pb.String
+	(SecurityPolicy)(0),                    // 0: service.opcua_server.pb.SecurityPolicy
+	(*SecuredChannel)(nil),                 // 1: service.opcua_server.pb.SecuredChannel
+	(*Connection)(nil),                     // 2: service.opcua_server.pb.Connection
+	(*Read)(nil),                           // 3: service.opcua_server.pb.Read
+	(*Write)(nil),                          // 4: service.opcua_server.pb.Write
+	(*StatusDetails)(nil),                  // 5: service.opcua_server.pb.StatusDetails
+	(*Server)(nil),                         // 6: service.opcua_server.pb.Server
+	(*WhereList)(nil),                      // 7: service.opcua_server.pb.WhereList
+	(*UuidList)(nil),                       // 8: service.opcua_server.pb.UuidList
+	(*UuidSet)(nil),                        // 9: service.opcua_server.pb.UuidSet
+	(*RackKeyList)(nil),                    // 10: service.opcua_server.pb.RackKeyList
+	(*RackKeySet)(nil),                     // 11: service.opcua_server.pb.RackKeySet
+	(*Where)(nil),                          // 12: service.opcua_server.pb.Where
+	(*AuthAnonymousPayload)(nil),           // 13: service.opcua_server.pb.AuthAnonymousPayload
+	(*AuthUsernamePayload)(nil),            // 14: service.opcua_server.pb.AuthUsernamePayload
+	(*AuthCertificatePayload)(nil),         // 15: service.opcua_server.pb.AuthCertificatePayload
+	(*TrustFirstUsePayload)(nil),           // 16: service.opcua_server.pb.TrustFirstUsePayload
+	(*TrustPinnedPayload)(nil),             // 17: service.opcua_server.pb.TrustPinnedPayload
+	(*TrustValidationDisabledPayload)(nil), // 18: service.opcua_server.pb.TrustValidationDisabledPayload
+	(*SecurityNonePayload)(nil),            // 19: service.opcua_server.pb.SecurityNonePayload
+	(*SecuritySignPayload)(nil),            // 20: service.opcua_server.pb.SecuritySignPayload
+	(*SecuritySignAndEncryptPayload)(nil),  // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload
+	(*UnresolvedReadPayload)(nil),          // 22: service.opcua_server.pb.UnresolvedReadPayload
+	(*UnresolvedWritePayload)(nil),         // 23: service.opcua_server.pb.UnresolvedWritePayload
+	(*Auth)(nil),                           // 24: service.opcua_server.pb.Auth
+	(*Trust)(nil),                          // 25: service.opcua_server.pb.Trust
+	(*Security)(nil),                       // 26: service.opcua_server.pb.Security
+	(*Unresolved)(nil),                     // 27: service.opcua_server.pb.Unresolved
+	(*pb.Status)(nil),                      // 28: service.status.pb.Status
+	(*pb1.String)(nil),                     // 29: x.filter.pb.String
 }
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_depIdxs = []int32{
 	0,  // 0: service.opcua_server.pb.SecuredChannel.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 1: service.opcua_server.pb.SecuredChannel.server_trust:type_name -> service.opcua_server.pb.ServerTrust
+	25, // 1: service.opcua_server.pb.SecuredChannel.server_trust:type_name -> service.opcua_server.pb.Trust
 	24, // 2: service.opcua_server.pb.Connection.auth:type_name -> service.opcua_server.pb.Auth
 	26, // 3: service.opcua_server.pb.Connection.security:type_name -> service.opcua_server.pb.Security
 	2,  // 4: service.opcua_server.pb.Server.connection:type_name -> service.opcua_server.pb.Connection
@@ -2063,15 +2063,15 @@ var file_core_pkg_service_opcua_server_pb_opcua_server_proto_depIdxs = []int32{
 	29, // 16: service.opcua_server.pb.Where.name:type_name -> x.filter.pb.String
 	11, // 17: service.opcua_server.pb.Where.rack:type_name -> service.opcua_server.pb.RackKeySet
 	0,  // 18: service.opcua_server.pb.SecuritySignPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 19: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.ServerTrust
+	25, // 19: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.Trust
 	0,  // 20: service.opcua_server.pb.SecuritySignAndEncryptPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.ServerTrust
+	25, // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.Trust
 	13, // 22: service.opcua_server.pb.Auth.anonymous:type_name -> service.opcua_server.pb.AuthAnonymousPayload
 	14, // 23: service.opcua_server.pb.Auth.username:type_name -> service.opcua_server.pb.AuthUsernamePayload
 	15, // 24: service.opcua_server.pb.Auth.certificate:type_name -> service.opcua_server.pb.AuthCertificatePayload
-	16, // 25: service.opcua_server.pb.ServerTrust.first_use:type_name -> service.opcua_server.pb.ServerTrustFirstUsePayload
-	17, // 26: service.opcua_server.pb.ServerTrust.pinned:type_name -> service.opcua_server.pb.ServerTrustPinnedPayload
-	18, // 27: service.opcua_server.pb.ServerTrust.validation_disabled:type_name -> service.opcua_server.pb.ServerTrustValidationDisabledPayload
+	16, // 25: service.opcua_server.pb.Trust.first_use:type_name -> service.opcua_server.pb.TrustFirstUsePayload
+	17, // 26: service.opcua_server.pb.Trust.pinned:type_name -> service.opcua_server.pb.TrustPinnedPayload
+	18, // 27: service.opcua_server.pb.Trust.validation_disabled:type_name -> service.opcua_server.pb.TrustValidationDisabledPayload
 	19, // 28: service.opcua_server.pb.Security.none:type_name -> service.opcua_server.pb.SecurityNonePayload
 	20, // 29: service.opcua_server.pb.Security.sign:type_name -> service.opcua_server.pb.SecuritySignPayload
 	21, // 30: service.opcua_server.pb.Security.sign_and_encrypt:type_name -> service.opcua_server.pb.SecuritySignAndEncryptPayload
@@ -2104,9 +2104,9 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() {
 		(*Auth_Certificate)(nil),
 	}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24].OneofWrappers = []any{
-		(*ServerTrust_FirstUse)(nil),
-		(*ServerTrust_Pinned)(nil),
-		(*ServerTrust_ValidationDisabled)(nil),
+		(*Trust_FirstUse)(nil),
+		(*Trust_Pinned)(nil),
+		(*Trust_ValidationDisabled)(nil),
 	}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[25].OneofWrappers = []any{
 		(*Security_None)(nil),

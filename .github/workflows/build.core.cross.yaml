@@ -13,26 +13,36 @@ name: Build - Core cross
 
 on:
   workflow_call:
+    inputs:
+      linux_only:
+        description: Whether to build the Core for Linux only
+        required: false
+        type: boolean
+        default: false
+      warm:
+        description:
+          Whether this is the warm run of main, the only run that saves the Go caches.
+          It deletes the older cache of each GOOS before it saves, which needs actions
+          write.
+        required: false
+        type: boolean
+        default: false
     outputs:
       artifact:
         description: The prefix of the artifact names, followed by the GOOS.
         value: ${{ jobs.build.outputs.artifact }}
 
-permissions:
-  contents: read
+# No permissions key, so the job takes what the caller grants, and the warm run can
+# delete caches.
 
 jobs:
   build:
     name: Build Core (${{ matrix.goos }})
     strategy:
       matrix:
-        include:
-          - goos: darwin
-            goarch: arm64
-          - goos: linux
-            goarch: amd64
-          - goos: windows
-            goarch: amd64
+        goos:
+          ${{ fromJSON(inputs.linux_only && '["linux"]' ||
+          '["darwin","linux","windows"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -66,7 +76,8 @@ jobs:
             echo "sum=go-cross-$GOOS-core-$SUM-"
           } >> "$GITHUB_OUTPUT"
 
-      # A run reads the caches of its own branch and of main, so only main saves them.
+      # A run reads the caches of its own branch and of main, so only main saves them,
+      # and only in the warm run, which keeps them at the head of main.
       - name: Restore the Go caches
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -88,7 +99,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           EXE: ${{ matrix.goos == 'windows' && '.exe' || '' }}
-          GOARCH: ${{ matrix.goarch }}
+          GOARCH: ${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}
           GOOS: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/core
         run: go build -o "$OUT/synnax$EXE" .
@@ -103,7 +114,7 @@ jobs:
       # Go marks a used cache entry at most once an hour, so the margin keeps the ones
       # the build used.
       - name: Trim the Go build cache
-        if: github.ref == 'refs/heads/main'
+        if: &save github.ref == 'refs/heads/main' && inputs.warm
         env:
           BUILD: ${{ steps.key.outputs.build }}
           START: ${{ steps.start.outputs.seconds }}
@@ -114,9 +125,10 @@ jobs:
           du -sh .
 
       - name: Save the Go caches
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: true
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}

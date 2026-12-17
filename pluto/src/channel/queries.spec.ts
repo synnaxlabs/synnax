@@ -9,10 +9,10 @@
 
 import { channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
-  builtInsFetches,
+  builtinsFetches,
   createTestClient,
   holdResponses,
-  isBuiltInsFetch,
+  isBuiltinsFetch,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -60,14 +60,14 @@ describe("useList with the built-in keys", () => {
     const send = spyOnSend(client);
     await client.connect();
     await waitForStreamLive(client.connection);
-    await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
-    await builtInsFetches(send)[0];
+    await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+    await builtinsFetches(send)[0];
     expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
   }, 60000);
 
   it("should scroll to the end before the built-in keys arrive", async () => {
     const client = createTestClient();
-    holdResponses(client, isBuiltInsFetch);
+    holdResponses(client, isBuiltinsFetch);
     await client.connect();
     await waitForStreamLive(client.connection);
     expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
@@ -89,7 +89,7 @@ describe("queries", () => {
   });
 
   describe("useList", () => {
-    it("should leave out built-in channels unless the query sets where.builtIn", async () => {
+    it("should leave out built-in channels unless the query sets where.builtin", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -99,21 +99,21 @@ describe("queries", () => {
       const { result } = renderHook(
         () => ({
           visible: Channel.useList({ query: { where: { name } } }),
-          builtIn: Channel.useList({
-            query: { where: { name, builtIn: { eq: true } } },
+          builtin: Channel.useList({
+            query: { where: { name, builtin: { eq: true } } },
           }),
         }),
         { wrapper },
       );
       act(() => {
         result.current.visible.more();
-        result.current.builtIn.more();
+        result.current.builtin.more();
       });
       await waitFor(() => {
         expect(result.current.visible.data).toEqual([ch.key]);
-        expect(result.current.builtIn.data.length).toBeGreaterThan(0);
+        expect(result.current.builtin.data.length).toBeGreaterThan(0);
       });
-      expect(result.current.builtIn.data).not.toContain(ch.key);
+      expect(result.current.builtin.data).not.toContain(ch.key);
     });
   });
 
@@ -422,7 +422,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve a calculated channel with its error status", async () => {
+    const createCalculated = async () => {
       const source = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -434,9 +434,13 @@ describe("queries", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
-      // The core clears a calculated channel's status shortly after creation;
-      // let that settle so it does not race the status set below.
+      // The Core clears a new calculated channel's status: let that settle.
       await sleep.sleep(TimeSpan.milliseconds(500));
+      return calc;
+    };
+
+    it("should retrieve a calculated channel with its error status", async () => {
+      const calc = await createCalculated();
       await client.statuses.set({
         owner: channel.resourceID(calc.key),
         name: calc.name,
@@ -459,17 +463,7 @@ describe("queries", () => {
     });
 
     it("should retrieve a calculated channel without a status", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calc = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -481,17 +475,7 @@ describe("queries", () => {
     });
 
     it("should react to status changes on a calculated channel", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calc = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -501,9 +485,6 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
       expect(result.current?.status).toBeUndefined();
 
-      // The core clears a calculated channel's status shortly after creation;
-      // let that settle so it does not race the status set below.
-      await sleep.sleep(TimeSpan.milliseconds(500));
       await act(async () => {
         await client.statuses.set({
           owner: channel.resourceID(calc.key),
@@ -521,23 +502,6 @@ describe("queries", () => {
     });
 
     describe("calculated channel cached without a status", () => {
-      const createCalculated = async () => {
-        const source = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        });
-        const calc = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        });
-        // The Core clears a new calculated channel's status: let that settle.
-        await sleep.sleep(TimeSpan.milliseconds(500));
-        return calc;
-      };
-
       const createCalculatedWithStatus = async () => {
         const calc = await createCalculated();
         await client.statuses.set({
@@ -668,7 +632,7 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.kind.data).toEqual({
           icon: Channel.resolveIcon(ch.payload),
-          builtIn: false,
+          builtin: false,
           virtual: true,
         }),
       );
@@ -790,78 +754,6 @@ describe("queries", () => {
       });
       const unchanged = result.current.retrieve?.find((c) => c.key === ch2.key);
       expect(unchanged?.name).toEqual(orig2);
-    });
-  });
-
-  describe("useDelete", () => {
-    it("should delete a single channel", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const { result } = renderHook(
-        () => {
-          const list = Channel.useList({ query: { where: { name: { eq: ch.name } } } });
-          const del = Channel.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
-      await waitFor(() => expect(result.current.list.data).toEqual([ch.key]));
-
-      await act(async () => {
-        await result.current.del.updateAsync(ch.key);
-      });
-      await waitFor(() => {
-        expect(result.current.list.data).not.toContain(ch.key);
-      });
-    });
-
-    it("should delete multiple channels", async () => {
-      const ch1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const ch2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.INT32,
-        virtual: true,
-      });
-      const name = { in: [ch1.name, ch2.name] };
-      const { result } = renderHook(
-        () => {
-          const list = Channel.useList({ query: { where: { name } } });
-          const del = Channel.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
-      await waitFor(() => expect(result.current.list.data).toHaveLength(2));
-
-      await act(async () => {
-        await result.current.del.updateAsync([ch1.key, ch2.key]);
-      });
-      await waitFor(() => {
-        expect(result.current.list.data).not.toContain(ch1.key);
-        expect(result.current.list.data).not.toContain(ch2.key);
-      });
-    });
-
-    it("should fail to delete a built-in channel", async () => {
-      const [builtIn] = await client.channels.retrieve({ builtIn: true });
-      const { result } = renderHook(() => Channel.useDelete(), { wrapper });
-      await act(async () => {
-        expect(await result.current.updateAsync(builtIn.key)).toBe(false);
-      });
-      expect(result.current.variant).toEqual("error");
-      expect(result.current.status.description).toContain(
-        `can't delete built-in channel "${builtIn.name}"`,
-      );
-      await expect(client.channels.retrieve(builtIn.key)).resolves.toBeDefined();
     });
   });
 

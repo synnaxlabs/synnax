@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/x/compare"
@@ -32,6 +33,13 @@ func (s *searchTracker) Resolve(
 	name string,
 ) (*symbol.Symbol, error) {
 	return s.inner.Resolve(ctx, name)
+}
+
+func (s *searchTracker) ResolveKey(
+	ctx context.Context,
+	key uint32,
+) (*symbol.Symbol, error) {
+	return s.inner.ResolveKey(ctx, key)
 }
 
 func (s *searchTracker) Search(
@@ -216,6 +224,56 @@ var _ = Describe("Symbol Suggestions", func() {
 				Expect(undefinedErr.GetHint()).To(BeEmpty())
 			},
 		)
+	})
+
+	Describe("Channels that Arc cannot read by path", func() {
+		hint := func(
+			bCtx SpecContext,
+			name string,
+			channels []string,
+			options ...symbol.RootOption,
+		) string {
+			GinkgoHelper()
+			resolver := make(StaticResolver, len(channels))
+			for i, ch := range channels {
+				resolver[i] = symbol.Symbol{Name: ch, Kind: symbol.KindChannel}
+			}
+			root := symbol.NewRoot(resolver, nil, options...)
+			return MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				resolveErr(bCtx, root, name),
+			)).GetHint()
+		}
+
+		It("Should offer a folder rename when the closest channel is unreadable",
+			func(bCtx SpecContext) {
+				Expect(hint(bCtx, "Stand A.pressur", []string{"Stand A.pressure"})).
+					To(Equal(
+						`folder "Stand A" cannot be read in Arc yet. rename the folder`,
+					))
+			})
+
+		It("Should drop an unreadable channel that is not the closest",
+			func(bCtx SpecContext) {
+				Expect(hint(
+					bCtx,
+					"stand.pressur",
+					[]string{"stand.pressure", "stand.pressure x"},
+				)).To(Equal("did you mean: stand.pressure?"))
+			})
+
+		It("Should read a dashed folder by the parser config of the root",
+			func(bCtx SpecContext) {
+				channels := []string{"stand-b.pressure"}
+				Expect(hint(bCtx, "stand-b.pressur", channels)).To(Equal(
+					`folder "stand-b" cannot be read in Arc yet. rename the folder`,
+				))
+				Expect(hint(
+					bCtx,
+					"stand-b.pressur",
+					channels,
+					symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
+				)).To(Equal("did you mean: stand-b.pressure?"))
+			})
 	})
 
 	Describe("Lazy suggestion performance", func() {

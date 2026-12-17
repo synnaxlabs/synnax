@@ -7,8 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, task } from "@synnaxlabs/client";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  device,
+  ethercat,
+  labjack,
+  modbus,
+  ni,
+  rack,
+  type resource,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
+import { caseconv, sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
@@ -16,11 +26,42 @@ import { connect, type ConnectionOptions } from "@/fixtures/client";
 export interface SimulatedDevice extends Omit<device.New, "rack"> {
   /** Message of the device status. Defaults to "Device present". */
   message?: string;
+  /** The prefix of the id of the device's tree item. Defaults to `device:`. */
+  treePrefix?: string;
+  /** The tree item between the rack and the device, such as an EtherCAT master. */
+  treeParent?: TreeParent;
+  /**
+   * Creates the device in the table of its type, not as a generic device. Returns the
+   * resource that owns the status of the device and the details that the status of its
+   * type requires beyond the rack, such as the key of the device.
+   */
+  create?: (
+    client: Synnax,
+    rack: rack.Key,
+    dev: SimulatedDevice,
+  ) => Promise<TypedStatus>;
 }
+
+/** A tree item that holds devices, found by the prefix of its id and its name. */
+export interface TreeParent {
+  prefix: string;
+  name: string;
+}
+
+/** The owner and extra details of the status of a typed device. */
+export interface TypedStatus {
+  owner: resource.ID;
+  details: Record<string, string>;
+}
+
+const identifier = ({ properties }: SimulatedDevice): string => {
+  const id = properties?.identifier;
+  return typeof id === "string" ? id : "";
+};
 
 /** An NI USB-6343 the Driver found but nobody has configured yet. */
 export const NI_USB_6343: SimulatedDevice = {
-  key: "01F5A3C2",
+  key: "01f5a3c2-6343-4c1a-9a2e-5b0f2d7e9e21",
   name: "NI USB-6343",
   make: "NI",
   model: "USB-6343",
@@ -57,6 +98,21 @@ export const NI_USB_6343: SimulatedDevice = {
       ai_max_multi_channel_rate: 500_000,
     },
   },
+  treePrefix: "ni_device:",
+  create: async (client, rack, dev) => {
+    const d = await client.ni.devices.create({
+      key: dev.key,
+      rack,
+      name: dev.name,
+      resourceName: "Dev1",
+      model: dev.model,
+      identifier: identifier(dev) || undefined,
+      hardware: ni.device.hardwareZ.parse(
+        caseconv.snakeToCamel(dev.properties?.hardware),
+      ),
+    });
+    return { owner: ni.device.resourceID(d.key), details: { device: d.key } };
+  },
 };
 
 /** A LabJack T7 on USB that nobody has configured yet. */
@@ -67,6 +123,19 @@ export const LABJACK_T7: SimulatedDevice = {
   model: "LJM_dtT7",
   location: "LJM_ctUSB",
   properties: { identifier: "" },
+  treePrefix: "labjack_device:",
+  create: async (client, rack, dev) => {
+    const d = await client.labjack.devices.create({
+      rack,
+      name: dev.name,
+      serial: 470018422,
+      connection: "LJM_ctUSB",
+      identifier: identifier(dev),
+      model: "t7",
+      ports: { model: "t7" },
+    });
+    return { owner: labjack.device.resourceID(d.key), details: { device: d.key } };
+  },
 };
 
 /** A Modbus TCP server connected by hand. */
@@ -88,6 +157,18 @@ export const MODBUS_PLC: SimulatedDevice = {
     read: { index: 0, channels: {} },
     write: { channels: {} },
   },
+  treePrefix: "modbus_server:",
+  create: async (client, rack, { name }) => {
+    const server = await client.modbus.servers.create({
+      rack,
+      name,
+      connection: { transport: "tcp", address: { host: "192.168.1.20", port: 502 } },
+    });
+    return {
+      owner: modbus.server.resourceID(server.key),
+      details: { server: server.key },
+    };
+  },
 };
 
 interface Entry {
@@ -107,6 +188,121 @@ const entry = (
   data_type: string,
   bit_length: number,
 ): Entry => ({ name, pdo_index, index, sub_index, bit_length, data_type });
+
+/** The key of the EtherCAT master on the en5 port that the slave fixtures share. */
+const EN5_MASTER = "0e7c3a51-5e1d-4f2b-9c7a-2a6b8d4e1f05";
+
+/** The network of the EtherCAT slave fixtures, which names their master. */
+const EN5 = "en5";
+
+const en5Master = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<ethercat.master.Master> => {
+  const [found] = await client.ethercat.masters.retrieve({
+    where: { key: { eq: EN5_MASTER } },
+  });
+  if (found != null) return found;
+  const master = await client.ethercat.masters.create({
+    key: EN5_MASTER,
+    rack,
+    name: EN5,
+    interface: EN5,
+    networkName: EN5,
+  });
+  await client.statuses.set({
+    owner: ethercat.master.resourceID(master.key),
+    name: EN5,
+    variant: "success",
+    message: "Network present",
+    details: { rack, master: master.key },
+  });
+  // An EK1100 coupler holds slot 1 of the bus, as on a real en5 network.
+  const coupler = await client.ethercat.slaves.create({
+    rack,
+    master: master.key,
+    name: "EK1100",
+    vendorId: 2,
+    productCode: 0x044c2c52,
+    revision: 0x00110000,
+  });
+  await setOperational(client, rack, coupler);
+  await client.ethercat.masters.dispatch(
+    master.key,
+    ethercat.master.set({ path: ["slaves"], value: [coupler.key] }),
+  );
+  return await client.ethercat.masters.retrieve({ key: master.key });
+};
+
+const setOperational = async (
+  client: Synnax,
+  rack: rack.Key,
+  { key, name }: ethercat.slave.Slave,
+): Promise<void> => {
+  await client.statuses.set({
+    owner: ethercat.slave.resourceID(key),
+    name,
+    variant: "success",
+    message: "Operational",
+    details: { rack, slave: key, connected: true },
+  });
+};
+
+/**
+ * placeOnBus puts the slave in the bus order of the master at the slot that `position`
+ * names, or at the end of the bus when the slots before it are empty.
+ */
+const placeOnBus = async (
+  client: Synnax,
+  master: ethercat.master.Key,
+  slave: ethercat.slave.Key,
+  position: number,
+): Promise<void> => {
+  const { slaves } = await client.ethercat.masters.retrieve({ key: master });
+  const order = [...slaves];
+  order.splice(Math.min(position - 1, order.length), 0, slave);
+  await client.ethercat.masters.dispatch(
+    master,
+    ethercat.master.set({ path: ["slaves"], value: order }),
+  );
+};
+
+/**
+ * createEtherCATSlave creates the slave on the bus of the en5 master, from the
+ * properties that SOEM discovery writes.
+ */
+const createEtherCATSlave = async (
+  client: Synnax,
+  rack: rack.Key,
+  dev: SimulatedDevice,
+): Promise<TypedStatus> => {
+  const master = await en5Master(client, rack);
+  const props = caseconv.snakeToCamel(dev.properties ?? {});
+  const slave = await client.ethercat.slaves.create({
+    rack,
+    master: master.key,
+    name: dev.name,
+    identifier: identifier(dev),
+    vendorId: Number(props.vendorId),
+    productCode: Number(props.productCode),
+    revision: Number(props.revision),
+    serial: Number(props.serial ?? 0),
+    pdos: ethercat.slave.pdOsZ.parse(props.pdos),
+    // The Driver drops a zero SYNC0 cycle, which means one bus cycle.
+    opModes: ethercat.slave.opModeZ
+      .array()
+      .parse(props.opModes ?? [])
+      .map(({ sync0Cycle, ...m }) => (sync0Cycle === 0 ? m : { ...m, sync0Cycle })),
+  });
+  await placeOnBus(client, master.key, slave.key, Number(props.position));
+  return {
+    owner: ethercat.slave.resourceID(slave.key),
+    details: { slave: slave.key },
+  };
+};
+
+/** The tree item of the master that holds the EtherCAT slave fixtures. */
+const EN5_TREE_PARENT: TreeParent = { prefix: "ethercat_master:", name: EN5 };
 
 /** The input entries of one EL3102 channel in its standard PDOs. */
 const el3102Standard = (status: number, compact: number, index: number): Entry[] => [
@@ -133,6 +329,9 @@ export const EL3102: SimulatedDevice = {
   model: "slave",
   location: "en5.Slot 2",
   message: "Discovered (28 inputs, 0 outputs)",
+  treePrefix: "ethercat_slave:",
+  treeParent: EN5_TREE_PARENT,
+  create: createEtherCATSlave,
   properties: {
     vendor_id: 2,
     product_code: 0x0c1e3052,
@@ -179,6 +378,9 @@ export const EL2004: SimulatedDevice = {
   model: "slave",
   location: "en5.Slot 3",
   message: "Discovered (0 inputs, 4 outputs)",
+  treePrefix: "ethercat_slave:",
+  treeParent: EN5_TREE_PARENT,
+  create: createEtherCATSlave,
   properties: {
     vendor_id: 2,
     product_code: 0x07d43052,
@@ -304,14 +506,27 @@ export const simulatedDriver = async ({
       })),
     );
 
-  if (devices.length > 0)
+  const generic = devices.filter((dev) => dev.create == null);
+  if (generic.length > 0)
     await client.devices.create(
-      devices.map(({ message, ...dev }) => ({
-        ...dev,
-        rack: embedded.key,
-        status: deviceStatus(embedded.key, dev, message),
-      })),
+      generic.map(
+        ({ message, treePrefix: _, treeParent: __, create: ___, ...dev }) => ({
+          ...dev,
+          rack: embedded.key,
+          status: deviceStatus(embedded.key, dev, message),
+        }),
+      ),
     );
+  for (const dev of devices) {
+    if (dev.create == null) continue;
+    const { owner, details } = await dev.create(client, embedded.key, dev);
+    const base = deviceStatus(embedded.key, dev, dev.message);
+    await client.statuses.set({
+      ...base,
+      owner,
+      details: { ...base.details, ...details },
+    });
+  }
 
   const streamer = await client.openStreamer([task.COMMAND_CHANNEL_NAME]);
   const answer = (async () => {

@@ -6,7 +6,6 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
 import { Video } from "@/components/media/Media";
 import { Hero } from "@/components/hero";
 import { Problem } from "@/components/problem";
@@ -80,11 +79,10 @@ show a live span and one or more ranges together.
 To plot a range from the ranges toolbar, right-click the range and select **Plot**. To
 add it to a line plot that is open, drag it onto the **Ranges** field.
 
-Each range keeps its real times. In Synnax Desktop, when two ranges are far apart, the
-plot hides the time between them. See
-[hide the time between ranges](#hide-the-time-between-ranges). To draw them from one
-zero, see [compare ranges](#compare-ranges). A range that is still running shows from
-its start to its newest sample, and the plot grows as new samples arrive.
+Each range keeps its real times. When two ranges are far apart, the plot hides the time
+between them. See [hide the time between ranges](#hide-the-time-between-ranges). To draw
+them from one zero, see [compare ranges](#compare-ranges). A range that is still running
+shows from its start to its newest sample, and the plot grows as new samples arrive.
 
 The plot shows each range in Synnax that overlaps the visible time as a bar in a strip
 above the plot. Only ranges that have a color show. The end of a bar shows the length of
@@ -109,10 +107,6 @@ the plot.
 <Divider.Divider x />
 
 ## Hide the time between ranges
-
-<Note.Note variant="info">
-  Only Synnax Desktop hides the time between ranges. The Console shows all the time.
-</Note.Note>
 
 When a plot shows ranges that are far apart, such as tests on different days, it hides
 the time between them. Each range gets a part of the plot that fits its length, and a
@@ -152,8 +146,7 @@ Across a break:
 ## Compare ranges
 
 In relative time, each range starts at its zero on the x-axis, so tests from different
-days sit on top of each other. The zero of a range is its start. Range compare is in
-Synnax Desktop. The Console gets it in a later release.
+days sit on top of each other. The zero of a range is its start.
 
 To compare ranges:
 
@@ -161,7 +154,9 @@ To compare ranges:
   them and select **Compare**. A new line plot opens in relative time with those ranges.
   Then select channels in **Y1**.
 - **On a line plot** -> on the **Data** tab, click **Relative** beside **X1**. Click
-  **Absolute** to go back. A change of time mode resets the zoom.
+  **Absolute** to go back. A change of time mode resets the zoom. **Relative** shows
+  only when the plot has a range or a typed time range, because a live span has no zero.
+  When you remove the last of these, the plot goes back to absolute time.
 
 In relative time:
 
@@ -202,7 +197,7 @@ the time of the T0. To go back to the start, right-click the range name and sele
 - Right-click a range name in the legend and select **Isolate** to show only that range.
 - Right-click a line, or a channel in the legend, for **Isolate in this range**,
   **Isolate in all ranges**, and **Hide in all ranges**. For a channel hidden in all
-  ranges, the last item is **Show in all ranges**.
+  ranges, **Hide in all ranges** reads **Show in all ranges**.
 - When an item is hidden, right-click the plot and select **Show all** to show every
   item again.
 
@@ -237,11 +232,12 @@ On the **Data** tab:
 - **X1** sets the channel of the x-axis. Keep **Time**, the default, to plot each
   channel against its own timestamps.
 
-You can also drag a channel from the channels toolbar onto an axis of the plot.
+You can also drag a channel from the channels toolbar onto an axis of the plot. The plot
+does not take a drag of a `string`, `json`, `bytes`, or `uuid` channel.
 
-The axis lists do not show `string`, `json`, or `uuid` channels, or virtual channels
-that are not [calculated](/reference/channels/calculated). To see these values, use a
-[log](/reference/visualize/logs).
+The axis lists do not show `string`, `json`, `bytes`, or `uuid` channels, or virtual
+channels that are not [calculated](/reference/channels/calculated). To see these values,
+use a [log](/reference/visualize/logs).
 
 <Divider.Divider x />
 
@@ -285,11 +281,11 @@ hover** (<Icon.Tooltip />). It is on by default.
    - **Download region as CSV** downloads the data of the selection. See
      [export data](/reference/ranges/export).
    - **Upload region to Sift** sends the data of the selection to Sift. It shows only
-     while the Core has a Sift connection. See
+     while the Core has a Sift environment. See
      [send data to Sift](/reference/ranges/sift#upload-data).
 
 To download the data of the whole plot, click <Icon.CSV /> in the component toolbar. The
-download leaves out the time between ranges that the plot hides in Synnax Desktop.
+download leaves out the time between ranges that the plot hides.
 
 <Divider.Divider x />
 
@@ -316,7 +312,7 @@ A rule is a horizontal line at a fixed value, such as a pressure limit. The **Ru
 tab calls rules "annotations".
 
 1. Open the component toolbar and select the **Rules** tab.
-2. Click **Add annotation**.
+2. Click **Create annotation**. When the tab shows a rule, click <Icon.Add /> instead.
 3. Set the label, the value, the axis, and the color.
 
 To move a rule, drag it on the plot.
@@ -371,17 +367,18 @@ not show **Copy link**.
 
 ### Data
 
-| Field     | Default  | Description                                                                                          |
-| --------- | -------- | ---------------------------------------------------------------------------------------------------- |
-| Ranges    | Live 30s | The live span and the ranges that the plot shows.                                                    |
-| Y1        | None     | Channels plotted against the left axis.                                                              |
-| Y2        | None     | Channels plotted against the right axis.                                                             |
-| X1        | Time     | The channel of the x-axis.                                                                           |
-| Time mode | Absolute | **Absolute** shows real times. **Relative** shows each range from its zero. Only when X1 shows time. |
+| Field     | Default  | Description                                                                                                                                         |
+| --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ranges    | Live 30s | The live span and the ranges that the plot shows.                                                                                                   |
+| Y1        | None     | Channels plotted against the left axis.                                                                                                             |
+| Y2        | None     | Channels plotted against the right axis.                                                                                                            |
+| X1        | Time     | The channel of the x-axis.                                                                                                                          |
+| Time mode | Absolute | **Absolute** shows real times. **Relative** shows each range from its zero. Only when X1 shows time and the plot has a range or a typed time range. |
 
 ### Lines
 
-Each line has one row. The fields have tooltips, not labels.
+Each line has one row. Stroke width has a tooltip, not a label. Aggregation and Detail
+are menus that show their value, such as **Min/max** and **Medium detail**.
 
 | Field        | Default      | Description                                                                                |
 | ------------ | ------------ | ------------------------------------------------------------------------------------------ |
@@ -414,15 +411,15 @@ is a different channel draws the first sample of each group.
 
 ### Rules
 
-| Field      | Default   | Description                              |
-| ---------- | --------- | ---------------------------------------- |
-| Label      | None      | The text beside the rule.                |
-| Units      | None      | The units after the value.               |
-| Position   | None      | The value where the rule sits.           |
-| Axis       | Y1        | The axis of the rule, **Y1** or **Y2**.  |
-| Color      | Automatic | The color of the rule.                   |
-| Line width | 1         | The thickness of the rule, from 1 to 10. |
-| Line dash  | 0         | The length of the dashes, from 0 to 50.  |
+| Field      | Default                                            | Description                              |
+| ---------- | -------------------------------------------------- | ---------------------------------------- |
+| Label      | Rule N, where N is the number of rules plus one    | The text beside the rule.                |
+| Units      | None                                               | The units after the value.               |
+| Position   | The middle of the Y1 bounds, or 0 with auto bounds | The value where the rule sits.           |
+| Axis       | Y1                                                 | The axis of the rule, **Y1** or **Y2**.  |
+| Color      | Automatic                                          | The color of the rule.                   |
+| Line width | 1                                                  | The thickness of the rule, from 1 to 10. |
+| Line dash  | 0                                                  | The length of the dashes, from 0 to 50.  |
 
 <Divider.Divider x />
 
@@ -489,8 +486,8 @@ overlap the visible time, the plot draws no bars.
 </Problem.Cause>
 <Problem.Fix>
 
-- **The range has no color** -> set its color from Python or TypeScript. The Console
-  cannot set it. See [edit ranges](/reference/ranges/edit).
+- **The range has no color** -> set its color with the swatch on the range overview, or
+  from Python or TypeScript. See [edit ranges](/reference/ranges/edit).
 - **Too many ranges are in view** -> zoom in until 100 ranges or fewer are in view.
 - **The bars are hidden** -> click <Icon.Range /> (**Show range annotations**) in the
   top right of the plot.
@@ -503,8 +500,8 @@ overlap the visible time, the plot draws no bars.
 <Problem.Body>
 <Problem.Cause>
 
-The axis lists hide `string`, `json`, and `uuid` channels, and virtual channels that are
-not calculated.
+The axis lists hide `string`, `json`, `bytes`, and `uuid` channels, and virtual channels
+that are not calculated.
 
 </Problem.Cause>
 <Problem.Fix>

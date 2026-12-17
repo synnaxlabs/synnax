@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { dimensions, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Represents the state of a window in it's lifecycle  */
 export const windowStageZ = z.enum([
@@ -25,7 +25,7 @@ export const PRERENDER_WINDOW = "prerender";
 
 /** The properties to provide when creating a window. */
 export const windowPropsZ = z.object({
-  /** A unique key for the window. If not provided, a unique key will be created. */
+  /** A unique key for the window. */
   key: z.string(),
   /** The url to load in the window. */
   url: z.string().optional(),

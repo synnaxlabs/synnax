@@ -1,0 +1,304 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"uuid"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Storage", func() {
+	var node testutil.Node
+	BeforeEach(func(ctx SpecContext) { node = testutil.NewNode(ctx) })
+	pendingDrops := func(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
+		GinkgoHelper()
+		var found []channel.PendingDrop
+		Expect(gorp.NewRetrieve[uuid.UUID, channel.PendingDrop]().
+			Entries(&found).
+			Exec(ctx, r)).To(Succeed())
+		return found
+	}
+	createIndex := func(ctx SpecContext, svc *channel.Service) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	// createStorage creates a channel of key in storage alone, with samples.
+	createStorage := func(ctx SpecContext, ts *cesium.DB, key channel.Key) {
+		GinkgoHelper()
+		Expect(ts.CreateChannel(ctx, cesium.Channel{
+			Key:      uint32(key),
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{uint32(key)},
+			Clock:    uint32(key),
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			uint32(key),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+	}
+	keptData := func(ctx context.Context) (status.Status[any], error) {
+		var st status.Status[any]
+		err := gorp.NewRetrieve[status.Key, status.Status[any]]().
+			Where(gorp.MatchKeys[status.Key, status.Status[any]]("channel_kept_data")).
+			Entry(&st).
+			Exec(ctx, node.DB)
+		return st, err
+	}
+
+	Describe("Delete", func() {
+		It("Should save a pending drop with the delete's records, and clear it once "+
+			"the storage is gone", func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			ch := createIndex(ctx, svc)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				saved := pendingDrops(ctx, tx)
+				Expect(saved).To(HaveLen(1))
+				Expect(saved[0].Keys).To(ConsistOf(ch.Key()))
+				return nil
+			})).To(Succeed())
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
+			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		})
+
+		It("Should save no pending drop when the delete's transaction does not commit",
+			func(ctx SpecContext) {
+				svc := openService(ctx, node)
+				ch := createIndex(ctx, svc)
+				aborted := errors.New("aborted")
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+					return aborted
+				})).To(MatchError(aborted))
+				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+				MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			})
+	})
+
+	Describe("Open", func() {
+		It("Should drop the storage of a pending drop left by a crash, then clear it",
+			func(ctx SpecContext) {
+				key := distchannel.NewKey(node.Identity.HostKey, 900)
+				createStorage(ctx, node.Storage.TS, key)
+				Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(
+					ctx,
+					channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}},
+				)).To(Succeed())
+				openService(ctx, node)
+				Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(key))).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+				Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+		It("Should give a new channel a key above each key that storage holds",
+			func(ctx SpecContext) {
+				key := distchannel.NewKey(node.Identity.HostKey, 900)
+				createStorage(ctx, node.Storage.TS, key)
+				svc := openService(ctx, node)
+				ch := createIndex(ctx, svc)
+				Expect(ch.LocalKey).To(BeNumerically(">", 900))
+			})
+
+		It("Should warn of data with no channel record, and clear the warning once "+
+			"none is left", func(ctx SpecContext) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			reopen := func() {
+				GinkgoHelper()
+				Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+			}
+			svc := MustSucceed(channel.OpenService(ctx, cfg))
+			recorded := createIndex(ctx, svc)
+			Expect(svc.Close()).To(Succeed())
+			key := distchannel.NewKey(node.Identity.HostKey, 900)
+			createStorage(ctx, node.Storage.TS, key)
+			reopen()
+			st := MustSucceed(keptData(ctx))
+			Expect(st.Variant).To(Equal(status.VariantWarning))
+			Expect(st.Message).To(Equal("Found data with no channel"))
+			Expect(st.Description).To(SatisfyAll(
+				ContainSubstring(fmt.Sprintf("channels %d (", key)),
+				ContainSubstring("restore the channel records from a backup"),
+				ContainSubstring(fmt.Sprintf("synnax purge %d.", key)),
+				Not(ContainSubstring(fmt.Sprintf("%d", recorded.Key()))),
+			))
+			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(key)})).
+				To(Succeed())
+			reopen()
+			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should raise no warning for an empty channel directory with no channel "+
+			"record", func(ctx SpecContext) {
+			key := distchannel.NewKey(1, 950)
+			tsFS := xfs.NewMem()
+			MustSucceed(tsFS.Sub(path.Join(
+				"data",
+				"cesium",
+				strconv.FormatUint(uint64(key), 10),
+			)))
+			store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname: "data",
+				Version: "0.0.0",
+				KVFS:    vfs.NewMem(),
+				TSFS:    tsFS,
+			}))
+			StartRun(store.Run)
+			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+			Expect(node.Storage.TS.Keys()).To(ContainElement(SatisfyAll(
+				HaveField("Key", uint32(key)),
+				HaveField("Size", BeZero()),
+				HaveField("Deleted", BeFalse()),
+			)))
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	// failingStorage returns a node whose time-series engine runs on a file system that
+	// can fail, and that file system.
+	failingStorage := func(ctx SpecContext) (testutil.Node, *FaultyFS) {
+		GinkgoHelper()
+		tsFS := WrapFaultyFS(xfs.NewMem())
+		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname: "data",
+			Version: "0.0.0",
+			KVFS:    vfs.NewMem(),
+			TSFS:    tsFS,
+		}))
+		StartRun(store.Run)
+		return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
+	}
+	failedDrops := func(ctx SpecContext, node testutil.Node) []status.Status[any] {
+		GinkgoHelper()
+		var raised []status.Status[any]
+		Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
+			Entries(&raised).
+			Exec(ctx, node.DB)).To(Succeed())
+		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
+			return strings.HasPrefix(st.Key, "channel_drop_failed/")
+		})
+	}
+
+	It("Should keep a pending drop whose storage delete fails at open, raise one "+
+		"status for it at each start, and leave its keys out of the warning", func(
+		ctx SpecContext,
+	) {
+		node, tsFS := failingStorage(ctx)
+		key := distchannel.NewKey(node.Identity.HostKey, 900)
+		createStorage(ctx, node.Storage.TS, key)
+		drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
+		Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(ctx, drop)).
+			To(Succeed())
+		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		for range 2 {
+			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+		}
+		tsFS.SetOptions()
+		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
+		Expect(failedDrops(ctx, node)).To(ConsistOf(SatisfyAll(
+			HaveField("Key", "channel_drop_failed/"+drop.Key.String()),
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to delete the data of deleted channels"),
+			HaveField("Description", SatisfyAll(
+				ContainSubstring(fmt.Sprintf("channels %d.", key)),
+				ContainSubstring(ErrFault.Error()),
+			)),
+		)))
+		Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should remove the status of a failed drop once its storage delete succeeds",
+		func(ctx SpecContext) {
+			key := distchannel.NewKey(node.Identity.HostKey, 900)
+			createStorage(ctx, node.Storage.TS, key)
+			drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
+			Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).
+				Set(ctx, drop)).To(Succeed())
+			Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
+				ctx,
+				status.Status[any]{
+					Key:     "channel_drop_failed/" + drop.Key.String(),
+					Variant: status.VariantError,
+					Message: "Failed to delete the data of deleted channels",
+				},
+			)).To(Succeed())
+			openService(ctx, node)
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(failedDrops(ctx, node)).To(BeEmpty())
+		})
+
+	It("Should keep a pending drop whose storage delete fails at runtime, and raise "+
+		"its status", func(ctx SpecContext) {
+		node, tsFS := failingStorage(ctx)
+		svc := openService(ctx, node)
+		ch := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		})).To(Succeed())
+		Eventually(failedDrops).WithArguments(ctx, node).
+			Should(ConsistOf(HaveField(
+				"Description",
+				ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
+			)))
+		tsFS.SetOptions()
+		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
+		MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+	})
+})

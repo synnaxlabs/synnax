@@ -164,7 +164,11 @@ jobs:
       cancel-in-progress: false
     runs-on: [self-hosted, review]
     timeout-minutes: 30
+    # Claude Code reads Actions runs through the actions MCP server, with
+    # GITHUB_TOKEN. It must hold read scopes only.
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     env:
@@ -263,9 +267,40 @@ jobs:
             python3 -m review rule "$RUNNER_TEMP/judgments.json"
           fi
 
+  # Check - Review runs on no check run event, so this dispatch alone re-reports the
+  # gate after the score of the head changes.
+  gate:
+    needs: [dismiss, judge]
+    if: always() && needs.dismiss.result != 'skipped'
+    name: Start Check - Review
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A second report does no harm, so the dispatch retries a GitHub fault for 7.5
+      # minutes. Agent - Requeue does not run this job again.
+      - name: Start Check - Review
+        env:
+          GH_API_RETRY_DELAY: 30
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
   relay-failure:
     name: Relay the failure
-    needs: [record, dismiss, judge]
+    needs: [record, dismiss, judge, gate]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

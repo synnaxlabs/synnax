@@ -1,0 +1,78 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# A save leaves the older cache of its kind in the store until the prune, and the two
+# copies push the store over its limit, so GitHub evicts the caches used least often.
+name: Save cache
+description:
+  Saves a cache. With delete-older, it first deletes the other main caches of the same
+  kind, and then fails if the save did not land, which needs actions write.
+
+inputs:
+  key:
+    description:
+      The key to save under. A Go key ends in the hash of its inputs and the ID of the
+      run, and the rest names the kind.
+    required: true
+  path:
+    description: The paths to save, one on each line
+    required: true
+  delete-older:
+    description: Whether to delete the other main caches of the kind before the save
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # GitHub evicts older caches too, so one can be gone before its delete. A cache
+    # under the same key stays, because the save then keeps it.
+    - name: Delete the older caches of the kind
+      if: inputs.delete-older == 'true'
+      shell: bash
+      env:
+        GH_REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ inputs.key }}
+      run: |
+        suffix='-[0-9a-f]{40,64}-[0-9]+(-[0-9]+)?$'
+        kind=$(sed -E "s/$suffix//" <<< "$KEY")
+        gh cache list --ref refs/heads/main --key "$kind-" --limit 100 \
+          --json id,key |
+          jq -r --arg kind "$kind" --arg key "$KEY" --arg suffix "$suffix" \
+            '.[] | select(.key != $key and (.key | sub($suffix; "")) == $kind) | .id' |
+          while read -r id; do
+            if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
+            then
+              grep -q "HTTP 404" <<< "$error" || { echo "$error"; exit 1; }
+            fi
+          done
+
+    - name: Save the cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+
+    # A failed upload only warns, and the delete left no cache of the kind, so every
+    # run that restores it builds cold until the next save.
+    - name: Check that the cache saved
+      if: inputs.delete-older == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        KEY: ${{ inputs.key }}
+      run: |
+        found=$(gh cache list --ref refs/heads/main --key "$KEY" --json key \
+          --jq "map(select(.key == \"$KEY\")) | length")
+        if ((found == 0)); then
+          echo "::error::No cache saved under $KEY, so main has none of its kind."
+          exit 1
+        fi

@@ -16,7 +16,7 @@ export * from "@/platform/core/useAcceptedMethods";
 export * from "@/platform/core/useConnectModal";
 export * from "@/platform/core/useConnParams";
 export * from "@/platform/core/useCopyLinkToClipboard";
-export * from "@/platform/core/useLogout";
+export * from "@/platform/core/useLogOut";
 export * from "@/platform/core/useProviders";
 export * from "@/platform/core/useReportUnfinished";
 export * from "@/platform/core/useSetUsername";

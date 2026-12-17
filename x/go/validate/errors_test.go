@@ -19,7 +19,15 @@ import (
 
 type fieldError struct{ msg string }
 
-func (e *fieldError) Error() string { return e.msg }
+// Error panics on a nil receiver instead of reading through it. On some Windows CPUs,
+// the exception frame of a nil dereference overruns the goroutine stack and corrupts
+// the heap (golang/go#81238).
+func (e *fieldError) Error() string {
+	if e == nil {
+		panic("nil fieldError")
+	}
+	return e.msg
+}
 
 var _ = Describe("Errors", func() {
 	Describe("PathedError", func() {
@@ -59,7 +67,10 @@ var _ = Describe("Errors", func() {
 		})
 
 		Describe("Encoding + Decoding", func() {
-			codec := errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+			var codec *errors.Codec
+			BeforeEach(func() {
+				codec = errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+			})
 			It("Should correctly encode and decode", func() {
 				base := errors.New("cat")
 				pathed := validate.PathedError(base, "field")
@@ -110,7 +121,10 @@ var _ = Describe("Errors", func() {
 	})
 
 	Describe("Encoding + Decoding", func() {
-		codec := errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+		var codec *errors.Codec
+		BeforeEach(func() {
+			codec = errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+		})
 		It("Should send the message of a wrap", func() {
 			err := errors.Wrap(validate.ErrValidation, "channel name already exists")
 			encoded := codec.Encode(err, false)

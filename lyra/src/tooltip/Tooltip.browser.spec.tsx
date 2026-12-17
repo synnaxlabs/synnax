@@ -14,23 +14,20 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const openTooltip = async (): Promise<{ target: Element; tooltip: Element }> => {
   const { getByRole } = await renderThemed(
-    <Triggers.Provider>
-      <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-        <Dialog.Frame visible>
-          <Dialog.Trigger>Open</Dialog.Trigger>
-          <Dialog.Dialog>
-            <Tooltip.Dialog>
-              Tip
-              <button>Target</button>
-            </Tooltip.Dialog>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Tooltip.Config>
-    </Triggers.Provider>,
+    <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+      <Dialog.Frame visible>
+        <Dialog.Trigger>Open</Dialog.Trigger>
+        <Dialog.Dialog>
+          <Tooltip.Dialog>
+            Tip
+            <button>Target</button>
+          </Tooltip.Dialog>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </Tooltip.Config>,
   );
   const target = page.getByRole("button", { name: "Target" }).element();
   await userEvent.hover(target);

@@ -23,11 +23,45 @@ import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
-Node struct extends v13.Node {}
+Node struct extends v13.Node {
+    key     string {
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
+    }
+    z_index int16 = 0 {
+        @doc value """
+            is the level the node draws at. Nodes at 0 and above draw over the edges,
+            group boxes draw at -1, and nodes at -2 and below draw under the edges.
+            Higher values draw above lower values.
+        """
+    }
+    parent
+    locked  bool = false {
+        @doc value """
+            is true when the node stays in place. A locked group box also holds its
+            members in place.
+        """
+    }
+}
 
 Handle = v7.Handle
 
-Edge struct extends v13.Edge {}
+Edge struct extends v13.Edge {
+    key     string {
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
+    }
+    target
+    z_index int16 = 0 {
+        @doc value """
+            is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        """
+    }
+}
 
 Segment = v9.Segment
 
@@ -335,10 +369,10 @@ NodeConfig union on variant extends v13.NodeConfig {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
         states          StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
@@ -349,8 +383,20 @@ NodeConfig union on variant extends v13.NodeConfig {
         control         ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
+        mirrored        bool = false {
+            @doc value """
+                is true when the symbol draws flipped across its vertical axis, before
+                its orientation turns it.
+            """
+        }
 
         @doc value "is the configuration for a node that draws a symbol."
+    }
+    group_box {
+        -locked
+        name string = "" {
+            @doc value "is the name of the group. Empty shows the default name."
+        }
     }
     box {
         stroke_color color.Ref? {

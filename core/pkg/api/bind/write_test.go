@@ -11,6 +11,7 @@ package bind_test
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -367,8 +370,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
 				},
-				granted: []need{{access.ActionDelete, parent.ResourceID()}},
-				needed:  need{access.ActionDelete, child.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, parent.ResourceID()},
+					{access.ActionRetrieve, child.ResourceID()},
+				},
+				needed: need{access.ActionDelete, child.ResourceID()},
 			}
 		}),
 		Entry(
@@ -392,8 +398,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
 				},
-				granted: []need{{access.ActionDelete, l.ResourceID()}},
-				needed:  need{access.ActionUpdate, holder.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, l.ResourceID()},
+					{access.ActionRetrieve, holder.ResourceID()},
+				},
+				needed: need{access.ActionUpdate, holder.ResourceID()},
 			}
 		}),
 		Entry(
@@ -815,6 +824,47 @@ var _ = Describe("Write", func() {
 		},
 	)
 
+	DescribeTable(
+		"Should name no record in a denial on a record that only Gorp changed and the subject cannot retrieve",
+		func(
+			ctx SpecContext,
+			setup func(ctx context.Context) (apply, resource.ID, access.Action),
+		) {
+			u := newUser(ctx)
+			f, named, action := setup(ctx)
+			grant(ctx, u, access.ActionDelete, named)
+			Expect(write(ctx, u, f)).To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(fmt.Sprintf(
+					"%s cannot %s a record that it cannot retrieve: %s",
+					u.ResourceID(),
+					action,
+					access.ErrDenied,
+				)),
+			))
+		},
+		Entry(
+			"a detached holder",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				l := createLabel(ctx)
+				createRange(ctx, nil, l.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
+				}, l.ResourceID(), access.ActionUpdate
+			},
+		),
+		Entry(
+			"a cascaded child",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				parent := createRange(ctx, nil)
+				createRange(ctx, &parent.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
+				}, parent.ResourceID(), access.ActionDelete
+			},
+		),
+	)
+
 	It("Should roll back every write when access is denied", func(ctx SpecContext) {
 		u := newUser(ctx)
 		allowed := label.Label{Key: uuid.New(), Name: "allowed", Color: labelColor}
@@ -1030,6 +1080,75 @@ var _ = Describe("Write", func() {
 	)
 })
 
+var _ = Describe("Mirror records", func() {
+	It("Should refuse a write that changes only mirror records", func(ctx SpecContext) {
+		u := newUser(ctx)
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return gorp.NewCreate[channel.Key, channel.Tombstone]().
+				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
+				Exec(ctx, tx)
+		})).To(MatchError(
+			"[bind] - a write changed mirror records and no record they mirror",
+		))
+	})
+
+	Describe("Beside a checked change", func() {
+		var ch channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		})
+		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
+			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return svc.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		}
+		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
+			GinkgoHelper()
+			channelStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+					Exists(ctx, db),
+			)
+			tombstoneStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+					Exists(ctx, db),
+			)
+			return channelStored, tombstoneStored
+		}
+
+		It("Should need nothing for the mirror when the subject may make the change",
+			func(ctx SpecContext) {
+				u := newUser(ctx)
+				grant(ctx, u, access.ActionDelete, ch.ResourceID())
+				Expect(write(ctx, u, deleteKeepingTombstone)).To(Succeed())
+				channelStored, tombstoneStored := stored(ctx)
+				Expect(channelStored).To(BeFalse())
+				Expect(tombstoneStored).To(BeTrue())
+			},
+		)
+
+		It("Should still check the change beside the mirror", func(ctx SpecContext) {
+			u := newUser(ctx)
+			Expect(write(ctx, u, deleteKeepingTombstone)).
+				To(denied(u, access.ActionDelete, ch.ResourceID()))
+			channelStored, tombstoneStored := stored(ctx)
+			Expect(channelStored).To(BeTrue())
+			Expect(tombstoneStored).To(BeFalse())
+		})
+	})
+})
+
 var _ = Describe("Owned records", func() {
 	var (
 		owner, other user.User
@@ -1206,9 +1325,9 @@ var _ = Describe("Records placed in owned records", func() {
 				return err
 			}
 			cert = certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Driver"},
-				CertificatePath: "/var/lib/synnax/driver.der",
-				Rack:            rck.Key,
+				Base: certificate.Base{Name: "Driver"},
+				Path: "/var/lib/synnax/driver.der",
+				Rack: rck.Key,
 			}}
 			return svc.Certificate.NewWriter(tx).Create(ctx, &cert, nil)
 		})).To(Succeed())
@@ -1621,6 +1740,43 @@ var _ = Describe("RehearseRetrievable", func() {
 		Expect(svc.Label.NewRetrieve().
 			Where(label.MatchKeys(l.Key)).
 			Exists(ctx, db)).To(BeFalse())
+	})
+})
+
+var _ = Describe("Redact", func() {
+	var (
+		subject = user.ResourceID(uuid.New())
+		shown   = label.ResourceID(uuid.New())
+		hidden  = label.ResourceID(uuid.New())
+	)
+	visible := func(id resource.ID) bool { return id == shown }
+
+	It("Should return an error that is not a denial", func() {
+		err := errors.New("failed")
+		Expect(bind.Redact(err, visible)).To(BeIdenticalTo(err))
+	})
+
+	It("Should return a denial when nothing is hidden", func() {
+		err := access.Denied(subject, access.ActionUpdate, hidden)
+		Expect(bind.Redact(err, nil)).To(Equal(err))
+	})
+
+	It("Should return a denial on a record that visible shows", func() {
+		err := access.Denied(subject, access.ActionUpdate, shown)
+		Expect(bind.Redact(err, visible)).To(Equal(err))
+	})
+
+	It("Should name no record in a denial on a record that visible hides", func() {
+		denied := access.Denied(subject, access.ActionUpdate, hidden)
+		redacted := bind.Redact(denied, visible)
+		Expect(redacted).To(MatchError(fmt.Sprintf(
+			"%s cannot update a record that it cannot retrieve: %s",
+			subject,
+			access.ErrDenied,
+		)))
+		Expect(redacted).To(MatchError(access.ErrDenied))
+		_, named := errors.AsType[access.DeniedError](redacted)
+		Expect(named).To(BeFalse())
 	})
 })
 

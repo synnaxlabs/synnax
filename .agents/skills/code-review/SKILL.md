@@ -108,12 +108,13 @@ together.
 ## Rule 4: Criteria come from written law — load, don't restate
 
 Assemble the criteria in force for the touched areas and treat every rule in them as a
-review criterion. A rule is a default unless root `AGENTS.md` lists it as hard: a break
-with a deviation record in the plan or PR description is not a finding, and a break with
-no record is:
+review criterion. A rule is a SHOULD unless it says MUST or MAY (root `AGENTS.md`, "How
+rules work"). A break of a MAY rule is never a finding. A break of a SHOULD rule with
+its case written in the plan or PR description is not a finding, and neither is a break
+of a MUST rule that a maintainer waived for the case named. Any other break is:
 
-- Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
-  rules) and the component `AGENTS.md`s for every touched directory.
+- Root `AGENTS.md` (MUST rules, writing code, architecture, prose, and commits and PRs)
+  and the component `AGENTS.md`s for every touched directory.
 - `docs/agents/toolchains/<language>.md` for every touched language.
 - The `console-testing` skill for any `console/src/**/*.spec.ts[x]` in the diff;
   `oracle/AGENTS.md` for schemas or generated code.
@@ -167,10 +168,9 @@ yet recorded, record it.
 
 Every finding carries exactly one tier, stated up front:
 
-1. **Blocking** — must fix before merge. Correctness bugs; a broken hard rule (root
-   `AGENTS.md`); deleted or trimmed tests, backwards-compat re-export aliases,
-   visibility loosening, or type erasure with no deviation record; missing tests for new
-   behavior.
+1. **Blocking** — must fix before merge. Correctness bugs; a broken MUST rule (in any
+   rules file); deleted or trimmed tests, backwards-compat re-export aliases, visibility
+   loosening, or type erasure with no written case; missing tests for new behavior.
 2. **Should-fix** — a real defect that can defer. Say explicitly that it is deferrable
    and suggest a Linear follow-up over expanding the PR, matching house practice.
 3. **Nit** — prefixed `Nit:`, and the author is genuinely free to ignore it.

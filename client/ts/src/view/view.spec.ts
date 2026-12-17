@@ -227,4 +227,36 @@ describe("View", () => {
       expect(await client.views.retrieve({ key: keys })).toEqual([]);
     });
   });
+
+  describe("cache", () => {
+    const client = createTestClient();
+    it("should report a view that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.views.onSet((v) => seen.push(v.key));
+      const created = await client.views.create({
+        name: `on-set-${id.create()}`,
+        type: "range",
+      });
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a view that another client deletes", async () => {
+      const created = await client.views.create({
+        name: `on-delete-${id.create()}`,
+        type: "range",
+      });
+      const other = createTestClient();
+      await other.views.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.views.onDelete((key) => deleted.push(key));
+      await client.views.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
+  });
 });

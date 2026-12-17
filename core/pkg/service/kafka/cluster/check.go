@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -31,6 +32,25 @@ const Integration = "kafka"
 // defaultPort is the port of a broker with no port.
 const defaultPort uint16 = 9092
 
+// BrokerKey identifies a broker: two addresses with one key name the same broker.
+type BrokerKey struct {
+	Host string
+	Port uint16
+}
+
+// NewBrokerKey returns the key of b, with its host lowercased or its IP unmapped, and
+// its port defaulted.
+func NewBrokerKey(b net.Address) BrokerKey {
+	k := BrokerKey{Host: strings.ToLower(b.Host), Port: defaultPort}
+	if ip, err := netip.ParseAddr(b.Host); err == nil {
+		k.Host = ip.Unmap().String()
+	}
+	if b.Port != nil {
+		k.Port = *b.Port
+	}
+	return k
+}
+
 // validateFields validates c and refuses a broker or read with the natural key of
 // another of its list.
 func validateFields(c *Cluster) error {
@@ -38,26 +58,15 @@ func validateFields(c *Cluster) error {
 		return err
 	}
 	v := validate.New("Cluster")
-	type address struct {
-		host string
-		port uint16
-	}
-	brokers := make(set.Set[address], len(c.Brokers))
+	brokers := make(set.Set[BrokerKey], len(c.Brokers))
 	for i, b := range c.Brokers {
-		host := strings.ToLower(b.Host)
-		if ip, err := netip.ParseAddr(b.Host); err == nil {
-			host = ip.Unmap().String()
-		}
-		k := address{host: host, port: defaultPort}
-		if b.Port != nil {
-			k.port = *b.Port
-		}
+		k := NewBrokerKey(b)
 		v.Ternaryf(
 			fmt.Sprintf("brokers.%d", i),
 			brokers.Contains(k),
 			"duplicates the broker %s:%d",
-			k.host,
-			k.port,
+			k.Host,
+			k.Port,
 		)
 		brokers.Add(k)
 	}

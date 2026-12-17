@@ -73,8 +73,8 @@ inline std::vector<std::string> split_newlines(const char *s) {
 
 }
 
-/// @brief full definition of the opaque client handle, shared by the client and
-/// framer translation units.
+/// @brief full definition of the opaque client handle, shared by the client,
+/// channel, and framer translation units.
 struct SynnaxClient {
     synnax::Synnax client;
 

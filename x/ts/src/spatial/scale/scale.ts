@@ -242,10 +242,9 @@ export class Transform<T extends numeric.Value = number> {
 
   reverse(): Transform<T> {
     const ops = this.ops.slice().reverse();
-    // Switch the order of the operations to place scale operation 'BEFORE' the
-    // subsequent non - scale operations for example, if we have a reversed [scale A,
-    // scale B, translate A, magnify, translate B, scale C] we want to reverse it to
-    // [scale C, scale B, translate B, magnify, translate A, scale A]
+    // Place each scale before the non-scale operations that follow it: a reversed
+    // [scale A, scale B, translate A, magnify, translate B, scale C] becomes
+    // [scale C, scale B, translate B, magnify, translate A, scale A].
     const swaps: Array<[number, number]> = [];
     ops.forEach((op, i) => {
       if (op.type === "scale" || swaps.some(([low, high]) => i >= low && i <= high))

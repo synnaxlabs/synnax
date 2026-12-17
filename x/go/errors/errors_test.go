@@ -22,7 +22,15 @@ import (
 
 type customError struct{ msg string }
 
-func (e *customError) Error() string { return e.msg }
+// Error panics on a nil receiver instead of reading through it. On some Windows CPUs,
+// the exception frame of a nil dereference overruns the goroutine stack and corrupts
+// the heap (golang/go#81238).
+func (e *customError) Error() string {
+	if e == nil {
+		panic("nil customError")
+	}
+	return e.msg
+}
 
 type aggregateError struct{ errs []error }
 
@@ -106,7 +114,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("Wrap", func() {
-		base := errors.New("base")
+		var base error
+		BeforeEach(func() {
+			base = errors.New("base")
+		})
 		It("Should wrap the given error with a sub message", func() {
 			wrapped := errors.Wrap(base, "wrapped")
 			Expect(errors.Is(wrapped, base)).To(BeTrue())
@@ -142,7 +153,10 @@ var _ = Describe("Is", func() {
 	)
 
 	Describe("Mark", func() {
-		reference := errors.New("reference")
+		var reference error
+		BeforeEach(func() {
+			reference = errors.New("reference")
+		})
 		It("Should match the reference and keep the message of the error", func() {
 			cause := errors.New("cause")
 			marked := errors.Mark(errors.Wrap(cause, "context"), reference)
@@ -412,7 +426,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("MessageWithout", func() {
-		ref := errors.New("ref")
+		var ref error
+		BeforeEach(func() {
+			ref = errors.New("ref")
+		})
 
 		It("Should remove the reference and its separator from a wrap", func() {
 			Expect(

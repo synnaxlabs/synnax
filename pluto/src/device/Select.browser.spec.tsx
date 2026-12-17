@@ -28,14 +28,17 @@ describe("Device select", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
-  const createDevice = async (): Promise<device.Device> => {
+  const createDevice = async (
+    name: string = "Boiler PLC",
+    make: string = "test",
+  ): Promise<device.Device> => {
     const rack = await client.racks.create({ name: "test" });
     const dev = await client.devices.create({
       key: id.create(),
-      name: "Boiler PLC",
+      name,
       rack: rack.key,
       location: "test",
-      make: "test",
+      make,
       model: "test",
       properties: {},
     });
@@ -148,6 +151,26 @@ describe("Device select", () => {
     await expect
       .element(page.getByPlaceholder("Search connections..."))
       .toBeInTheDocument();
+  });
+
+  it("should hide the status at the trigger and in the list", async () => {
+    const dev = await createDevice(id.create(), id.create());
+    const c = await render(
+      <Device.SelectSingle
+        value={dev.key}
+        onChange={vi.fn()}
+        query={{ where: { make: { eq: dev.make } } }}
+        statusHidden
+        virtual={false}
+      />,
+      { wrapper },
+    );
+    const trigger = c.getByText(dev.name);
+    await expect.element(trigger).toBeInTheDocument();
+    expect(c.container.querySelector(`.${END_CLASS}`)).toBeNull();
+    await trigger.click();
+    await expect.poll(() => page.getByText(dev.name).elements().length).toBe(2);
+    expect(document.querySelector(".pluto-status__indicator")).toBeNull();
   });
 
   it("should keep the status beside the caller's trigger props", async () => {

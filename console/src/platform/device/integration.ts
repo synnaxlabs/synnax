@@ -38,6 +38,11 @@ export interface Integration {
 /** An integration the user connects to by address. */
 export interface Network extends Integration {
   Connect: ComponentType<ConnectProps>;
+  /**
+   * True when the Driver cannot tell whether it reaches a device, as for UDP. Its
+   * selects show no connection state.
+   */
+  connectionless?: boolean;
 }
 
 /** A device that the find view lists. */

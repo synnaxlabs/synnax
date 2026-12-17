@@ -101,25 +101,31 @@ export class StringValue
     const { box: b } = this.state;
     if (requestRender == null) renderCtx.erase(box.construct(this.prevState.box));
     if (box.areaIsZero(b)) return;
-    const canvas = renderCtx.upper2d.applyScale(viewportScale);
-    canvas.font = fontString;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "middle";
-    canvas.fillStyle = color.hex(this.textColor);
     const value = source.value().data;
     if (value.length === 0) return;
-    const position = xy.construct(box.left(b), box.center(b).y);
-    const width = box.width(b);
-    if (canvas.textDimensions(value).width <= width) {
-      canvas.fillText(value, position.x, position.y);
-      return;
+    const canvas = renderCtx.upper2d;
+    canvas.save();
+    canvas.setTransform(viewportScale);
+    try {
+      canvas.font = fontString;
+      canvas.textAlign = "left";
+      canvas.textBaseline = "middle";
+      canvas.fillStyle = color.hex(this.textColor);
+      const position = xy.construct(box.left(b), box.center(b).y);
+      const width = box.width(b);
+      if (canvas.textDimensions(value).width <= width) {
+        canvas.fillText(value, position.x, position.y);
+        return;
+      }
+      // Color glyphs such as emoji ignore the fade, so the box clips them.
+      const removeScissor = canvas.scissor(b);
+      canvas.fillText(value, position.x, position.y, {
+        fade: { end: width, width: FADE_REM * theme.sizes.base },
+      });
+      removeScissor();
+    } finally {
+      canvas.restore();
     }
-    // Color glyphs such as emoji ignore the fade, so the box clips them.
-    const removeScissor = canvas.scissor(b);
-    canvas.fillText(value, position.x, position.y, undefined, {
-      fade: { end: width, width: FADE_REM * theme.sizes.base },
-    });
-    removeScissor();
   }
 }
 

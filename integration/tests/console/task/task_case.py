@@ -169,15 +169,26 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             log=self.log,
         )
 
-    def send_commands(self, page: TaskPage, *, task: sy.Task) -> None:
+    def send_commands(
+        self,
+        page: TaskPage,
+        *,
+        task: sy.Task,
+        command_values: list[list[float]] | None = None,
+    ) -> None:
         """Write two rounds of commands to the task's channels and check they stream
-        back without the task reporting an error."""
+        back without the task reporting an error.
+
+        :param command_values: The values of each round, as send_and_verify_commands
+            takes them.
+        """
         send_and_verify_commands(
             self.client,
             cmd_keys=self.channel_keys(task),
             writer_name=f"{page.page_name}_test_writer",
             task_name=page.page_name,
             task_key=task.key,
+            command_values=command_values,
         )
 
     def assert_not_deployed(self, page: TaskPage, *, label: str) -> None:
@@ -237,12 +248,35 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        # Deploy records every channel it creates on the device, including ones a
-        # later config edit no longer references.
+        keys.update(self.recorded_channel_keys())
+        name = self.sim_classes[0].device_name
+        for server in self.client.opcua.servers.retrieve(name=[name]):
+            bindings = [*server.reads, *server.writes, *server.unresolved]
+            keys.update(b.channel for b in bindings)
+            keys.update(
+                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
+            )
+        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
+            keys.update(r.channel for r in modbus_server.reads)
+            keys.update(r.index for r in modbus_server.reads)
+            keys.update(w.channel for w in modbus_server.writes)
+        self.delete_test_servers()
+        for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
+            for read in tcp_server.reads.values():
+                keys.add(read.index)
+                keys.update(read.channels.values())
+            keys.update(w.channel for w in tcp_server.writes.values())
+        keys.discard(0)
+        delete_channels(self.client, list(keys))
+
+    def recorded_channel_keys(self) -> set[int]:
+        """Return every channel that deploy recorded on the device, including ones a
+        later config edit no longer references."""
         try:
             device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
-            for group in ("read", "write"):
-                keys.update(_keys_in(device.properties.get(group, {})))
         except sy.NotFoundError:
-            pass
-        delete_channels(self.client, list(keys))
+            return set()
+        keys: set[int] = set()
+        for group in ("read", "write"):
+            keys.update(_keys_in(device.properties.get(group, {})))
+        return keys

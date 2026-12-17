@@ -20,7 +20,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-const BUILT_IN_ICONS: Record<string, string> = {
+const BUILTIN_ICONS: Record<string, string> = {
   Owner: "settings",
   Engineer: "safety",
   Operator: "control",
@@ -50,7 +50,7 @@ describe("Role.Select", () => {
 
   it("should show the icon of each built-in role in its dropdown", async () => {
     await open();
-    for (const [name, icon] of Object.entries(BUILT_IN_ICONS)) {
+    for (const [name, icon] of Object.entries(BUILTIN_ICONS)) {
       await userEvent.fill(page.getByPlaceholder("Search roles..."), name);
       const option = page.getByRole("option", { name: new RegExp(`^${name}`) });
       await expect.element(option).toBeInTheDocument();

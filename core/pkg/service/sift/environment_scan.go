@@ -18,9 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -104,33 +102,4 @@ func environmentResources(
 		},
 		Connected: func(d environment.StatusDetails) bool { return d.Connected },
 	}
-}
-
-// environmentScanner pings typed Sift environments.
-type environmentScanner struct{ cfg FactoryConfig }
-
-var _ driver.Scanner[environment.Environment] = environmentScanner{}
-
-// Check implements driver.Scanner.
-func (s environmentScanner) Check(
-	ctx context.Context,
-	e environment.Environment,
-) error {
-	var c connection
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		c, err = environmentConnection(ctx, snap, s.cfg, e)
-		return err
-	}); err != nil {
-		return err
-	}
-	return withConnection(ctx, s.cfg, c, ping)
-}
-
-// Exec implements driver.Scanner. The scan task of typed environments answers no
-// commands yet.
-func (environmentScanner) Exec(
-	context.Context,
-	task.Command,
-) (msgpack.EncodedJSON, error) {
-	return nil, driver.ErrUnsupportedCommand
 }

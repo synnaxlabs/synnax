@@ -9,7 +9,7 @@
 
 import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type PropsWithChildren, useState } from "react";
-import type z from "zod";
+import type { z } from "zod";
 
 import { context } from "@/context";
 import { useNow, useSyncedRef } from "@/hooks";
@@ -65,6 +65,8 @@ export interface AggregatorProps extends PropsWithChildren {
   maxHistory?: number;
   /** Prints each error reported through an error handler. Defaults to console.error. */
   log?: Log;
+  /** Called with each status the aggregator gets, from any adder. */
+  onAdd?: (status: Status) => void;
 }
 
 const TRUNCATE_FACTOR = 0.9;
@@ -77,12 +79,14 @@ export const Aggregator = ({
   children,
   maxHistory = 500,
   log = printError,
+  onAdd,
 }: AggregatorProps) => {
   const [received, setReceived] = useState<Received[]>([]);
   if (received.length > maxHistory)
     setReceived(received.slice(0, Math.floor(maxHistory * TRUNCATE_FACTOR)));
   const handleAdd: Adder = (spec) => {
     const next = { status: create(spec), time: TimeStamp.now() };
+    onAdd?.(next.status);
     setReceived((prev) => [
       next,
       ...prev.filter(({ status }) => status.key != next.status.key),

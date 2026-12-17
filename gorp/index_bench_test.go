@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,12 +54,9 @@ func makeIndexBenchEntries(n int) []indexBenchEntry {
 	return entries
 }
 
-// indexSizes spans the range from "small enough to fit in cache" to "large
-// enough that scan vs index has a meaningful asymptotic gap". 100k is the
-// upper bound called out in the Gorp index RFC.
+// indexSizes spans tables small enough to fit in cache to tables large enough for a
+// scan and an index to differ asymptotically.
 var indexSizes = []int{100, 1_000, 10_000, 100_000}
-
-// --- Lookup index ---
 
 // BenchmarkLookupSetup measures the cost of opening a Table with a LookupIndex
 // index registered, populating it from N pre-existing entries, and tearing
@@ -67,13 +65,8 @@ var indexSizes = []int{100, 1_000, 10_000, 100_000}
 func BenchmarkLookupSetup(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
@@ -104,31 +97,12 @@ func BenchmarkLookupSetup(b *testing.B) {
 func BenchmarkLookupQueryViaIndex(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
 			nameIdx := gorp.NewLookupIndex(
 				"name", func(e *indexBenchEntry) string { return e.Name },
 			)
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: []gorp.Index[int32, indexBenchEntry]{nameIdx},
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			table := openIndexBenchTable(b, ctx, db, nameIdx)
 			target := "name-" + strconv.Itoa(size/2)
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -153,25 +127,9 @@ func BenchmarkLookupQueryViaIndex(b *testing.B) {
 func BenchmarkLookupQueryViaScan(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{DB: db},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			table := openIndexBenchTable(b, ctx, db)
 			target := "name-" + strconv.Itoa(size/2)
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -197,31 +155,12 @@ func BenchmarkLookupQueryViaScan(b *testing.B) {
 func BenchmarkLookupUpdate(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
 			nameIdx := gorp.NewLookupIndex(
 				"name", func(e *indexBenchEntry) string { return e.Name },
 			)
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: []gorp.Index[int32, indexBenchEntry]{nameIdx},
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			openIndexBenchTable(b, ctx, db, nameIdx)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := range b.N {
@@ -273,21 +212,7 @@ func BenchmarkTableCreate(b *testing.B) {
 		b.Run("index="+tc.kind, func(b *testing.B) {
 			db := openBenchDB(b)
 			ctx := context.Background()
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: tc.indexes(),
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			table := openIndexBenchTable(b, ctx, db, tc.indexes()...)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := range b.N {
@@ -304,7 +229,33 @@ func BenchmarkTableCreate(b *testing.B) {
 	}
 }
 
-// --- Sorted index ---
+// BenchmarkSearchStage stages 1,000 creates on a table whose search index holds no
+// secondary text, and searches them in the same transaction.
+func BenchmarkSearchStage(b *testing.B) {
+	db := openBenchDB(b)
+	ctx := context.Background()
+	idx := gorp.NewSearchIndex(
+		"search", func(e *indexBenchEntry) []string { return []string{e.Name} },
+	)
+	table := openIndexBenchTable(b, ctx, db, idx)
+	entries := makeIndexBenchEntries(1000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tx := db.OpenTx()
+		if err := table.NewCreate().Entries(&entries).Exec(ctx, tx); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := idx.Search(
+			ctx, tx, search.Query[int32]{Term: "name", Limit: 10},
+		); err != nil {
+			b.Fatal(err)
+		}
+		if err := tx.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // BenchmarkSortedSetup is the cold-start path for a SortedIndex index. Asserts
 // that bulk-load + sort-once is O(N log N), not O(N²) per insert. Without
@@ -312,13 +263,8 @@ func BenchmarkTableCreate(b *testing.B) {
 func BenchmarkSortedSetup(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
@@ -349,31 +295,12 @@ func BenchmarkSortedSetup(b *testing.B) {
 func BenchmarkSortedUpdate(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
 			scoreIdx := gorp.NewSortedIndex(
 				"score", func(e *indexBenchEntry) int64 { return e.Score },
 			)
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: []gorp.Index[int32, indexBenchEntry]{scoreIdx},
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			openIndexBenchTable(b, ctx, db, scoreIdx)
 			midScore := int64(size / 2)
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -392,8 +319,6 @@ func BenchmarkSortedUpdate(b *testing.B) {
 	}
 }
 
-// --- Composition (And / Or) ---
-
 // openBenchDB opens a DB and runs it until the benchmark ends.
 func openBenchDB(b *testing.B) *gorp.DB {
 	b.Helper()
@@ -407,9 +332,45 @@ func openBenchDB(b *testing.B) *gorp.DB {
 	return db
 }
 
+// seedBenchDB opens a DB that holds size entries and runs it until the benchmark ends.
+func seedBenchDB(b *testing.B, size int) *gorp.DB {
+	b.Helper()
+	db := openBenchDB(b)
+	entries := makeIndexBenchEntries(size)
+	if err := gorp.NewCreate[int32, indexBenchEntry]().
+		Entries(&entries).Exec(context.Background(), db); err != nil {
+		b.Fatal(err)
+	}
+	return db
+}
+
+// openIndexBenchTable opens a table on db with indexes and closes it when the benchmark
+// ends.
+func openIndexBenchTable(
+	b *testing.B,
+	ctx context.Context,
+	db *gorp.DB,
+	indexes ...gorp.Index[int32, indexBenchEntry],
+) *gorp.Table[int32, indexBenchEntry] {
+	b.Helper()
+	table, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, indexBenchEntry]{
+		DB:      db,
+		Indexes: indexes,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	return table
+}
+
 // compositionFixture spins up a Table with two LookupIndex indexes (name +
 // category) populated from N entries and returns the table plus the indexes
-// for use by composition benchmarks. Caller must defer table.Close().
+// for use by composition benchmarks.
 func compositionFixture(b *testing.B, size int) (
 	*gorp.DB,
 	*gorp.Table[int32, indexBenchEntry],
@@ -417,31 +378,15 @@ func compositionFixture(b *testing.B, size int) (
 	*gorp.LookupIndex[int32, indexBenchEntry, string],
 ) {
 	b.Helper()
-	db := openBenchDB(b)
+	db := seedBenchDB(b, size)
 	ctx := context.Background()
-	entries := makeIndexBenchEntries(size)
-	if err := gorp.NewCreate[int32, indexBenchEntry]().
-		Entries(&entries).Exec(ctx, db); err != nil {
-		b.Fatal(err)
-	}
 	nameIdx := gorp.NewLookupIndex(
 		"name", func(e *indexBenchEntry) string { return e.Name },
 	)
 	categoryIdx := gorp.NewLookupIndex(
 		"category", func(e *indexBenchEntry) string { return e.Category },
 	)
-	table, err := gorp.OpenTable(
-		ctx,
-		gorp.TableConfig[int32, indexBenchEntry]{
-			DB: db,
-			Indexes: []gorp.Index[int32, indexBenchEntry]{
-				nameIdx, categoryIdx,
-			},
-		},
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
+	table := openIndexBenchTable(b, ctx, db, nameIdx, categoryIdx)
 	return db, table, nameIdx, categoryIdx
 }
 
@@ -454,11 +399,6 @@ func BenchmarkComposeAndIndexed(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db, table, nameIdx, categoryIdx := compositionFixture(b, size)
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
 			ctx := context.Background()
 			targetName := "name-" + strconv.Itoa(size/2)
 			targetCat := "cat-" + strconv.Itoa((size/2)%indexBenchCategoryCount)
@@ -489,25 +429,9 @@ func BenchmarkComposeAndIndexed(b *testing.B) {
 func BenchmarkComposeAndScan(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db := seedBenchDB(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{DB: db},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			table := openIndexBenchTable(b, ctx, db)
 			targetName := "name-" + strconv.Itoa(size/2)
 			targetCat := "cat-" + strconv.Itoa((size/2)%indexBenchCategoryCount)
 			b.ReportAllocs()
@@ -546,11 +470,6 @@ func BenchmarkComposeOrIndexed(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db, table, nameIdx, _ := compositionFixture(b, size)
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
 			ctx := context.Background()
 			targetA := "name-" + strconv.Itoa(size/4)
 			targetB := "name-" + strconv.Itoa((3*size)/4)
@@ -582,11 +501,6 @@ func BenchmarkComposeOrIndexedShared(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db, table, nameIdx, _ := compositionFixture(b, size)
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
 			ctx := context.Background()
 			targetA := "name-" + strconv.Itoa(size/4)
 			targetB := "name-" + strconv.Itoa((3*size)/4)
@@ -611,20 +525,11 @@ func BenchmarkComposeOrIndexedShared(b *testing.B) {
 	}
 }
 
-// BenchmarkComposeNestedAnd exercises the membership-propagation path that
-// previously dropped every key: an inner And produces a Filter whose Keys
-// must be re-wrapped in a typed membership predicate so the outer And can
-// probe it. Without rebuildMembership, this benchmark would either return
-// no results or fall through to execFilter and scale linearly with N.
+// BenchmarkComposeNestedAnd measures an outer And that probes the keys of an inner And.
 func BenchmarkComposeNestedAnd(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db, table, nameIdx, categoryIdx := compositionFixture(b, size)
-			defer func() {
-				if err := table.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
 			ctx := context.Background()
 			targetName := "name-" + strconv.Itoa(size/2)
 			targetCat := "cat-" + strconv.Itoa((size/2)%indexBenchCategoryCount)
@@ -649,8 +554,6 @@ func BenchmarkComposeNestedAnd(b *testing.B) {
 		})
 	}
 }
-
-// --- Dependents ---
 
 type dependentsBenchHolder struct {
 	Key     int32
@@ -687,15 +590,17 @@ func newDependentsBenchRefs() []gorp.Reference[int32, dependentsBenchHolder] {
 	return refs
 }
 
-// BenchmarkDependents measures Dependents for a page of 100 targets that
-// dependentsBenchRefs weak references point at. Each target has 3 holders, and each
-// holder holds through one reference. Compare it against
-// BenchmarkRetrieveByKeys/int32_key/n=100.
-func BenchmarkDependents(b *testing.B) {
-	const (
-		pageSize = 100
-		holders  = 3 * pageSize
-	)
+// openDependentsBench opens an empty target table and a holder table with 3 holders for
+// each of n targets, which dependentsBenchRefs weak references point at.
+func openDependentsBench(
+	b *testing.B,
+	n int,
+) (
+	*gorp.DB,
+	*gorp.Table[int32, benchEntry],
+	*gorp.Table[int32, dependentsBenchHolder],
+) {
+	b.Helper()
 	db := openBenchDB(b)
 	ctx := b.Context()
 	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, benchEntry]{
@@ -717,21 +622,29 @@ func BenchmarkDependents(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	entries := make([]dependentsBenchHolder, holders)
-	for i := range entries {
-		entries[i] = dependentsBenchHolder{
-			Key:     int32(i),
-			Targets: []int32{int32(i % pageSize)},
-		}
-	}
-	if err = holderTable.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
-		b.Fatal(err)
-	}
 	b.Cleanup(func() {
 		if err := errors.Join(holderTable.Close(), targets.Close()); err != nil {
 			b.Error(err)
 		}
 	})
+	held := make([]dependentsBenchHolder, 3*n)
+	for i := range held {
+		held[i] = dependentsBenchHolder{Key: int32(i), Targets: []int32{int32(i % n)}}
+	}
+	if err = holderTable.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	return db, targets, holderTable
+}
+
+// BenchmarkDependents measures Dependents for a page of 100 targets that
+// dependentsBenchRefs weak references point at. Each target has 3 holders, and each
+// holder holds through one reference. Compare it against
+// BenchmarkRetrieveByKeys/int32_key/n=100.
+func BenchmarkDependents(b *testing.B) {
+	const pageSize = 100
+	db, targets, _ := openDependentsBench(b, pageSize)
+	ctx := b.Context()
 	page := make([]int32, pageSize)
 	for k := range page {
 		page[k] = int32(k)
@@ -739,8 +652,80 @@ func BenchmarkDependents(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		if _, err = targets.DependentsEach(ctx, db, page); err != nil {
+		if _, err := targets.DependentsEach(ctx, db, page); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// searchFixture opens a Table with a SearchIndex over the names of size entries, with
+// their categories as secondary text when weighted.
+func searchFixture(b *testing.B, size int, weighted bool) (
+	*gorp.DB,
+	*gorp.Table[int32, indexBenchEntry],
+	*gorp.SearchIndex[int32, indexBenchEntry],
+) {
+	b.Helper()
+	db := seedBenchDB(b, size)
+	ctx := context.Background()
+	name := func(e *indexBenchEntry) []string { return []string{e.Name} }
+	idx := gorp.NewSearchIndex("name", name)
+	if weighted {
+		idx = gorp.NewWeightedSearchIndex(
+			"name",
+			name,
+			func(e *indexBenchEntry) []string { return []string{e.Category} },
+		)
+	}
+	return db, openIndexBenchTable(b, ctx, db, idx), idx
+}
+
+// BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
+// each entry, against which the search checks its full matches, on a plain and a
+// weighted index.
+func BenchmarkSearchFilter(b *testing.B) {
+	for _, bc := range []struct {
+		size     int
+		weighted bool
+	}{{1_000, false}, {1_000, true}, {10_000, false}, {10_000, true}} {
+		kind, size := "plain", bc.size
+		if bc.weighted {
+			kind = "weighted"
+		}
+		b.Run(fmt.Sprintf("n=%d/%s", size, kind), func(b *testing.B) {
+			db, table, idx := searchFixture(b, size, bc.weighted)
+			ctx := context.Background()
+			term := "name-" + strconv.Itoa(size/2)
+			even := gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+				return e.Score%2 == 0, nil
+			})
+			for _, tc := range []struct {
+				name   string
+				filter func() gorp.Filter[int32, indexBenchEntry]
+			}{
+				{"alone", func() gorp.Filter[int32, indexBenchEntry] {
+					return idx.Filter(term)
+				}},
+				{"record sibling", func() gorp.Filter[int32, indexBenchEntry] {
+					return gorp.And(idx.Filter(term), even)
+				}},
+			} {
+				b.Run(tc.name, func(b *testing.B) {
+					b.ReportAllocs()
+					b.ResetTimer()
+					for range b.N {
+						var out []indexBenchEntry
+						if err := table.NewRetrieve().
+							Where(tc.filter()).
+							Entries(&out).Exec(ctx, db); err != nil {
+							b.Fatal(err)
+						}
+						if len(out) == 0 {
+							b.Fatal("expected a match")
+						}
+					}
+				})
+			}
+		})
 	}
 }

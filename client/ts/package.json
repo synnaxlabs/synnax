@@ -4,8 +4,6 @@
   "description": "The Synnax Client Library",
   "keywords": [
     "synnax",
-    "grpc",
-    "transport",
     "client",
     "data acquisition",
     "big data",
@@ -23,9 +21,10 @@
     "directory": "client/ts"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "watch": "vite build --watch",
@@ -35,7 +34,8 @@
     "lint": "eslint",
     "fix": "eslint --fix",
     "install-browsers": "playwright install chromium firefox webkit",
-    "smoke": "smoke/run.sh"
+    "smoke": "smoke/run.sh",
+    "size": "node smoke/size.mjs"
   },
   "dependencies": {
     "@synnaxlabs/alamos": "catalog:",
@@ -70,21 +70,31 @@
     "ws": "catalog:"
   },
   "type": "module",
+  "sideEffects": false,
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
-      "types": "./dist/src/index.d.ts",
-      "default": "./dist/client.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./testutil": {
-      "types": "./dist/src/testutil/index.d.ts",
-      "default": "./dist/testutil.js"
+      "types": "./dist/testutil/index.d.ts",
+      "default": "./dist/testutil/index.js"
+    },
+    "./testutil/core": {
+      "types": "./dist/testutil/core.d.ts",
+      "default": "./dist/testutil/core.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

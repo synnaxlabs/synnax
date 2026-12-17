@@ -15,7 +15,6 @@ import (
 
 // Create is a query that creates Entries in the DB.
 type Create[K Key, E Entry[K]] struct {
-	// entries is the set of entries the query will write.
 	entries Entries[K, E]
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte

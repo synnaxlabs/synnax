@@ -17,6 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel, Group, Telem } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
@@ -24,7 +25,6 @@ import { type ReactElement, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Channel.formPath;
 
@@ -150,7 +150,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               <Select.Buttons<Kind>
                 value={kind}
                 onChange={handleKindChange}
-                enableTriggers={false}
+                keysActive={false}
               >
                 <Select.Item itemKey="data">
                   <Icon.Channel />
@@ -197,8 +197,8 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
             status={variant}
             variant="filled"
             onClick={() => save()}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

@@ -146,6 +146,19 @@ TEST(SetAuthorityModuleTest, CreatesNodeWithQualifiedTypeViaMultiFactory) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should create the deprecated bare set_authority through a MultiFactory.
+TEST(SetAuthorityModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
+    auto f = const_config(200, 42);
+    auto ir_node = f.ir_node();
+    ir_node.type = "set_authority";
+    auto module = std::make_shared<control::Module>(auth_state());
+    runtime::node::MultiFactory multi({module});
+    auto node = ASSERT_NIL_P(
+        multi.create(runtime::node::Config(f.program(), ir_node, f.make_node()))
+    );
+    ASSERT_NE(node, nullptr);
+}
+
 TEST(SetAuthorityModuleTest, ReturnsNotFoundForWrongType) {
     TestSetup setup(100, 42);
     auto ir_node = setup.ir.nodes[0];

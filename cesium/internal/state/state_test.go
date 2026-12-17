@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Channel", func() {
@@ -38,6 +40,70 @@ var _ = Describe("Channel", func() {
 		}))
 	})
 
+	Describe("Time order", func() {
+		// Pointer 20..22 goes on with the alignment of 10..12, so its range starts at
+		// 13.
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true, Pointers: state.NewPointers(
+				state.Pointer{
+					First:     10,
+					Last:      12,
+					Alignment: telem.NewAlignment(1, 0),
+					Samples:   3,
+				},
+			)},
+			state.Segment{ID: 2, Pointers: state.NewPointers(
+				state.Pointer{
+					First:     20,
+					Last:      22,
+					Alignment: telem.NewAlignment(1, 3),
+					Samples:   3,
+				},
+				state.Pointer{
+					First:     40,
+					Last:      41,
+					Alignment: telem.NewAlignment(2, 0),
+					Samples:   2,
+				},
+			)},
+		)
+		DescribeTable(
+			"Should find the first pointer whose Last is at or after a stamp",
+			func(t telem.TimeStamp, pos int) { Expect(ch.SearchGE(t)).To(Equal(pos)) },
+			Entry("before the first", telem.TimeStamp(5), 0),
+			Entry("at the Last of a pointer", telem.TimeStamp(12), 0),
+			Entry("inside a pointer", telem.TimeStamp(21), 1),
+			Entry("in a gap", telem.TimeStamp(30), 2),
+			Entry("after the last", telem.TimeStamp(50), 3),
+		)
+		DescribeTable(
+			"Should find the last pointer whose range starts at or before a stamp",
+			func(t telem.TimeStamp, pos int) { Expect(ch.SearchLE(t)).To(Equal(pos)) },
+			Entry("before the first", telem.TimeStamp(5), -1),
+			Entry("at the start of a pointer that goes on", telem.TimeStamp(13), 1),
+			Entry("before the First of a pointer that goes on", telem.TimeStamp(15), 1),
+			Entry("in a gap", telem.TimeStamp(30), 1),
+			Entry("after the last", telem.TimeStamp(50), 2),
+		)
+		It("Should start a pointer that goes on from the one before it", func() {
+			r := MustBeOk(ch.At(1))
+			Expect(r.Segment.ID).To(Equal(uint64(2)))
+			Expect(r.TimeRange()).To(Equal(telem.TimeRange{Start: 13, End: 23}))
+			Expect(MustBeOk(ch.At(2)).TimeRange()).
+				To(Equal(telem.TimeRange{Start: 40, End: 42}))
+			Expect(ch.At(3)).To(BeZero())
+			Expect(ch.At(-1)).To(BeZero())
+		})
+		It("Should find no pointer in a Channel with none", func() {
+			empty := state.NewChannel(5)
+			Expect(empty.SearchGE(0)).To(BeZero())
+			Expect(empty.SearchLE(0)).To(Equal(-1))
+			Expect(empty.At(0)).To(BeZero())
+			Expect(state.Range{}.TimeRange()).To(BeZero())
+		})
+	})
+
 	It("Should stop at the first segment that the caller declines", func() {
 		ch := state.NewChannel(5, state.Segment{ID: 1}, state.Segment{ID: 2})
 		var ids []uint64
@@ -55,6 +121,86 @@ var _ = Describe("Channel", func() {
 		Expect(ch.Len()).To(BeZero())
 		Expect(segments(ch)).To(BeEmpty())
 	})
+
+	DescribeTable("Should give the stamp of the last sample of its pointers", func(
+		segs []state.Segment,
+		last telem.TimeStamp,
+	) {
+		Expect(state.NewChannel(5, segs...).Last()).To(Equal(last))
+	},
+		Entry("no segment", nil, telem.TimeStampMin),
+		Entry(
+			"segments with no pointer",
+			[]state.Segment{{ID: 1, Sealed: true}, {ID: 2}},
+			telem.TimeStampMin,
+		),
+		Entry(
+			"the greatest Last across sealed and open segments",
+			[]state.Segment{
+				{
+					ID:       1,
+					Sealed:   true,
+					Pointers: state.NewPointers(state.Pointer{First: 1, Last: 9}),
+				},
+				{ID: 2, Pointers: state.NewPointers(
+					state.Pointer{First: 10, Last: 12},
+					state.Pointer{First: 3, Last: 4},
+				)},
+			},
+			telem.TimeStamp(12),
+		),
+	)
+})
+
+var _ = Describe("Open segment", func() {
+	ch := state.NewChannel(
+		5,
+		state.Segment{ID: 1, Sealed: true},
+		state.Segment{ID: 2, Length: 8},
+		state.Segment{ID: 6, Length: 4},
+	)
+
+	It("Should find an open segment by its identity", func() {
+		Expect(MustBeOk(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
+		Expect(MustBeOk(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
+	})
+
+	DescribeTable("Should find no open segment", func(id uint64) {
+		Expect(ch.OpenSegment(id)).To(BeZero())
+	},
+		Entry("for a sealed segment", uint64(1)),
+		Entry("for an identity between two open segments", uint64(4)),
+		Entry("for an identity past the last segment", uint64(7)),
+	)
+})
+
+var _ = Describe("Bounds", func() {
+	b := state.Bounds{Length: 200, Pointers: 3, Span: 50}
+	// seg returns a segment of length bytes with one pointer at each stamp of firsts.
+	seg := func(length uint32, firsts ...telem.TimeStamp) state.Segment {
+		ps := make([]state.Pointer, len(firsts))
+		for i, f := range firsts {
+			ps[i] = state.Pointer{First: f, Last: f}
+		}
+		return state.Segment{Length: length, Pointers: state.NewPointers(ps...)}
+	}
+	DescribeTable(
+		"Should tell whether a segment is at a bound at a stamp",
+		func(s state.Segment, at telem.TimeStamp, reached bool) {
+			Expect(b.Reached(s, at)).To(Equal(reached))
+		},
+		Entry("below every bound", seg(100, 10, 20), telem.TimeStamp(59), false),
+		Entry("at the length", seg(200, 10), telem.TimeStamp(10), true),
+		Entry("past the length", seg(201, 10), telem.TimeStamp(10), true),
+		Entry("at the pointer count", seg(100, 10, 20, 30), telem.TimeStamp(30), true),
+		Entry(
+			"at the span from the first stamp",
+			seg(100, 10),
+			telem.TimeStamp(60),
+			true,
+		),
+		Entry("with no pointer, at any stamp", seg(100), telem.TimeStamp(1000), false),
+	)
 })
 
 var _ = Describe("Segment", func() {

@@ -22,8 +22,8 @@ class Valve(Symbol):
         self,
         *,
         label: str,
-        state_channel: str,
-        command_channel: str,
+        state_channel: str | None = None,
+        command_channel: str | None = None,
         show_control_chip: bool = True,
         activation_delay: float | None = None,
         symbol_type: str = "Generic",
@@ -32,8 +32,9 @@ class Valve(Symbol):
         """Initialize a valve symbol with configuration.
 
         :param label: Display label for the symbol
-        :param state_channel: Channel name for valve state
-        :param command_channel: Channel name for valve commands
+        :param state_channel: Channel name for valve state. Defaults to no channel.
+        :param command_channel: Channel name for valve commands. Defaults to no
+            channel.
         :param show_control_chip: Whether to show the control chip (optional)
         :param activation_delay: Milliseconds the valve must be held before it actuates
             (optional)

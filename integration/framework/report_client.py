@@ -101,7 +101,7 @@ class ReportClient:
                 {
                     "name": test_instance.__class__.__name__,
                     "elapsed_time": (
-                        (sy.TimeStamp.now() - test_range.time_range.start)
+                        (sy.Timestamp.now() - test_range.time_range.start)
                         / sy.TimeSpan.SECOND
                         if test_range is not None
                         else 0
@@ -120,7 +120,7 @@ class ReportClient:
                         (result.range.time_range.end - result.range.time_range.start)
                         / sy.TimeSpan.SECOND
                         if result.range is not None
-                        and result.range.time_range.end != sy.TimeStamp.MAX
+                        and result.range.time_range.end != sy.Timestamp.MAX
                         else None
                     ),
                     "error": result.error_message,
@@ -147,7 +147,7 @@ class ReportClient:
 
         self._log("\n" + "=" * 60, use_name=False)
         for test in tests_snapshot:
-            if test.range is not None and test.range.time_range.end != sy.TimeStamp.MAX:
+            if test.range is not None and test.range.time_range.end != sy.Timestamp.MAX:
                 duration = (
                     test.range.time_range.end - test.range.time_range.start
                 ) / sy.TimeSpan.SECOND
@@ -173,7 +173,7 @@ class ReportClient:
         self._log(f"Total tests: {stats['total']}", use_name=False)
         if conductor_range is not None:
             test_time_secs = (
-                sy.TimeStamp.now() - conductor_range.time_range.start
+                sy.Timestamp.now() - conductor_range.time_range.start
             ) / sy.TimeSpan.SECOND
             minutes = int(test_time_secs // 60)
             seconds = int(test_time_secs % 60)

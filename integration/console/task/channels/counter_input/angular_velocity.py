@@ -29,6 +29,8 @@ class AngularVelocity(Counter):
         terminal_b (str): Input Terminal B
     """
 
+    chan_type = "Velocity angular"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -43,13 +45,7 @@ class AngularVelocity(Counter):
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize angular velocity channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Velocity angular",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Scaled units", units)
         self._configure_input("Pulses / rev", pulses_per_rev)

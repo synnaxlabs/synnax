@@ -1,0 +1,161 @@
+---
+title: "Connect a TCP device"
+description:
+  "Connect a device that sends and receives messages on a TCP connection to Synnax."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@/components/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The TCP integration reads and writes the messages of a device on a TCP connection, such
+as an instrument with an Ethernet port, or a serial device behind a serial-to-Ethernet
+converter. An [interface control document (ICD)](/reference/hardware/icds) says what the
+messages hold. In Synnax, a TCP device is one server at a host and port. The Driver
+connects to it as a client. The [read task](/reference/hardware/tcp/read-task) and the
+[write task](/reference/hardware/tcp/write-task) add the messages.
+
+<Divider.Divider x />
+
+## Prerequisites
+
+<Platforms integration="tcp" />
+
+- A running Driver that can reach the device on the network. Synnax Desktop runs one for
+  you.
+- A device that listens for TCP connections. The Driver does not accept connections from
+  devices.
+
+<Divider.Divider x />
+
+## Connect a device
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **TCP device**. You can also run the
+   "Connect TCP device" command.
+2. Enter a name for the device.
+3. In **Host**, enter the IP address or hostname of the device, such as `192.168.1.20`.
+4. In **Port**, enter the TCP port of the device.
+5. In **Connect from**, select the Driver that connects to the device. If only one
+   running Driver has TCP enabled, the Console selects it for you.
+6. Click **Connect**.
+
+The Console saves the device, but it does not connect to it. The Driver connects when a
+task on the device starts, and closes the connection when the last task stops.
+
+<Video id="hardware/tcp/connect-server" label="Connect a TCP device" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from synnax import tcp
+from x import net
+
+rack = client.racks.retrieve_embedded_rack("tcp")
+server = client.tcp.servers.create(
+    tcp.server.Server(
+        rack=rack.key,
+        name="Gas analyzer",
+        address=net.Endpoint(host="192.168.1.20", port=4001),
+    )
+)
+```
+
+To get the device again, call `client.tcp.servers.retrieve(name="Gas analyzer")`.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Connection
+
+| Console label | Python field   | Notes                                            |
+| ------------- | -------------- | ------------------------------------------------ |
+| Host          | `address.host` | An IPv4 address, an IPv6 address, or a hostname. |
+| Port          | `address.port` | The TCP port of the device, from 1 to 65535.     |
+| Connect from  | `rack`         | The Driver that connects to the device.          |
+
+All tasks on one device share one connection. The Driver waits up to 2 seconds for the
+connection to open. When the connection drops, the Driver connects again, and waits up
+to 10 seconds between tries. The Driver also sends keepalive probes, so it finds a
+device that stops answering in about 25 seconds, or 60 seconds on Windows.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"failed to connect to <host>:<port>: Connection refused"}>
+<Problem.Cause>
+
+The host is on, but nothing listens on the port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the port in the manual of the device. Make sure that the device accepts a
+connection from the computer that runs the Driver. Some devices accept only one
+connection at a time: close other programs that connect to the device.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"failed to connect to <host>:<port>: Connection timed out"}>
+<Problem.Cause>
+
+The device does not answer in 2 seconds.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device is on and on a network that the Driver can reach. Check the
+firewalls between them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"failed to resolve <host>"}>
+<Problem.Cause>
+
+The Driver cannot find the IP address of the hostname.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the hostname, or enter the IP address of the device.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"another task has device <key> open with other settings"}>
+<Problem.Cause>
+
+You changed the host or port of the device while a task on it ran.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop each task on the device, then
+[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task) so
+that it uses the new settings.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For task errors, see the troubleshooting sections of the
+[read task](/reference/hardware/tcp/read-task#troubleshooting) and the
+[write task](/reference/hardware/tcp/write-task#troubleshooting).

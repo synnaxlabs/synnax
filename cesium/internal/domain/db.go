@@ -15,6 +15,7 @@ package domain
 import (
 	"context"
 	"math"
+	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -41,9 +43,8 @@ import (
 // A DB is safe for concurrent use, and multiple writers and iterators can access the DB
 // at once.
 //
-// It's important to note that a DB is heavily optimized for large (several megabytes to
-// gigabytes), append only writes. While small, out-of-order writes are valid, the user
-// will see a heavy performance hit.
+// A DB is optimized for large (several megabytes to gigabytes), append-only writes.
+// Small, out-of-order writes are valid but much slower.
 //
 // A DB must be closed after use to avoid leaking any underlying resources/locks.
 type DB struct {
@@ -51,7 +52,16 @@ type DB struct {
 	fc            *fileController
 	closed        *atomic.Bool
 	resourceCount *atomic.Int64
-	cfg           Config
+	// retains counts the pins of Retain within resourceCount.
+	retains *atomic.Int64
+	// drop holds the free of Drop until the last pin goes.
+	drop *dropState
+	cfg  Config
+}
+
+type dropState struct {
+	free func()
+	mu   sync.Mutex
 }
 
 // Config is the configuration for opening a DB.
@@ -63,24 +73,21 @@ type Config struct {
 	// [REQUIRED]
 	FS fs.FS
 	alamos.Instrumentation
-	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
-	// Note while that a file's size may still exceed this value, it is not likely to
-	// exceed by much with frequent commits.
+	// FileSize is the maximum size, in bytes, of a file that a writer opens on. A file
+	// can grow past this size. With frequent commits, it grows past it by little.
 	//
 	// [OPTIONAL] Default: 800 MB
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
 	// domain files. An open waits for a descriptor when the DB is at this limit. A
-	// higher value will allow more concurrent reads and writes. It's important to note
-	// that the exact performance impact of changing this value is still relatively
-	// unknown.
+	// higher value allows more concurrent reads and writes. The exact performance
+	// impact of changing this value is not yet measured.
 	//
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1].
-	// Note: Setting this value to 0 will have NO EFFECT as it is the default value.
-	// instead, set it to a very small number greater than 0.
+	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
+	// a very low threshold, use a small number greater than 0.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32
@@ -91,6 +98,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// ErrorHandler receives each error that Open survives and does not return.
+	//
+	// [OPTIONAL] Default: logs the error as a warning.
+	ErrorHandler func(error)
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic, so
 	// that a change to the system clock does not delay a persist.
 	//
@@ -126,6 +137,7 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.GCThreshold = override.Numeric(c.GCThreshold, other.GCThreshold)
 	c.OnHistoryChange = override.Nil(c.OnHistoryChange, other.OnHistoryChange)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	// Store 80% of the desired maximum file size as file size since we must leave some
 	// buffer for when we stop acquiring a new writer on a file.
@@ -145,6 +157,11 @@ func Open(configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Warn("domain open error", zap.Error(err))
+		}
+	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
 	idx.mu.rewrites = make(map[uint16]uint64)
 	idxPst, err := openIndexPersist(idx, cfg.FS)
@@ -152,9 +169,21 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
+	}
+	idx.mu.pointers = wholePointers(pointers)
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
+	idx.persistHead = len(idx.mu.pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.ErrorHandler(errors.Mark(errors.Newf(
+			"dropped %d of %d domain pointers, because no write left them whole",
+			dropped,
+			len(pointers),
+		), ErrTorn))
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {
@@ -173,6 +202,8 @@ func Open(configs ...Config) (*DB, error) {
 		fc:            controller,
 		closed:        &atomic.Bool{},
 		resourceCount: &atomic.Int64{},
+		retains:       &atomic.Int64{},
+		drop:          &dropState{},
 	}, nil
 }
 
@@ -195,9 +226,9 @@ func (db *DB) Size() telem.Size {
 }
 
 // MarkClosed marks the DB closed, so that it refuses new writers. It returns an error
-// wrapping resource.ErrOpen and leaves the DB open if a writer or iterator is open, or
-// ErrDBClosed if the DB is already closed. After a nil error, call Release or
-// UnmarkClosed.
+// wrapping resource.ErrOpen and leaves the DB open if a writer, iterator, pin, or
+// retain is open, or ErrDBClosed if the DB is already closed. After a nil error, call
+// Release.
 func (db *DB) MarkClosed() error {
 	if !db.closed.CompareAndSwap(false, true) {
 		return ErrDBClosed
@@ -213,14 +244,64 @@ func (db *DB) MarkClosed() error {
 	return nil
 }
 
-// UnmarkClosed opens a DB that MarkClosed marked closed.
-func (db *DB) UnmarkClosed() { db.closed.Store(false) }
-
-// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
-// returns an error wrapping resource.ErrOpen until the caller calls release.
-func (db *DB) Retain() (release func()) {
+// Pin holds db for an operation that is not a writer or iterator, such as one that
+// opens a writer. MarkClosed returns an error wrapping resource.ErrOpen, and Drop holds
+// its free, until the caller calls unpin.
+func (db *DB) Pin() (unpin func()) {
 	db.resourceCount.Add(1)
-	return func() { db.resourceCount.Add(-1) }
+	return db.unpin
+}
+
+// Retain keeps db open for another DB that reads it, such as a channel that db indexes.
+// It pins db as Pin does, but Holds does not count it.
+func (db *DB) Retain() (release func()) {
+	db.retains.Add(1)
+	db.resourceCount.Add(1)
+	return func() {
+		db.retains.Add(-1)
+		db.unpin()
+	}
+}
+
+// Holds returns the number of writers, iterators, and pins open on db. It does not
+// count retains.
+func (db *DB) Holds() int64 { return db.resourceCount.Load() - db.retains.Load() }
+
+// Drop marks db closed, then releases its files and calls free once no writer,
+// iterator, delete, or retain pins db: in the call, or when the last pin goes.
+func (db *DB) Drop(free func()) {
+	db.drop.mu.Lock()
+	db.closed.Store(true)
+	if db.resourceCount.Load() > 0 {
+		db.drop.free = free
+		db.drop.mu.Unlock()
+		return
+	}
+	db.drop.mu.Unlock()
+	db.releaseAndFree(free)
+}
+
+// unpin ends one pin of db, and runs the free of Drop when it ends the last one.
+func (db *DB) unpin() {
+	if db.resourceCount.Add(-1) > 0 {
+		return
+	}
+	db.drop.mu.Lock()
+	free := db.drop.free
+	db.drop.free = nil
+	db.drop.mu.Unlock()
+	if free != nil {
+		db.releaseAndFree(free)
+	}
+}
+
+// releaseAndFree releases the files of a dropped db, then calls free. The files go
+// anyway, so a failed release only logs its error.
+func (db *DB) releaseAndFree(free func()) {
+	if err := db.Release(); err != nil {
+		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
+	}
+	free()
 }
 
 // Release frees the files of a DB that MarkClosed marked closed.

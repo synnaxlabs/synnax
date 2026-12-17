@@ -29,11 +29,11 @@ export const PARK = { x: 900, y: 24 };
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 
 /**
- * login fills the Console login form, passes the projects screen (selecting or
+ * logIn fills the Console login form, passes the projects screen (selecting or
  * creating `project`), and waits for the workspace shell. Runs before recording
  * starts, so it fills fields directly instead of typing.
  */
-export const login = async (
+export const logIn = async (
   session: CaptureSession,
   project = PROJECT,
 ): Promise<void> => {

@@ -16,7 +16,7 @@ package format
 //	.go              license, gofmt -s
 //	.cpp / .h        license, clang-format
 //	.ts / .tsx       license, eslint --fix, prettier
-//	.py              license, ruff format, ruff check --fix
+//	.py              license, ruff check --fix, ruff format
 //	.proto           license, buf format
 //
 // For TS, eslint --fix runs before prettier so that simple-import-sort reorders imports
@@ -24,9 +24,8 @@ package format
 // }` -> `import { a, b }`). Running prettier first and eslint second produces the
 // inverse output that never converges across syncs.
 //
-// Files with extensions not listed pass through with header only (or unchanged if the
-// extension is also unknown to the License formatter). New files get the license header
-// for year. See NewLicense for prior.
+// Files with extensions not listed pass through unchanged. New files get the license
+// header for year. See NewLicense for prior.
 func Default(repoRoot string, year int, prior []string) (*Registry, error) {
 	license, err := NewLicense(repoRoot, year, prior)
 	if err != nil {

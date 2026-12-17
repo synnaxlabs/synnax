@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { BUILT_INS } from "@/schematic/node/builtIns";
+export { BUILTINS } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
 export * from "@/schematic/node/common/custom";
@@ -25,4 +25,5 @@ export * from "@/schematic/node/group";
 export * from "@/schematic/node/groupBox";
 export * from "@/schematic/node/registry";
 export * from "@/schematic/node/spec";
-export { Junction } from "@/schematic/node/vessels/Junction";
+export * from "@/schematic/node/Thumbnail";
+export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";

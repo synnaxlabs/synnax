@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import { binary, errors, url } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import {
   EOF,
+  HTTPClient,
+  Interrupted,
   NoTLS,
   StreamClosed,
   Timeout,
@@ -20,6 +22,15 @@ import {
 } from "@/index";
 
 describe("errors", () => {
+  // A transport registers the decoders of Freighter's errors.
+  beforeAll(
+    () =>
+      new HTTPClient({
+        endpoint: new url.URL({ host: "localhost", port: 1 }),
+        codec: new binary.JSONCodec(),
+      }),
+  );
+
   test("encoding and decoding freighter errors", () => {
     [
       new EOF(),
@@ -28,6 +39,7 @@ describe("errors", () => {
       new Timeout("no response"),
       new UntrustedCertificate("not trusted"),
       new NoTLS("no TLS"),
+      new Interrupted("stopped"),
     ].forEach((error) => {
       const encoded = errors.encode(error);
       expect(encoded.type.startsWith("freighter")).toBeTruthy();
@@ -42,5 +54,14 @@ describe("errors", () => {
     expect(new Unreachable({ hint: "Check the cable" }).message).toEqual(
       "Unreachable. Check the cable",
     );
+  });
+
+  test("decoding an interrupted request from the Core", () => {
+    const decoded = errors.decode({
+      type: "freighter.interrupted",
+      data: "[freighter] - server stopped during the request",
+    });
+    expect(decoded).toBeInstanceOf(Interrupted);
+    expect(decoded?.message).toEqual("[freighter] - server stopped during the request");
   });
 });

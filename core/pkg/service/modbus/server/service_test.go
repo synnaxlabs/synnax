@@ -11,10 +11,12 @@ package server_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -43,7 +45,7 @@ var _ = Describe("Service", func() {
 		tx         gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -63,9 +65,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
 		ch = createChannels(ctx, channelSvc, tx, 6)
@@ -453,5 +457,70 @@ var _ = Describe("Service", func() {
 				Key:  "plc",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			breaker server.Server
+			prefix  string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			prefix = uuid.New().String()
+			var created []server.Key
+			// A sorted walk reads committed entries, so the servers commit. The spec's
+			// transaction holds the write lock, so it closes first.
+			Expect(tx.Close()).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, name := range []string{"Valve", "amber", "Breaker"} {
+					s := newServer()
+					s.Name = prefix + name
+					if err := svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return err
+					}
+					created = append(created, s.Key)
+					breaker = s
+				}
+				return nil
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, created...)
+				})).To(Succeed())
+			})
+		})
+		names := func(ctx context.Context, o server.Order) []string {
+			GinkgoHelper()
+			var res []server.Server
+			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, db)).
+				To(Succeed())
+			return lo.FilterMap(res, func(s server.Server, _ int) (string, bool) {
+				return strings.CutPrefix(s.Name, prefix)
+			})
+		}
+		DescribeTable(
+			"Should walk the servers by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
 	})
 })

@@ -103,6 +103,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			Target:   target,
 			Protocol: streamProtocol,
 			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantStream,
 		},
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
 			ctx.Params[fiber.HeaderContentType] = s.codec.ContentType()
@@ -171,8 +173,11 @@ func (s *clientStream[RQ, RS]) Send(req RQ) error {
 	if s.sendClosed {
 		return freighter.ErrStreamClosed
 	}
-	s.peerCloseErr = s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
-	return s.peerCloseErr
+	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
+	if err != nil {
+		s.setPeerError(err)
+	}
+	return err
 }
 
 func (s *clientStream[RQ, RS]) Receive() (RS, error) {

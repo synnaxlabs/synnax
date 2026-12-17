@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"runtime/pprof"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
@@ -65,7 +68,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Status reports a channel that the service renames to keep the name of its folder.
+	// Status reports a renamed channel and a calculated metric that does not compile.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -215,7 +218,9 @@ func yieldName(ctx context.Context, cfg ServiceConfig) error {
 // OpenService opens a new metric.Service using the provided configuration. See the
 // ServiceConfig struct for details on the required configuration values. If OpenService
 // returns an error, the service is not safe to use. If OpenService succeeds, it must be
-// shut down by calling Close after use.
+// shut down by calling Close after use. When the channel limit refuses the metrics
+// channels, OpenService raises a warning status and opens a service that records
+// nothing.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(DefaultServiceConfig, cfgs...)
 	if err != nil {
@@ -226,7 +231,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
-	if s.metrics, s.channels, err = s.createChannels(ctx, namePrefix); err != nil {
+	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
+	if errors.Is(err, license.ErrTooMany) {
+		if err = s.reportLimit(ctx, err); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = s.reportLimit(ctx, nil); err != nil {
 		return nil, err
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
@@ -237,8 +252,32 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	return s, nil
 }
 
-// createChannels creates the index and metric channels, retrieving any that already
-// exist by name. It returns the metrics bound to their stored channels.
+// reportLimit raises a warning status when limitErr, the error of a create that the
+// channel limit refused, stops the service from recording metrics, and deletes the
+// status when limitErr is nil.
+func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
+	key := node.ResourceID(s.cfg.HostKey).String() + ":metrics:limit"
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		w := s.cfg.Status.NewWriter(tx)
+		if limitErr == nil {
+			return w.Delete(ctx, key)
+		}
+		return w.Set(ctx, &status.Status[any]{
+			Key:     key,
+			Name:    "Metrics",
+			Variant: status.VariantWarning,
+			Message: "Metrics not recorded",
+			Description: "The Core could not create its metrics channels, because it " +
+				"holds as many channels as its license allows. Delete channels, or " +
+				"activate a license that allows more, then restart the Core. " +
+				limitErr.Error(),
+			Time: telem.Now(),
+		})
+	})
+}
+
+// createChannels finds or creates the index and metric channels. It returns the metrics
+// bound to their stored channels.
 func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,
@@ -264,14 +303,9 @@ func (s *Service) createChannels(
 		}
 		metrics = s.createMetrics(namePrefix, idx.LocalKey)
 		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
-			m.ch.Group = &s.group.Key
 			return m.ch
 		})
-		if err := chWriter.CreateMany(
-			ctx,
-			&metricsChannels,
-			channel.RetrieveIfNameExists(),
-		); err != nil {
+		if err := s.findOrCreate(ctx, tx, metricsChannels); err != nil {
 			return err
 		}
 		for i, ch := range metricsChannels {
@@ -284,21 +318,61 @@ func (s *Service) createChannels(
 	return metrics, metricsChannels, nil
 }
 
+// createCalculatedChannels finds or creates the calculated metrics. A calculated metric
+// that does not compile, such as one that reads a channel of another data type, is an
+// error status of the host and never stops the service. A create that compiles deletes
+// that status.
 func (s *Service) createCalculatedChannels(
 	ctx context.Context,
 	namePrefix string,
 ) error {
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		calculatedChannels := createCalculatedMetrics(namePrefix)
-		for i := range calculatedChannels {
-			calculatedChannels[i].Group = &s.group.Key
-		}
-		return s.cfg.Channel.NewWriter(tx).CreateMany(
-			ctx,
-			&calculatedChannels,
-			channel.RetrieveIfNameExists(),
-		)
+	err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.findOrCreate(ctx, tx, createCalculatedMetrics(namePrefix))
 	})
+	key := node.ResourceID(s.cfg.HostKey).String() + ":metrics:calculated"
+	if err == nil {
+		return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return s.cfg.Status.NewWriter(tx).Delete(ctx, key)
+		})
+	}
+	diags, ok := errors.AsType[*diagnostics.Diagnostics](err)
+	if !ok {
+		return err
+	}
+	st := status.Status[any]{
+		Key:         key,
+		Name:        "Calculated metrics",
+		Variant:     status.VariantError,
+		Message:     "Failed to create calculated metrics",
+		Description: diags.Error(),
+		Time:        telem.Now(),
+	}
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.cfg.Status.NewWriter(tx).Set(ctx, &st)
+	})
+}
+
+// findOrCreate sets each of chs to the stored channel of its name
+// (channel.RetrieveIfNameExists), and creates each other one in the folder of the
+// metrics.
+func (s *Service) findOrCreate(
+	ctx context.Context,
+	tx gorp.Tx,
+	chs []channel.Channel,
+) error {
+	created := slices.Clone(chs)
+	for i := range created {
+		created[i].Group = &s.group.Key
+	}
+	if err := s.cfg.Channel.NewWriter(tx).CreateMany(
+		ctx,
+		&created,
+		channel.RetrieveIfNameExists(),
+	); err != nil {
+		return err
+	}
+	copy(chs, created)
+	return nil
 }
 
 // Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
@@ -330,6 +404,11 @@ func (s *Service) Run(ctx context.Context) (err error) {
 // run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
 // last metrics while ctx is live.
 func (s *Service) run(ctx, runCtx context.Context) error {
+	// The channel limit refused the metrics channels, so there is nothing to record.
+	if len(s.channels) == 0 {
+		<-runCtx.Done()
+		return nil
+	}
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(s.cfg.Instrumentation),

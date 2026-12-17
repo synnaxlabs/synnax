@@ -25,6 +25,7 @@ import (
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -72,6 +73,9 @@ var _ = Describe("Codec", func() {
 				Owner:   nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v5.Panel]()).To(Equal("Panel"))
+		})
 	})
 })
 

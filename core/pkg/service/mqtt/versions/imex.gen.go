@@ -161,13 +161,21 @@ func decodeEdgeConfig(
 		if err != nil {
 			return EdgeConfig{}, err
 		}
-		return t1, nil
+		t3, err := v3.MigrateEdgeConfig(ctx, t1)
+		if err != nil {
+			return EdgeConfig{}, err
+		}
+		return t3, nil
 	case v2.Version:
 		t2, err := imex.DecodeBlob[v2.EdgeConfig](data, "mqtt.EdgeConfig", version)
 		if err != nil {
 			return EdgeConfig{}, err
 		}
-		return t2, nil
+		t3, err := v3.MigrateEdgeConfig(ctx, t2)
+		if err != nil {
+			return EdgeConfig{}, err
+		}
+		return t3, nil
 	case v3.Version:
 		return imex.DecodeBlob[EdgeConfig](data, "mqtt.EdgeConfig", version)
 	}

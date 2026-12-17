@@ -22,6 +22,9 @@ from common import instance_for
 # Region to the abbreviation used in channel names.
 REGIONS = {"us-east-1": "use1", "us-east-2": "use2"}
 TIMEOUTS = Config(connect_timeout=10, read_timeout=30, retries={"max_attempts": 2})
+# A deploy polls SSM once per runner, which passes the SSM rate limit on a full fleet.
+# Adaptive mode backs off and rate-limits the client when SSM throttles it.
+SSM_TIMEOUTS = TIMEOUTS.merge(Config(retries={"mode": "adaptive", "max_attempts": 10}))
 
 
 class AWS:
@@ -34,7 +37,7 @@ class AWS:
             r: boto3.client("ec2", region_name=r, config=TIMEOUTS) for r in REGIONS
         }
         self.ssm = {
-            r: boto3.client("ssm", region_name=r, config=TIMEOUTS) for r in REGIONS
+            r: boto3.client("ssm", region_name=r, config=SSM_TIMEOUTS) for r in REGIONS
         }
         self.cloudwatch = {
             r: boto3.client("cloudwatch", region_name=r, config=TIMEOUTS)

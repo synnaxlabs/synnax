@@ -239,6 +239,24 @@ var _ = Describe("Read of a Held request", func() {
 })
 
 var _ = Describe("Snapshot", func() {
+	It("Should report the number of the last commit that it reads", func(
+		ctx SpecContext,
+	) {
+		var last uint64
+		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			last = c.Seq
+		}))
+		u := newUser(ctx)
+		seq := MustSucceed(bind.Read(
+			binder,
+			func(_ context.Context, snap bind.Snapshot, _ labelQuery) (uint64, error) {
+				return snap.Seq(), nil
+			},
+		)(AuthedCtx(ctx, u), labelQuery{}))
+		Expect(seq).To(Equal(last))
+		Expect(seq).ToNot(BeZero())
+	})
+
 	It("Should report whether the subject can retrieve a record", func(
 		ctx SpecContext,
 	) {
@@ -357,5 +375,4 @@ var _ = Describe("Keys", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

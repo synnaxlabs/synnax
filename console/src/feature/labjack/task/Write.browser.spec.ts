@@ -369,10 +369,7 @@ describe("Write", () => {
     const aoCmd = await client.channels.retrieve(aoCh.cmdChannel);
     expect(aoCmd.dataType.toString()).toBe("float32");
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.writeStateIndex).not.toBe(0);
     expect(updated.properties.DO.channels.DIO4).toEqual({
       command: doCh.cmdChannel,
@@ -475,6 +472,44 @@ describe("Write", () => {
     );
   });
 
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createLabJackDevice(client);
+    const config = createConfig(dev.key, [createDigitalWriteChannel("DIO4")]);
+    const firstDraft = await createDraft(client, config);
+    const first = await renderWrite({ client, taskKey: firstDraft.key });
+    const firstTask = await deployAndAwaitTask(
+      client,
+      first.container,
+      firstDraft.key,
+      LabJack.Task.WRITE_SCHEMAS,
+    );
+    first.unmount();
+    const [original] = firstTask.config.channels;
+    const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
+    await client.tasks.delete(firstDraft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
+      ...deployed.properties,
+      writeStateIndex: 0,
+      DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },
+    });
+    await client.channels.delete(original.stateChannel);
+    await client.channels.delete(deployed.properties.writeStateIndex);
+
+    const secondDraft = await createDraft(client, config);
+    const second = await renderWrite({ client, taskKey: secondDraft.key });
+    const secondTask = await deployAndAwaitTask(
+      client,
+      second.container,
+      secondDraft.key,
+      LabJack.Task.WRITE_SCHEMAS,
+    );
+    expect(secondTask.config.channels[0].cmdChannel).toBe(original.cmdChannel);
+    expect(secondTask.config.channels[0].stateChannel).not.toBe(original.stateChannel);
+  });
+
   it("should reuse the channels a device maps with no state index", async () => {
     const stateIndex = await client.channels.create({
       name: uniqueName("lj_state_time"),
@@ -514,10 +549,7 @@ describe("Write", () => {
     );
     expect(created.config.channels[0].cmdChannel).toBe(cmd.key);
     expect(created.config.channels[0].stateChannel).toBe(state.key);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.writeStateIndex).toBe(stateIndex.key);
   });
 

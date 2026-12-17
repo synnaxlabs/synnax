@@ -19,19 +19,25 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/http/server/pb/http_server.pb.h"
+#include "core/pkg/service/http/server/pb/http_server.pb.h"
 
 namespace synnax::http::server {
 
@@ -56,10 +62,16 @@ using Key = x::uuid::UUID;
 /// @brief BaseResponse carries the fields that every expected response shares.
 struct BaseResponse {
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
 
     static BaseResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::BaseResponse;
+    [[nodiscard]] std::pair<::service::http_server::pb::BaseResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<BaseResponse, x::errors::Error>
+    from_proto(const ::service::http_server::pb::BaseResponse &pb);
 };
 
 /// @brief Request identifies the request that a write task sends.
@@ -67,12 +79,18 @@ struct Request {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_POST;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
     static Request parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::Request;
+    [[nodiscard]] std::pair<::service::http_server::pb::Request, x::errors::Error>
+    to_proto() const;
+    static std::pair<Request, x::errors::Error>
+    from_proto(const ::service::http_server::pb::Request &pb);
 };
 
 /// @brief ReadRequest identifies the request that a read task polls.
@@ -80,12 +98,18 @@ struct ReadRequest {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
     static ReadRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::ReadRequest;
+    [[nodiscard]] std::pair<::service::http_server::pb::ReadRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<ReadRequest, x::errors::Error>
+    from_proto(const ::service::http_server::pb::ReadRequest &pb);
 };
 
 /// @brief NoneAuth sends no credentials.
@@ -94,6 +118,13 @@ struct NoneAuth {
 
     static NoneAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::AuthNonePayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::AuthNonePayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<NoneAuth, x::errors::Error>
+    from_proto(const ::service::http_server::pb::AuthNonePayload &pb);
 };
 
 /// @brief BearerAuth sends a bearer token in the Authorization header.
@@ -104,6 +135,13 @@ struct BearerAuth {
 
     static BearerAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::AuthBearerPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::AuthBearerPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<BearerAuth, x::errors::Error>
+    from_proto(const ::service::http_server::pb::AuthBearerPayload &pb);
 };
 
 /// @brief BasicAuth sends a user name and password with HTTP basic authentication.
@@ -116,6 +154,13 @@ struct BasicAuth {
 
     static BasicAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::AuthBasicPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::AuthBasicPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<BasicAuth, x::errors::Error>
+    from_proto(const ::service::http_server::pb::AuthBasicPayload &pb);
 };
 
 /// @brief APIKeyHeaderAuth sends an API key in a request header.
@@ -128,6 +173,13 @@ struct APIKeyHeaderAuth {
 
     static APIKeyHeaderAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::AuthApiKeyHeaderPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::AuthApiKeyHeaderPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<APIKeyHeaderAuth, x::errors::Error>
+    from_proto(const ::service::http_server::pb::AuthApiKeyHeaderPayload &pb);
 };
 
 /// @brief APIKeyQueryParamAuth sends an API key in a URL query parameter.
@@ -140,6 +192,13 @@ struct APIKeyQueryParamAuth {
 
     static APIKeyQueryParamAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::AuthApiKeyQueryParamPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::AuthApiKeyQueryParamPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<APIKeyQueryParamAuth, x::errors::Error>
+    from_proto(const ::service::http_server::pb::AuthApiKeyQueryParamPayload &pb);
 };
 
 /// @brief Auth holds the credentials that the Driver sends with each request.
@@ -148,6 +207,10 @@ using Auth = std::
 
 Auth parse_auth(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Auth &value);
+[[nodiscard]] std::pair<::service::http_server::pb::Auth, x::errors::Error>
+to_proto(const Auth &value);
+std::pair<Auth, x::errors::Error>
+auth_from_proto(const ::service::http_server::pb::Auth &pb);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -160,6 +223,12 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::http_server::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::http_server::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects HTTP servers.
@@ -204,6 +273,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::Where;
+    [[nodiscard]] std::pair<::service::http_server::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::http_server::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of servers: the sort value and the key of a
@@ -217,6 +292,12 @@ struct Cursor {
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::http_server::pb::Cursor;
+    [[nodiscard]] std::pair<::api::http_server::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::http_server::pb::Cursor &pb);
 };
 
 /// @brief StringResponse expects a string.
@@ -227,6 +308,13 @@ struct StringResponse : public BaseResponse {
 
     static StringResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::ResponseStringPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::ResponseStringPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<StringResponse, x::errors::Error>
+    from_proto(const ::service::http_server::pb::ResponseStringPayload &pb);
 };
 
 /// @brief NumberResponse expects a number.
@@ -237,6 +325,13 @@ struct NumberResponse : public BaseResponse {
 
     static NumberResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::ResponseNumberPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::ResponseNumberPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<NumberResponse, x::errors::Error>
+    from_proto(const ::service::http_server::pb::ResponseNumberPayload &pb);
 };
 
 /// @brief BooleanResponse expects a boolean.
@@ -247,6 +342,13 @@ struct BooleanResponse : public BaseResponse {
 
     static BooleanResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::ResponseBooleanPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::ResponseBooleanPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<BooleanResponse, x::errors::Error>
+    from_proto(const ::service::http_server::pb::ResponseBooleanPayload &pb);
 };
 
 /// @brief NullResponse expects null.
@@ -255,6 +357,13 @@ struct NullResponse : public BaseResponse {
 
     static NullResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::ResponseNullPayload;
+    [[nodiscard]] std::
+        pair<::service::http_server::pb::ResponseNullPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<NullResponse, x::errors::Error>
+    from_proto(const ::service::http_server::pb::ResponseNullPayload &pb);
 };
 
 /// @brief Response is the value that a health check expects at a point in the response.
@@ -263,6 +372,10 @@ using Response = std::
 
 Response parse_response(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Response &value);
+[[nodiscard]] std::pair<::service::http_server::pb::Response, x::errors::Error>
+to_proto(const Response &value);
+std::pair<Response, x::errors::Error>
+response_from_proto(const ::service::http_server::pb::Response &pb);
 
 /// @brief returns the fields every variant of the union shares.
 [[nodiscard]] inline const BaseResponse &base(const Response &value) {
@@ -277,9 +390,18 @@ struct Write {
     Request request;
     /// @brief channel is the channel whose commands send the request.
     ::synnax::channel::Key channel = 0;
+    /// @brief field is the ICD field whose values the commands of the channel set, if
+    /// any.
+    std::optional<::synnax::icd::FieldKey> field;
 
     static Write parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::Write;
+    [[nodiscard]] std::pair<::service::http_server::pb::Write, x::errors::Error>
+    to_proto() const;
+    static std::pair<Write, x::errors::Error>
+    from_proto(const ::service::http_server::pb::Write &pb);
 };
 
 /// @brief Read binds a value in the responses of a request to a channel.
@@ -289,7 +411,7 @@ struct Read {
     /// @brief request is the request whose responses hold the value.
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer = "";
+    ::x::payload::Pointer pointer = "";
     /// @brief index is the index channel of the channel.
     ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.
@@ -297,17 +419,30 @@ struct Read {
 
     static Read parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::Read;
+    [[nodiscard]] std::pair<::service::http_server::pb::Read, x::errors::Error>
+    to_proto() const;
+    static std::pair<Read, x::errors::Error>
+    from_proto(const ::service::http_server::pb::Read &pb);
 };
 
 /// @brief Order is a sort of servers.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
 
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::http_server::pb::Order;
+    [[nodiscard]] std::pair<::api::http_server::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::http_server::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -318,7 +453,7 @@ struct HealthCheck {
     /// @brief method is the method of the health check request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief headers are the headers sent with the request.
     std::vector<::x::http::Header> headers = {};
     /// @brief query_params are the query parameters sent with the request.
@@ -331,13 +466,19 @@ struct HealthCheck {
 
     static HealthCheck parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::HealthCheck;
+    [[nodiscard]] std::pair<::service::http_server::pb::HealthCheck, x::errors::Error>
+    to_proto() const;
+    static std::pair<HealthCheck, x::errors::Error>
+    from_proto(const ::service::http_server::pb::HealthCheck &pb);
 };
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -354,7 +495,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -377,6 +518,12 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::http_server::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::http_server::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::http_server::pb::RetrieveRequest &pb);
 };
 
 /// @brief Server is an HTTP server that a rack's Driver connects to.
@@ -389,7 +536,9 @@ struct Server {
     std::string name;
     /// @brief transport is how the Driver connects to the server: in plain text or over
     /// TLS.
-    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    ::synnax::tls::Transport transport = ::synnax::tls::Transport{
+        std::in_place_type<::synnax::tls::TLSTransport>
+    };
     /// @brief address is the address of the server. An absent port takes 443 over TLS
     /// and 80 in plain text.
     ::x::net::Address address;
@@ -401,7 +550,7 @@ struct Server {
     /// the server.
     std::uint32_t max_concurrent_requests = 6;
     /// @brief auth holds the credentials that the Driver sends with each request.
-    Auth auth = NoneAuth{};
+    Auth auth = Auth{std::in_place_type<NoneAuth>};
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
     /// @brief reads bind the values that read tasks poll to channels.
@@ -413,15 +562,30 @@ struct Server {
 
     static Server parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_server::pb::Server;
+    [[nodiscard]] std::pair<::service::http_server::pb::Server, x::errors::Error>
+    to_proto() const;
+    static std::pair<Server, x::errors::Error>
+    from_proto(const ::service::http_server::pb::Server &pb);
 };
 
 /// @brief RetrieveResponse holds the servers a RetrieveRequest selects.
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::http_server::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::http_server::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::http_server::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("http_server", "");

@@ -42,7 +42,7 @@ The service subcommands allow you to install, uninstall, start, and stop Synnax 
 		Short: "Install Synnax as a Windows service",
 		Long: `Install Synnax as a Windows service.
 
-Core configuration flags (--listen, --data, --insecure, etc.) will be stored in a YAML config file at C:\ProgramData\Synnax\config.yaml and used when the service starts. You can edit this file to change the configuration without reinstalling the service.`,
+Core configuration flags (--listen, --data, --insecure, etc.) will be stored in a YAML config file at C:\ProgramData\Synnax\config.yaml and used when the service starts. You can edit this file to change the configuration without reinstalling the service. Install keeps a config file that exists.`,
 		PreRunE: syncFlagsToViper,
 		RunE:    runInstall,
 		Args:    cobra.NoArgs,

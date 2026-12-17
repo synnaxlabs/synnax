@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 import classify
 from classify import (
@@ -24,6 +25,7 @@ from classify import (
     Raise,
     Surface,
     fence,
+    gh_lines,
     needs_human,
     plan_labels,
     read_raise,
@@ -66,24 +68,30 @@ class TestReadSurfaces:
         )
 
     def test_treats_a_missing_report_as_an_error(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_skips_a_surface_the_run_has_no_job_for(self, tmp_path: Path) -> None:
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
+        surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core-windows"].status == "skipped"
+
+    def test_reads_the_job_names_of_an_older_run(self, tmp_path: Path) -> None:
         (tmp_path / "jobs").write_text("Compare core\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core"].status == "error"
         assert surfaces["core-windows"].status == "skipped"
 
     def test_treats_a_run_with_no_surface_jobs_as_an_error(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "jobs").write_text("Compare ${{ matrix.surface }}\n")
+        (tmp_path / "jobs").write_text("Compare ${{ matrix.title }}\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_reads_a_skipped_report(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         d = tmp_path / "surface-core"
         d.mkdir()
         (d / "status").write_text("skipped\n")
@@ -309,6 +317,18 @@ class FakeGH:
         return ""
 
 
+class TestGHLines:
+    """Tests reading one JSON value per line of `gh --jq` output."""
+
+    def test_reads_a_value_with_a_unicode_line_separator(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rows = [{"body": "a\u2028b\u2029c"}, {"body": "d"}]
+        out = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        monkeypatch.setattr(classify, "gh", lambda *_: out)
+        assert gh_lines("api") == rows
+
+
 class TestMain:
     """Tests labeling and commenting on a pull request end to end."""
 
@@ -318,7 +338,7 @@ class TestMain:
             d = tmp_path / f"surface-{name}"
             d.mkdir()
             (d / "status").write_text("same\n")
-        jobs = "".join(f"Compare {name}\n" for name in classify.SURFACES)
+        jobs = "".join(f"Compare {title}\n" for title in classify.SURFACES.values())
         (tmp_path / "jobs").write_text(jobs)
         fake = FakeGH()
         monkeypatch.setattr(classify, "gh", fake)
@@ -558,3 +578,39 @@ class TestMain:
         gh.timeline = [HUMAN_ADDED]
         classify.main()
         assert [args[3] for args, _ in gh.writes] == [COMMENTS]
+
+
+def test_should_title_each_compare_job_as_its_surface() -> None:
+    """The classifier finds a compare job by its title, so the two lists must agree."""
+    root = Path(__file__).resolve().parents[3]
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/check.classify.yaml").read_text()
+    )
+    matrix = workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]
+    assert {e["surface"]: e["title"] for e in matrix} == classify.SURFACES
+
+
+def test_should_watch_every_local_module_a_compared_module_builds() -> None:
+    """A compare that watches a whole Go module also watches each module it replaces."""
+    root = Path(__file__).resolve().parents[3]
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/check.classify.yaml").read_text()
+    )
+    for entry in workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]:
+        if "go" not in entry:
+            continue
+        module = Path(entry["go"]).parent
+        paths = set(entry["paths"].split())
+        if str(module) not in paths:
+            continue
+        mod = (root / entry["go"]).read_text()
+        local = {
+            str(
+                ((root / module) / line.split("=>")[1].strip())
+                .resolve()
+                .relative_to(root)
+            )
+            for line in mod.splitlines()
+            if "=> ../" in line
+        }
+        assert local <= paths, f"{entry['surface']}: {sorted(local - paths)}"

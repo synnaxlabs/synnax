@@ -542,6 +542,24 @@ TEST(FormatFloatValue, FormatsEveryVerbWithAndWithoutAlt) {
     EXPECT_EQ(format_float_value("#.3G", 1e-7), "1.00E-07");
 }
 
+/// @brief it should keep a decimal point and 6 significant digits for %#g with no
+/// precision, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1.5, "#g"), "1.50000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -2.25, "#g"), "-2.25000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.0, "#g"), "0.00000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 123456.0, "#g"), "123456.");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.000123, "#g"), "0.000123000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1e6, "#G"), "1.00000E+06");
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 1234567.89, "#g"),
+        "1.23456789e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 5e-324, "#g"), "5.00000e-324");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 0.1f, "#10g"), "  0.100000");
+}
+
 /// @brief it should return an empty string for a verb that is not a float verb.
 TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
     EXPECT_EQ(format_float_value(".2d", 1.0), "");

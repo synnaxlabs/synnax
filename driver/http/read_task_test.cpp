@@ -21,6 +21,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
@@ -32,6 +33,7 @@
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
 #include "driver/http/testutil/server.h"
+#include "driver/http/testutil/testutil.h"
 
 namespace driver::http {
 using ::synnax::http::ReadEndpoint;
@@ -141,7 +143,7 @@ ReadTaskConfig create_config(
     const x::telem::Rate rate = x::telem::Rate(10000)
 ) {
     ReadTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.data_saving_disabled = true;
     cfg.rate = rate;
     for (const auto &ep: endpoints)
@@ -149,23 +151,27 @@ ReadTaskConfig create_config(
     return cfg;
 }
 
+/// @brief Options sets the timeout and request cap of the connection of a source.
+struct Options {
+    x::telem::TimeSpan timeout = x::telem::SECOND;
+    std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
+};
+
 /// @brief builds the source of cfg against the server at base_url the way
 /// configure_read does. Each call creates its own Processor.
 std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_source(
     const synnax::Synnax &client,
     ReadTaskConfig cfg,
     const std::string &base_url,
-    const x::json::json &conn_extra = x::json::json::object()
+    const Options &opts = {}
 ) {
-    auto conn_json = x::json::json{
-        {"base_url", base_url},
-        {"timeout_ms", 1000},
-        {"verify_ssl", false},
-    };
-    conn_json.update(conn_extra);
-    auto conn_parser = x::json::Parser(conn_json);
     auto requests = build_requests(
-        device::ConnectionConfig(conn_parser),
+        device::ConnectionConfig{
+            .base_url = base_url,
+            .timeout = opts.timeout,
+            .max_concurrent_requests = opts.max_concurrent_requests,
+            .tls = {.verification_disabled = true},
+        },
         cfg.endpoints
     );
     auto readers = ASSERT_NIL_P(build_readers(client, cfg.endpoints));
@@ -186,14 +192,9 @@ std::pair<x::telem::Frame, common::ReadResult> read_once(
     const synnax::Synnax &client,
     ReadTaskConfig cfg,
     const std::string &base_url,
-    const x::json::json &conn_extra = x::json::json::object()
+    const Options &opts = {}
 ) {
-    auto [source, processor] = make_source(
-        client,
-        std::move(cfg),
-        base_url,
-        conn_extra
-    );
+    auto [source, processor] = make_source(client, std::move(cfg), base_url, opts);
     auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
     breaker.start();
     x::telem::Frame fr;
@@ -225,8 +226,10 @@ testutil::Route value_route(const std::string &path, const x::telem::TimeSpan de
 }
 
 /// @brief returns a task whose config reads endpoints from device.
-synnax::task::Task
-create_task(const x::json::json &endpoints, const std::string &device = "dev-001") {
+synnax::task::Task create_task(
+    const x::json::json &endpoints,
+    const std::string &device = x::uuid::create().to_string()
+) {
     synnax::task::Task task;
     task.name = "read";
     task.config = {{"device", device}, {"rate", 1.0}, {"endpoints", endpoints}};
@@ -543,9 +546,9 @@ TEST(HTTPReadTask, SoftwareTimingIndex) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
-    const auto after = x::telem::TimeStamp::now();
+    const auto after = x::telem::Timestamp::now();
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 2);
     const auto ts = fr.at<std::int64_t>(ep.index.key, 0);
@@ -808,7 +811,7 @@ TEST(HTTPReadTask, SkippedEndpointsCollapseIntoOneLine) {
         client,
         create_config(create_value_endpoints(client, {"/slow", "/a", "/b"})),
         server.base_url(),
-        {{"timeout_ms", 100}, {"max_concurrent_requests", 1}}
+        Options{.timeout = 100 * x::telem::MILLISECOND, .max_concurrent_requests = 1}
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
     EXPECT_EQ(fr.size(), 0);
@@ -841,7 +844,7 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
             x::telem::Rate(100)
         ),
         server.base_url(),
-        {{"max_concurrent_requests", 1}}
+        Options{.max_concurrent_requests = 1}
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 6);
@@ -849,7 +852,7 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
     EXPECT_EQ(
         res.warning.description,
         "Polling 3 endpoints 1 at a time takes longer than the 10ms read period. "
-        "Lower the rate or raise the max concurrent requests in the device properties."
+        "Lower the rate or raise the max concurrent requests of the server."
     );
 }
 
@@ -875,7 +878,7 @@ TEST(HTTPReadTask, NoCapWarningWithinPeriod) {
             x::telem::Rate(2)
         ),
         server.base_url(),
-        {{"max_concurrent_requests", 1}}
+        Options{.max_concurrent_requests = 1}
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 6);
@@ -988,7 +991,7 @@ TEST(HTTPReadTask, TransportErrorTimeoutUnreachable) {
         client,
         create_config({create_float_endpoint(client, "/api/slow")}),
         server.base_url(),
-        {{"timeout_ms", 100}}
+        Options{.timeout = 100 * x::telem::MILLISECOND}
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
     EXPECT_NE(res.error.data().find("GET"), std::string::npos);
@@ -1016,7 +1019,7 @@ TEST(HTTPReadTask, TransportErrorPartialTimeout) {
         client,
         create_config(eps),
         server.base_url(),
-        {{"timeout_ms", 500}}
+        Options{.timeout = 500 * x::telem::MILLISECOND}
     );
     ASSERT_NIL(res.error);
     EXPECT_NE(res.warning.description.find("/api/slow"), std::string::npos);
@@ -1211,12 +1214,12 @@ TEST(HTTPReadTask, SampleClockRegulatesRate) {
     );
     auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
     breaker.start();
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     for (int i = 0; i < 5; i++) {
         x::telem::Frame fr;
         ASSERT_NIL(source->read(breaker, fr).error);
     }
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
     breaker.stop();
     // 5 reads at 20 Hz take at least 250ms. Allow some tolerance.
     EXPECT_GE(elapsed, 200 * x::telem::MILLISECOND);
@@ -1527,7 +1530,7 @@ TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
     ASSERT_EQ(readers.endpoints.size(), 2);
     EXPECT_EQ(readers.fields.at(b.channels[0].key), "/v");
     EXPECT_EQ(readers.channels.at(b.channels[0].key).name, b.channels[0].name);
-    const x::telem::TimeStamp received(1000);
+    const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
         ASSERT_NIL_P(readers.endpoints[1].read(bytes(R"({"v": 2.5})"), received, fr)),
@@ -1608,6 +1611,20 @@ TEST(HTTPReadTask, BuildReadersRejectsMissingICD) {
     );
 }
 
+/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
+TEST(HTTPReadTask, BuildReadersNamesEndpointWithEmptyPath) {
+    const auto client = new_test_client();
+    ReadEndpoint ep;
+    ep.icd = x::uuid::create();
+    ep.messages = {{.message = x::uuid::create()}};
+    const auto err = build_readers(client, {ep}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "new GET endpoint: ICD " + ep.icd->to_string() + " does not exist"
+    );
+}
+
 /// @brief it should name the endpoint in an error that the reader of its messages
 /// returns, and reject a binding to a channel that does not exist.
 TEST(HTTPReadTask, BuildReadersNamesEndpointOfMessageError) {
@@ -1632,21 +1649,9 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
     const auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_read_test_rack"))
     );
-    const x::json::json props = {
-        {"secure", false},
-        {"timeout_ms", 1000},
-        {"verify_ssl", false},
-    };
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("http_read_test_device"),
-        .rack = rack.key,
-        .location = "localhost:0",
-        .make = "http",
-        .model = "HTTP Device",
-        .name = "HTTP Read Test Device",
-        .properties = props.get<x::json::json::object_t>(),
-    };
-    ASSERT_NIL(client->devices.create(dev));
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, "http://localhost:1")
+    );
     const x::json::json bare = {{"method", "GET"}, {"path", "/a"}};
     auto before_icds = bare;
     before_icds["index"] = "f";
@@ -1654,8 +1659,12 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
     for (const auto &ep: {bare, before_icds}) {
         const auto err = configure_read(
                              std::make_shared<task::MockContext>(client),
-                             create_task(x::json::json::array({ep}), dev.key),
-                             std::make_shared<Processor>()
+                             create_task(
+                                 x::json::json::array({ep}),
+                                 server.key.to_string()
+                             ),
+                             std::make_shared<Processor>(),
+                             secret::Reader(client, secret::Config{})
         )
                              .second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
@@ -1665,5 +1674,42 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
             "it."
         );
     }
+}
+
+/// @brief it should configure a task that reads from a stored server.
+TEST(HTTPReadTask, ConfigureReadsStoredServer) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, "http://localhost:1")
+    );
+    const auto ep = create_float_endpoint(*client, "/a");
+    const auto res = ASSERT_NIL_P(configure_read(
+        std::make_shared<task::MockContext>(client),
+        create_task(
+            x::json::json::array({ep.endpoint.to_json()}),
+            server.key.to_string()
+        ),
+        std::make_shared<Processor>(),
+        secret::Reader(client, secret::Config{})
+    ));
+    EXPECT_NE(res.task, nullptr);
+}
+
+/// @brief it should fail to configure a task whose server does not exist.
+TEST(HTTPReadTask, ConfigureRejectsMissingServer) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto ep = create_float_endpoint(*client, "/a");
+    ASSERT_OCCURRED_AS_P(
+        configure_read(
+            std::make_shared<task::MockContext>(client),
+            create_task(x::json::json::array({ep.endpoint.to_json()})),
+            std::make_shared<Processor>(),
+            secret::Reader(client, secret::Config{})
+        ),
+        x::errors::NOT_FOUND
+    );
 }
 }

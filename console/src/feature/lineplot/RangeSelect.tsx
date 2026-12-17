@@ -43,7 +43,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
-const ROLLING_PRESETS = Session.Range.BUILT_IN.map(({ span }) => span);
+const ROLLING_PRESETS = Session.Range.BUILTIN.map(({ span }) => span);
 
 const liveIcon = <Icon.Dynamic className={CSS.BE("range-select", "live-icon")} />;
 
@@ -205,7 +205,7 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
     </Text.Text>
     <Select.Buttons
       allowNone
-      enableTriggers={false}
+      keysActive={false}
       value={span == null ? OFF : Number(span.valueOf())}
       onChange={(key: number | null) =>
         onChange(key == null || key === OFF ? undefined : new TimeSpan(key))

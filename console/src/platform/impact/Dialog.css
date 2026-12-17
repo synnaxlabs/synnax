@@ -1,0 +1,133 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-impact {
+    width: 110rem;
+}
+
+/*
+ * The wait keeps the dialog focusable but unseen. Its entrance animation sets its
+ * opacity, so the animation waits too and runs on the reveal. Lyra moves a modal as it
+ * grows, so the move is instant while unseen.
+ */
+.console-impact--unpainted {
+    opacity: 0;
+    animation: none;
+    transition: none;
+}
+
+/* a list that ends hands its scroll on to the body, which keeps it */
+.console-impact__body {
+    -webkit-user-select: text;
+    user-select: text;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+
+/*
+ * a long error wraps in place, so the dialog keeps its width. The status keeps the
+ * space of a message and two description lines while empty, so nothing moves.
+ */
+.console-impact__status {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-right: 3rem;
+    -webkit-user-select: text;
+    user-select: text;
+    overflow-wrap: anywhere;
+    min-height: calc(
+        var(--pluto-p-line-height) + 1rem + 2 * var(--pluto-small-line-height)
+    );
+}
+
+/* keeps the message line's height, so the band does not grow */
+.console-impact__retry {
+    margin-block: calc((var(--pluto-p-line-height) - var(--pluto-height-tiny)) / 2);
+}
+
+.console-impact__entries,
+.console-impact__failure {
+    margin-top: 1rem;
+}
+
+.console-impact__scroll {
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+    }
+}
+
+/* an entry is not a control: it keeps no hover or press tint */
+.console-impact__entry {
+    padding-inline: 1.5rem;
+    height: var(--pluto-height-large);
+    cursor: default;
+
+    --pluto-hover-bg: transparent;
+    --pluto-active-bg: transparent;
+}
+
+.console-impact__error {
+    color: var(--pluto-error-text);
+}
+
+/* lines up with the content of the entries, as the "Delete all too" bar does */
+.console-impact__note {
+    padding: 1rem 2.5rem 0;
+}
+
+.console-impact__pick {
+    flex-shrink: 0;
+}
+
+/* the labels share a width, so the "Delete all too" check lines up with each entry's */
+.console-impact__label {
+    min-width: 14rem;
+
+    /* a locked check dims its label as Lyra dims the box */
+    &.console--disabled {
+        color: var(--pluto-text-disabled);
+    }
+}
+
+/*
+ * in a group with a selector, each check and selector takes the selector's width, so
+ * the controls start at one edge, and each box sits on that edge
+ */
+.console-impact__group.console--choices {
+    .console-impact__control {
+        flex-shrink: 0;
+        width: 25rem;
+    }
+
+    .console-impact__box {
+        margin-left: calc(
+            (var(--pluto-checkbox-size) - var(--pluto-checkbox-target-size)) / 2
+        );
+    }
+}
+
+/* the list's 1rem padding plus an entry's own, so the checks line up with the list's */
+.console-impact__all {
+    padding-inline: 2.5rem;
+    height: var(--pluto-height-large);
+
+    /* a scrolling list's entries end 1rem sooner, at its scrollbar */
+    &.console--scrolls {
+        padding-right: 3.5rem;
+    }
+}
+
+.console-impact__icon {
+    display: flex;
+    flex-shrink: 0;
+    width: 2.5rem;
+    justify-content: center;
+}

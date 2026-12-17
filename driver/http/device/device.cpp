@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -68,17 +69,10 @@ static std::string build_url(
     return result;
 }
 
-bool valid_url(const std::string &url) {
-    CURLU *u = curl_url();
-    const bool valid = curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK;
-    curl_url_cleanup(u);
-    return valid;
-}
-
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     std::map<std::string, std::string> query_params = req.query_params;
-    if (conn.auth.type == "api_key" && conn.auth.send_as == "query_param")
-        query_params[conn.auth.parameter] = conn.auth.key;
+    for (const auto &[k, v]: conn.auth_query_params)
+        query_params[k] = v;
 
     Request r;
     r.url = build_url(conn.base_url, req.path, query_params);
@@ -87,21 +81,13 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     r.max_response_size = conn.max_response_size;
     r.method = req.method;
     r.timeout = conn.timeout;
-    r.verify_ssl = conn.verify_ssl;
+    r.tls = conn.tls;
 
     // Merge headers into a map first to handle deduplication, then format.
     std::map<std::string, std::string> headers = req.headers;
 
-    if (conn.auth.type == "bearer") {
-        headers["Authorization"] = "Bearer " + conn.auth.token;
-    } else if (conn.auth.type == "basic") {
-        headers["Authorization"] = "Basic " +
-                                   x::base64::encode(
-                                       conn.auth.username + ":" + conn.auth.password
-                                   );
-    } else if (conn.auth.type == "api_key" && conn.auth.send_as != "query_param") {
-        headers[conn.auth.header] = conn.auth.key;
-    }
+    for (const auto &[k, v]: conn.auth_headers)
+        headers[k] = v;
 
     if (!req.request_content_type.empty() &&
         std::ranges::none_of(headers, [](const auto &h) {
@@ -116,23 +102,109 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     return r;
 }
 
-std::pair<ConnectionConfig, x::errors::Error> retrieve_connection(
-    const synnax::device::Client &devices,
-    const std::string &device_key
-) {
-    auto [dev, dev_err] = devices.retrieve(device_key);
-    if (dev_err)
-        return {
-            ConnectionConfig(x::json::Parser(x::json::json::object())),
-            dev_err,
-        };
-    auto props = x::json::json(dev.properties);
-    const bool secure = props.value("secure", true);
-    const std::string protocol = secure ? "https://" : "http://";
-    props["base_url"] = protocol + dev.location;
-    auto parser = x::json::Parser(props);
-    auto conn = ConnectionConfig(parser);
-    return {std::move(conn), parser.error()};
+namespace srv = ::synnax::http::server;
+
+namespace {
+/// @returns the value of the secret with the given key.
+std::pair<std::string, x::errors::Error>
+read_secret(const secret::Reader &reader, const synnax::secret::Key &key) {
+    auto [values, err] = reader.read({key});
+    if (err) return {"", err};
+    return {std::move(values.at(key)), x::errors::NIL};
 }
 
+/// @brief reads the credentials of auth into conn.
+x::errors::Error
+read_auth(const srv::Auth &auth, const secret::Reader &reader, ConnectionConfig &conn) {
+    if (const auto *bearer = std::get_if<srv::BearerAuth>(&auth)) {
+        auto [token, err] = read_secret(reader, bearer->token);
+        if (err) return err;
+        conn.auth_headers["Authorization"] = "Bearer " + token;
+    } else if (const auto *basic = std::get_if<srv::BasicAuth>(&auth)) {
+        auto [password, err] = read_secret(reader, basic->password);
+        if (err) return err;
+        conn.auth_headers["Authorization"] = "Basic " +
+                                             x::base64::encode(
+                                                 basic->username + ":" + password
+                                             );
+    } else if (const auto *header = std::get_if<srv::APIKeyHeaderAuth>(&auth)) {
+        auto [key, err] = read_secret(reader, header->key);
+        if (err) return err;
+        conn.auth_headers[header->header] = std::move(key);
+    } else if (const auto *query = std::get_if<srv::APIKeyQueryParamAuth>(&auth)) {
+        auto [key, err] = read_secret(reader, query->key);
+        if (err) return err;
+        conn.auth_query_params[query->parameter] = std::move(key);
+    }
+    return x::errors::NIL;
+}
+
+/// @brief reads the server trust and client certificate of tls into conn.
+x::errors::Error read_tls(
+    const synnax::tls::TLSTransport &tls,
+    const secret::Reader &reader,
+    ConnectionConfig &conn
+) {
+    if (std::holds_alternative<synnax::tls::ValidationDisabledServerTrust>(
+            tls.server_trust
+        ))
+        conn.tls.verification_disabled = true;
+    else if (
+        const auto *ca = std::get_if<synnax::tls::CertificateAuthorityServerTrust>(
+            &tls.server_trust
+        )
+    ) {
+        auto [pem, err] = reader.read_chain(ca->certificate);
+        if (err) return err;
+        conn.tls.certificate_authority = std::move(pem);
+    }
+    if (!tls.client_certificate.has_value()) return x::errors::NIL;
+    auto [cert, err] = reader.read_certificate(*tls.client_certificate);
+    if (err) return err;
+    conn.tls.certificate = std::move(cert.pem);
+    conn.tls.private_key = std::move(cert.private_key);
+    return x::errors::NIL;
+}
+}
+
+std::string base_url(const srv::Server &server) {
+    const bool secure = std::holds_alternative<synnax::tls::TLSTransport>(
+        server.transport
+    );
+    std::string url = secure ? "https://" : "http://";
+    const auto &host = server.address.host;
+    // An IPv6 address needs brackets to set it apart from the port.
+    if (host.contains(':') && !host.starts_with('['))
+        url += "[" + host + "]";
+    else
+        url += host;
+    if (server.address.port.has_value())
+        url += ":" + std::to_string(*server.address.port);
+    return url + server.base_path;
+}
+
+std::pair<ConnectionConfig, x::errors::Error>
+read_connection(const srv::Server &server, const secret::Reader &reader) {
+    ConnectionConfig conn{
+        .base_url = base_url(server),
+        .timeout = server.timeout,
+        .max_concurrent_requests = server.max_concurrent_requests,
+    };
+    if (const auto err = read_auth(server.auth, reader, conn))
+        return {ConnectionConfig{}, err};
+    if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport))
+        if (const auto err = read_tls(*tls, reader, conn))
+            return {ConnectionConfig{}, err};
+    return {std::move(conn), x::errors::NIL};
+}
+
+std::pair<ConnectionConfig, x::errors::Error> retrieve_connection(
+    const synnax::Synnax &client,
+    const secret::Reader &reader,
+    const srv::Key &key
+) {
+    auto [server, err] = client.http.servers.retrieve(key);
+    if (err) return {ConnectionConfig{}, err};
+    return read_connection(server, reader);
+}
 }

@@ -43,6 +43,15 @@ size_t write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
     return size * nmemb;
 }
 
+void set_blob(CURL *handle, const CURLoption option, std::string pem) {
+    curl_blob blob{
+        .data = pem.data(),
+        .len = pem.size(),
+        .flags = CURL_BLOB_COPY,
+    };
+    curl_easy_setopt(handle, option, &blob);
+}
+
 /// @brief returns the scheme, host, and port of url, or an empty string if curl cannot
 /// parse it.
 std::string origin(const std::string &url) {
@@ -70,7 +79,7 @@ x::errors::Error parse_curl_error(CURLcode code) {
     switch (code) {
         case CURLE_FILESIZE_EXCEEDED:
             return x::errors::Error(
-                http::errors::CRITICAL_ERROR.sub(code_str),
+                http::errors::TOO_LARGE_ERROR,
                 "response body is larger than the max_response_size of the device"
             );
         case CURLE_COULDNT_CONNECT:
@@ -155,9 +164,20 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     t.handle = handle;
     t.origin = origin(req.url);
 
-    if (!req.verify_ssl) {
+    const auto &tls = req.tls;
+    if (tls.verification_disabled) {
         curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
+    }
+    if (!tls.certificate_authority.empty())
+        set_blob(handle, CURLOPT_CAINFO_BLOB, tls.certificate_authority);
+    if (!tls.certificate.empty()) {
+        set_blob(handle, CURLOPT_SSLCERT_BLOB, tls.certificate);
+        curl_easy_setopt(handle, CURLOPT_SSLCERTTYPE, "PEM");
+        if (!tls.private_key.empty()) {
+            set_blob(handle, CURLOPT_SSLKEY_BLOB, tls.private_key);
+            curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
+        }
     }
 
     t.method = req.method;
@@ -209,7 +229,7 @@ Processor::~Processor() {
 
 bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     ActiveTransfer t;
-    t.start = x::telem::TimeStamp::now();
+    t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
     CURL *handle = create_handle(*p.request, t);
@@ -314,7 +334,7 @@ void Processor::run() {
             if (unreachable)
                 gate.unreachable_start = std::max(gate.unreachable_start, start);
             else
-                gate.last_reached = x::telem::TimeStamp::now();
+                gate.last_reached = x::telem::Timestamp::now();
             if (!gate.touched) this->touched.push_back(gate_it);
             gate.touched = true;
         }
@@ -329,7 +349,7 @@ void Processor::run() {
                     p.promise.set_value({Response{}, SKIPPED});
                 gate.waiting.clear();
             }
-            gate.unreachable_start = x::telem::TimeStamp(0);
+            gate.unreachable_start = x::telem::Timestamp(0);
             while (gate.in_flight < gate.cap && !gate.waiting.empty()) {
                 auto next = std::move(gate.waiting.front());
                 gate.waiting.pop_front();

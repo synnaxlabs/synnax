@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as CAVITY } from "@/schematic/node/pumps/Cavity";
 import { SYMBOL as CENTRIFUGAL } from "@/schematic/node/pumps/Centrifugal";
 import { SYMBOL as COMPRESSOR } from "@/schematic/node/pumps/Compressor";
@@ -24,8 +24,8 @@ import { SYMBOL as SCREW } from "@/schematic/node/pumps/Screw";
 import { SYMBOL as TURBO } from "@/schematic/node/pumps/Turbo";
 import { SYMBOL as VACUUM } from "@/schematic/node/pumps/Vacuum";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   cavity_pump: CAVITY,
   centrifugal_compressor: CENTRIFUGAL,
   compressor: COMPRESSOR,
@@ -65,4 +65,4 @@ export const NAMES = {
   screw_pump: { name: "Screw", label: "Screw pump" },
   turbo_compressor: { name: "Turbo compressor", label: "Turbo compressor" },
   vacuum_pump: { name: "Vacuum", label: "Vacuum pump" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

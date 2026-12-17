@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
@@ -14,6 +15,8 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/testutil/pipe.h"
+#include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
@@ -89,5 +92,47 @@ TEST(WriterStream, ReturnsPermanentErrorOfEndedStream) {
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should open the writer stream with the canceler, so a cancelled canceler
+/// fails the open.
+TEST(WriterStream, OpensStreamWithCanceler) {
+    const auto client = ended_client(freighter::ERR_EOF);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.open_writer(WriterConfig{}, canceler),
+        x::errors::CANCELLED
+    );
+}
+
+/// @brief it should end a writer open that waits on the channel retrieve of a Core that
+/// does not answer once its canceler cancels.
+TEST(WriterStream, CancelsRetrieveToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto client = unauthenticated_framer_client(pipe.port);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto opened = std::async(std::launch::async, [&] {
+        return client.open_writer(WriterConfig{.channels = {1}}, canceler);
+    });
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should end a writer open that waits on a Core that does not answer once
+/// its canceler cancels.
+TEST(WriterStream, CancelsOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto client = unauthenticated_framer_client(pipe.port);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto opened = std::async(std::launch::async, [&] {
+        return client.open_writer(WriterConfig{}, canceler);
+    });
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
 }
 }

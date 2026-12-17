@@ -8,24 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import { channel } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 const VERSION = "0.0.0";
 
 export const MAKE = "opc";
 export const makeZ = z.literal(MAKE);
 
-export const NO_SECURITY_MODE = "None";
-export const SIGN_SECURITY_MODE = "Sign";
-export const SIGN_AND_ENCRYPT_SECURITY_MODE = "SignAndEncrypt";
+const NO_SECURITY_MODE = "None";
+const SIGN_SECURITY_MODE = "Sign";
+const SIGN_AND_ENCRYPT_SECURITY_MODE = "SignAndEncrypt";
 const securityModeZ = z.enum([
   NO_SECURITY_MODE,
   SIGN_SECURITY_MODE,
   SIGN_AND_ENCRYPT_SECURITY_MODE,
 ]);
-export type SecurityMode = z.infer<typeof securityModeZ>;
 
-export const NO_SECURITY_POLICY = "None";
+const NO_SECURITY_POLICY = "None";
 export const BASIC128_RSA15_SECURITY_POLICY = "Basic128Rsa15";
 export const BASIC256_SECURITY_POLICY = "Basic256";
 export const BASIC256_SHA256_SECURITY_POLICY = "Basic256Sha256";

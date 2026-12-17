@@ -57,6 +57,24 @@ describe("SyntheticCore", () => {
     });
   });
 
+  describe("readTimed", () => {
+    it.each([
+      ["raw", undefined],
+      [
+        "reduced",
+        { variant: "limit", aggregation: "min_max", pointLimit: 100 } as const,
+      ],
+    ])("should time each %s series with its index read the same way", async (_, r) => {
+      const core = createCore();
+      const tr = new TimeRange(ms(0), ms(1000));
+      const { key } = core.data[0];
+      const frame = await core.readTimed(tr, [key], r);
+      expect(frame.keys).toEqual([key]);
+      const index = core.read(tr, [core.index.key], r).get(core.index.key);
+      expect(Array.from(frame.time(key))).toEqual(Array.from(index));
+    });
+  });
+
   describe("read", () => {
     it("should read raw samples in iterator-sized series", () => {
       const core = createCore(TimeSpan.seconds(250));
@@ -255,6 +273,86 @@ describe("SyntheticCore", () => {
         .toEqual(999n * MS);
       sub.close();
       await feed.close();
+    });
+
+    it("should send a missed marker in place of the samples it drops", async () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      const markers: Array<Map<number, TimeRange> | undefined> = [];
+      const streamer = core.openStreamer({
+        channels: [core.index.key, key],
+        onMissed: (ranges) => markers.push(ranges),
+      });
+      core.advance(TimeSpan.milliseconds(10), false);
+      core.advance(TimeSpan.milliseconds(10));
+      const frame = await streamer.read();
+      const dropped = new TimeRange(ms(1000), ms(1009).add(1));
+      expect(markers).toEqual([
+        new Map([
+          [core.index.key, dropped],
+          [key, dropped],
+        ]),
+      ]);
+      expect(frame.get(core.index.key).series[0].at(0)).toEqual(1010n * MS);
+      streamer.close();
+    });
+  });
+
+  describe("pause", () => {
+    it("should leave a paused channel's samples out of streams and reads", async () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      const streamer = core.openStreamer([core.index.key, key]);
+      core.pause([key], TimeSpan.milliseconds(10));
+      const frame = await streamer.read();
+      expect(frame.get(core.index.key).length).toBe(10);
+      expect(frame.get(key).series).toEqual([]);
+      core.advance(TimeSpan.milliseconds(10));
+      const read = core.read(new TimeRange(ms(990), ms(1020)), [key]);
+      expect(read.get(key).series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 990n, 10],
+        [DOMAIN + 1010n, 10],
+      ]);
+      streamer.close();
+    });
+
+    it.each([
+      ["crosses", new TimeRange(ms(990), ms(1020))],
+      ["starts inside", new TimeRange(ms(1000), ms(1020))],
+      ["ends inside", new TimeRange(ms(990), ms(1010))],
+    ])("should refuse a reduced read that %s a pause", (_, tr) => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      expect(() =>
+        core.read(tr, [key], {
+          variant: "limit",
+          aggregation: "min_max",
+          pointLimit: 2,
+        }),
+      ).toThrow(new Error("synthetic core does not reduce a paused channel"));
+    });
+
+    it("should read the newest samples a paused channel wrote", () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      const series = core.readLatest([key], 15).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 995n, 5],
+        [DOMAIN + 1010n, 10],
+      ]);
+    });
+
+    it("should read the first sample a paused channel wrote", () => {
+      const core = createCore(TimeSpan.ZERO);
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      const series = core.readFirst([key]).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([[DOMAIN + 10n, 1]]);
     });
   });
 });

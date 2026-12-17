@@ -11,14 +11,22 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 
-from synnax.cli.login import login
+from synnax.cli.login import log_in
+from synnax.cli.logout import log_out
+from synnax.version import VERSION
 
-_COMMANDS: dict[str, Callable[[], bool]] = {"login": login}
+_COMMANDS: dict[str, Callable[[], bool]] = {"login": log_in, "logout": log_out}
 
 
 def parser() -> argparse.ArgumentParser:
     """Returns the parser for the sy command."""
     root = argparse.ArgumentParser(prog="sy", description="The Synnax command line.")
+    root.add_argument(
+        "--version",
+        action="version",
+        version=f"synnax {VERSION}",
+        help="Print the version of the installed Python client and exit.",
+    )
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser(
         "login",
@@ -26,6 +34,14 @@ def parser() -> argparse.ArgumentParser:
         description=(
             "Prompts for the address and credentials of a Core, creates an API key, "
             "and saves the key and the address."
+        ),
+    )
+    commands.add_parser(
+        "logout",
+        help="Delete the saved Core and its API key from this computer.",
+        description=(
+            "Deletes the address of the saved Core from the config file and its API "
+            "key from the keychain. The key stays valid on the Core."
         ),
     )
     return root
