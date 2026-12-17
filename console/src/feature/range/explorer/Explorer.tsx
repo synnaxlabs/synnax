@@ -259,7 +259,16 @@ const Internal = (): ReactElement => {
           more={tree.more}
           emptyContent={emptyContent}
           highlight={root.searchTerm === "" ? undefined : root.searchTerm}
-          footer={footer}
+          footer={
+            layout === "timeline" ? (
+              footer
+            ) : (
+              <>
+                {footer}
+                <Tree.RootDrop />
+              </>
+            )
+          }
         />
       </Tree.DropProvider>
     </View.Form>

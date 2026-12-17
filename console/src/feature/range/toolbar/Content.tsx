@@ -700,6 +700,7 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
               <AllRanges />
             </Group>
           </div>
+          <Tree.RootDrop />
         </div>
       </Tree.DropProvider>
     </List.Frame>

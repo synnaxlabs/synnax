@@ -55,6 +55,7 @@ const Harness = ({ label, layout }: HarnessProps): ReactElement => {
           expanded={expanded}
           onExpand={toggle}
           more={tree.more}
+          footer={<Tree.RootDrop />}
         />
       </Tree.DropProvider>
     </Select.Frame>
@@ -141,6 +142,35 @@ describe("range tree drop", () => {
     drag("c");
     await waitFor(() => expect(row("b").hasAttribute("data-droppable")).toBe(true));
     expect(row("a").hasAttribute("data-droppable")).toBe(false);
+  });
+
+  it("should move a range dropped below the last row to the top level", async () => {
+    const label = await createLabel();
+    const a = await createTestRange(client, { name: "a", labels: [label] });
+    const c = await createTestRange(client, {
+      name: "c",
+      labels: [label],
+      parent: a.key,
+    });
+    await renderTree(label, ["a", "c"]);
+    drag("c");
+    const top = screen.getByRole("group", { name: "Top level" });
+    await waitFor(() => expect(top.hasAttribute("data-droppable")).toBe(true));
+    fireEvent.drop(top, { dataTransfer: new DataTransfer() });
+    await waitFor(async () =>
+      expect((await client.ranges.retrieve(c.key)).parent).toBeUndefined(),
+    );
+  });
+
+  it("should refuse a top-level range below the last row", async () => {
+    const label = await createLabel();
+    await createTestRange(client, { name: "a", labels: [label] });
+    await createTestRange(client, { name: "b", labels: [label] });
+    await renderTree(label, ["a", "b"]);
+    drag("a");
+    await waitFor(() => expect(row("b").hasAttribute("data-droppable")).toBe(true));
+    const top = screen.getByRole("group", { name: "Top level" });
+    expect(top.hasAttribute("data-droppable")).toBe(false);
   });
 
   it("should haul a color, not the range, from the swatch of a range", async () => {

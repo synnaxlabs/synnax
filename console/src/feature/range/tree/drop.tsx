@@ -14,12 +14,15 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import type { DragEvent, PropsWithChildren, ReactElement, RefObject } from "react";
 
+import { CSS } from "@/platform/css";
+
 interface DropState {
   /**
    * The ranges that cannot take the drag: the dragged ranges, the ranges nested in
-   * them, and their shared parent. Null while no range drags or these ranges load.
+   * them, and their shared parent, which is null when they are all top level. Null
+   * while no range drags or these ranges load.
    */
-  refused: Set<ranger.Key> | null;
+  refused: Set<ranger.Key | null> | null;
   /** Only a drag preview reads the colors, so a color change renders no item. */
   resolveColorRef: RefObject<ReturnType<typeof Color.useResolve>>;
 }
@@ -39,26 +42,30 @@ export const DropProvider = ({ children }: PropsWithChildren): ReactElement => {
       : { where: { or: [{ ancestors: dragged }, { key: { in: dragged } }] } },
   );
   const resolveColorRef = useSyncedRef(Color.useResolve());
-  let refused: Set<ranger.Key> | null = null;
+  let refused: Set<ranger.Key | null> | null = null;
   if (related.variant === "success") {
-    refused = new Set([...dragged, ...related.data.map(({ key }) => key)]);
+    refused = new Set<ranger.Key | null>([
+      ...dragged,
+      ...related.data.map(({ key }) => key),
+    ]);
     // A drop on the parent of every dragged range changes nothing.
     const parents = new Set(
       related.data.filter(({ key }) => dragged.includes(key)).map((r) => r.parent),
     );
     const [parent] = parents;
-    if (parents.size === 1 && parent != null) refused.add(parent);
+    if (parents.size === 1) refused.add(parent ?? null);
   }
   return <Context value={{ refused, resolveColorRef }}>{children}</Context>;
 };
 
-const useDropProps = (key: ranger.Key, hookName: string): Haul.UseDropProps => {
+/** A null key stands for the top level, where a dropped range has no parent. */
+const useDropProps = (key: ranger.Key | null, hookName: string): Haul.UseDropProps => {
   const { refused } = useContext(hookName);
   const { update } = Ranger.useSetParent();
   const client = Synnax.use();
   return {
     type: Ranger.HAUL_TYPE,
-    key,
+    key: key ?? undefined,
     canDrop: ({ items }) =>
       refused != null &&
       !refused.has(key) &&
@@ -81,6 +88,22 @@ const useDropProps = (key: ranger.Key, hookName: string): Haul.UseDropProps => {
  */
 export const useDropTarget = (key: ranger.Key): Haul.UseDropTargetReturn =>
   Haul.useDropTarget(useDropProps(key, "Tree.useDropTarget"));
+
+/**
+ * The empty space below the last range of a list. A range dropped on it moves to the
+ * top level. It refuses a drag of ranges that are all top level already.
+ */
+export const RootDrop = (): ReactElement => {
+  const drop = Haul.useDropTarget(useDropProps(null, "Tree.RootDrop"));
+  return (
+    <div
+      {...drop}
+      role="group"
+      aria-label="Top level"
+      className={CSS.BE("range-tree", "root-drop")}
+    />
+  );
+};
 
 export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
   /** Starts a drag of the range. */
