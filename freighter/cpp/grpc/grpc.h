@@ -33,6 +33,10 @@
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
 
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
+
 namespace freighter::grpc {
 namespace priv {
 const std::string PROTOCOL = "grpc";
@@ -49,6 +53,22 @@ const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
     GRPC_TLS_GROUP_SECP256R1,
     GRPC_TLS_GROUP_SECP384R1,
 };
+
+/// @brief returns the reason OpenSSL gives for refusing the first certificate in pem
+/// that it cannot read, such as " (invalid utf8string)" for a name that is not valid
+/// UTF-8, or an empty string.
+inline std::string pem_error(const std::string &pem) {
+    ERR_clear_error();
+    BIO *bio = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
+    while (X509 *cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr))
+        X509_free(cert);
+    BIO_free(bio);
+    // The first error on the queue is the cause. The others wrap it.
+    const char *reason = ERR_reason_error_string(ERR_get_error());
+    ERR_clear_error();
+    if (reason == nullptr) return "";
+    return " (" + std::string(reason) + ")";
+}
 
 /// @brief adds each param of ctx to grpc_ctx as metadata. gRPC accepts only lowercase
 /// metadata keys, so each key is lowercased.
@@ -130,8 +150,8 @@ ssl_credentials(const std::string &ca_cert) {
                 nullptr,
                 x::errors::Error(
                     x::errors::VALIDATION,
-                    "the trust anchors in " + roots_path +
-                        " are not valid: " + std::string(status.message())
+                    "the trust anchors in " + roots_path + " are not valid: " +
+                        std::string(status.message()) + priv::pem_error(roots)
                 )
             };
         opts.set_root_certificate_provider(provider);

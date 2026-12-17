@@ -21,6 +21,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//x/cpp/fs",
         "@grpc//:grpc++",
+        "@openssl//:crypto",
     ],
 )
 
@@ -69,6 +70,7 @@ cc_test(
     data = [
         "//freighter/cpp/grpc/testutil:test_ca_cert.pem",
         "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_invalid_utf8_cert.pem",
         "//freighter/cpp/grpc/testutil:test_key.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
