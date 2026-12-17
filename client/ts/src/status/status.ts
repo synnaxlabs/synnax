@@ -238,9 +238,9 @@ export const fromException = (
 class ThrownStatus extends Error implements Custom {
   readonly description: string;
 
-  constructor(s: Status) {
+  constructor(s: Crude) {
     super(s.message, { cause: s });
-    this.description = s.description;
+    this.description = s.description ?? "";
   }
 
   toStatus(): Pick<Status, "message" | "description"> {
@@ -253,7 +253,7 @@ class ThrownStatus extends Error implements Custom {
  * status message and description from it, and the error's cause is the status. A status
  * built by {@link fromException} also passes on its inner error's name and stack.
  */
-export const toError = (s: Status): Error & Custom => {
+export const toError = (s: Crude): Error & Custom => {
   const err = new ThrownStatus(s);
   const inner = detailsOf(s)?.error;
   if (inner instanceof Error) {
@@ -284,7 +284,7 @@ export const create = <
  * scanning the generically-typed status table for rows belonging to a domain.
  * @returns The details, or undefined when the status carries none.
  */
-export const detailsOf = (status: Status): record.Unknown | undefined =>
+export const detailsOf = (status: Crude): record.Unknown | undefined =>
   (status as { details?: record.Unknown }).details;
 
 /** @returns the variant when it is one of the kept ones, else undefined. */
@@ -363,7 +363,7 @@ const renderDescription = (description: string): string => {
 
 /** Renders a status as readable text, pretty-printing a JSON description. */
 export const toString = <Details extends z.ZodType = z.ZodNever>(
-  stat: Status<Details>,
+  stat: Crude<Details>,
   options: ToStringOptions = {},
 ): string => {
   const opts = { ...DEFAULT_TO_STRING_OPTIONS, ...options };
@@ -371,7 +371,8 @@ export const toString = <Details extends z.ZodType = z.ZodNever>(
   let header = stat.variant.toUpperCase();
   if (opts.includeName && primitive.isNonZero(stat.name)) header += ` [${stat.name}]`;
   header += `: ${stat.message}`;
-  if (opts.includeTimestamp) header += ` (${stat.time.toString("dateTime", "local")})`;
+  if (opts.includeTimestamp && stat.time != null)
+    header += ` (${stat.time.toString("dateTime", "local")})`;
   parts.push(header);
   if (primitive.isNonZero(stat.description))
     parts.push(renderDescription(stat.description));

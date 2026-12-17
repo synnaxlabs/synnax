@@ -1357,6 +1357,11 @@ describe("toError", () => {
     expect(status.toError(STATUS).cause).toBe(STATUS);
   });
 
+  it("should take a crude status", () => {
+    const err = status.toError({ variant: "error", message: "failed" });
+    expect(err.toStatus()).toEqual({ message: "failed", description: "" });
+  });
+
   it("should give back the status message and description from toStatus", () => {
     expect(status.toError(STATUS).toStatus()).toEqual({
       message: "Failed to connect to server",
@@ -1448,7 +1453,23 @@ describe("removeVariants", () => {
   });
 });
 
+describe("detailsOf", () => {
+  it("should read the details of a crude status", () => {
+    const crude = { variant: "error" as const, message: "failed", details: { a: 1 } };
+    expect(status.detailsOf(crude)).toEqual({ a: 1 });
+  });
+});
+
 describe("toString", () => {
+  it("should render a crude status with no timestamp", () => {
+    expect(
+      status.toString(
+        { variant: "error", message: "failed to start" },
+        { includeTimestamp: true },
+      ),
+    ).toBe("ERROR: failed to start");
+  });
+
   it("should render the variant, name, and message as the header", () => {
     const s = status.create({
       variant: "error",
