@@ -684,7 +684,9 @@
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
 - A dimension grip edits one length. The Style tab shows that length in pixels at the
   current scale. In a selection, a drag adds the same distance to each eligible symbol
-  until one reaches a limit. A typed value sets each length within its limits.
+  until one reaches a limit. A typed value sets each length within its limits. Use whole
+  pixels for edits and readouts at every zoom. Keep fractional coordinates for centers
+  and connections.
 - Keep the mount in place when changing blade height, the inlet in place when changing
   stack height and the pipe in place when raising a sensor. Space the ports of a
   differential pressure transmitter about its center. Adjust the span and depth of an

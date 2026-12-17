@@ -1124,10 +1124,10 @@ describe("Schematic toolbar Properties", () => {
         await Promise.all(
           ["a", "b", "v"].map(async (k) => (await retrieveConfig(key, k)).shaftLength),
         );
-      const { release } = dragHandle(input, 15 + 40);
+      const { release } = dragHandle(input, 15 + 41);
       release();
       await expect.poll(shafts).toEqual([60, 55, undefined]);
-      fireEvent.change(input, { target: { value: "80" } });
+      fireEvent.change(input, { target: { value: "79.5" } });
       fireEvent.blur(input);
       await expect.poll(shafts).toEqual([80, 40, undefined]);
       await waitFor(() => expect(input.value).toBe("80"));

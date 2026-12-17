@@ -100,8 +100,9 @@ type ResizeValue =
   dimensions.Dimensions | { label: string; value: number; unit?: "%" | "px" };
 
 export const resizeLabel = (value: ResizeValue): string => {
-  if ("width" in value) return `${value.width} × ${value.height} px`;
-  return `${value.label} · ${Number(value.value.toFixed(2))}${value.unit === "%" ? "%" : " px"}`;
+  if ("width" in value)
+    return `${Math.round(value.width)} × ${Math.round(value.height)} px`;
+  return `${value.label} · ${Math.round(value.value)}${value.unit === "%" ? "%" : " px"}`;
 };
 
 export const Readout = ({

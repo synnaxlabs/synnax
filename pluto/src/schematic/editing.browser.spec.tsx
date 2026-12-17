@@ -3210,7 +3210,7 @@ describe("Schematic editing", () => {
       );
       // The moved start is the new top left of the line, so the node moves with it.
       const from = { x: Math.round(start.x), y: Math.round(start.y) };
-      await resizeTo(from, xy.translate(from, { x: -13, y: -7 }), "Length · 113.22 px");
+      await resizeTo(from, xy.translate(from, { x: -13, y: -7 }), "Length · 113 px");
       await waitFor(async () =>
         expect(await positionOf(s, "l")).toEqual({ x: 87, y: 93 }),
       );
@@ -3789,6 +3789,27 @@ describe("Schematic editing", () => {
       await resizeTo(from, xy.translate(from, { x: -112, y: -112 }), "Scale · 28%");
       await waitFor(async () =>
         expect((await s.stored()).nodes[0].config).toMatchObject({ scale: 0.28 }),
+      );
+    });
+
+    it("snaps a scaled shaft to the pixel shown on the grip and undoes exactly", async () => {
+      const s = await renderSchematic([mixer("a", 100, 1.25)], [], ["a"]);
+      const zoom = new DOMMatrix(await zoomOut(body("a"), 20)).a;
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      expect(grip("shaftLength").getAttribute("title")).toBe("Shaft length · 63 px");
+      await step("pointerdown", from, 1);
+      const to = { x: from.x + 10.2 * zoom, y: from.y };
+      await glide(from, to, 1);
+      expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 73 px");
+      await step("pointerup", to, 0);
+      const shaft = async () => (await s.stored()).nodes[0].config;
+      await waitFor(async () =>
+        expect(await shaft()).toMatchObject({ shaftLength: 73 / 1.25 }),
+      );
+      s.undo();
+      await waitFor(async () =>
+        expect(await shaft()).toMatchObject({ shaftLength: 50 }),
       );
     });
 

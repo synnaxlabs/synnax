@@ -34,8 +34,6 @@ interface FieldProps extends Pick<Props, "onChange"> {
   total: number;
 }
 
-const display = (v: number): number => Number(v.toFixed(2));
-
 const helpOf = (
   targets: Measurement[],
   fitted: ReadonlySet<string>,
@@ -62,19 +60,18 @@ const helpOf = (
       max.field === "probeDepth" && max.limits.upper < 10000 * max.scale
         ? " on this pipe"
         : "";
-    return `Maximum ${display(max.limits.upper)}${unit === "px" ? " px" : unit}${suffix}`;
+    return `Maximum ${max.limits.upper}${unit === "px" ? " px" : unit}${suffix}`;
   }
   const min = targets.find((t) => t.value <= t.limits.lower);
-  if (min != null)
-    return `Minimum ${display(min.limits.lower)}${unit === "px" ? " px" : unit}`;
+  if (min != null) return `Minimum ${min.limits.lower}${unit === "px" ? " px" : unit}`;
   return undefined;
 };
 
 const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
   const fitted = useFittedCoils();
   const first = targets[0];
-  const common = targets.every((t) => display(t.value) === display(first.value))
-    ? display(first.value)
+  const common = targets.every((t) => t.value === first.value)
+    ? first.value
     : undefined;
   const [live, setLive] = useState<number>();
   const drag = useRef<{ from: number; edit: Edit } | null>(null);
@@ -93,7 +90,7 @@ const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
         aria-label={first.label}
         endContent={first.unit}
         startContent={live != null && common == null ? "Δ" : undefined}
-        integer={first.unit !== "px"}
+        integer
         dragScale={
           first.unit === "px"
             ? NodeForm.DIMENSIONS_INPUT_PROPS.dragScale
@@ -112,7 +109,7 @@ const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
           const current = drag.current;
           if (current == null) return onChange(beginEdit(targets)(v, false).updates);
           const { value, updates } = current.edit(v - current.from, true);
-          setLive(display(current.from + value));
+          setLive(current.from + value);
           onChange(updates);
         }}
       />
