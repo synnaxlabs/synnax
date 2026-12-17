@@ -382,7 +382,23 @@ describe("Curl.formatCommand", () => {
 
   it("should give the method of a GET with a body", () => {
     expect(Curl.formatCommand({ url: "http://a", body: "x" })).toBe(
-      "curl -X GET http://a \\\n  --data-raw x",
+      "curl -X GET http://a \\\n  -H Content-Type: \\\n  --data-raw x",
+    );
+  });
+
+  it("should remove the form Content-Type from a body with no Content-Type", () => {
+    expect(Curl.formatCommand({ method: "POST", url: "http://a", body: "x" })).toBe(
+      "curl -X POST http://a \\\n  -H Content-Type: \\\n  --data-raw x",
+    );
+    expect(
+      Curl.formatCommand({
+        method: "POST",
+        url: "http://a",
+        headers: [{ name: "content-type", value: "text/plain" }],
+        body: "x",
+      }),
+    ).toBe(
+      "curl -X POST http://a \\\n  -H 'content-type: text/plain' \\\n  --data-raw x",
     );
   });
 
@@ -393,7 +409,6 @@ describe("Curl.formatCommand", () => {
       headers: [
         { name: "Accept", value: "*/*" },
         { name: "X-Empty", value: "" },
-        { name: "Content-Type", value: "text/plain" },
       ],
       body: `line one\nline 'two' "three" \\ $x`,
       user: "admin:p@ss word",

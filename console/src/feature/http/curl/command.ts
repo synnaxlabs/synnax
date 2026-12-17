@@ -472,6 +472,9 @@ export const formatCommand = ({
   const lines = [first.join(" ")];
   for (const { name, value } of headers)
     lines.push(`-H ${quote(value.trim() === "" ? `${name};` : `${name}: ${value}`)}`);
+  // Without this, curl gives a body the form Content-Type.
+  if (body !== "" && !headers.some((h) => h.name.toLowerCase() === "content-type"))
+    lines.push("-H Content-Type:");
   if (user != null) lines.push(`-u ${quote(user)}`);
   if (body !== "") lines.push(`--data-raw ${quote(body)}`);
   return lines.join(" \\\n  ");
