@@ -115,6 +115,7 @@ cc_test(
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
+        "//driver/pipeline",
         "//driver/spool",
         "//driver/task",
         "//freighter/cpp:freighter",
