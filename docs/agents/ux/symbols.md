@@ -75,6 +75,23 @@
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 
+## Live lines
+
+- A line with no source keeps its static look. In Telemetry, set a state to a local
+  value or read it from a channel. Tubes show State and Rate together before Contents.
+  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
+  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
+  electric signal and connection take Rate. Data takes Messages.
+- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
+  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+- The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
+  px/s at nominal and follow the square root of the fraction of nominal. Motion stops
+  below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
+  higher rate. Packets already in flight finish their trip.
+- A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
+  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
+  while the line moves. Off removes it.
+
 ## Line parts
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
@@ -150,6 +167,11 @@
   picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
+
+- State turns a pump on and moves its mechanism at nominal speed. An optional Rate sets
+  speed and direction while State is on. A negative rate reverses the motion. Rate alone
+  never turns a pump on. Default sets only the static appearance. Show both sources
+  together before the enumeration and default. The casing and ports stay still.
 
 - A pump's casing is its pipe: the pipe walls swell around the part that works, through
   3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens

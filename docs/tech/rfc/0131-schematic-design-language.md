@@ -150,9 +150,11 @@ someone scaled keeps its ratio.
 Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times brighter
 than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
 keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
-rotor is white while running. A rotor turns by a new number state on each pump, `rate`,
-whose `bounds.upper` is the nominal rate, as a line's is (§4.8). Until the decision in
-§9 is made, actuators draw from the state alone.
+rotor is white while running. A pump needs a State reading (`active`) that matches
+Running to turn. State alone turns the rotor at nominal speed. An optional signed `rate`
+controls speed and direction while State is on. The nominal rate comes from
+`bounds.upper`, as for a line (§4.8). Until the decision in §9 is made, actuators draw
+from the state alone.
 
 ### 4.4 Vessels
 
@@ -256,10 +258,15 @@ SegmentedEdgeConfig extends StalenessConfig {   staleness_timeout, 5 s by defaul
 EdgeConfig += vacuum, power
 ```
 
-Each line kind names its states, as a built-in symbol does: tubes take `contents` and
-`rate`; vacuum, power, signal, and connection take `rate`; data takes `messages`; a
-capillary takes `contents`. `rate` and `messages` are number states. `contents` is an
-enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
+Each line kind names its states, as a built-in symbol does. Tubes take `active`, `rate`,
+and `contents`. State (`active`) uses the Switch enumeration. With State alone, On moves
+the bands at nominal speed from source to target. With Rate alone, the signed rate
+controls speed and direction. With both, Off stops the bands at any rate. Contents sets
+the tint independently, and Empty hides the bands.
+
+Vacuum, power, signal, and connection take `rate`. Data takes `messages`. A capillary
+takes `contents`. Both `rate` and `messages` are number states. The `contents` state is
+an enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
 and two phase, which set the bore tint (guide chapter 3). The Core lists each kind's
 states beside the built-in symbols, checks a line's bindings, and drops orphan bindings
 on import, as it does for a symbol node (`binding.go`, `imex.go`). The rate binding's

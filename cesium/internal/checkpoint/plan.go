@@ -11,10 +11,12 @@ package checkpoint
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // plan is what a switch writes: the parts that it keeps, the parts that it writes, and
@@ -36,7 +38,7 @@ type partWrite struct {
 // segments that no part holds go to a new part once their records pass the part size.
 // The head holds the rest. Both s and each part keep their records in rising order of
 // key, then identity, so plan walks them side by side.
-func (o *Owner) plan(s *state.Snapshot) plan {
+func (o *Owner) plan(s *state.Snapshot) (plan, error) {
 	pl := plan{index: &Index{limit: max(o.index.limit, s.Limits.Parts, 1)}}
 	f := flatten(s)
 	for _, p := range o.index.parts {
@@ -51,7 +53,7 @@ func (o *Owner) plan(s *state.Snapshot) plan {
 		switch {
 		case dead == len(p.segs):
 		case cut || 2*dead >= len(p.segs):
-			pl.add(f.channelsAt(at, p.keys))
+			pl.writes = append(pl.writes, partWrite{channels: f.channelsAt(at, p.keys)})
 			f.part(at)
 		default:
 			pl.index.parts = append(pl.index.parts, p)
@@ -59,17 +61,18 @@ func (o *Owner) plan(s *state.Snapshot) plan {
 		}
 	}
 	if f.sealedSize() > o.cfg.PartSize {
-		pl.add(f.keep(true))
+		pl.writes = append(pl.writes, partWrite{channels: f.keep(true)})
 		f.part(f.sealedAt())
 	}
 	pl.head = f.keep(false)
-	return pl
-}
-
-// add queues a new part of channels.
-func (pl *plan) add(channels []channel) {
-	pl.writes = append(pl.writes, partWrite{id: pl.index.limit, channels: channels})
-	pl.index.limit++
+	if uint64(len(pl.writes)) > math.MaxUint64-pl.index.limit {
+		return plan{}, errors.New("out of part identities")
+	}
+	for i := range pl.writes {
+		pl.writes[i].id = pl.index.limit
+		pl.index.limit++
+	}
+	return pl, nil
 }
 
 // flat numbers the segments of a state in record order, and marks the ones that a part

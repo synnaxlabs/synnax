@@ -15,7 +15,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -156,6 +155,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: slices.Concat(readMigrations, []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			}),
 			LegacyVersion: legacy.LastVersion,
 			Ladder:        versions.ReadConfigLadder,
@@ -163,6 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:   (*ReadConfig).SetKey,
 			PatchEntry:    (*ReadConfig).Patch,
 			HashEntry:     (*ReadConfig).HashContent,
+			UpgradeEntry:  fitRead,
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
@@ -223,12 +224,6 @@ func validateReadConfig(c *ReadConfig) error {
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-		config.ValidateReadSize(
-			v,
-			c.SampleRate,
-			c.StreamRate,
-			lo.CountBy(c.Channels, func(ch ReadChannel) bool { return !ch.Disabled }),
-		)
 	}
 	return v.Error()
 }

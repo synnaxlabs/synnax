@@ -38,17 +38,32 @@ import (
 
 var (
 	fullyPopulatedSegmentedEdgeConfig = v14.SegmentedEdgeConfig{
+		StalenessTimeout: telem.TimeSpan(2),
 		StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 		}}),
-		Segments:    []v14.Segment{{Direction: spatial.Direction("x"), Length: 5.5}},
-		StrokeWidth: 7,
-		Bends:       []spatial.XY{{X: 8.5, Y: 9.5}},
+		Segments:    []v14.Segment{{Direction: spatial.Direction("x"), Length: 6.5}},
+		StrokeWidth: 8,
+		Bends:       []spatial.XY{{X: 9.5, Y: 10.5}},
 		Label: v14.EdgeLabel{
-			Text:      "test_11",
+			Text:      "test_12",
 			Level:     text.Level("h1"),
-			Positions: []v14.EdgeLabelPosition{{Along: 14.5, Below: true}},
+			Positions: []v14.EdgeLabelPosition{{Along: 15.5, Below: false}},
 		},
+		States: []v14.StateBinding{
+			{
+				Units:       new(string("test_18")),
+				Precision:   new(uint8(20)),
+				Notation:    new(notation.Notation("standard")),
+				Key:         "test_21",
+				Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(24)), Command: new(channel.Key(25))}}),
+				Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+				Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
+				Bounds:      new(spatial.ClosedBounds{Lower: 28.5, Upper: 29.5}),
+				Default:     new(float64(30.5)),
+			},
+		},
+		Glow: v14.Glow("off"),
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
@@ -136,15 +151,18 @@ var _ = Describe("Codec", func() {
 				ZIndex: 0,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 					SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
-						StrokeColor: nil,
-						Segments:    []v14.Segment{},
-						StrokeWidth: 0,
-						Bends:       []spatial.XY{},
+						StalenessTimeout: telem.TimeSpan(0),
+						StrokeColor:      nil,
+						Segments:         []v14.Segment{},
+						StrokeWidth:      0,
+						Bends:            []spatial.XY{},
 						Label: v14.EdgeLabel{
 							Text:      "",
 							Level:     text.Level(""),
 							Positions: []v14.EdgeLabelPosition{},
 						},
+						States: []v14.StateBinding{},
+						Glow:   v14.Glow(""),
 					},
 				}},
 			}),
@@ -170,6 +188,8 @@ var _ = Describe("Codec", func() {
 			Entry("connection variant", v14.EdgeConfig{Variant: v14.ConnectionEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("hose variant", v14.EdgeConfig{Variant: v14.HoseEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("capillary variant", v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("vacuum variant", v14.EdgeConfig{Variant: v14.VacuumEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("power variant", v14.EdgeConfig{Variant: v14.PowerEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 		)
 	})
 	Describe("EdgeLabel", func() {
@@ -802,28 +822,34 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", fullyPopulatedSegmentedEdgeConfig),
 			Entry("zero values", v14.SegmentedEdgeConfig{
-				StrokeColor: nil,
-				Segments:    []v14.Segment{},
-				StrokeWidth: 0,
-				Bends:       []spatial.XY{},
+				StalenessTimeout: telem.TimeSpan(0),
+				StrokeColor:      nil,
+				Segments:         []v14.Segment{},
+				StrokeWidth:      0,
+				Bends:            []spatial.XY{},
 				Label: v14.EdgeLabel{
 					Text:      "",
 					Level:     text.Level(""),
 					Positions: []v14.EdgeLabelPosition{},
 				},
+				States: []v14.StateBinding{},
+				Glow:   v14.Glow(""),
 			}),
 			Entry("empty collections", v14.SegmentedEdgeConfig{
+				StalenessTimeout: telem.TimeSpan(2),
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				}}),
 				Segments:    []v14.Segment{},
-				StrokeWidth: 5,
+				StrokeWidth: 6,
 				Bends:       []spatial.XY{},
 				Label: v14.EdgeLabel{
-					Text:      "test_7",
+					Text:      "test_8",
 					Level:     text.Level("h1"),
 					Positions: []v14.EdgeLabelPosition{},
 				},
+				States: []v14.StateBinding{},
+				Glow:   v14.Glow("off"),
 			}),
 		)
 	})
@@ -1349,15 +1375,18 @@ func FuzzDecodeEdge(f *testing.F) {
 			ZIndex: 0,
 			Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 				SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
-					StrokeColor: nil,
-					Segments:    []v14.Segment{},
-					StrokeWidth: 0,
-					Bends:       []spatial.XY{},
+					StalenessTimeout: telem.TimeSpan(0),
+					StrokeColor:      nil,
+					Segments:         []v14.Segment{},
+					StrokeWidth:      0,
+					Bends:            []spatial.XY{},
 					Label: v14.EdgeLabel{
 						Text:      "",
 						Level:     text.Level(""),
 						Positions: []v14.EdgeLabelPosition{},
 					},
+					States: []v14.StateBinding{},
+					Glow:   v14.Glow(""),
 				},
 			}},
 		}
@@ -1456,6 +1485,22 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 	}
 	{
 		seed := v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.VacuumEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.PowerEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2433,15 +2478,18 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 	}
 	{
 		seed := v14.SegmentedEdgeConfig{
-			StrokeColor: nil,
-			Segments:    []v14.Segment{},
-			StrokeWidth: 0,
-			Bends:       []spatial.XY{},
+			StalenessTimeout: telem.TimeSpan(0),
+			StrokeColor:      nil,
+			Segments:         []v14.Segment{},
+			StrokeWidth:      0,
+			Bends:            []spatial.XY{},
 			Label: v14.EdgeLabel{
 				Text:      "",
 				Level:     text.Level(""),
 				Positions: []v14.EdgeLabelPosition{},
 			},
+			States: []v14.StateBinding{},
+			Glow:   v14.Glow(""),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2451,17 +2499,20 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 	}
 	{
 		seed := v14.SegmentedEdgeConfig{
+			StalenessTimeout: telem.TimeSpan(2),
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			}}),
 			Segments:    []v14.Segment{},
-			StrokeWidth: 5,
+			StrokeWidth: 6,
 			Bends:       []spatial.XY{},
 			Label: v14.EdgeLabel{
-				Text:      "test_7",
+				Text:      "test_8",
 				Level:     text.Level("h1"),
 				Positions: []v14.EdgeLabelPosition{},
 			},
+			States: []v14.StateBinding{},
+			Glow:   v14.Glow("off"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

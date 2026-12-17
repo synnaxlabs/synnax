@@ -66,6 +66,77 @@ describe("Category", () => {
       });
     });
 
+    it("keeps a rate channel across line kinds and drops unsupported contents", () => {
+      const rate = { key: "rate", source: { type: "channel", key: 9 } };
+      const target = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [rate, { key: "contents", source: { type: "local", value: 1 } }],
+      });
+      const source = schematic.edgeConfigZ.parse({
+        variant: "power",
+        glow: "off",
+        states: [
+          {
+            key: "rate",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [rate],
+      });
+      expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [{ ...rate, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    it("pastes a zero nominal rate without replacing the pump source", () => {
+      const bounds = { lower: -1, upper: 0 };
+      const pipe = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [{ key: "rate", bounds }],
+      });
+      const source = { type: "channel", key: 9 };
+      const pump = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "rate", source }],
+      });
+      const pasted = Category.paste(pipe, pump, ["telemetry"]);
+      expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
+        { key: "rate", bounds, source },
+      ]);
+    });
+
+    it("does not apply a message rate to a pump or copy its channel", () => {
+      const source = schematic.edgeConfigZ.parse({
+        variant: "data",
+        states: [
+          {
+            key: "messages",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      const target = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+      });
+      expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
+    });
+
+    it("keeps a vacuum line out of color edits", () => {
+      const target = schematic.edgeConfigZ.parse({ variant: "vacuum" });
+      expect(Category.mainColorOf(target)).toBeUndefined();
+      expect(Category.paste(createValve(), target, ["style"])).toEqual(target);
+    });
+
     it("should paste a symbol size only onto the same kind of symbol", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
@@ -414,7 +485,7 @@ describe("Category", () => {
     it("should list only the categories that change the target", () => {
       expect(
         Category.KEYS.filter((c) => Category.applies(createValve(), createPipe(), c)),
-      ).toEqual(["style", "label"]);
+      ).toEqual(["style", "label", "telemetry"]);
     });
   });
 

@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/synnaxlabs/gorp"
@@ -51,6 +52,43 @@ func BenchmarkOpen(b *testing.B) {
 			for b.Loop() {
 				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   keys[:n],
+					Bounds: telem.TimeRangeMax,
+				})
+				if err != nil {
+					b.Fatalf("failed to open the iterator: %v", err)
+				}
+				if err = iter.Close(); err != nil {
+					b.Fatalf("failed to close the iterator: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkOpenCalculation measures an open and a close of an iterator over a
+// calculation that sums 10 and 2,000 stored channels of one index.
+func BenchmarkOpenCalculation(b *testing.B) {
+	ctx := b.Context()
+	env := newBenchIterEnv(b)
+	defer env.close(b)
+	for _, n := range []int{10, 2_000} {
+		prefix := fmt.Sprintf("open_calc%d", n)
+		index, data := env.createChannels(b, prefix, n)
+		env.writeData(b, index, data, 1)
+		terms := make([]string, 0, n)
+		for _, ch := range data {
+			terms = append(terms, ch.Name)
+		}
+		calc := env.createCalculation(
+			b,
+			prefix+"_sum",
+			"return "+strings.Join(terms, " + "),
+		)
+		b.Run(fmt.Sprintf("inputs=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key(), calc.Index()},
 					Bounds: telem.TimeRangeMax,
 				})
 				if err != nil {

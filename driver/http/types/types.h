@@ -170,6 +170,9 @@ struct Response {
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
+    /// @brief true when any byte of the request reached the wire, so the server may
+    /// have acted on it even when the request failed.
+    bool sent = false;
 
     /// @brief returns the excerpt of the body.
     [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }

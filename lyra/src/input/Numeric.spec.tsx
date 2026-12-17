@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
-import { settleMath } from "@/testutil";
+import { preloadMath, settleMath } from "@/testutil";
 
 // The drag button ignores movement inside its threshold, then scales what is left, so a
 // drag to x carries a value of (x - THRESHOLD) at a unit scale.
@@ -50,6 +50,8 @@ const release = (el: HTMLElement, x: number): void => {
 };
 
 describe("Input.Numeric", () => {
+  preloadMath();
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   });
