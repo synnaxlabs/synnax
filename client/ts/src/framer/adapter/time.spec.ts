@@ -282,7 +282,7 @@ describe("Frame.time", () => {
 const payload = (
   key: channel.Key,
   index: channel.Key,
-  more: Pick<Partial<channel.New>, "name" | "dataType" | "isIndex"> = {},
+  more: Pick<Partial<channel.New>, "name" | "dataType" | "isIndex" | "virtual"> = {},
 ): channel.Payload =>
   new channel.Channel({
     key,
@@ -358,14 +358,32 @@ describe("the time of a write", () => {
     expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
   });
 
-  it("should convert numbers to the time of a clock outside the writer", async () => {
-    const adapter = await openWrite([3], [stored], [1]);
-    const fr = await adapter.adapt({
-      time: new Series(new BigInt64Array([5n, 6n])),
-      3: [1, 2],
+  describe.each([
+    ["an index of the writer", [1, 3], [indexPayload(1, "stamps"), stored], 0],
+    ["a clock outside the writer", [3], [stored], 1],
+  ])("on %s", (_, channels, found, clock) => {
+    it.each([
+      ["int64", new BigInt64Array([5n, 6n])],
+      ["float64", new Float64Array([5, 6])],
+    ])("should convert %s samples to timestamps", async (_, samples) => {
+      const adapter = await openWrite(channels, found, [1]);
+      const fr = await adapter.adapt({ time: new Series(samples), 3: [1, 2] });
+      expect(fr.series[1].dataType.equals(DataType.TIMESTAMP)).toBe(true);
+      expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
     });
-    expect(fr.series[1].dataType.equals(DataType.TIMESTAMP)).toBe(true);
-    expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
+
+    it("should drop the clock that a time from a read names", async () => {
+      const adapter = await openWrite(channels, found, [1]);
+      const fr = await adapter.adapt({ time: stamps([5n], 0n, 77), 3: [1] });
+      expect(fr.series[1].clock).toEqual(clock);
+    });
+
+    it("should refuse a time that holds text", async () => {
+      const adapter = await openWrite(channels, found, [1]);
+      await expect(adapter.adapt({ time: new Series(["a"]), 3: [1] })).rejects.toThrow(
+        /cannot hold string samples/,
+      );
+    });
   });
 
   it("should send one time for each clock of the write", async () => {
@@ -430,11 +448,13 @@ describe("the time of a write", () => {
     await expect(adapter.adapt("time", [5n])).rejects.toThrow(/use its key/);
   });
 
-  it("should refuse a time that holds text", async () => {
-    const adapter = await openWrite([3], [stored], [1]);
-    await expect(adapter.adapt({ time: new Series(["a"]), 3: [1] })).rejects.toThrow(
-      /cannot hold string samples/,
+  it("should refuse a time beside a virtual channel whose record names an index", async () => {
+    const adapter = await openWrite(
+      [3, 4],
+      [stored, payload(4, 1, { virtual: true })],
+      [1],
     );
+    await expect(adapter.adapt({ time: [5n], 4: [1] })).rejects.toThrow(/use its key/);
   });
 
   it("should name a frame column that the writer does not hold, not the time", async () => {

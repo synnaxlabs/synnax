@@ -165,15 +165,13 @@ export const channelsOfWrite = (columns: channel.Params): channel.Params => {
   return channels as channel.Params;
 };
 
-/**
- * @returns time as the time of a clock that is no channel of the writer. The codec
- * takes such a key only from a series that names it as its clock.
- */
-const clockTime = (clock: channel.Key, time: Series): Series => {
+/** @returns time as timestamps that name clock, whatever clock time named before. */
+const timeOn = (clock: channel.Key, time: Series): Series => {
   if (!time.dataType.isNumeric)
     throw new ValidationError(
       `the time of a write cannot hold ${time.dataType.toString()} samples`,
     );
+  if (time.clock === clock && time.dataType.equals(DataType.TIMESTAMP)) return time;
   const { data, dataType } = time.convert(DataType.TIMESTAMP);
   return new Series({ data, dataType, clock });
 };
@@ -283,12 +281,15 @@ export class WriteAdapter {
       if (clock != null && !held.has(clock)) clocks.add(clock);
     });
     if (clocks.size === 0) throw noClockError();
-    clocks.forEach((clock) =>
+    clocks.forEach((clock) => {
+      // The codec takes a key that is no channel of the writer only from a series that
+      // names it as its clock.
+      const named = this.byKey.has(clock) ? 0 : clock;
       times.forEach((time) => {
         keys.push(clock);
-        data.push(this.byKey.has(clock) ? time : clockTime(clock, time));
-      }),
-    );
+        data.push(timeOn(named, time));
+      });
+    });
     return new Frame(keys, data);
   }
 

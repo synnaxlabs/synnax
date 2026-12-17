@@ -149,7 +149,8 @@ export class Client {
    * @param start - The timestamp of the first sample.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {UnauthorizedError} if another writer holds control of a channel.
-   * @throws {ValidationError} if the data type does not match the channel's.
+   * @throws {ValidationError} if the data type does not match the channel's, or if
+   * `time` is the time of no channel in the write.
    */
   async write(
     start: CrudeTimeStamp,

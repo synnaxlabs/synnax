@@ -1999,6 +1999,15 @@ class TestWriteTime:
         frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
         assert _columns(frame) == {3: [1.0], 1: [5]}
 
+    @pytest.mark.parametrize(("open_on", "clock"), [([1, 3], 0), ([3], 1)])
+    def test_time_from_a_read(self, open_on: list[int], clock: int) -> None:
+        """Should drop the clock that a time from a read names."""
+        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
+        adapter = _writer(open_on, found, clocks=[1])
+        read = sy.Series([sy.Timestamp(5)], clock=77)
+        frame = adapter.adapt(_data_of({"time": read, 3: [1.0]}))
+        assert frame.series[frame.channels.index(1)].clock == clock
+
     def test_index_given_by_name(self) -> None:
         """Should keep the time given for an index, and fill only the other clock."""
         adapter = _writer(
@@ -2053,6 +2062,15 @@ class TestWriteTime:
         adapter = _writer([1, 3, 4], [_index(1, "stamps"), _data(3, 1), _CALC])
         with pytest.raises(sy.ValidationError, match="use its key"):
             adapter.adapt(data)
+
+    def test_virtual_channel_with_index(self) -> None:
+        """Should refuse a time beside a virtual channel, which has no clock, also when
+        its record names an index channel."""
+        virtual = _data(4, 1)
+        virtual.virtual = True
+        adapter = _writer([3, 4], [_data(3, 1), virtual], clocks=[1])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
 
     def test_time_alone(self) -> None:
         """Should refuse a write of the time as one channel."""

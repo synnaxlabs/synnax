@@ -483,8 +483,11 @@ class WriteFrameAdapter:
         for clock in clocks:
             for time in times:
                 channels.append(clock)
+                # A time from a read names the clock that it was read on.
                 series.append(
-                    time if clock in self._channels else self._clock_time(clock, time)
+                    Series(time, clock=0)
+                    if clock in self._channels
+                    else self._clock_time(clock, time)
                 )
         return Frame(channels, series)
 
