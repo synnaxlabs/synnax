@@ -12,7 +12,6 @@ import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
 import * as z from "zod";
 
-import { choice as clientChoice } from "@/components/client/choice";
 import { choice as platformChoice } from "@/components/platform/choice";
 
 // A draft is a .md file, so the collection skips it.
@@ -51,7 +50,6 @@ const pageZ = z.object({
 const reference = defineCollection({
   loader: pages("reference"),
   schema: pageZ.extend({
-    clients: z.array(z.enum(clientChoice.CLIENTS)).optional(),
     platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),

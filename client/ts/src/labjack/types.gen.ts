@@ -134,7 +134,7 @@ const analogReadChannelZSchema = baseReadChannelZ.extend({
    * negChan is the AIN port of the negative input for a differential reading on T7
    * devices. When absent, the channel reads against ground.
    */
-  negChan: zod.uint16.max(127).optional(),
+  negChan: zod.nullToUndefined(zod.uint16.max(127)),
   /** scale is the scale applied to raw samples after acquisition. */
   scale: task.scaleZ.prefault({ type: "none" }),
 });
@@ -165,7 +165,7 @@ const thermocoupleReadChannelZSchema = baseReadChannelZ.extend({
    * negChan is the AIN port of the thermocouple's negative lead on T7 devices. When
    * absent, the channel reads against ground.
    */
-  negChan: zod.uint16.max(127).optional(),
+  negChan: zod.nullToUndefined(zod.uint16.max(127)),
   /**
    * cjcSource selects the cold-junction-compensation source: the device sensor
    * ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
@@ -222,7 +222,7 @@ export const READ_CHANNEL_SCHEMAS: {
 };
 
 const writeConfigZSchema = task.persistConfigZ.extend({
-  device: labjackDevice.keyZ.optional(),
+  device: zod.nullToUndefined(labjackDevice.keyZ),
   stateRate: z.number().gt(0).default(10),
   channels: writeChannelZ.array().default(() => []),
 });
@@ -232,10 +232,10 @@ export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 const readConfigZSchema = task.readConfigZ.extend({
-  device: labjackDevice.keyZ.optional(),
+  device: zod.nullToUndefined(labjackDevice.keyZ),
   channels: readChannelZ.array().default(() => []),
-  deviceScanBacklogWarnOnCount: z.uint32().min(1).optional(),
-  ljmScanBacklogWarnOnCount: z.uint32().min(1).optional(),
+  deviceScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
+  ljmScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
 });
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}

@@ -90,6 +90,23 @@ class TestCalculationClient:
         )
         assert client.channels.retrieve(created.output).group == group.key
 
+    def test_create_with_name_and_description(self, client: sy.Synnax) -> None:
+        """Should give the output it makes the given description."""
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            expression="return 2",
+            description="Twice one",
+        )
+        assert client.channels.retrieve(created.output).description == "Twice one"
+
+    def test_create_rejects_output_and_description(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a description."""
+        out = _virtual(client)
+        with pytest.raises(sy.ValidationError, match="description"):
+            untyped(client.calculations.create)(
+                output=out.key, expression="return 2", description="Twice one"
+            )
+
     def test_create_rejects_output_and_name(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names an output and a name."""
         out = _virtual(client)
@@ -140,15 +157,12 @@ class TestCalculationClient:
 
     def test_set_expression_infers_data_type(self, client: sy.Synnax) -> None:
         """Should infer the data type of the output from the new expression."""
-        ch = client.channels.create(
-            name=f"calc_{uuid4().hex[:8]}",
-            data_type=sy.DataType.INT64,
-            expression="return 1 + 1",
+        calc = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}", expression="return 1 + 1"
         )
-        calc = client.calculations.retrieve(output=ch.key, one=True)
+        assert client.channels.retrieve(calc.output).data_type == sy.DataType.INT64
         client.calculations.set_expression(calc.key, "return 1.5 * 2.0")
-        res = client.channels.retrieve(ch.key)
-        assert res.expression == "return 1.5 * 2.0"
+        res = client.channels.retrieve(calc.output)
         assert res.data_type == sy.DataType.FLOAT64
 
     def test_set_expression_last_wins(self, client: sy.Synnax) -> None:
@@ -170,6 +184,21 @@ class TestCalculationClient:
             ),
         )
         assert client.calculations.retrieve(key=created.key).expression == "return 4"
+
+    def test_set_operations_through_dispatch(self, client: sy.Synnax) -> None:
+        """Should set the operations with a set action whose value is JSON."""
+        out = _virtual(client)
+        created = client.calculations.create(output=out.key, expression="return 2")
+        avg = sy.calculation.AvgOperation(duration=5 * sy.TimeSpan.SECOND)
+        client.calculations.dispatch(
+            created.key,
+            sy.calculation.set(
+                sy.calculation.SetPayload(
+                    path=["operations"], value=[avg.model_dump(mode="json")]
+                )
+            ),
+        )
+        assert client.calculations.retrieve(key=created.key).operations == [avg]
 
     def test_delete_keeps_output(self, client: sy.Synnax) -> None:
         """Should delete a calculation and keep its output."""

@@ -186,6 +186,7 @@ jobs:
       site_common: ${{ steps.filter.outputs.site_common }}
       studio: ${{ steps.filter.outputs.studio }}
       spec_only: ${{ steps.spec.outputs.spec_only }}
+      held: ${{ steps.hold.outputs.held }}
       stylelint: ${{ steps.filter.outputs.stylelint }}
       stylelint_config: ${{ steps.filter.outputs.stylelint_config }}
       vite_plugin: ${{ steps.filter.outputs.vite_plugin }}
@@ -200,6 +201,33 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+
+      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # holds a branch of Agent - Issue before any of its code runs. A later push to the
+      # branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
 
       # Each checkout diffs against its first parent: the base of a pull request, or the
       # group ahead of a merge group. The queue merges a group only after every group
@@ -2062,13 +2090,14 @@ jobs:
           retention-days: 30
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
+  # A held head waits for a person, so it is no work for the shepherd.
   shepherd:
     name: Wake the shepherd
-    needs: ok
+    needs: [changes, ok]
     if:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
     runs-on: [self-hosted, control]
     permissions:
       actions: write
@@ -2097,4 +2126,39 @@ jobs:
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # A bot's pull request gets its review request only once CI passes, so a pass starts
+  # Check - Review again. Dependabot gets a token that cannot dispatch, so Relay - Sweep
+  # starts it for Dependabot. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of OK.
+  review:
+    name: Relay the pass
+    needs: ok
+    if:
+      ${{ !cancelled() && needs.ok.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

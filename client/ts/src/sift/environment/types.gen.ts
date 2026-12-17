@@ -162,11 +162,11 @@ const environmentZSchema = z.object({
   /** transport is the transport that the Core connects to the Sift API over. */
   transport: transportZ.prefault({ type: "tls" }),
   /** apiKey is the secret that holds the Sift API key, if any. */
-  apiKey: secret.keyZ.optional(),
+  apiKey: zod.nullToUndefined(secret.keyZ),
   /** status is the current connection status of the environment. */
   status: statusZ.optional(),
   /** group is the group the environment sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type EnvironmentZSchema = typeof environmentZSchema;
 export interface EnvironmentZ extends EnvironmentZSchema {}

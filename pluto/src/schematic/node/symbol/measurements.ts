@@ -34,6 +34,19 @@ export interface Measurement {
   unit?: "px" | "%";
 }
 
+const SECTIONS: Record<DimensionKey, string> = {
+  shaftLength: "Agitator",
+  impellerDiameter: "Agitator",
+  impellerSpacing: "Agitator",
+  impellerHeight: "Agitator",
+  mountingHeight: "Sensor",
+  portSpacing: "Sensor",
+  probeDepth: "Probe",
+  stackHeight: "Stack",
+  coilDepth: "Coil",
+  coilSpan: "Coil",
+};
+
 export const measurementsOf = (
   configs: ReadonlyMap<string, schematic.ElementConfig>,
   tubesOf: (node: string) => ReadonlyMap<string, number>,
@@ -79,11 +92,20 @@ export const measurementsOf = (
           limits: { lower: 1, upper: maxTubeSize },
         },
       );
-      continue;
     }
     const scale = Primitive.resolveScale(config.scale);
     for (const grip of dimensionsOf(config, tubesOf(key))) {
       const { min, max, label, value } = grip;
+      // Round inward in canvas pixels. Scaling a limit back to pixels can leave
+      // a whole value just above or below an integer.
+      const limits = {
+        lower: Math.ceil(min * scale - 1e-9),
+        upper: Math.floor(max * scale + 1e-9),
+      };
+      if (limits.lower > limits.upper) continue;
+      // A saved probe without a depth can extend past its pipe. Show its actual
+      // tip until the first edit. Only rounding may push a legal length outside.
+      const pixels = Math.round(value * scale);
       result.push({
         key,
         config,
@@ -91,9 +113,9 @@ export const measurementsOf = (
         label,
         scale,
         field: grip.key,
-        section: grip.key === "probeDepth" ? "Probe" : "Agitator",
-        value: value * scale,
-        limits: { lower: min * scale, upper: max * scale },
+        section: SECTIONS[grip.key],
+        value: value < min || value > max ? pixels : bounds.clamp(limits, pixels),
+        limits,
         unit: "px",
       });
     }
@@ -108,22 +130,35 @@ interface Change {
 
 export type Edit = (value: number, relative: boolean) => Change;
 
+// Intersect legal travel with the distance the pointer has covered. When a tip
+// starts outside its pipe, it stays put until the pointer reaches the pipe.
+const dragDelta = (travel: bounds.Bounds, delta: number): number => {
+  const lower = Math.max(travel.lower, Math.min(0, delta));
+  const upper = Math.min(travel.upper, Math.max(0, delta));
+  if (lower > upper) return 0;
+  return delta < 0 ? lower : upper;
+};
+
 // A drag stops at the first limit so differences survive. It measures from the
 // start but patches from the last move, even when crossing the starting point.
 export const beginEdit = (targets: Measurement[]): Edit => {
   const previous = targets.map((t) => t.config);
   const travel = bounds.intersection(
     targets.map(({ limits, value }) => ({
-      lower: Math.min(0, limits.lower - value),
-      upper: Math.max(0, limits.upper - value),
+      lower: limits.lower - value,
+      upper: limits.upper - value,
     })),
   );
   return (input, relative) => {
-    const value = relative ? bounds.clamp(travel, input) : input;
+    const rounded = Math.round(input);
+    const value = relative ? dragDelta(travel, rounded) : rounded;
     const updates = targets.map(
-      ({ key, config, fitted, field, limits, scale, value: from }, i) => {
+      ({ key, config, fitted, field, grip, limits, scale, value: from }, i) => {
         const base = previous[i];
-        const adjusted = bounds.clamp(limits, relative ? from + value : value) / scale;
+        const units = bounds.clamp(limits, relative ? from + value : value) / scale;
+        // Division can put an exact pixel limit just outside the stored bounds.
+        const adjusted =
+          grip == null ? units : Math.max(grip.min, Math.min(grip.max, units));
         const next =
           relative && value === 0
             ? config

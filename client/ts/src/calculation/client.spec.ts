@@ -118,6 +118,17 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.name}.${name}`);
     });
 
+    it("should give the output it makes a description", async () => {
+      const c = await client.calculations.create({
+        name: id.create(),
+        description: "Twice one",
+        expression: "return 2",
+      });
+      expect((await client.channels.retrieve(c.output)).description).toEqual(
+        "Twice one",
+      );
+    });
+
     it("should create several calculations in one request", async () => {
       const names = [id.create(), id.create()];
       const created = await client.calculations.create(
@@ -343,7 +354,7 @@ describe("calculation", () => {
   });
 
   describe("cached output", () => {
-    it("should cache the new expression and data type of the output before the echo", async () => {
+    it("should cache the new data type of the output before the echo", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
       await streamed.connect();
@@ -353,7 +364,6 @@ describe("calculation", () => {
       changes.engage();
       await streamed.calculations.setExpression(c.key, "return 1.5");
       const cached = await streamed.channels.retrieve(c.output);
-      expect(cached.expression).toEqual("return 1.5");
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 

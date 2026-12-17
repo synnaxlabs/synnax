@@ -26,9 +26,9 @@ import (
 	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -101,13 +101,15 @@ type engine struct {
 	// cover holds the dead segments until their files may go.
 	cover cover
 	// deletes asks Run to remove the files of the keys with a live delete intent.
-	deletes  chan struct{}
-	shutdown sync.Once
+	deletes chan struct{}
+	// closeErr is the error that run returns, which Close of the DB returns again.
 	closeErr error
-	// appends holds the writer syncs, writer closes, and range deletes in progress,
-	// which close waits for. A writer that closes after close starts only closes its
-	// own files.
+	// appends tracks active seeks, reads, writer syncs, writer closes, and range
+	// deletes, which the stop of run waits for. After the stop starts, a writer closes
+	// only its own files.
 	appends *appendGate
+	// drained closes once appends drained in the stop of run. The state stops after it.
+	drained chan struct{}
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -141,6 +143,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
 		cover:        newCover(),
 		appends:      newAppendGate(),
+		drained:      make(chan struct{}),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
@@ -172,6 +175,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		OnDead:   e.pushDead,
 		Bounds:   state.Bounds{Length: int64(o.fileSize)},
 		Now:      func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
+		After:    e.drained,
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
@@ -253,6 +257,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		Generation:    r.gen,
 		Sequence:      r.first,
 		DeleteReserve: e.reserve,
+		After:         e.state.Done(),
 	}
 	if r.fresh {
 		e.log, err = log.Start(cfg)
@@ -274,6 +279,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		Switch:         e.log.Switch,
 		Parts:          r.parts,
 		Live:           r.head.Generation,
+		After:          e.log.Done(),
 	})
 	return err
 }
@@ -347,9 +353,9 @@ func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
 // durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only hands it to the error handler. Once close
-// starts, the state closes before the log and close returns its error, so the hooks of
-// the log hand no error of the state to the error handler.
+// calls return the error, so the hook only hands it to the error handler. Once the stop
+// of run starts, the state stops before the log and run returns its error, so the hooks
+// of the log hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -360,7 +366,8 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 }
 
 // logFailed hands the fault that fails the log to the error handler, since no write is
-// durable after it until a restart. Once close starts, close returns the fault instead.
+// durable after it until a restart. Once the stop of run starts, run returns the fault
+// instead.
 func (e *engine) logFailed(err error) {
 	if e.appends.closingStarted() {
 		return
@@ -491,14 +498,38 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	return hs.close()
 }
 
-// run runs the owners until ctx is done, then closes them as close does. It runs the
-// orphan pass first. It calls removeDeleted with ctx for each ask of askDelete.
+// run runs the owners until ctx is done or an owner fails, then stops them in order. It
+// runs the orphan pass first, and calls removeDeleted for each ask of askDelete.
+//
+// The stop waits for the writer syncs, writer closes, and range deletes in progress,
+// then stops the state, so no Seal reaches the log after it stops, then the log, so
+// that its queued entries and its mark reach the file, then the checkpointer. It then
+// stops cover from removing files, and waits for the unlinks in flight, so no file goes
+// after run returns. The next Open removes the files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
-	owners, cancel := signal.Isolated()
-	defer cancel()
-	owners.Go(e.state.Run, signal.CancelOnFail())
-	owners.Go(e.log.Run, signal.CancelOnFail())
-	owners.Go(e.ckpt.Run, signal.CancelOnFail())
+	g, ctx := errgroup.WithContext(ctx)
+	var stateErr, logErr error
+	// served closes once the orphan pass and each removal of deleted files end, as
+	// both need the state and the log.
+	served := make(chan struct{})
+	g.Go(func() error {
+		<-served
+		e.appends.close()
+		close(e.drained)
+		return nil
+	})
+	g.Go(func() error {
+		stateErr = e.state.Run(ctx)
+		return stateErr
+	})
+	g.Go(func() error {
+		logErr = e.log.Run(ctx)
+		return logErr
+	})
+	g.Go(func() error {
+		e.ckpt.Run(ctx)
+		return nil
+	})
 	if e.switched != 0 {
 		e.onHead(e.switched, e.switchedHead)
 		e.switchedHead = nil
@@ -516,23 +547,28 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	}
 	close(e.ready)
 	if err == nil {
-		e.serve(ctx, owners, removeDeleted)
+		e.serve(ctx, removeDeleted)
 	}
-	return errors.Join(err, e.close(), errors.Skip(owners.Wait(), context.Canceled))
+	close(served)
+	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
+		stateErr == nil && logErr == nil {
+		panic(
+			errors.Wrap(waitErr, "cesium: an owner group error that no owner returned"),
+		)
+	}
+	e.cover.Lock()
+	e.cover.closed = true
+	e.cover.Unlock()
+	e.cover.waitAll()
+	e.closeErr = errors.Join(err, logErr, stateErr, e.closeAllHandles())
+	return e.closeErr
 }
 
-// serve calls removeDeleted each time askDelete asks, until ctx is done or an owner
-// stops.
-func (e *engine) serve(
-	ctx context.Context,
-	owners signal.Context,
-	removeDeleted func(context.Context),
-) {
+// serve calls removeDeleted each time askDelete asks, until ctx is done.
+func (e *engine) serve(ctx context.Context, removeDeleted func(context.Context)) {
 	for {
 		select {
 		case <-ctx.Done():
-			return
-		case <-owners.Done():
 			return
 		case <-e.deletes:
 			removeDeleted(ctx)
@@ -552,27 +588,6 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		}
 	}
 	return e.state.Replay(sequence, records)
-}
-
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
-// deletes in progress, then closes the state, so no Seal reaches the log after its
-// Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
-func (e *engine) close() error {
-	e.shutdown.Do(func() {
-		e.appends.close()
-		stateErr := e.state.Close()
-		logErr := e.log.Close()
-		e.ckpt.Close()
-		e.cover.Lock()
-		e.cover.closed = true
-		e.cover.Unlock()
-		e.cover.waitAll()
-		e.closeErr = errors.Join(logErr, stateErr, e.closeAllHandles())
-	})
-	return e.closeErr
 }
 
 // closeAllHandles closes the read handles of every segment. It waits for the reads that

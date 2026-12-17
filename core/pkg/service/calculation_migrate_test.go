@@ -115,8 +115,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 })
 
 var _ = Describe("Calculated channels of a channel-only subject after upgrade", func() {
-	It("Should let the subject create and retrieve through both APIs and edit "+
-		"through the calculation API", func(
+	It("Should let the subject create and edit through the calculation API and "+
+		"retrieve through both APIs", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -171,7 +171,6 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			DB:          n.DB,
 			RBAC:        l.RBAC,
 			Channel:     l.Channel,
-			Status:      l.Status,
 			Calculation: l.Calculation,
 			Holders:     l.TaskHolders,
 			Impact:      l.Impact,
@@ -193,28 +192,33 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		}))
 		authed := AuthedCtx(ctx, u)
 
-		created := MustSucceed(bind.WriteRetrievable(binder, apiChannels.Create)(
+		created := MustSucceed(bind.WriteRetrievable(binder, apiCalculations.Create)(
 			authed,
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:       "tripled",
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: "return 3",
+			apicalculation.CreateRequest{Calculations: []apicalculation.Input{{
+				Calculation: calculation.Calculation{Expression: "return 3"},
+				Name:        "tripled",
 			}}},
-		)).Channels[0]
+		)).Calculations[0]
 		listed := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
 			authed,
 			apichannel.RetrieveRequest{Where: &channel.Where{
 				Key: &filter.Set[channel.Key]{
-					In: channel.Keys{doubled.Key(), created.Key},
+					In: channel.Keys{doubled.Key(), created.Output},
 				},
 			}},
 		)).Channels
-		expressions := make([]string, len(listed))
-		for i, ch := range listed {
-			expressions[i] = ch.Expression
-		}
-		Expect(expressions).To(ConsistOf("return 2", "return 3"))
+		Expect(listed).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Key", doubled.Key()),
+				HaveField("Calculation", HaveValue(Equal(
+					calculationOf(ctx, n, l.Calculation, doubled.Key()).Key,
+				))),
+			),
+			SatisfyAll(
+				HaveField("Key", created.Output),
+				HaveField("Calculation", HaveValue(Equal(created.Key))),
+			),
+		))
 		retrieved := MustSucceed(bind.Read(binder, apiCalculations.Retrieve)(
 			authed,
 			apicalculation.RetrieveRequest{},
@@ -223,7 +227,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		for i, c := range retrieved {
 			outputs[i] = c.Output
 		}
-		Expect(outputs).To(ContainElements(doubled.Key(), created.Key))
+		Expect(outputs).To(ContainElements(doubled.Key(), created.Output))
 
 		Expect(bind.Write(binder, apiChannels.Dispatch)(
 			authed,
