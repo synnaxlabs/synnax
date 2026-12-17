@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -178,4 +179,86 @@ var _ = Describe("MovingAvg", func() {
 		Entry("both", countParam(3), durationParam(telem.Second)),
 		Entry("a zero count", countParam(0)),
 	)
+
+	It("Should report an invalid live window once", func(ctx SpecContext) {
+		g := makeMathGraph("math.moving_avg", types.F64(), nil)
+		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		analyzed.Nodes = append(analyzed.Nodes, ir.Node{
+			Key:     "w",
+			Type:    "variable",
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
+		})
+		var mathNode ir.Node
+		for i := range analyzed.Nodes {
+			if n := &analyzed.Nodes[i]; n.Key == "math" {
+				for j := range n.Inputs {
+					if p := &n.Inputs[j]; p.Name == "count" {
+						p.Type, p.Value = types.VarRef(types.I64(), "w"), int64(0)
+					}
+				}
+				mathNode = *n
+			}
+		}
+		mathNode.Type = "moving_avg"
+		state := MustSucceed(node.New(analyzed))
+		host := MustSucceed(stlmath.NewHost(ctx, nil))
+		n := MustSucceed(host.Create(node.Config{
+			Node:    mathNode,
+			State:   state.Node("math"),
+			Program: program.Program{IR: analyzed},
+		}))
+		s := mathSetup{state: state, inputNode: state.Node("input"), n: n}
+		var reported []error
+		next := func(data, stamps telem.Series) bool {
+			*s.inputNode.Output(0), *s.inputNode.OutputTime(0) = data, stamps
+			s.inputNode.MarkFresh(0)
+			changed := false
+			n.Next(node.Context{
+				Context:     ctx,
+				MarkChanged: func(int) { changed = true },
+				ReportError: func(err error) { reported = append(reported, err) },
+			})
+			return changed
+		}
+		Expect(next(telem.NewSeriesV(1.0), telem.NewSeriesSecondsTSV(1))).To(BeFalse())
+		Expect(next(telem.NewSeriesV(2.0), telem.NewSeriesSecondsTSV(2))).To(BeFalse())
+		Expect(reported).To(HaveLen(1))
+		Expect(reported[0]).To(MatchError(validate.ErrValidation))
+
+		w := state.Node("w")
+		*w.Output(0) = telem.NewSeriesV[int64](2)
+		Expect(next(telem.NewSeriesV(3.0, 5.0), telem.NewSeriesSecondsTSV(3, 4))).
+			To(BeTrue())
+		expectAvg(s, 3, 4)
+
+		*w.Output(0) = telem.NewSeriesV[int64](0)
+		Expect(next(telem.NewSeriesV(7.0), telem.NewSeriesSecondsTSV(5))).To(BeFalse())
+		Expect(reported).To(HaveLen(2))
+	})
+
+	It("Should stamp the cycle when the input is a literal", func(ctx SpecContext) {
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:  "n",
+			Type: "moving_avg",
+			Inputs: types.Params{
+				{Name: ir.DefaultInputParam, Type: types.F64(), Value: 5.0},
+				countParam(2),
+			},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		host := MustSucceed(stlmath.NewHost(ctx, nil))
+		n := MustSucceed(
+			host.Create(node.Config{Node: prog.Nodes[0], State: s.Node("n")}),
+		)
+		n.Next(node.Context{
+			Context:     ctx,
+			Now:         1234 * telem.SecondTS,
+			MarkChanged: func(int) {},
+		})
+		Expect(*s.Node("n").OutputTime(0)).
+			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+		Expect(s.Node("n").Output(0).Unmarshal[float64]()).To(Equal([]float64{5}))
+	})
 })
