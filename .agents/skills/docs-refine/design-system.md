@@ -192,10 +192,11 @@ two-color gradient, from `Hero.Hero`.
 - Never put a table in `Details` to hide its width or its length. Variants go in
   `Channel.Types`, and a page with one shape has one table.
 - A settings table has the columns Field, Default, and Notes. It names each field once,
-  in snake case, with its real default value: `false`, a number, a literal, or blank
-  when the field is required. It has no Console label column and no camel case note.
-  When a Console label is far from its field (**Serial device** for `device`), Notes
-  start with a short hint.
+  in snake case, with its real default value: `false`, a number, or a literal. Default
+  is blank for a required field, and for an optional field with no default, whose Notes
+  say what happens when it is unset. It has no Console label column and no camel case
+  note. When a Console label is far from its field (**Serial device** for `device`),
+  Notes start with a short hint.
 
 ### Problem entries
 
