@@ -933,7 +933,7 @@ var _ = Describe("Unary", func() {
 				defer GinkgoRecover()
 				defer close(done)
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					reqCtx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
+					reqCtx, http.MethodPost, "http://"+unaryAddr+"/streaming",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
