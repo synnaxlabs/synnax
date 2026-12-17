@@ -1940,7 +1940,7 @@ var _ = Describe("Task", Ordered, func() {
 				ContainElement(onRack.Key),
 				Not(ContainElement(draft.Key)),
 			))
-			Expect(keys(task.MatchRacks(r.Key))).To(ConsistOf(onRack.Key))
+			Expect(keys(task.MatchRacks(r.Key))).To(Equal([]task.Key{onRack.Key}))
 		})
 
 		It("Should find the tasks on a rack", func(ctx SpecContext) {
@@ -2947,11 +2947,11 @@ var _ = Describe("MatchICDs", func() {
 			})).To(Succeed())
 			return ic.Key
 		}
-		createUsing := func(ic icd.Key, r rack.Key) task.Key {
+		createUsing := func(ic icd.Key, r *rack.Key) task.Key {
 			GinkgoHelper()
 			t := task.Task{
 				Type: kafka.WriteTaskType,
-				Rack: new(r),
+				Rack: r,
 				Name: "Setpoints",
 				Config: msgpack.EncodedJSON{"targets": []any{
 					map[string]any{"key": "plant", "icd": ic.String()},
@@ -2963,9 +2963,9 @@ var _ = Describe("MatchICDs", func() {
 			return t.Key
 		}
 		used := createICD()
-		saved := createUsing(used, racks.EmbeddedKey)
-		draft := createUsing(used, 0)
-		createUsing(createICD(), racks.EmbeddedKey)
+		saved := createUsing(used, new(racks.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createICD(), new(racks.EmbeddedKey))
 		var res []task.Task
 		Expect(svc.NewRetrieve().
 			Where(task.MatchICDs(used)).
