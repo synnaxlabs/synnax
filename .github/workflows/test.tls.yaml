@@ -71,8 +71,8 @@ jobs:
         working-directory: core
         run: ./go.sh test -count=1 -cover -coverprofile=cover.out ./pkg/security
 
-      # The flag and the folder match the core job of test.go.yaml, so Codecov merges
-      # the specs that only this job runs into the coverage of the Core.
+      # Codecov merges the line hits of the tls flag with those of the core flag. A
+      # separate flag keeps this upload from replacing the carried coverage of core.
       - name: Upload coverage
         if: runner.os != 'macOS'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
@@ -83,7 +83,7 @@ jobs:
         with:
           fail_ci_if_error: true
           token: ${{ secrets.CODECOV_TOKEN }}
-          flags: core
+          flags: tls
           directory: core
 
       # The export data of a package names its build output, so equal names show
