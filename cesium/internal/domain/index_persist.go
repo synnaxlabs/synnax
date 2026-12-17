@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -232,12 +233,29 @@ func (p *pointerPersist) syncData(key uint16) error {
 	return errors.Combine(f.Sync(), f.Close())
 }
 
+// scannedFiles is the count of data files past which dataFiles finds them in a set. A
+// scan of a few keys costs less than a hash.
+const scannedFiles = 8
+
 // dataFiles returns the key of each data file that a pointer of ptrs names, once.
 func dataFiles(ptrs []pointer) []uint16 {
-	var keys []uint16
+	var (
+		keys []uint16
+		seen set.Set[uint16]
+	)
 	for _, ptr := range ptrs {
-		if !slices.Contains(keys, ptr.fileKey) {
-			keys = append(keys, ptr.fileKey)
+		known := seen.Contains(ptr.fileKey)
+		if seen == nil {
+			known = slices.Contains(keys, ptr.fileKey)
+		}
+		if known {
+			continue
+		}
+		keys = append(keys, ptr.fileKey)
+		if seen != nil {
+			seen.Add(ptr.fileKey)
+		} else if len(keys) > scannedFiles {
+			seen = set.New(keys...)
 		}
 	}
 	return keys

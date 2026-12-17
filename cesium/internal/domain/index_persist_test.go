@@ -12,6 +12,7 @@ package domain_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -1123,18 +1124,23 @@ var _ = Describe("Index replace", func() {
 			start, end telem.TimeStamp
 			file       uint16
 		}
+		// writeIndex writes entries as the whole index file.
+		writeIndex := func(entries ...stored) {
+			GinkgoHelper()
+			b := make([]byte, 26*len(entries))
+			for i, e := range entries {
+				ptr := b[26*i:]
+				binary.LittleEndian.PutUint64(ptr, uint64(e.start*telem.SecondTS))
+				binary.LittleEndian.PutUint64(ptr[8:], uint64(e.end*telem.SecondTS))
+				binary.LittleEndian.PutUint16(ptr[16:], e.file)
+				binary.LittleEndian.PutUint32(ptr[18:], uint32(i))
+				binary.LittleEndian.PutUint32(ptr[22:], 1)
+			}
+			Expect(xfs.WriteFile(fs, "index.domain", b)).To(Succeed())
+		}
 		DescribeTable("Should name the ranges of the lost file",
 			func(ctx SpecContext, ranges string, entries ...stored) {
-				b := make([]byte, 26*len(entries))
-				for i, e := range entries {
-					ptr := b[26*i:]
-					binary.LittleEndian.PutUint64(ptr, uint64(e.start*telem.SecondTS))
-					binary.LittleEndian.PutUint64(ptr[8:], uint64(e.end*telem.SecondTS))
-					binary.LittleEndian.PutUint16(ptr[16:], e.file)
-					binary.LittleEndian.PutUint32(ptr[18:], uint32(i))
-					binary.LittleEndian.PutUint32(ptr[22:], 1)
-				}
-				Expect(xfs.WriteFile(fs, "index.domain", b)).To(Succeed())
+				writeIndex(entries...)
 				Expect(fs.Remove("2.domain")).To(Succeed())
 				db := DeferClose(openFull())
 				write(ctx, db, 50*telem.SecondTS)
@@ -1177,6 +1183,33 @@ var _ = Describe("Index replace", func() {
 				stored{59, 60, 1},
 			),
 		)
+
+		It("Should name each lost file once, in the order of the index, among many "+
+			"files", func(ctx SpecContext) {
+			const many = 10
+			entries := make([]stored, 0, many+3)
+			lines := make([]string, 0, many)
+			for i := range telem.TimeStamp(many) {
+				file := uint16(20 + i)
+				entries = append(entries, stored{2*i + 1, 2*i + 2, file})
+				lines = append(lines, fmt.Sprintf(
+					"data file %d.domain does not exist, with the samples of "+
+						"[1970-01-01T00:00:%02dZ - :%02d (1s)]",
+					file,
+					2*i+1,
+					2*i+2,
+				))
+			}
+			entries = append(entries, stored{30, 31, 20}, stored{32, 33, 29})
+			lines[0] = "data file 20.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:01Z - :02 (1s) 1970-01-01T00:00:30Z - :31 (1s)]"
+			lines[many-1] = "data file 29.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:19Z - :20 (1s) 1970-01-01T00:00:32Z - :33 (1s)]"
+			writeIndex(append(entries, stored{59, 60, 1})...)
+			db := DeferClose(openFull())
+			write(ctx, db, 50*telem.SecondTS)
+			Expect(errs).To(ConsistOf(beMissing(lines...)))
+		})
 
 		It("Should name the range of a lost file whose domain starts at 0", func(
 			ctx SpecContext,

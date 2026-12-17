@@ -302,6 +302,8 @@ func (c *Codec) planDeclared(
 	ag *agreement,
 ) {
 	c.declared = c.declared[:0]
+	var buf [64]bool
+	named := namedDeclared(ag.declared, clocks, buf[:])
 	kept := 0
 	for _, msi := range merged {
 		if msi.index >= 0 ||
@@ -309,7 +311,7 @@ func (c *Codec) planDeclared(
 			continue
 		}
 		for ; kept < len(ag.declared) && ag.declared[kept] < msi.key; kept++ {
-			if slices.Contains(clocks, uint32(ag.declared[kept])) {
+			if named[kept] {
 				c.declared = append(c.declared, ag.declared[kept])
 			}
 		}
@@ -319,10 +321,30 @@ func (c *Codec) planDeclared(
 		c.declared = append(c.declared, msi.key)
 	}
 	for ; kept < len(ag.declared); kept++ {
-		if slices.Contains(clocks, uint32(ag.declared[kept])) {
+		if named[kept] {
 			c.declared = append(c.declared, ag.declared[kept])
 		}
 	}
+}
+
+// namedDeclared returns, for each key of declared, whether clocks names it as a clock.
+// declared is ascending. The result uses buf when buf can hold it.
+func namedDeclared(declared channel.Keys, clocks []uint32, buf []bool) []bool {
+	if len(declared) == 0 {
+		return nil
+	}
+	named := buf[:0]
+	if cap(named) < len(declared) {
+		named = make([]bool, 0, len(declared))
+	}
+	named = named[:len(declared)]
+	clear(named)
+	for _, clock := range clocks {
+		if i, ok := slices.BinarySearch(declared, channel.Key(clock)); ok {
+			named[i] = true
+		}
+	}
+	return named
 }
 
 // planSize returns the bytes that the extension flags, the type codes, and the
