@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -217,17 +218,11 @@ var _ = Describe("Text pass", Ordered, func() {
 		})).To(Succeed())
 		return planned
 	}
-	// readsOf returns the stored read list of the Arc id, which the resync after each
-	// write sets.
-	readsOf := func(ctx SpecContext, id resource.ID) func(Gomega) []channel.Key {
-		return func(g Gomega) []channel.Key {
-			var a arc.Arc
-			g.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(arcKey(id))).
-				Entry(&a).
-				Exec(ctx, db)).To(Succeed())
-			return a.Base().Reads
-		}
+	// awaitReads waits until the resync after a write stores keys as the read list of
+	// the Arc id.
+	awaitReads := func(ctx SpecContext, id resource.ID, keys ...channel.Key) {
+		GinkgoHelper()
+		AwaitLists(ctx, layer.Arc, db, arcKey(id), HaveField("Reads", Equal(keys)))
 	}
 	// keep creates a channel at the top and an Arc that reads it bare, then moves the
 	// channel into f. When Arc cannot read the path of f, the move keeps the bare name,
@@ -236,7 +231,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		ch := createIn(ctx, nil)
 		a := createArc(ctx, fn32(ch.Name))
-		Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+		awaitReads(ctx, a, ch.Key())
 		move(ctx, []channel.Key{ch.Key()}, &f)
 		return ch, a
 	}
@@ -461,7 +456,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			g := createFolder(ctx, spaced(), nil)
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn32(ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
 			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
@@ -479,7 +474,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			g := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn32(ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			move(ctx, []channel.Key{ch.Key()}, &unreadable)
 			namesake := createData(ctx, ch.Name, nil)
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
