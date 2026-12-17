@@ -424,10 +424,10 @@ func (o *Owner) write(h head) error {
 		Slice()
 	slices.Sort(dropped)
 	o.older, o.index = live.Add(kept.Slice()...), pl.index
-	parts := pl.index.Parts()
-	o.cache.name(refs, parts)
+	named := pl.index.Parts()
+	o.cache.name(refs, named)
 	if o.cfg.OnParted != nil {
-		o.cfg.OnParted(h.generation, pl.tags(), ranges, parts, dropped)
+		o.cfg.OnParted(h.generation, pl.tags(), ranges, named, dropped)
 	}
 	if cleanErr != nil {
 		return cleanFailed(cleanErr, h.generation)
