@@ -381,6 +381,10 @@ describe("Drawings", () => {
     );
 
     it("should draw each variant as recorded", async () => {
+      // A part that failed or did not run must not shorten the record on an update.
+      expect(Object.keys(record).sort(), "each part must draw first").toEqual(
+        [...variants].sort(),
+      );
       const path = `__snapshots__/drawings/${key}.${server.browser}.json`;
       settle(record, await readRecord(path));
       await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
