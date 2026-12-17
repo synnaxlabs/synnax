@@ -2791,7 +2791,9 @@ func finalizeActions(c *analysisCtx) {
 					actions[ai].Domains["doc"] = d
 				}
 			} else if len(actions[ai].Extends) > 0 {
+				own := len(actions[ai].Fields)
 				actions[ai].Fields = unifyActionFields(c, actions[ai])
+				actions[ai].Inherited = len(actions[ai].Fields) - own
 			}
 		}
 	}

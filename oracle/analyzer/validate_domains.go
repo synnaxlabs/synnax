@@ -444,7 +444,8 @@ func getPath(t resolution.Type, lang string) string {
 }
 
 // ruleOwners yields the types of table and, for each action with its own payload, a
-// struct type named after the action that holds the flattened payload fields.
+// struct type named after the action. The struct declares the action's own fields,
+// extends the action's bases, and keeps the output domains of the action's type.
 func ruleOwners(table *resolution.Table) iter.Seq[resolution.Type] {
 	return func(yield func(resolution.Type) bool) {
 		for _, t := range table.Types {
@@ -458,8 +459,10 @@ func ruleOwners(table *resolution.Table) iter.Seq[resolution.Type] {
 				payload := t
 				payload.Name = a.Name
 				payload.QualifiedName = t.QualifiedName + "." + a.Name
+				payload.Domains = withoutRules(t.Domains)
 				payload.Form = resolution.StructForm{
-					Fields:     a.Fields,
+					Fields:     a.Fields[a.Inherited:],
+					Extends:    a.Extends,
 					TypeParams: resolution.TypeParams(t.Form),
 				}
 				if !yield(payload) {
@@ -468,6 +471,24 @@ func ruleOwners(table *resolution.Table) iter.Seq[resolution.Type] {
 			}
 		}
 	}
+}
+
+// withoutRules returns a copy of domains with no validate domain or expression.
+func withoutRules(
+	domains map[string]resolution.Domain,
+) map[string]resolution.Domain {
+	out := make(map[string]resolution.Domain, len(domains))
+	for name, d := range domains {
+		if name == "validate" {
+			continue
+		}
+		d.Expressions = lo.Reject(
+			d.Expressions,
+			func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
+		)
+		out[name] = d
+	}
+	return out
 }
 
 // validateLengthRules errors on a min_length or max_length rule on a field whose type
