@@ -120,8 +120,12 @@ func openService(
 }
 
 // openNodeWithClock opens a Node on the pointer log whose storage holds samples of a
-// recorded channel on clock, a clock with no channel.
-func openNodeWithClock(ctx context.Context, clock channel.Key) testutil.Node {
+// recorded channel on clock, a clock with no channel. It also returns the config that
+// opened the node's channel service, whose group, label, and status services stay open.
+func openNodeWithClock(
+	ctx context.Context,
+	clock channel.Key,
+) (testutil.Node, channel.ServiceConfig) {
 	GinkgoHelper()
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
@@ -167,7 +171,7 @@ func openNodeWithClock(ctx context.Context, clock channel.Key) testutil.Node {
 	), nil))
 	MustSucceed2(w.Commit(ctx, nil))
 	Expect(w.Close(ctx)).To(Succeed())
-	return node
+	return node, cfg
 }
 
 // createStored writes channels in their current shape straight to the channel table of

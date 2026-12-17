@@ -173,7 +173,7 @@ var _ = Describe("Purge", func() {
 	It("Should leave a clock with no channel out of the list, and refuse to purge it",
 		func(ctx SpecContext) {
 			clock := distchannel.NewKey(7, 9)
-			node = openNodeWithClock(ctx, clock)
+			node, _ = openNodeWithClock(ctx, clock)
 			Expect(keptKeys(ctx)).To(BeEmpty())
 			stored := MustSucceed(node.Storage.TS.Keys())
 			Expect(channel.Purge(

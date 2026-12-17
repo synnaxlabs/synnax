@@ -245,8 +245,9 @@ var _ = Describe("Storage", func() {
 		It("Should raise no warning for a clock with no channel, and lease no key up "+
 			"to it", func(ctx SpecContext) {
 			clock := distchannel.NewKey(7, 9)
-			node = openNodeWithClock(ctx, clock)
-			openService(ctx, node)
+			var cfg channel.ServiceConfig
+			node, cfg = openNodeWithClock(ctx, clock)
+			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 			lease := MustSucceed(distchannel.NewClockLease(
 				distchannel.ClockLeaseConfig{
