@@ -121,10 +121,24 @@ func (r lostRoot) stored(i int) bool {
 	return true
 }
 
-// stamp returns the position of the stamp that sample i reads at when no stamp is lost.
-func (r lostRoot) stamp(i int) int {
-	if r.kind >= lostEarly && r.early() <= i && i < r.start {
+// stamp returns the position of the stamp that sample i of key reads at when no stamp
+// is lost. The pointer with the early start holds one stamp more than samples, as an
+// old delete leaves it. The conversion starts it one stamp later for the fixed type of
+// key 2 when its count is proven: its own last stamp is good, and no other stamp of its
+// range is lost, past the last stamp of an index file, which the end of its index
+// pointer gives. Else its samples read as v0.62.0 reads them, one stamp early, as the
+// text of key 3 always does.
+func (r lostRoot) stamp(key cesium.ChannelKey, i int) int {
+	if r.kind < lostEarly || i < r.early() || i >= r.start {
+		return i
+	}
+	if key == 3 || r.lost(r.start-1) {
 		return i - 1
+	}
+	for j := r.early() - 1; j < r.start; j++ {
+		if r.lost(j) && j != lostRoll-1 && j != lostCount-1 {
+			return i - 1
+		}
 	}
 	return i
 }
@@ -313,7 +327,9 @@ func (r lostRoot) read(
 			for i, second := range secondsOf(s) {
 				at, ok := stamps[s.Alignment.AddSamples(uint32(i))]
 				sample := second - lostFirst
-				stamp := telem.TimeStamp(lostFirst+r.stamp(sample)) * telem.SecondTS
+				stamp := telem.TimeStamp(
+					lostFirst+r.stamp(key, sample),
+				) * telem.SecondTS
 				if !ok || at != stamp || !tr.ContainsStamp(stamp) {
 					wrong = append(wrong, fmt.Sprintf(
 						"sample %d of key %d reads at %s, not at %s",
@@ -342,20 +358,20 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 		) {
 			GinkgoHelper()
 			all := r.read(ctx, db, telem.TimeRangeMax, when)
-			want := func(i int, placedOnly bool) bool {
-				return r.stored(i) && !r.lost(r.stamp(i)) &&
+			want := func(key cesium.ChannelKey, i int, placedOnly bool) bool {
+				return r.stored(i) && !r.lost(r.stamp(key, i)) &&
 					(!placedOnly || r.placed(i))
 			}
-			var every, sure []int
-			for i := range lostCount {
-				if want(i, false) {
-					every = append(every, i)
-				}
-				if want(i, true) {
-					sure = append(sure, i)
-				}
-			}
 			for _, key := range []cesium.ChannelKey{2, 3} {
+				var every, sure []int
+				for i := range lostCount {
+					if want(key, i, false) {
+						every = append(every, i)
+					}
+					if want(key, i, true) {
+						sure = append(sure, i)
+					}
+				}
 				if !slices.Equal(all[key], every) {
 					Expect(all[key]).To(Equal(sure), "%s: key %d, %s", r, key, when)
 					Expect(logged).To(BeTrue(), "%s: key %d, %s", r, key, when)
@@ -372,7 +388,7 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 					for _, key := range []cesium.ChannelKey{2, 3} {
 						var here []int
 						for _, sample := range []int{i, i + 1} {
-							if r.stamp(sample) == i &&
+							if r.stamp(key, sample) == i &&
 								slices.Contains(all[key], sample) {
 								here = append(here, sample)
 							}
