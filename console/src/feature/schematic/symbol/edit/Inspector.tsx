@@ -38,7 +38,6 @@ import {
   type Values,
 } from "@/feature/schematic/symbol/edit/useValues";
 import { Spec } from "@/feature/schematic/symbol/spec";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 
 const path = Schematic.Symbol.formPath;
@@ -247,7 +246,7 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    at == null ? new Map() : Spec.stateValues(at),
+    Spec.stateValues(at),
   );
   return (
     <Paint
@@ -422,6 +421,7 @@ const SizeFields = (): ReactElement => (
           value={Math.round(value * 100)}
           onChange={(v) => onChange(v / 100)}
           bounds={SCALE_BOUNDS}
+          integer
           dragScale={0.5}
           endContent="%"
           tooltip="The scale of a new node"
@@ -474,9 +474,9 @@ export const Inspector = ({
       ? undefined
       : Schematic.Node.Region.paint(drawing.markup, part.selectors);
   const issue =
-    FLAGS.symbolMotion && part != null
-      ? Spec.levelIssues({ drawing, parts, looks }).get(part.key)
-      : undefined;
+    part == null
+      ? undefined
+      : Spec.levelIssues({ drawing, parts, looks }).get(part.key);
   const shapes =
     part == null
       ? "Every shape"
@@ -523,22 +523,14 @@ export const Inspector = ({
             <Row field="hidden" label="Visible">
               <VisibleControl />
             </Row>
-            {FLAGS.symbolMotion && (
-              <>
-                <Row field="blink" label="Blink">
-                  <BlinkControl />
-                </Row>
-                <Row field="motion" label="Motion">
-                  <MotionControl />
-                </Row>
-                {issue != null && (
-                  <Status.Summary
-                    level="small"
-                    variant="error"
-                    {...LEVEL_ISSUES[issue]}
-                  />
-                )}
-              </>
+            <Row field="blink" label="Blink">
+              <BlinkControl />
+            </Row>
+            <Row field="motion" label="Motion">
+              <MotionControl />
+            </Row>
+            {issue != null && (
+              <Status.Summary level="small" variant="error" {...LEVEL_ISSUES[issue]} />
             )}
           </Form.Section>
           <Form.Section title="Click">

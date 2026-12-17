@@ -12,8 +12,12 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+
+#include "x/go/http/pb/http.pb.h"
 
 namespace x::http {
 
@@ -29,6 +33,8 @@ constexpr const char *METHOD_PATCH = "PATCH";
 constexpr const char *METHOD_OPTIONS = "OPTIONS";
 constexpr const char *METHOD_QUERY = "QUERY";
 
+using Path = std::string;
+
 /// @brief Header is a single HTTP header sent with a request.
 struct Header {
     /// @brief name is the header name.
@@ -38,6 +44,11 @@ struct Header {
 
     static Header parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::http::pb::Header;
+    [[nodiscard]] std::pair<::x::http::pb::Header, x::errors::Error> to_proto() const;
+    static std::pair<Header, x::errors::Error>
+    from_proto(const ::x::http::pb::Header &pb);
 };
 
 /// @brief QueryParam is a single URL query parameter sent with a request.
@@ -49,5 +60,11 @@ struct QueryParam {
 
     static QueryParam parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::http::pb::QueryParam;
+    [[nodiscard]] std::pair<::x::http::pb::QueryParam, x::errors::Error>
+    to_proto() const;
+    static std::pair<QueryParam, x::errors::Error>
+    from_proto(const ::x::http::pb::QueryParam &pb);
 };
 }

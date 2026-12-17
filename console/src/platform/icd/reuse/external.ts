@@ -7,4 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/icd/reuse/defaults";
+export * from "@/platform/icd/reuse/fits";
+export * from "@/platform/icd/reuse/MessageSelect";
 export * from "@/platform/icd/reuse/reuse";

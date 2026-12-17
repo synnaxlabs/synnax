@@ -202,6 +202,17 @@ var _ = Describe("Python Types Plugin", func() {
 					ToNotContain("field_validator")
 			})
 
+			It("Should pass the type argument of a typed operator line", func() {
+				resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						owners filter.Set<uuid>
+					}
+				`, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types_gen.py").
+					ToContain("\"owners\": filter.SetInput[UUID]},")
+			})
+
 			It("Should read a typed list line from one value", func() {
 				resp := MustGenerate(thing+`
 					Where filter Thing {
@@ -486,6 +497,26 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@py output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				"tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))]",
+				"BeforeValidator",
+			)
+		})
+
 		It("Should check a pattern with a Field constraint", func() {
 			source := `
 				@py output "out"
@@ -509,6 +540,38 @@ var _ = Describe("Python Types Plugin", func() {
 				`name: str = Field(pattern="^[a-z]+[.]d$")`,
 			))
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
+		})
+
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					labels Name[]
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
+			))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
 		})
 
 		It("Should check the pattern of a field's type", func() {
@@ -614,6 +677,27 @@ var _ = Describe("Python Types Plugin", func() {
 				))
 				Expect(content).To(ContainSubstring(`from x import validate`))
 				Expect(content).To(ContainSubstring(`parent: UUID | None`))
+			},
+		)
+
+		It(
+			"Should refuse the nil UUID for a present optional UUID with non_nil",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					parent uuid? @validate { non_nil }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					`parent: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None`,
+				))
 			},
 		)
 
@@ -1419,6 +1503,28 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(
 				content,
 			).To(ContainSubstring(`vals: list[float] = Field(default_factory=lambda: [1.500000, 2.500000])`))
+		})
+
+		It("Should emit an array default through an alias", func() {
+			source := `
+				@py output "out"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+
+				Levels = Level[]
+
+				Config struct {
+					levels Levels = [high]
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(
+				content,
+			).To(ContainSubstring(`levels: Levels = Field(default_factory=lambda: ["high"])`))
 		})
 
 		It(
@@ -2671,7 +2777,7 @@ var _ = Describe("Python Types Plugin", func() {
 							arc_key arc.Key
 						}
 					`
-					custom := types.New(types.Options{FileNamePattern: "models.py"})
+					custom := types.New(types.Options{FilenamePattern: "models.py"})
 					resp := MustGenerate(source, "arc_task", loader, custom)
 					ExpectContent(resp, "arc/task/models.py").ToContain(
 						`from synnax.arc import models`,
@@ -2904,8 +3010,8 @@ var _ = Describe("Python Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should import types from a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should import types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@py output "x/py/x/color"
 
@@ -3202,6 +3308,109 @@ var _ = Describe("Python Types Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should import a distinct base declared in another schema by its module",
+				func() {
+					loader.Add("schemas/channel", `
+@py output "client/py/synnax/channel"
+
+Key uint32
+`)
+					source := `
+import "schemas/channel"
+
+@py output "client/py/synnax/rack"
+
+ChannelKey channel.Key
+`
+					resp := MustGenerate(source, "rack", loader, typesPlugin)
+					ExpectContent(resp, "rack/types_gen.py").
+						ToContain(
+							"from synnax import channel\n",
+							"ChannelKey: TypeAlias = channel.Key\n",
+						).
+						ToNotContain("from synnax.channel import channel")
+				},
+			)
+			It("Should name the enum or struct that a distinct type is over", func() {
+				source := `
+				@py output "out"
+
+				Kind enum {
+					a = "a"
+					b = "b"
+				}
+
+				Point struct {
+					x float64
+				}
+
+				Mode Kind
+
+				Position Point
+			`
+				resp := MustGenerate(source, "pos", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						"Mode: TypeAlias = Kind\n",
+						"Position: TypeAlias = Point\n",
+					).
+					ToNotContain("TypeAlias = Any")
+			})
+			It(
+				"Should emit a distinct type after a same-file type argument of its base",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Point struct<T> {
+    x T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/pos"
+
+Position other.Point<Kind>
+
+Kind enum {
+    a = "a"
+    b = "b"
+}
+`
+					resp := MustGenerate(source, "pos", loader, typesPlugin)
+					ExpectContent(resp, "pos/types_gen.py").
+						ToContain("Position: TypeAlias = other.Point[Kind]\n").
+						ToPreserveOrder("Kind = ", "Position: TypeAlias")
+				},
+			)
+			It(
+				"Should emit model_rebuild() for a struct that names itself only through a type argument",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Box struct<T> {
+    value T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/tree"
+
+Tree struct {
+    box other.Box<Tree>?
+}
+`
+					resp := MustGenerate(source, "tree", loader, typesPlugin)
+					ExpectContent(resp, "tree/types_gen.py").
+						ToContain("Tree.model_rebuild()").
+						ToPreserveOrder("class Tree(BaseModel):", "Tree.model_rebuild()")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {
@@ -3358,6 +3567,91 @@ ChannelStatus = status.Status<nil>
 						ToNotContain(`APIRange`)
 				},
 			)
+
+			It("Should declare an enum under its Python name", func() {
+				source := `
+					@py output "out"
+
+					Mode enum {
+						on = 1
+						off = 2
+						@py name "PyMode"
+					}
+
+					Kind enum {
+						a = "a"
+						@py name "PyKind"
+					}
+
+					Thing struct {
+						mode Mode
+						kind Kind
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						`class PyMode(IntEnum):`,
+						`PY_KIND_A: Literal["a"] = "a"`,
+						`PyKind = Literal["a"]`,
+						`mode: PyMode`,
+						`kind: PyKind`,
+					).
+					ToNotContain("class Mode(", "\nKind = Literal")
+			})
+
+			It("Should declare a type definition under its Python name", func() {
+				source := `
+					@py output "out"
+
+					Key uint32 {
+						@py name "PyKey"
+					}
+
+					Keys = Key[] {
+						@py name "PyKeys"
+					}
+
+					Wrapped Key {
+						@py name "PyWrapped"
+					}
+
+					Thing struct {
+						key Key
+						keys Keys
+						wrapped Wrapped
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						`PyKey: TypeAlias = int`,
+						`PyKeys: TypeAlias = list[`,
+						`PyWrapped: TypeAlias = PyKey`,
+						`key: PyKey`,
+						`keys: PyKeys`,
+						`wrapped: PyWrapped`,
+					).
+					ToNotContain("\nKey: TypeAlias", "\nKeys: TypeAlias")
+			})
+
+			It("Should bind a type parameter to the Python name of its bound", func() {
+				source := `
+					@py output "out"
+
+					Mode enum {
+						on = 1
+						@py name "PyMode"
+					}
+
+					Holder struct<M extends Mode> {
+						mode M
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`class Holder[M: PyMode](BaseModel):`)
+			})
 		})
 
 		Context("string default values", func() {
@@ -3372,6 +3666,21 @@ ChannelStatus = status.Status<nil>
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types_gen.py").
 					ToContain(`mode: str = "normal"`)
+			})
+		})
+
+		Context("bytes default values", func() {
+			It("Should generate the empty bytes literal", func() {
+				source := `
+					@py output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`data: Bytes = b""`)
 			})
 		})
 
@@ -3602,6 +3911,32 @@ var _ = Describe("Python Union Generation", func() {
 	)
 
 	It(
+		"Should use the alias of pydantic's Field in a bounded list element",
+		func() {
+			source := `
+			@py output "out"
+
+			Binary struct { start int32 = 0 }
+			Tagged struct { tag string }
+
+			Field union on encoding {
+				binary Binary
+				tagged Tagged
+			}
+
+			Message struct { counts uint8[] }
+		`
+			resp := MustGenerate(source, "library", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					`from pydantic import BaseModel, Field as PydanticField`,
+					`counts: list[Annotated[int, PydanticField(ge=0, le=255)]]`,
+				).
+				ToNotContain(`Annotated[int, Field(`)
+		},
+	)
+
+	It(
 		"Should declare inline variant fields directly on the variant model",
 		func() {
 			source := `
@@ -3627,6 +3962,81 @@ var _ = Describe("Python Union Generation", func() {
 				`variant: Literal["empty"]`,
 			)
 			content.ToNotContain("TabViewPayload")
+		},
+	)
+
+	It(
+		"Should let an inline variant field with a keyword alias be set by name",
+		func() {
+			source := `
+			@py output "out"
+
+			XY struct {
+				x float64
+				y float64
+			}
+
+			Motion union on type {
+				move {
+					from XY
+					to   XY
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class MoveMotion(BaseModel):\n"+
+						"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    type: Literal["move"] = "move"`,
+					`from_: XY = Field(alias="from")`,
+					"from pydantic import ",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
+		"Should keep the wire name of a discriminator that a keyword escapes",
+		func() {
+			source := `
+			@py output "out"
+
+			Scale union on from {
+				linear { slope float64 }
+			}
+		`
+			resp := MustGenerate(source, "scale", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    from_: Literal["linear"] = Field(default="linear", alias="from")`,
+					`Field(discriminator="from_")`,
+				)
+		},
+	)
+
+	It(
+		"Should unprotect Pydantic namespaces on an inline variant field",
+		func() {
+			source := `
+			@py output "out"
+
+			Export union on type {
+				file {
+					model_dump_mode string
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class FileExport(BaseModel):\n"+
+						"    model_config = ConfigDict(protected_namespaces=())\n\n"+
+						`    type: Literal["file"] = "file"`,
+					"model_dump_mode: str",
+					"ConfigDict",
+				)
 		},
 	)
 
@@ -4334,6 +4744,62 @@ var _ = Describe("Collection type aliases and maps", func() {
         if not self.lower < self.upper:
             raise ValueError("lower: must be less than upper")
         return self`,
+		)
+	})
+
+	It("Should validate a struct with a max_samples_per_read rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			`    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100:
+            raise ValueError(
+                "sample_rate: must be at most 100 times the stream rate, divided by "
+                "the number of channels that are not disabled, or by 1 when there are "
+                "none"
+            )
+        return self`,
+			`counted = sum(1 for c in self.channels if c.enabled)`,
+			`counted = len(self.channels)`,
 		)
 	})
 

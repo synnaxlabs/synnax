@@ -129,6 +129,9 @@ func Convert(s Series, dt DataType) (Series, error) {
 	case Float64T:
 		data, err = convertFrom[float64](s.Data, s.DataType, t)
 	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("telem: %s is not a number type", s.DataType))
 	}
 	if err != nil {
 		return Series{}, err
@@ -173,8 +176,10 @@ func ValueAs[T NumericSample](s Series, i int) (T, error) {
 	case Float64T:
 		return valueAs[float64, T](s.ValueAt[float64](i), s.DataType, t)
 	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
+	default:
+		return 0, conversionError{From: s.DataType, To: dt}
 	}
-	return 0, conversionError{From: s.DataType, To: dt}
 }
 
 // target is a type that numbers convert to: its kind ('u', 'i', 'f', or 'b' for a
@@ -210,8 +215,10 @@ func targetOf(dt DataType) (target, bool) {
 	case BooleanT:
 		return target{'b', 8, dt}, true
 	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
+	default:
+		return target{}, false
 	}
-	return target{}, false
 }
 
 // kindOf returns the kind of the samples of a number type: 'u', 'i', or 'f'.
@@ -221,9 +228,13 @@ func kindOf(dt DataType) byte {
 		return 'i'
 	case Float32T, Float64T:
 		return 'f'
-	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT, UUIDT, StringT, BytesT, JSONT:
+	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT:
+		return 'u'
+	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("telem: %s is not a number type", dt))
 	}
-	return 'u'
 }
 
 func (t target) holdsUint(u uint64) bool {
@@ -352,7 +363,6 @@ func uuidsOfText(data []byte) ([]byte, error) {
 	return b, nil
 }
 
-// isTrue returns the boolean of the number v.
 func isTrue[S NumericSample](v S) bool { return v != 0 }
 
 func valueAs[S, T NumericSample](v S, from DataType, t target) (T, error) {
@@ -403,8 +413,10 @@ func convertFrom[S NumericSample](
 		}
 		return dst, nil
 	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
+	default:
+		return nil, conversionError{From: from, To: t.dataType}
 	}
-	return nil, conversionError{From: from, To: t.dataType}
 }
 
 func convertTo[S, T NumericSample](src []S) []byte {

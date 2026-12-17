@@ -22,6 +22,7 @@ cc_library(
         "//client/cpp/status",
         "//driver/common",
         "//driver/pipeline",
+        "//driver/rack/gate",
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
@@ -39,11 +40,14 @@ cc_test(
     deps = [
         "//client/cpp/connection",
         "//client/cpp/status",
+        "//client/cpp/tcp/server",
         "//client/cpp/testutil",
+        "//driver/outbox/testutil",
         "//driver/rack/status",
         "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

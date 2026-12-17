@@ -15,10 +15,20 @@ cc_library(
     hdrs = ["device.h"],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/device",
+        "//client/cpp/rack:key",
         "//driver/transport",
         "//x/cpp/errors",
-        "//x/cpp/json",
+    ],
+)
+
+cc_library(
+    name = "frame",
+    hdrs = ["frame.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/strings",
     ],
 )
 
@@ -29,8 +39,11 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":sender",
         ":tasks",
+        "//client/cpp/bus",
         "//client/cpp/icd",
+        "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
         "//driver/task",
@@ -38,20 +51,40 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 
 cc_test(
-    name = "retrieve_device_test",
-    srcs = ["retrieve_device_test.cpp"],
-    tags = ["requires-core"],
+    name = "device_test",
+    size = "small",
+    srcs = ["device_test.cpp"],
     deps = [
         ":device",
-        "//client/cpp/serial",
-        "//client/cpp/testutil",
+        "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/net",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    deps = [
+        ":factory",
+        "//client/cpp/bus",
+        "//client/cpp/testutil",
+        "//client/cpp/udp",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -93,19 +126,122 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":receiver",
+        ":sender",
+        "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/framer",
         "//client/cpp/icd",
         "//client/cpp/task",
         "//driver/common",
-        "//driver/icd:receiver",
         "//driver/icd:retrieve",
-        "//driver/icd:sender",
         "//driver/task",
         "//driver/transport",
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "receiver",
+    srcs = ["receiver.cpp"],
+    hdrs = ["receiver.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//driver/codec",
+        "//driver/codec/framing",
+        "//driver/common",
+        "//driver/errors",
+        "//driver/icd",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "sender",
+    srcs = ["sender.cpp"],
+    hdrs = ["sender.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//driver/codec",
+        "//driver/codec/framing",
+        "//driver/common",
+        "//driver/errors",
+        "//driver/icd",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "receiver_test",
+    srcs = ["receiver_test.cpp"],
+    deps = [
+        ":receiver",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/enumeration",
+        "//client/cpp/icd",
+        "//driver/codec/framing",
+        "//driver/errors",
+        "//driver/icd",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "receiver_fixture_test",
+    srcs = ["receiver_fixture_test.cpp"],
+    data = ["//core/pkg/service/bus:task_fixtures"],
+    deps = [
+        ":receiver",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//driver/codec/testutil",
+        "//driver/errors",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "sender_test",
+    srcs = ["sender_test.cpp"],
+    deps = [
+        ":sender",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/enumeration",
+        "//client/cpp/icd",
+        "//driver/codec",
+        "//driver/errors",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )

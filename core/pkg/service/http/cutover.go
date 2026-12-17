@@ -17,17 +17,22 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -64,14 +69,15 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool              `json:"secure"`
-	VerifySSL             *bool              `json:"verify_ssl"`
-	TimeoutMs             *float64           `json:"timeout_ms"`
-	Auth                  legacyAuth         `json:"auth"`
-	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck `json:"health_check"`
-	QueryParams           map[string]string  `json:"query_params"`
-	Version               int                `json:"version"`
+	Secure                *bool                  `json:"secure"`
+	VerifySSL             *bool                  `json:"verify_ssl"`
+	TimeoutMs             *float64               `json:"timeout_ms"`
+	Auth                  legacyAuth             `json:"auth"`
+	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck     `json:"health_check"`
+	QueryParams           map[string]string      `json:"query_params"`
+	Write                 map[string]channel.Key `json:"write"`
+	Version               int                    `json:"version"`
 }
 
 const (
@@ -83,44 +89,65 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets and it
-// keeps its status. A device whose properties do not decode, whose location does not
-// parse, or whose server is invalid is quarantined. Legacy devices stay in legacy, as
-// task configs still reference them. A device that already has a server is skipped.
+// server table, under device.TypedKey of its key. Its credentials become secrets, the
+// read fields and write endpoints of its tasks become bindings, and it keeps its
+// status. It must run after the ICD migrations, as it reads read fields from ICDs. A
+// device whose properties do not decode, whose location does not parse, or whose server
+// is invalid is dropped. A device that already has a server is skipped. Every HTTP
+// device leaves legacy, and a task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "http"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "http"), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
+				return err
+			}
+			bindings, err := s.taskBindings(ctx, tx)
+			if err != nil {
 				return err
 			}
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d}
-				if err := m.run(ctx); err != nil {
+				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
+				if err = m.run(ctx); err != nil {
+					return err
+				}
+				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
-			return nil
+			if err = clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
+					return &c.Device
+				},
+			); err != nil {
+				return err
+			}
+			return clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *WriteConfig) **server.Key {
+					return &c.Device
+				},
+			)
 		},
 	)
 }
 
 type move struct {
-	svc     *Service
-	tx      gorp.Tx
-	ins     alamos.Instrumentation
-	d       device.Device
-	secrets []secret.Key
+	svc      *Service
+	tx       gorp.Tx
+	ins      alamos.Instrumentation
+	d        device.Device
+	bindings map[server.Key][]binding
+	secrets  []secret.Key
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -137,12 +164,14 @@ func (m *move) run(ctx context.Context) error {
 		err = json.Unmarshal(b, &p)
 	}
 	if err != nil {
-		return m.quarantine(ctx, errors.Wrap(err, "properties do not decode"))
+		m.dropDevice(errors.Wrap(err, "properties do not decode"))
+		return nil
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		return m.quarantine(ctx, err)
+		m.dropDevice(err)
+		return nil
 	}
 	next.Transport = transport(p)
 	next.Timeout = defaultLegacyTimeout
@@ -158,6 +187,11 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if next.Auth, err = m.auth(ctx, p); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
@@ -169,49 +203,53 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); err != nil {
 			return err
 		}
-		return m.quarantine(ctx, err)
+		m.dropDevice(err)
+		return nil
 	}
-	if m.d.Group != nil {
-		m.warn("an HTTP device left its group because typed devices have no groups")
-	}
-	return device.CarryStatus[server.StatusDetails](
+	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
+	); err != nil {
+		return err
+	}
+	m.bindings[next.Key] = append(
+		m.bindings[next.Key],
+		m.legacyWrites(p, m.bindings[next.Key])...,
 	)
+	return m.bind(ctx, next.Key)
 }
 
-func (m *move) quarantine(ctx context.Context, reason error) error {
-	return device.Quarantine(ctx, m.tx, m.ins, m.d, reason.Error())
-}
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))
 }
 
 // parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
+// address and a base path. Its errors hold no text of location, which can hold
+// credentials.
 func parseLocation(location string) (net.Address, string, error) {
 	rest := location
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
 	u, err := url.Parse("http://" + rest)
-	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
-	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
+	switch {
+	case err != nil:
+		return net.Address{}, "", errors.New("location is not a valid URL")
+	case u.Hostname() == "":
+		return net.Address{}, "", errors.New("location has no host")
+	case u.User != nil:
+		return net.Address{}, "", errors.New("location has user info")
+	case u.RawQuery != "":
+		return net.Address{}, "", errors.New("location has a query")
+	case u.Fragment != "":
+		return net.Address{}, "", errors.New("location has a fragment")
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.Newf(
-				"location %q has a bad port",
-				location,
-			)
+			return net.Address{}, "", errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
@@ -267,41 +305,41 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
 	a := p.Auth
 	if p.Version == 0 {
 		a = m.v0Auth(p)
 	}
 	var (
-		v   server.AuthVariant
+		v   auth.AuthVariant
 		err error
 	)
 	switch a.Type {
 	case "", "none":
-		v = server.NoneAuth{}
+		v = auth.NoneAuth{}
 	case "bearer":
 		var token secret.Key
 		token, err = m.store(ctx, "token", a.Token)
-		v = server.BearerAuth{Token: token}
+		v = auth.BearerAuth{Token: token}
 	case "basic":
 		var password secret.Key
 		password, err = m.store(ctx, "password", a.Password)
-		v = server.BasicAuth{Username: a.Username, Password: password}
+		v = auth.BasicAuth{Username: a.Username, Password: password}
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
 		if a.SendAs == "query_param" {
-			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+			v = auth.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
 		} else {
-			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
 		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
 	}
 	if err != nil {
-		return server.Auth{}, err
+		return auth.Auth{}, err
 	}
-	return server.Auth{Variant: v}, nil
+	return auth.Auth{Variant: v}, nil
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
@@ -372,4 +410,55 @@ func (m *move) response(r legacyResponse) *server.Response {
 		return nil
 	}
 	return &next
+}
+
+// clearMissingServers clears the server of each stored config whose server does not
+// exist, such as the server of a dropped device, with a warning.
+func clearMissingServers[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+	servers *server.Service,
+	ins alamos.Instrumentation,
+	serverOf func(E) **server.Key,
+) error {
+	var cfgs []E
+	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[server.Key])
+	for i := range cfgs {
+		if k := *serverOf(cfgs[i]); k != nil {
+			keys.Add(*k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []server.Server
+	if err := servers.NewRetrieve().
+		Where(server.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, srv := range found {
+		keys.Remove(srv.Key)
+	}
+	var cleared []E
+	for i := range cfgs {
+		k := serverOf(cfgs[i])
+		if *k == nil || !keys.Contains(**k) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the server of an HTTP task config, as its device did not move",
+			zap.Stringer("config", cfgs[i].GorpKey()),
+			zap.Stringer("server", **k),
+		)
+		*k = nil
+		cleared = append(cleared, cfgs[i])
+	}
+	return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cleared...)
 }

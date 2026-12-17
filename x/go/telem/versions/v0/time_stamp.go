@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of the telemetry types, the current one. The
+// versioned formats of Core services embed it.
 package v0
 
 import (
@@ -48,7 +50,7 @@ func (ts TimeStamp) MarshalJSONTo(enc *jsontext.Encoder) error {
 // String returns the timestamp in the string format. All digits after are truncated.
 // "2006-01-02T15:04:05.999Z" String implements fmt.Stringer.
 func (ts TimeStamp) String() string {
-	if ts == TimeStampMax {
+	if ts.IsMax() {
 		return "end of time"
 	}
 	return ts.Time().UTC().Format("2006-01-02T15:04:05.999Z")
@@ -59,6 +61,9 @@ func (ts TimeStamp) Time() time.Time { return time.Unix(0, int64(ts)) }
 
 // IsZero returns true if the TimeStamp is TimeStampMin.
 func (ts TimeStamp) IsZero() bool { return ts == TimeStampMin }
+
+// IsMax returns true if the TimeStamp is TimeStampMax.
+func (ts TimeStamp) IsMax() bool { return ts == TimeStampMax }
 
 // After returns true if the TimeStamp is greater than the provided one.
 func (ts TimeStamp) After(t TimeStamp) bool { return ts > t }

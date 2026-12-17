@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package rack exposes racks to clients of the Core API.
 package rack
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -66,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.rack")
+	v := validate.New()
 	v.NotNil("rack", c.Rack)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
@@ -106,6 +108,13 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return rack.ResourceIDsFromRacks(r.Racks)
+}
+
 // Create creates the racks. It returns an error wrapping validate.ErrValidation when a
 // rack with the key of one exists. The response holds the status of each rack that the
 // subject can retrieve.
@@ -123,6 +132,33 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Racks: req.Racks}, nil
+}
+
+// Replay reads back the racks of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, rack.Key] {
+	return bind.Replay[CreateResponse, rack.Key]{
+		Index: s.rack.Idempotency(),
+		Keys: func(res CreateResponse) []rack.Key {
+			return lo.Map(res.Racks, func(r rack.Rack, _ int) rack.Key { return r.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[rack.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.rack.NewRetrieve().
+				Where(rack.MatchKeys(rec.Keys...)).
+				Entries(&res.Racks).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err := s.attachReadableStatuses(ctx, tx, res.Racks); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 func (s *Service) attachReadableStatuses(
@@ -189,7 +225,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.rack.NewRetrieve().Entries(&res.Racks))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -205,9 +241,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single rack. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single rack.
 type DispatchRequest = actions.DispatchRequest[rack.Key, rack.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

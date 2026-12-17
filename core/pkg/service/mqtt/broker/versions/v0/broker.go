@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds version 0 of the stored MQTT broker format, the current one.
 package v0
 
 import (
@@ -33,7 +34,7 @@ func (b Broker) ValidateWrite() error {
 	if err := b.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Broker")
+	v := validate.New()
 	v.Ternary(
 		"keep_alive",
 		b.KeepAlive%telem.Second != 0,

@@ -11,18 +11,16 @@ import type { icd } from "@synnaxlabs/client";
 import type { json } from "@synnaxlabs/x";
 
 /** A field of a shape, with the values that its documents hold. */
-type Field = Pick<json.InferredField, "pointer" | "sample" | "enumLabels">;
+type Field = Pick<json.InferredField, "pointer" | "sample" | "enumLabels" | "constant">;
 
 /** A shape of documents. */
 interface Shape {
   fields: Field[];
   /**
-   * The pointers of the containers of the documents: arrays, and objects that hold no
-   * field or container.
+   * The containers of the documents: arrays, and objects that hold no field or
+   * container.
    */
-  containers: string[];
-  /** The number of documents of the shape. Absent when not known. */
-  count?: number;
+  containers: Pick<json.InferredContainer, "pointer">[];
 }
 
 import { within } from "@/platform/icd/pointer";
@@ -45,23 +43,18 @@ export interface Route<M> {
 
 /**
  * @returns the values that the documents of shape hold at pointer: the enum labels of
- * the field there, or the value of its sample in a shape of one document. [undefined]
- * when no field is at pointer, and undefined when the values are not known.
+ * the field there, or its sample when every document holds that value. [undefined] when
+ * no field is at pointer, and undefined when the values are not known.
  */
-const valuesAt = ({ fields, count }: Shape, pointer: string): unknown[] | undefined => {
+const valuesAt = ({ fields }: Shape, pointer: string): unknown[] | undefined => {
   const field = fields.find((f) => f.pointer === pointer);
   if (field == null) return [undefined];
   if (field.enumLabels.length > 0) return field.enumLabels;
-  if (count !== 1) return undefined;
-  try {
-    return [JSON.parse(field.sample)];
-  } catch {
-    return undefined;
-  }
+  return field.constant ? [JSON.parse(field.sample)] : undefined;
 };
 
 /** @returns whether value meets the value rule match, as the Core compares them. */
-const meets = (match: icd.JSONMatch, value: unknown): boolean => {
+export const meets = (match: icd.JSONMatch, value: unknown): boolean => {
   switch (match.type) {
     case "string":
     case "boolean":
@@ -90,7 +83,7 @@ export const route = <M extends { match?: icd.JSONMatch }>(
   pointersOf: (message: M) => Iterable<string>,
 ): Route<M> => {
   const { fields, containers } = shape;
-  const present = [...fields.map(({ pointer }) => pointer), ...containers];
+  const present = [...fields, ...containers].map(({ pointer }) => pointer);
   const holds = (at: string): boolean => present.some((pointer) => within(pointer, at));
   const met = messages.filter(
     ({ match }) => match?.type === "present" && holds(match.pointer),

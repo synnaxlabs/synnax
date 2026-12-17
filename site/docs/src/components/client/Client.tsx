@@ -9,10 +9,10 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import type { Client } from "@/components/client/choice";
+import type { choice } from "@/components/client/choice";
 
 export interface Info {
-  key: Client;
+  key: choice.Client;
   name: string;
   icon: Icon.ReactElement;
   /** Shows only in tab blocks that fill its slot. */

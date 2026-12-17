@@ -13,19 +13,16 @@ package channel
 
 import (
 	"strconv"
+	"uuid"
 
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// Status is channel-specific status information.
-type Status = status.Status[struct{}]
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -51,36 +48,38 @@ type Channel struct {
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// BuiltIn is true for a channel that a Core service makes for its own work.
-	BuiltIn bool `json:"built_in" msgpack:"built_in"`
-	// Expression is an Arc expression for calculated channels. If set, the channel is
-	// automatically configured as virtual.
-	Expression string `json:"expression" msgpack:"expression"`
-	// Operations contains optional aggregation operations (min, max, avg, derivative)
-	// applied to channel data over time or triggered by a reset channel.
-	Operations []servicechannel.Operation `json:"operations" msgpack:"operations"`
+	// Builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `json:"builtin" msgpack:"builtin"`
 	// Concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
 	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
-	// Status is the current operational status of the channel.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Uses are the records that read or write the channel and that the caller can
 	// retrieve, filled only when a retrieve request asks for them. A task config shows
 	// as its task.
 	Uses []Use `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Path is the names of the channel's folders from the top, then its name, joined by
+	// '.'. It is filled only when a retrieve request asks for it, and only when the
+	// caller can retrieve every folder on it.
+	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
+	// Calculated is true if a calculation writes the channel, whether or not the caller
+	// can retrieve the calculation.
+	Calculated bool `json:"calculated" msgpack:"calculated"`
+	// Calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
-	for i := range c.Operations {
-		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
-	}
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
 	}
@@ -98,7 +97,7 @@ type Use struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u Use) Validate() error {
-	v := validate.New("Use")
+	v := validate.New()
 	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
 	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
 	return v.Error()
@@ -139,7 +138,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of channels.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -148,7 +147,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -159,22 +158,28 @@ type RetrieveRequest struct {
 	Where *servicechannel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the channels that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the channels. An absent order sorts them by key.
+	// Order sorts the channels. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the channels strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
 	// Limit is the most channels to return.
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
-	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
 	// IncludeUses includes the uses of each record.
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
+	// IncludePath includes the path of each record.
+	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// Strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found.
+	// A strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict bool `json:"strict" msgpack:"strict"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -185,12 +190,15 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Channels are the channels the request selects.
 	Channels []Channel `json:"channels" msgpack:"channels"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
@@ -53,6 +54,9 @@ type JSONMessage struct {
 	Payload icd.JSONPayload
 	// Bindings name the bound fields, in sample order.
 	Bindings []Binding
+	// Enumerations holds the enumerations that the fields of Payload link, by key. A
+	// word of a field reads and writes the value of its entry.
+	Enumerations map[enumeration.Key]enumeration.Enumeration
 }
 
 // JSON decodes documents that each belong to one of several JSON messages into samples.
@@ -176,7 +180,8 @@ func newJSONMessage(m JSONMessage) (jsonMessage, error) {
 	}
 	msg := jsonMessage{name: m.Name, fields: make([]jsonField, len(fields))}
 	for i, f := range fields {
-		if msg.fields[i], err = newJSONField(f, m.Bindings[i].DataType); err != nil {
+		msg.fields[i], err = newJSONField(f, m.Bindings[i].DataType, m.Enumerations)
+		if err != nil {
 			return jsonMessage{}, errors.Wrapf(err, "field %s", f.Base().Name)
 		}
 	}
@@ -204,11 +209,17 @@ func Converts(k payload.Kind, dt telem.DataType, scaled bool) bool {
 		return k == payload.KindBoolean
 	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
 		payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		return false
+	default:
+		panic(errors.Newf("codec: unknown kind %s", dk))
 	}
-	return false
 }
 
-func newJSONField(f icd.JSONField, dt telem.DataType) (jsonField, error) {
+func newJSONField(
+	f icd.JSONField,
+	dt telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (jsonField, error) {
 	b := f.Base()
 	if err := icd.CheckScale(b.Scale); err != nil {
 		return jsonField{}, errors.Wrap(validate.ErrValidation, err.Error())
@@ -224,7 +235,7 @@ func newJSONField(f icd.JSONField, dt telem.DataType) (jsonField, error) {
 		scale:    b.Scale,
 		offset:   b.Offset,
 	}
-	v, err := field.readVariant(f)
+	v, err := field.readVariant(f, enumerations)
 	if err != nil {
 		return jsonField{}, err
 	}
@@ -241,6 +252,8 @@ type jsonVariant struct {
 	// fallback is the default of a field that is not a float, as a JSON value.
 	fallback     jsontext.Value
 	floatDefault *payload.Float
+	// entryDefault is true when the default is an entry value, which takes no scale.
+	entryDefault bool
 }
 
 // readTimestampDefault sets the fallback of a timestamp field from d, if any. A now
@@ -277,10 +290,19 @@ func (f *jsonField) readUUIDDefault(d *icd.UUIDDefault) error {
 
 // readVariant sets the kind of f from jf, and the fallback of a timestamp or UUID
 // field. It returns the rest of what the variant sets.
-func (f *jsonField) readVariant(jf icd.JSONField) (jsonVariant, error) {
+func (f *jsonField) readVariant(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (jsonVariant, error) {
 	f.kind = jf.Type()
-	out := jsonVariant{sample: xjson.Field{DataType: f.dataType, Enums: enumsOf(jf)}}
-	var err error
+	enums, err := enumsOf(jf, enumerations)
+	if err != nil {
+		return jsonVariant{}, err
+	}
+	out := jsonVariant{
+		sample:       xjson.Field{DataType: f.dataType, Enums: enums},
+		entryDefault: icd.Worded(jf),
+	}
 	switch v := jf.Variant.(type) {
 	case icd.FloatJSONField:
 		out.floatDefault = v.Default
@@ -314,31 +336,29 @@ var (
 	errUntypedDefault = errors.Wrap(errUntyped, "default")
 )
 
-// enumsOf returns the enum labels of jf.
-func enumsOf(jf icd.JSONField) []xjson.Enum {
-	switch v := jf.Variant.(type) {
-	case icd.FloatJSONField:
-		return lo.Map(v.EnumValues, func(e payload.FloatEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, float64(e.Value))
-		})
-	case icd.IntegerJSONField:
-		return lo.Map(v.EnumValues, func(e payload.IntegerEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, int64(e.Value))
-		})
-	case icd.UnsignedJSONField:
-		return lo.Map(v.EnumValues, func(e payload.UnsignedEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, uint64(e.Value))
-		})
-	case icd.StringJSONField:
-		return lo.Map(v.EnumValues, func(e payload.StringEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, e.Value)
-		})
-	case icd.BooleanJSONField:
-		return lo.Map(v.EnumValues, func(e payload.BooleanEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, boolSample(e.Value))
-		})
+// enumsOf returns the enum labels of jf: each word of its states with the value of its
+// entry from enumerations, in word order, or else the enum values of a string field. It
+// returns the error of icd.WordValues.
+func enumsOf(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) ([]xjson.Enum, error) {
+	if st := icd.StatesOf(jf); st != nil {
+		values, err := icd.WordValues(*st, enumerations)
+		if err != nil {
+			return nil, errors.Wrap(err, "states")
+		}
+		return lo.Map(st.Words, func(w icd.Word, i int) xjson.Enum {
+			return xjson.NewEnum(w.Text, values[i])
+		}), nil
 	}
-	return nil
+	v, ok := jf.Variant.(icd.StringJSONField)
+	if !ok {
+		return nil, nil
+	}
+	return lo.Map(v.EnumValues, func(e payload.StringEntry, _ int) xjson.Enum {
+		return xjson.NewEnum(e.Label, e.Value)
+	}), nil
 }
 
 // compile checks that the kind of f converts to its data type, then builds the decoders
@@ -378,23 +398,20 @@ func (f *jsonField) compile(v jsonVariant) error {
 	if f.sample, err = xjson.NewDecoder(v.sample); err != nil {
 		return err
 	}
+	appendFloat, decode := f.appendFloat, f.decode
+	if v.entryDefault {
+		appendFloat, decode = f.sample.AppendFloat, f.sample.Append
+	}
 	switch {
 	case v.floatDefault != nil:
-		f.fallback, err = f.appendFloat(nil, float64(*v.floatDefault))
+		f.fallback, err = appendFloat(nil, float64(*v.floatDefault))
 	case v.fallback != nil:
-		f.fallback, err = f.decode(nil, v.fallback)
+		f.fallback, err = decode(nil, v.fallback)
 	}
 	if err != nil {
 		return errors.Wrap(err, "default")
 	}
 	return nil
-}
-
-func boolSample(v bool) uint8 {
-	if v {
-		return 1
-	}
-	return 0
 }
 
 // decode appends the sample of raw to dst.

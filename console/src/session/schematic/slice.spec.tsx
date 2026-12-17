@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { color } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
@@ -115,6 +115,15 @@ describe("Schematic Slice", () => {
       expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
     });
 
+    it("should keep the toolbar tab when the selection is a placed symbol", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(
+        Schematic.setSelected({ key: KEY, selected: ["a"], placed: true }),
+      );
+      expect(read(Schematic.useGet).selected).toEqual(["a"]);
+      expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
+    });
+
     it("should lazily create the entry when the key does not exist", () => {
       store.dispatch(Schematic.setSelected({ key: KEY, selected: ["a"] }));
       expect(read(Schematic.useGet).selected).toEqual(["a"]);
@@ -208,6 +217,43 @@ describe("Schematic Slice", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       store.dispatch(Schematic.setSelectedSymbolGroup({ key: KEY, group: "valves" }));
       expect(read(Schematic.useGet).toolbar.selectedSymbolGroup).toBe("valves");
+    });
+
+    it("should offer the full set of symbols by default", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      expect(read(Schematic.useGet).toolbar.symbolSet).toBe("full");
+    });
+
+    it.each([
+      ["keep the general group", "general", "general"],
+      ["select the twin of a group of built-ins", "valves", "iso_valves"],
+      ["select the general group for a group with no twin", "sensors", "general"],
+      [
+        "keep a group of custom symbols",
+        "5c8f3b5e-1b2a-4c3d-9e4f-0a1b2c3d4e5f",
+        "5c8f3b5e-1b2a-4c3d-9e4f-0a1b2c3d4e5f",
+      ],
+    ])("should %s on a pick of the ISO set", (_, group, selected) => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.setSelectedSymbolGroup({ key: KEY, group }));
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "iso" }));
+      expect(read(Schematic.useGet).toolbar).toMatchObject({
+        symbolSet: "iso",
+        selectedSymbolGroup: selected,
+      });
+    });
+
+    it("should select the twin of an ISO group on a pick of the full set", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "iso" }));
+      store.dispatch(
+        Schematic.setSelectedSymbolGroup({ key: KEY, group: "iso_meters" }),
+      );
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "full" }));
+      expect(read(Schematic.useGet).toolbar).toMatchObject({
+        symbolSet: "full",
+        selectedSymbolGroup: "meters",
+      });
     });
 
     it("should leave the properties tab unset by default", () => {
@@ -321,6 +367,30 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("setSnap", () => {
+    it("should set the snap state of only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      const snap = { disabled: true, mode: "box" } as const;
+      store.dispatch(Schematic.setSnap({ key: KEY, snap }));
+      expect(read(Schematic.useGet).snap).toEqual(snap);
+      expect(read(Schematic.useGet, "other").snap).toEqual(Schematic.ZERO_STATE.snap);
+    });
+  });
+
+  describe("setLayers", () => {
+    it("should set the layers panel of only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      const layers = { hidden: true, width: 320 };
+      store.dispatch(Schematic.setLayers({ key: KEY, layers }));
+      expect(read(Schematic.useGet).layers).toEqual(layers);
+      expect(read(Schematic.useGet, "other").layers).toEqual(
+        Schematic.ZERO_STATE.layers,
+      );
+    });
+  });
+
   describe("viewport", () => {
     it("should merge the viewport over the existing one", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -366,6 +436,34 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("copyProperties", () => {
+    const createValve = (): schematic.ElementConfig =>
+      schematic.elementConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+      });
+
+    it("should start with nothing copied", () => {
+      const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
+      expect(result.current).toBeNull();
+    });
+
+    it("should keep the copied config for every window and document", () => {
+      const config = createValve();
+      store.dispatch(Schematic.copyProperties({ config }));
+      const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
+      expect(result.current).toEqual(config);
+      expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
+    });
+
+    it("should replace the config copied before", () => {
+      store.dispatch(Schematic.copyProperties({ config: createValve() }));
+      const pipe = schematic.elementConfigZ.parse({ variant: "pipe" });
+      store.dispatch(Schematic.copyProperties({ config: pipe }));
+      expect(store.getState()[Schematic.SLICE_NAME].copied?.variant).toBe("pipe");
+    });
+  });
+
   describe("zero state", () => {
     it("should hold the defaults for a new schematic", () => {
       const zero = Schematic.ZERO_STATE;
@@ -377,6 +475,8 @@ describe("Schematic Slice", () => {
       expect(zero.editable).toBe(true);
       expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
+      expect(zero.layers).toEqual({ hidden: false, width: 240 });
       expect(zero.selected).toEqual([]);
     });
   });
@@ -394,10 +494,12 @@ describe("persistence", () => {
       [Schematic.SLICE_NAME]: {
         version: 1 as const,
         windows: inWindow(structuredClone(documents)),
+        copied: schematic.elementConfigZ.parse({ variant: "pipe" }),
       },
     };
     Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
-    return (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
+    const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
+    return Object.assign(purged, { copied: stored[Schematic.SLICE_NAME].copied });
   };
 
   it("should release control on every schematic", () => {
@@ -432,6 +534,11 @@ describe("persistence", () => {
   it("should leave other fields untouched", () => {
     const purged = persist({ [KEY]: { ...createAcquired(), tooltipsDisabled: true } });
     expect(purged()?.tooltipsDisabled).toBe(true);
+  });
+
+  // Copied properties wait for a paste in the session that copied them.
+  it("should clear the copied properties", () => {
+    expect(persist({}).copied).toBeNull();
   });
 });
 
@@ -499,6 +606,9 @@ describe("sliceStateZ", () => {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },
       },
+      toolbar: { ...stored.toolbar, symbolSet: "full" },
+      snap: { disabled: false, mode: "partner" },
+      layers: { hidden: false, width: 240 },
     });
   });
 
@@ -510,8 +620,25 @@ describe("sliceStateZ", () => {
     expect(parsed.windows.main.s1.legend.colors).toEqual({ a: [255, 0, 0, 1] });
   });
 
+  // A Console reads a newer session through its own schema, so a properties tab that
+  // only the newer Console has fails the parse, and the session drops the slice.
+  it.each([
+    { tab: "arrange", verdict: "accept", success: true },
+    { tab: "future", verdict: "refuse", success: false },
+  ])("should $verdict a stored $tab properties tab", ({ tab, success }) => {
+    const stored = {
+      version: 1,
+      windows: { main: { s1: { toolbar: { propertiesTab: tab } } } },
+    };
+    expect(Schematic.sliceStateZ.safeParse(stored).success).toBe(success);
+  });
+
   it("should parse an empty slice as version 1", () => {
-    expect(Schematic.sliceStateZ.parse({})).toEqual({ version: 1, windows: {} });
+    expect(Schematic.sliceStateZ.parse({})).toEqual({
+      version: 1,
+      windows: {},
+      copied: null,
+    });
   });
 });
 

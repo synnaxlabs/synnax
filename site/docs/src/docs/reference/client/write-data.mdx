@@ -3,7 +3,6 @@ title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
   writers, auto-commit, writer modes, auto-index, and the rules of writes."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -35,7 +34,7 @@ that `time` indexes. To create channels like these, see
 ```python
 import synnax as sy
 
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 client.write(
     start,
     {
@@ -87,7 +86,7 @@ with client.open_writer(
     channels=["time", "temperature"],
 ) as writer:
     for i in range(100):
-        writer.write({"time": sy.TimeStamp.now(), "temperature": 20 + i * 0.1})
+        writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
 ```
 
@@ -110,6 +109,20 @@ for (let i = 0; i < 100; i++) {
 `await using` closes the writer when the block ends, also when the code throws an error.
 It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later, unless your build
 tool compiles it to older JavaScript. Elsewhere, call `close` in a `finally` block.
+
+On runtimes without `Temporal`, `TimeStamp.now()` has a resolution of one millisecond.
+These are Node.js 22 and 24, Chrome before 144, Firefox before 139, Safari before 27.3,
+Bun before 1.4, and Deno before 2.7. On them, two calls in the same millisecond return
+the same timestamp. To write faster than 1 kHz, use a runtime with `Temporal`, or
+compute each timestamp from a start time and the sample rate:
+
+```typescript
+import { Rate, TimeStamp } from "@synnaxlabs/client";
+
+const start = TimeStamp.now();
+const rate = Rate.hz(5000);
+const timestamp = (i: number) => start.add(rate.span(i));
+```
 
   </Fragment>
 
@@ -168,7 +181,7 @@ index, as [Rule 1](#rule-1) says.
 import numpy as np
 import pandas as pd
 
-now = sy.TimeStamp.now()
+now = sy.Timestamp.now()
 
 # One sample for each channel.
 writer.write({"time": now, "temperature": 22.5})
@@ -228,8 +241,25 @@ await writer.write(
 </Client.Tabs>
 
 Channels with the `string` or `json` data type take strings and objects in the same
-writes. For more about frames, see
-[Series and frames](/reference/client/series-and-frames).
+writes. The clients keep the keys of `json` samples as you write them. For more about
+frames, see [Series and frames](/reference/client/series-and-frames).
+
+In TypeScript, a `json` sample stores `null` as `null`, and these values in another
+form:
+
+| Value                              | Stored as            |
+| ---------------------------------- | -------------------- |
+| `bigint`                           | A string.            |
+| `NaN`, `Infinity`, and `-Infinity` | A string.            |
+| `Uint8Array`                       | A string in base64.  |
+| `BigInt64Array`, `BigUint64Array`  | An array of strings. |
+| Other typed arrays                 | An array of numbers. |
+
+These forms are the same as in the protobuf JSON format. A read gives back the stored
+form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
+back. To get a `bigint` again, parse the sample with a schema such as
+`z.coerce.bigint()`. Zod number schemas refuse `NaN` and infinite values, so turn those
+strings back with `Number`, such as `z.enum(["NaN", "Infinity"]).transform(Number)`.
 
 ### Errors
 
@@ -238,8 +268,31 @@ writes. For more about frames, see
 more writes: close it, and open a new writer.
 
 After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Python and
-`framer.WriterClosedError` in TypeScript. When the Core ends the stream first, Python
-raises `EOF`, and in TypeScript the next `write` returns with no error.
+`framer.WriterClosedError` in TypeScript. When the Core ends the stream first with no
+error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
+TypeScript.
+
+### Write with asyncio in Python
+
+`open_async_writer` gives a writer for `asyncio` code. It has the same options and
+methods as `open_writer`, and you await each method:
+
+```python
+import asyncio
+
+async with await client.open_async_writer(
+    channels=["time", "temperature"],
+) as writer:
+    for i in range(100):
+        await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
+        await asyncio.sleep(0.1)
+```
+
+Make one call at a time: a call made while another one runs raises a `RuntimeError`.
+When a `write` is canceled, for example by `asyncio.timeout`, the writer stays usable,
+but the Core can still receive the samples. After a canceled `commit`, `commit_result`,
+or `set_authority`, each later call raises a `RuntimeError`. Close the writer and open a
+new one.
 
 <Divider.Divider x />
 
@@ -250,12 +303,29 @@ each write.
 
 To make a group of writes available together, turn auto-commit off and call `commit`
 after the group. `commit` waits for the Core and returns the end of the committed time
-range. Samples that you did not commit are lost when the writer closes.
+range. Samples that you did not commit are lost when the writer closes. The exception is
+a channel that another writer took control of: when the writer closes, the Core stores
+the samples it wrote to that channel before it lost control, with two limits:
+
+- When the writer also writes the index of that channel and keeps control of the index,
+  the Core stores only the samples whose timestamps the writer committed. It drops the
+  others with no error.
+- When another writer writes the index of that channel, the Core stores only the samples
+  that the other writer committed timestamps for by the time the last writer of the
+  channel closes. It drops the others, and reports them as a status instead of an error
+  from `close`. When the writer's `start` falls between two timestamps that the other
+  writer already committed, the Core stores none of the samples, and `close` raises an
+  error.
+
+That close can also store the samples that the writer in control wrote to the channel
+and has not committed. To keep every sample, commit before another writer can take
+control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When
-`authorized` is false, another writer controls one or more of the channels, and `end` is
-not valid. The writer stays open, so it can write again when it gets control back. See
+`authorized` is false, another writer controls one or more of the channels, or the Core
+refused a write since the last commit. When the commit itself lacked control, `end` is
+zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
 <Client.Tabs exclude={["console"]}>
@@ -312,8 +382,9 @@ Set <Client.Var py="mode" ts="mode" /> when you open the writer:
 - `persist` -> the Core stores the samples, but does not send them to streamers. Use it
   for historical data. A `persist` writer can fill a gap before a live writer's session
   while that writer runs: set <Client.Var py="start" ts="start" /> to the first
-  timestamp of the gap. It fails to open when another writer holds that time, and it
-  never takes control from another writer.
+  timestamp of the gap. It fails to open when another writer holds that time. With no
+  start, its first write or commit fails instead. It never takes control from another
+  writer.
 - `stream` -> the Core sends the samples to streamers, but does not store them. `commit`
   has no effect. Use it for data that you need only live.
 - <Client.Var py="persist_stream" ts="persistStream" /> -> the Core stores the samples
@@ -403,10 +474,11 @@ read each sample.
 
 <Field.List>
 
-<Field.Item name="start" id="python-start" type="TimeStamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
+<Field.Item name="start" id="python-start" type="Timestamp">
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write or commit fails instead. A writer on data channels without
   their index needs a start, and it must be a sample of that index.
 </Field.Item>
 
@@ -501,9 +573,10 @@ read each sample.
 <Field.List>
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write or commit fails instead. A writer on data channels without
   their index needs a start, and it must be a sample of that index.
 </Field.Item>
 

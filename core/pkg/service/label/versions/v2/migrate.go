@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a label, the latest one. The label package
+// aliases its types, and migrations upgrade older stored labels to it.
 package v2
 
 import (

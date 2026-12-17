@@ -26,48 +26,34 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		db := openDBOnFS(ctx, fs)
 		stop := GoRun(ctx, db.Run)
 		const index, data cesium.ChannelKey = 1, 2
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      index,
-				Name:     "index",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Name:     "data",
-				Index:    index,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			ControlSubject: testSubject,
-			Channels:       []cesium.ChannelKey{index},
-			Start:          10 * telem.SecondTS,
+			Channels: []cesium.ChannelKey{index},
+			Clock:    index,
+			Start:    10 * telem.SecondTS,
 		}))
-		MustSucceed(stamps.Write(ctx, telem.MultiFrame(
+		MustSucceed2(stamps.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{index},
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
-		)))
-		MustSucceed(stamps.Commit(ctx))
-		Expect(stamps.Close()).To(Succeed())
+		), nil))
+		MustSucceed2(stamps.Commit(ctx, nil))
+		Expect(stamps.Close(ctx)).To(Succeed())
 		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			ControlSubject: testSubject,
-			Channels:       []cesium.ChannelKey{data},
-			Start:          10 * telem.SecondTS,
+			Channels: []cesium.ChannelKey{data},
+			Clock:    index,
+			Start:    10 * telem.SecondTS,
 		}))
-		MustSucceed(values.Write(ctx, telem.MultiFrame(
+		MustSucceed2(values.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{data},
 			[]telem.Series{telem.NewSeriesV[int64](1, 2)},
-		)))
-		MustSucceed(values.Commit(ctx))
+		), nil))
+		MustSucceed2(values.Commit(ctx, nil))
 		// A DB closes after Run returns.
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(MatchError(resource.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(resource.ErrOpen))
 		// The Close of the writer persists the index of its data.
-		Expect(values.Close()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(values.Close(ctx)).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))

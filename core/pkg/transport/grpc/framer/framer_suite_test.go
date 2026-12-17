@@ -21,11 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"google.golang.org/grpc"
 )
 
 var (
@@ -47,22 +46,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc := MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc := MustOpenContext(layer.Open(ctx, node))
 	channelSvc = svc.Channel
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Channel: svc.Channel,
-		Status:  svc.Status,
+		DB:          db,
+		RBAC:        svc.RBAC,
+		Channel:     svc.Channel,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
-		bindable.BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	conn = Connect(bindable.BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

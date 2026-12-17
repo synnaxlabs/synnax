@@ -12,6 +12,7 @@ package iterator_test
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,8 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	distnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -44,7 +47,7 @@ import (
 // openServices opens the iterator service and the services it depends on over node.
 func openServices(
 	ctx context.Context, node testutil.Node,
-) (*iterator.Service, *channel.Service) {
+) (*iterator.Service, *channel.Service, *calculation.Service) {
 	GinkgoHelper()
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
@@ -52,19 +55,20 @@ func openServices(
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
+		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
-		DB:      node.DB,
-		Framer:  node.Framer,
-		Channel: channelSvc,
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
 	}))
-	return iteratorSvc, channelSvc
+	return iteratorSvc, channelSvc, calcSvc
 }
 
 // merged concatenates every series into one.
@@ -86,8 +90,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
-		iteratorSvc, channelSvc = openServices(ctx, node)
-		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
+		var calcSvc *calculation.Service
+		iteratorSvc, channelSvc, calcSvc = openServices(ctx, node)
+		creator = calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}
 	})
 	Describe("Basic Iteration", func() {
 		It("Should set the clock of each series to its channel's index", func(
@@ -98,17 +107,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, idx)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, idx)
 			data := &channel.Channel{
 				Name:       "clock_data",
 				DataType:   telem.Float32T,
 				LocalIndex: idx.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, data)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, data)
 			keys := channel.Keys{idx.Key(), data.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
@@ -133,15 +138,109 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		Describe("Time", func() {
+			var (
+				idx  *channel.Channel
+				data *channel.Channel
+			)
+			BeforeAll(func(ctx SpecContext) {
+				ShouldNotLeakGoroutines()
+				idx = &channel.Channel{
+					Name:     "time_index",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, idx)
+				data = &channel.Channel{
+					Name:       "time_data",
+					DataType:   telem.Float32T,
+					LocalIndex: idx.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, data)
+				keys := channel.Keys{idx.Key(), data.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](1, 2, 3),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			})
+
+			// read reads cfg in one Next and returns the frame.
+			read := func(ctx SpecContext, cfg iterator.Config) framer.Frame {
+				GinkgoHelper()
+				cfg.Bounds = telem.TimeRangeMax
+				iter := MustSucceed(iteratorSvc.Open(ctx, cfg))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				fr := iter.Value()
+				Expect(iter.Close()).To(Succeed())
+				return fr
+			}
+
+			It(
+				"Should read the time of a data channel that the read requests alone",
+				func(
+					ctx SpecContext,
+				) {
+					fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key()}})
+					Expect(fr.KeysSlice()).To(ConsistOf(idx.Key(), data.Key()))
+					stamps := fr.Get(idx.Key()).Series[0]
+					values := fr.Get(data.Key()).Series[0]
+					Expect(stamps).To(MatchSeriesDataV[telem.TimeStamp](
+						telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
+					))
+					Expect(stamps.Clock).To(Equal(uint32(idx.Key())))
+					Expect(stamps.AlignmentBounds()).To(Equal(values.AlignmentBounds()))
+				},
+			)
+
+			It("Should read no time for an untimed channel", func(ctx SpecContext) {
+				fr := read(ctx, iterator.Config{
+					Keys:        channel.Keys{data.Key()},
+					UntimedKeys: channel.Keys{data.Key()},
+				})
+				Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+			})
+
+			It("Should read the time once when the read also requests the index", func(
+				ctx SpecContext,
+			) {
+				fr := read(ctx, iterator.Config{
+					Keys:        channel.Keys{data.Key(), idx.Key()},
+					UntimedKeys: channel.Keys{data.Key()},
+				})
+				Expect(fr.KeysSlice()).To(ConsistOf(idx.Key(), data.Key()))
+				Expect(read(ctx, iterator.Config{
+					Keys: channel.Keys{data.Key(), idx.Key()},
+				}).Count()).To(Equal(2))
+			})
+
+			It("Should refuse an untimed key that the read does not request", func(
+				ctx SpecContext,
+			) {
+				Expect(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:        channel.Keys{data.Key()},
+					Bounds:      telem.TimeRangeMax,
+					UntimedKeys: channel.Keys{idx.Key()},
+				})).Error().To(MatchError(fmt.Sprintf(
+					"untimed_keys: channel %d is not requested",
+					idx.Key(),
+				)))
+			})
+		})
+
 		It("Should read written frames correctly", func(ctx SpecContext) {
 			ch := &channel.Channel{
 				Name:     "Matt",
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
 				Keys:           []channel.Key{ch.Key()},
@@ -170,9 +269,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 				openCtx, cancel := context.WithCancel(ctx)
 				iter := MustSucceed(iteratorSvc.Open(openCtx, iterator.Config{
 					Keys:   []channel.Key{ch.Key()},
@@ -200,25 +297,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 				dataCh1 = &channel.Channel{
 					Name:       "sensor_1",
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh1)
 				dataCh2 = &channel.Channel{
 					Name:       "sensor_2",
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh2)
 				keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:            telem.SecondTS,
@@ -305,7 +396,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Bounds:    telem.TimeRangeMax,
 						Reduction: reduction,
 					}))
-					sCtx, cancel := signal.Isolated()
+					sCtx, cancel := signal.WithCancel(ctx)
 					defer cancel()
 					requests, _ := confluencetestutil.Attach(stream)
 					stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -403,7 +494,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(1, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcC.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -479,7 +569,6 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(1, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcD.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -557,13 +646,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
-						// Note: Diamond pattern causes alignment increment, this is
-						// expected behavior
+						// E takes the alignment of its primary input.
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
-						// Verify the index is correct
 						v = iter.Value().Get(calcE.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
@@ -571,11 +658,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[0].Alignment,
 						).To(Equal(telem.NewAlignment(0, 0)))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
-						// Note: Diamond pattern causes alignment increment, this is
-						// expected behavior
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -583,33 +668,35 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				)
 
 				It("Should detect circular dependencies", func(ctx SpecContext) {
-					// This test verifies that circular dependencies are caught by the
-					// topological sort.
-
-					// Create a simple 2-node cycle: A -> B -> A
+					// Create a simple 2-node cycle: A -> B -> A. A save refuses a
+					// cycle, so renames close it.
+					base := channel.Channel{
+						Name:     "calc_circ_base",
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, &base)
 					calcA := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "calc_circ_a",
 						DataType:   telem.Float32T,
-						Expression: "return 1",
+						Expression: "return calc_circ_base + 1",
 					}))
-
-					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					calcB := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "calc_circ_b",
 						DataType:   telem.Float32T,
 						Expression: "return calc_circ_a + 1",
 					}))
-
-					calcA.Expression = "return calc_circ_b + 1"
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := channelSvc.NewWriter(tx).Apply(
+						w := channelSvc.NewWriter(tx)
+						if err := w.Rename(
 							ctx,
-							calcA.Key(),
-							channel.NewSetAction(channel.SetPayload{
-								Path:  []string{"expression"},
-								Value: calcA.Expression,
-							}),
-						)
-						return err
+							base.Key(),
+							"calc_circ_old",
+							false,
+						); err != nil {
+							return err
+						}
+						return w.Rename(ctx, calcB.Key(), "calc_circ_base", false)
 					})).To(Succeed())
 
 					// Opening an iterator over the now-cyclic channel should fail.
@@ -711,17 +798,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, threeDomainIndexCh)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, threeDomainIndexCh)
 					threeDomainDataCh = &channel.Channel{
 						Name:       "three_domain_sensor",
 						DataType:   telem.Float32T,
 						LocalIndex: threeDomainIndexCh.LocalKey,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, threeDomainDataCh)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, threeDomainDataCh)
 					keys := []channel.Key{
 						threeDomainIndexCh.Key(),
 						threeDomainDataCh.Key(),
@@ -1055,17 +1138,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						}
-						Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-							return channelSvc.NewWriter(tx).Create(ctx, gapIndexCh)
-						})).To(Succeed())
+						channeltestutil.Create(ctx, node.DB, channelSvc, gapIndexCh)
 						gapDataCh := &channel.Channel{
 							Name:       "gap_domain_sensor",
 							DataType:   telem.Float32T,
 							LocalIndex: gapIndexCh.LocalKey,
 						}
-						Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-							return channelSvc.NewWriter(tx).Create(ctx, gapDataCh)
-						})).To(Succeed())
+						channeltestutil.Create(ctx, node.DB, channelSvc, gapDataCh)
 						keys := []channel.Key{gapIndexCh.Key(), gapDataCh.Key()}
 
 						// First domain at t=1s
@@ -1265,33 +1344,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, idxA)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, idxA)
 					idxB := &channel.Channel{
 						Name:     "interleaved_time_b",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, idxB)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, idxB)
 					dataA := &channel.Channel{
 						Name:       "interleaved_sensor_a",
 						DataType:   telem.Float32T,
 						LocalIndex: idxA.LocalKey,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, dataA)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, dataA)
 					dataB := &channel.Channel{
 						Name:       "interleaved_sensor_b",
 						DataType:   telem.Float32T,
 						LocalIndex: idxB.LocalKey,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, dataB)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, dataB)
 
 					// Write channel A with index A
 					keysA := []channel.Key{idxA.Key(), dataA.Key()}
@@ -1360,9 +1431,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, index)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, index)
 					a := &channel.Channel{
 						Name:       "uneven_a_" + suffix,
 						DataType:   telem.Float32T,
@@ -1373,12 +1442,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						DataType:   telem.Float32T,
 						LocalIndex: index.LocalKey,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, a)
-					})).To(Succeed())
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, b)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, a)
+					channeltestutil.Create(ctx, node.DB, channelSvc, b)
 					sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "uneven_sum_" + suffix,
 						DataType:   telem.Float32T,
@@ -1560,10 +1625,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					out := read(ctx, iterator.AutoSpan, c.sum.Key(), c.sum.Index())
 					Expect(merged(out[c.sum.Key()])).To(
-						MatchSeriesDataV[float32](12, 22, 32),
+						MatchSeriesDataV[float32](22, 32),
 					)
 					Expect(merged(out[c.sum.Index()])).To(MatchSeriesData(
-						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesSecondsTSV(2, 3),
 					))
 				})
 
@@ -1790,29 +1855,33 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.Close()).To(Succeed())
 				})
 
-				It("Should keep only requested keys alongside a stored channel", func(
-					ctx SpecContext,
-				) {
-					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "idx_only_mixed",
-						DataType:   telem.Float32T,
-						Expression: "return sensor_1",
-					}))
-					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-						Keys:   []channel.Key{calc.Index(), dataCh1.Key()},
-						Bounds: telem.TimeRangeMax,
-					}))
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-					v := iter.Value()
-					Expect(v.KeysSlice()).To(HaveEach(
-						BeElementOf(calc.Index(), dataCh1.Key()),
-					))
-					Expect(v.Get(calc.Index()).Series).To(HaveLen(2))
-					Expect(v.Get(dataCh1.Key()).Series).To(HaveLen(2))
-					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
-					Expect(iter.Close()).To(Succeed())
-				})
+				It(
+					"Should keep only requested keys and their time beside a stored channel",
+					func(ctx SpecContext) {
+						calc := MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name:       "idx_only_mixed",
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1",
+							}),
+						)
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys:   []channel.Key{calc.Index(), dataCh1.Key()},
+							Bounds: telem.TimeRangeMax,
+						}))
+						Expect(iter.SeekFirst()).To(BeTrue())
+						Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+						v := iter.Value()
+						Expect(v.KeysSlice()).To(HaveEach(
+							BeElementOf(calc.Index(), dataCh1.Key(), indexCh.Key()),
+						))
+						Expect(v.Get(calc.Index()).Series).To(HaveLen(2))
+						Expect(v.Get(dataCh1.Key()).Series).To(HaveLen(2))
+						Expect(v.Get(indexCh.Key()).Series).To(HaveLen(2))
+						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+						Expect(iter.Close()).To(Succeed())
+					},
+				)
 
 				It("Should resolve two calculated indexes in one request", func(
 					ctx SpecContext,
@@ -1853,9 +1922,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Virtual:     true,
 						Leaseholder: distnode.KeyFree,
 					}
-					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, orphan)
-					})).To(Succeed())
+					channeltestutil.Create(ctx, node.DB, channelSvc, orphan)
 					Expect(iteratorSvc.Open(ctx, iterator.Config{
 						Keys:   []channel.Key{orphan.Key()},
 						Bounds: telem.TimeRangeMax,
@@ -1875,11 +1942,28 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				create := func(ctx SpecContext, chs ...*channel.Channel) {
 					GinkgoHelper()
 					for _, ch := range chs {
-						Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-							return channelSvc.NewWriter(tx).Create(ctx, ch)
-						})).To(Succeed())
+						channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 					}
 				}
+
+				It("Should reject a read of a virtual channel", func(ctx SpecContext) {
+					virtual := &channel.Channel{
+						Name:     "virt_read",
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					create(ctx, virtual)
+					Expect(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{virtual.Key()},
+						Bounds: telem.TimeRangeMax,
+					})).Error().To(SatisfyAll(
+						MatchError(query.ErrUnsupported),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"channel <%d>: cannot open iterator on virtual channel",
+							virtual.Key(),
+						))),
+					))
+				})
 
 				It("Should reject a calculation over a virtual channel alone", func(
 					ctx SpecContext,
@@ -1972,17 +2056,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh := &channel.Channel{
 				Name:       "downsample_sensor_2",
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 			keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:            telem.SecondTS,
@@ -2033,17 +2113,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh := &channel.Channel{
 				Name:       "downsample_stateful_sensor",
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 			keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:            telem.SecondTS,
@@ -2091,17 +2167,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh := &channel.Channel{
 				Name:       "downsample_sensor_3",
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 			keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:            telem.SecondTS,
@@ -2151,17 +2223,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 				dataCh := &channel.Channel{
 					Name:       "late_downsample_sensor_" + suffix,
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 				write := func(start telem.TimeStamp, key channel.Key, s telem.Series) {
 					GinkgoHelper()
 					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -2230,17 +2298,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 				dataCh := &channel.Channel{
 					Name:       "downsample_sensor" + suffix,
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 				keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:            telem.SecondTS,
@@ -2284,25 +2348,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 				dataCh1 := &channel.Channel{
 					Name:       "downsample_calc_sensor1",
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh1)
 				dataCh2 := &channel.Channel{
 					Name:       "downsample_calc_sensor2",
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh2)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "downsample_calc_output",
@@ -2360,17 +2418,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, indexCh)
 				dataCh := &channel.Channel{
 					Name:       "downsample_multi_sensor",
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 				keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 
 				// First domain
@@ -2623,6 +2677,37 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				To(Equal([]telem.TimeStamp{telem.SecondTS, 20 * telem.SecondTS}))
 		})
 
+		It(
+			"Should reduce the time of a channel over the groups of its data",
+			func(
+				ctx SpecContext,
+			) {
+				fr := read(ctx, iteratorSvc, aggregated(sensorCh.Key()))
+				Expect(fr.KeysSlice()).To(ConsistOf(indexCh.Key(), sensorCh.Key()))
+				v := fr.Get(sensorCh.Key()).Series[0]
+				idx := fr.Get(indexCh.Key()).Series[0]
+				Expect(idx.AlignmentBounds()).To(Equal(v.AlignmentBounds()))
+				Expect(idx.AlignmentMultiple).To(Equal(v.AlignmentMultiple))
+				Expect(idx.Unmarshal[telem.TimeStamp]()[:2]).
+					To(Equal([]telem.TimeStamp{telem.SecondTS, 20 * telem.SecondTS}))
+			},
+		)
+
+		It("Should reduce the time of a calculation read alone", func(ctx SpecContext) {
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "aggregate_timed",
+				Expression: "return aggregate_sensor * 4",
+			}))
+			fr := read(ctx, iteratorSvc, aggregated(calc.Key()))
+			Expect(fr.KeysSlice()).To(ConsistOf(calc.Key(), calc.Index()))
+			v := fr.Get(calc.Key()).Series[0]
+			idx := fr.Get(calc.Index()).Series[0]
+			Expect(v.Clock).To(Equal(uint32(calc.Index())))
+			Expect(idx.AlignmentBounds()).To(Equal(v.AlignmentBounds()))
+			Expect(idx.Unmarshal[telem.TimeStamp]()[:2]).
+				To(Equal([]telem.TimeStamp{telem.SecondTS, 20 * telem.SecondTS}))
+		})
+
 		It("Should reduce a calculated index read alone", func(ctx SpecContext) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "aggregate_index_only",
@@ -2674,17 +2759,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, index)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, index)
 			cut := &channel.Channel{
 				Name:       "aggregate_cut",
 				DataType:   telem.Float32T,
 				LocalIndex: index.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, cut)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, cut)
 			stamps := make([]telem.TimeStamp, 100)
 			for i := range stamps {
 				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
@@ -2751,17 +2832,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, slowIndex)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, slowIndex)
 			slow := &channel.Channel{
 				Name:       "aggregate_slow",
 				DataType:   telem.Float32T,
 				LocalIndex: slowIndex.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, slow)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, slow)
 			stamps := make([]telem.TimeStamp, 20)
 			for i := range stamps {
 				stamps[i] = telem.TimeStamp(5*(i+1)) * telem.SecondTS
@@ -2785,7 +2862,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			}))
 			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
 			Expect(v.Series).To(HaveLen(1))
-			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(groupEnds(ramp(1), 20)))
+			// The calculation gives no output before the first slow sample at 5 s, so
+			// the first group starts at the sample of 5 s.
+			want := groupEnds(ramp(1), 20)
+			want[0] = 5
+			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(want))
 			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 		})
 
@@ -2804,7 +2885,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				store := &storage.Layer{
 					KV:   kv,
 					Gorp: gorp.Wrap(kv),
-					TS: DeferClose(MustSucceed(cesium.Open(
+					TS: DeferCloseContext(MustSucceed(cesium.Open(
 						ctx,
 						"",
 						cesium.WithFS(xfs.NewMem()),
@@ -2813,8 +2894,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}
 				StartRun(store.Run)
 				node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-				iteratorSvc, channelSvc = openServices(ctx, node)
-				creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
+				var calcSvc *calculation.Service
+				iteratorSvc, channelSvc, calcSvc = openServices(ctx, node)
+				creator = calctestutil.Creator{
+					DB:          node.DB,
+					Channel:     channelSvc,
+					Calculation: calcSvc,
+				}
 				createSensor(ctx, node, channelSvc)
 			})
 			// values returns the samples of every series in m, in order.
@@ -2834,7 +2920,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 3",
 				}))
-				fr := read(ctx, iteratorSvc, aggregated(calc.Key(), calc.Index()))
+				// A calculation steps its inputs in chunks of ChunkSize samples.
+				cfg := aggregated(calc.Key(), calc.Index())
+				cfg.ChunkSize = 7
+				fr := read(ctx, iteratorSvc, cfg)
 				v := fr.Get(calc.Key())
 				Expect(values(v)).To(Equal(groupEnds(ramp(3), 20)))
 				Expect(fr.Get(calc.Index()).AlignmentBounds()).
@@ -2936,17 +3025,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, index)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, index)
 				sensor := &channel.Channel{
 					Name:       "aggregate_split",
 					DataType:   telem.Float32T,
 					LocalIndex: index.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, sensor)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
 				keys := []channel.Key{index.Key(), sensor.Key()}
 				stamps := make([]telem.TimeStamp, 100)
 				for i := range stamps {
@@ -3025,15 +3110,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 var _ = Describe("Close", func() {
 	It("Should reject every call after Close", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		iteratorSvc, channelSvc := openServices(ctx, node)
+		iteratorSvc, channelSvc, _ := openServices(ctx, node)
 		ch := &channel.Channel{
 			Name:     "Scott",
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 			Keys:   []channel.Key{ch.Key()},
 			Bounds: telem.TimeRangeMax,
@@ -3061,12 +3144,19 @@ var _ = Describe("Read failure", func() {
 		store := &storage.Layer{
 			KV:   kv,
 			Gorp: gorp.Wrap(kv),
-			TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty)))),
+			TS: DeferCloseContext(
+				MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty))),
+			),
 		}
 		StartRun(store.Run)
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		iteratorSvc, channelSvc = openServices(ctx, node)
-		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
+		var calcSvc *calculation.Service
+		iteratorSvc, channelSvc, calcSvc = openServices(ctx, node)
+		creator = calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}
 	})
 
 	It("Should return the read error from Close", func(ctx SpecContext) {
@@ -3075,9 +3165,7 @@ var _ = Describe("Read failure", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:          telem.SecondTS,
 			Keys:           []channel.Key{ch.Key()},
@@ -3099,6 +3187,107 @@ var _ = Describe("Read failure", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
+	It("Should clear the read error of a calculation on a seek", func(ctx SpecContext) {
+		index := &channel.Channel{
+			Name:     "Scott",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		channeltestutil.Create(ctx, node.DB, channelSvc, index)
+		sensor := &channel.Channel{
+			Name:       "scott_sensor",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
+		keys := []channel.Key{index.Key(), sensor.Key()}
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
+		}))
+		MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		})))
+		Expect(w.Close()).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "scott_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return scott_sensor * 2",
+		}))
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:   []channel.Key{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(calc.Key()).Series[0]).
+			To(MatchSeriesDataV[float32](2, 4, 6))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should keep the read error of a calculation until a seek", func(
+		ctx SpecContext,
+	) {
+		index := &channel.Channel{
+			Name:     "Amundsen",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		channeltestutil.Create(ctx, node.DB, channelSvc, index)
+		sensor := &channel.Channel{
+			Name:       "amundsen_sensor",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
+		keys := []channel.Key{index.Key(), sensor.Key()}
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
+		}))
+		MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		})))
+		Expect(w.Close()).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "amundsen_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return amundsen_sensor * 2",
+		}))
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:   []channel.Key{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+		Expect(iter.SeekGE(telem.SecondTS)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(calc.Key()).Series[0]).
+			To(MatchSeriesDataV[float32](2, 4, 6))
+		Expect(iter.Close()).To(Succeed())
+	})
+
 	It("Should release the channels it read when sizing groups fails", func(
 		ctx SpecContext,
 	) {
@@ -3107,17 +3296,13 @@ var _ = Describe("Read failure", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, index)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, index)
 		sensor := &channel.Channel{
 			Name:       "amundsen_sensor",
 			DataType:   telem.Float32T,
 			LocalIndex: index.LocalKey,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, sensor)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
 		keys := []channel.Key{index.Key(), sensor.Key()}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:          telem.SecondTS,
@@ -3146,7 +3331,7 @@ var _ = Describe("Read failure", func() {
 		})).Error().To(MatchError(ContainSubstring(ErrFault.Error())))
 		faulty.SetOptions()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).DeleteMany(ctx, keys, false)
+			return channeltestutil.Delete(ctx, channelSvc, tx, keys...)
 		})).To(Succeed())
 	})
 })

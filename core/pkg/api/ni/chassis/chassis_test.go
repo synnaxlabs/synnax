@@ -10,8 +10,6 @@
 package chassis_test
 
 import (
-	"bytes"
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,26 +32,35 @@ var (
 	chassisType = resource.ID{Type: resource.TypeNIChassis}
 	deviceType  = resource.ID{Type: resource.TypeNIDevice}
 	statusType  = resource.ID{Type: resource.TypeStatus}
-	allWrites   = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, chassisType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), chassisType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, chassisType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			chassisType,
+		)
 	}
 	createChassis := func(
 		ctx SpecContext,
@@ -143,6 +150,29 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				resourceName := uuid.New().String()
+				req := func() apichassis.CreateRequest {
+					return apichassis.CreateRequest{Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: resourceName,
+						Model:        "PXIe-1071",
+					}}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Chassis[0].Key).To(Equal(res.Chassis[0].Key))
+				Expect(res.Chassis[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteChassis(ctx, res.Chassis[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -181,7 +211,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteChassis(ctx, res.Chassis[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Chassis[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -351,115 +381,46 @@ var _ = Describe("Service", func() {
 			Expect(res.Chassis).To(HaveLen(1))
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []chassis.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) chassis.Key {
-					GinkgoHelper()
+		testutil.DescribeNameOrder(func() testutil.NameOrder[chassis.Key] {
+			return testutil.NameOrder[chassis.Key]{
+				Create: func(ctx SpecContext, name string) chassis.Key {
 					return createChassis(
 						ctx,
-						func(d *chassis.Chassis) { d.Name = prefix + name },
+						func(d *chassis.Chassis) { d.Name = name },
 					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []chassis.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b chassis.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []chassis.Key{tie[0], tie[1], beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apichassis.Order) []chassis.Key {
-				GinkgoHelper()
-				var (
-					keys  []chassis.Key
-					after *apichassis.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apichassis.RetrieveRequest{
-							Where: &chassis.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Chassis) == 0 {
-						return keys
-					}
-					last := res.Chassis[len(res.Chassis)-1]
-					keys = append(keys, last.Key)
-					after = &apichassis.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apichassis.Order{Field: apichassis.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apichassis.Order{
-					Field:      apichassis.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apichassis.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apichassis.RetrieveRequest{
-						Order: &apichassis.Order{Field: apichassis.OrderFieldName},
-						After: &apichassis.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apichassis.RetrieveRequest{
-						SearchTerm: "PXI",
-						Order:      &apichassis.Order{Field: apichassis.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apichassis.RetrieveRequest{
-						Order: &apichassis.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[chassis.Key],
+				) ([]testutil.Named[chassis.Key], error) {
+					req := apichassis.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &chassis.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apichassis.Order{
+							Field:      apichassis.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apichassis.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[chassis.Key], len(res.Chassis))
+					for i, e := range res.Chassis {
+						named[i] = testutil.Named[chassis.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 
 		It("Should page past the after key", func(ctx SpecContext) {
@@ -527,70 +488,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(key chassis.Key) apichassis.UpdateRequest {
-			return apichassis.UpdateRequest{
-				Key: key,
-				Update: chassis.Update{Variant: chassis.ConfigurationUpdate{
-					Configuration: chassis.Configuration{
-						Name: "Renamed",
-					},
-				}},
-			}
-		}
-
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(d.Key)))
-			got := retrieveChassis(ctx, d.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Serial).To(Equal(d.Serial))
-			Expect(res.Chassis).To(Equal(got))
-		})
-
-		It("Should write only the identity group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.UpdateRequest{
-					Key: d.Key,
-					Update: chassis.Update{Variant: chassis.IdentityUpdate{
-						Identity: chassis.Identity{
-							Rack:         d.Rack,
-							Serial:       "02B",
-							ResourceName: d.ResourceName,
-							Model:        d.Model,
-						},
-					}},
-				},
-			))
-			got := retrieveChassis(ctx, d.Key)
-			Expect(got.Serial).To(Equal("02B"))
-			Expect(got.Name).To(Equal(d.Name))
-			Expect(res.Chassis).To(Equal(got))
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.UpdateRequest{Key: d.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal(d.Name))
-		})
-	})
-
 	Describe("Dispatch", func() {
 		rename := func(key chassis.Key) apichassis.DispatchRequest {
 			return apichassis.DispatchRequest{
@@ -651,8 +548,10 @@ var _ = Describe("Service", func() {
 			c := createChassis(ctx)
 			d := createModule(ctx, c)
 			grantWrites(ctx, c.Rack)
-			grant(
+			testutil.Grant(
 				ctx,
+				db,
+				svc,
 				u,
 				[]access.Action{access.ActionUpdate, access.ActionDelete},
 				deviceType,

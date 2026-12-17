@@ -10,7 +10,12 @@
 package sift_test
 
 import (
+	xtls "crypto/tls"
+	"io"
+	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"time"
 	"uuid"
@@ -32,7 +37,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Typed environment scan", func() {
+var _ = Describe("Environment scan", func() {
 	var (
 		f        driver.Factory
 		server   *fake.Server
@@ -41,10 +46,12 @@ var _ = Describe("Typed environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		cfg.Typed = true
-		f = MustOpen(sift.OpenFactory(cfg))
+		f = openFactory(cfg)
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Sift",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -56,13 +63,14 @@ var _ = Describe("Typed environment scan", func() {
 			Type:   sift.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 	})
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt
 	}
 	// addressOf returns the address that hostPort names.
@@ -84,7 +92,7 @@ var _ = Describe("Typed environment scan", func() {
 		e.Name = "Production"
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
-		e.APIKey = createAPIKey(ctx, key)
+		e.APIKey = new(createAPIKey(ctx, key))
 		return e
 	}
 	store := func(ctx SpecContext, e environment.Environment) environment.Environment {
@@ -102,13 +110,11 @@ var _ = Describe("Typed environment scan", func() {
 		GinkgoHelper()
 		return store(ctx, newEnvironment(ctx, addr, key))
 	}
-	// closedAddress returns a local address that nothing listens on.
+	// closedAddress returns a local address that nothing listens on. A freed ephemeral
+	// port can go to the fake server of a parallel process, so it uses port 1.
 	closedAddress := func() xnet.Address {
 		GinkgoHelper()
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		return addressOf(addr)
+		return addressOf("127.0.0.1:1")
 	}
 	eventualStatus := func(
 		ctx SpecContext,
@@ -189,10 +195,42 @@ var _ = Describe("Typed environment scan", func() {
 		Expect(stat.Description).To(ContainSubstring("Failed to reach Sift"))
 	})
 
+	It("Should offer a hybrid post-quantum key exchange over TLS",
+		func(ctx SpecContext) {
+			tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+			tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+			tlsServer.TLS = &xtls.Config{NextProtos: []string{"h2"}}
+			curves := RecordCurves(tlsServer.TLS)
+			tlsServer.StartTLS()
+			DeferCleanup(tlsServer.Close)
+			e := newEnvironment(
+				ctx,
+				addressOf(tlsServer.Listener.Addr().String()),
+				fakeKey,
+			)
+			e.Transport = environment.Transport{Variant: environment.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				}},
+			}}
+			e = store(ctx, e)
+			start(ctx)
+			// The system roots do not hold the test server's certificate.
+			eventualStatus(ctx, e, status.VariantWarning)
+			Eventually(curves).Should(SatisfyAll(
+				Not(BeEmpty()),
+				HaveEach(xtls.X25519MLKEM768),
+			))
+		},
+	)
+
 	It("Should leave an environment of another rack unchecked", func(
 		ctx SpecContext,
 	) {
-		r := rack.Rack{Name: "Other", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Other",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -212,7 +250,7 @@ var _ = Describe("Typed environment scan", func() {
 
 	It("Should check an environment again when it changes", func(ctx SpecContext) {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 		e := create(ctx, closedAddress(), fakeKey)
 		start(ctx)
@@ -230,7 +268,7 @@ var _ = Describe("Typed environment scan", func() {
 		eventualStatus(ctx, e, status.VariantSuccess)
 	})
 
-	It("Should answer no commands", func(ctx SpecContext) {
+	It("Should fail a command that names no environment", func(ctx SpecContext) {
 		stat := execCommand(ctx, start(ctx), scanTask, "list_assets", map[string]any{})
 		Expect(stat.Variant).To(Equal(status.VariantError))
 	})

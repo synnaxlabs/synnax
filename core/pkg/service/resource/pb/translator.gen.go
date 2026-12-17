@@ -103,8 +103,6 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_RACK, nil
 	case resource.TypeRange:
 		return Type_TYPE_RANGE, nil
-	case resource.TypeRangeAlias:
-		return Type_TYPE_RANGE_ALIAS, nil
 	case resource.TypeRole:
 		return Type_TYPE_ROLE, nil
 	case resource.TypeSchematic:
@@ -161,6 +159,12 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_UDP_SOCKET, nil
 	case resource.TypeSerialPort:
 		return Type_TYPE_SERIAL_PORT, nil
+	case resource.TypeCANBus:
+		return Type_TYPE_CAN_BUS, nil
+	case resource.TypeCalculation:
+		return Type_TYPE_CALCULATION, nil
+	case resource.TypeWebsocketServer:
+		return Type_TYPE_WEBSOCKET_SERVER, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -199,8 +203,6 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeRack, nil
 	case Type_TYPE_RANGE:
 		return resource.TypeRange, nil
-	case Type_TYPE_RANGE_ALIAS:
-		return resource.TypeRangeAlias, nil
 	case Type_TYPE_ROLE:
 		return resource.TypeRole, nil
 	case Type_TYPE_SCHEMATIC:
@@ -257,6 +259,12 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeUDPSocket, nil
 	case Type_TYPE_SERIAL_PORT:
 		return resource.TypeSerialPort, nil
+	case Type_TYPE_CAN_BUS:
+		return resource.TypeCANBus, nil
+	case Type_TYPE_CALCULATION:
+		return resource.TypeCalculation, nil
+	case Type_TYPE_WEBSOCKET_SERVER:
+		return resource.TypeWebsocketServer, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

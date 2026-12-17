@@ -8,14 +8,18 @@
 #  included in the file licenses/APL.txt.
 
 from typing import ClassVar
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
 import synnax as sy
-from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
+
+SLAVE_KEY = UUID("5e6f7081-92a3-44b5-8d6e-7f8091021324")
+SLAVE_DEVICE_KEY = UUID("6f708192-a3b4-45c6-9e7f-809102132435")
+SLAVE_1 = UUID("708192a3-b4c5-46d7-8f80-910213243546")
+SLAVE_2 = UUID("8192a3b4-c5d6-47e8-9091-021324354657")
 
 
 @pytest.mark.ethercat
@@ -37,7 +41,7 @@ class TestEtherCATReadTask:
                             "type": "entry",
                             "key": "entry-input-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "index": 0x6064,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -58,7 +62,7 @@ class TestEtherCATReadTask:
                             "type": "unresolved",
                             "key": "unresolved-input-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "pdo": "Input",
                             "channel": 5678,
                         },
@@ -77,7 +81,7 @@ class TestEtherCATReadTask:
                             "type": "entry",
                             "key": "entry-1",
                             "disabled": False,
-                            "device": "slave-1",
+                            "device": SLAVE_1,
                             "index": 0x6064,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -87,7 +91,7 @@ class TestEtherCATReadTask:
                             "type": "unresolved",
                             "key": "unresolved-1",
                             "disabled": True,
-                            "device": "slave-2",
+                            "device": SLAVE_2,
                             "pdo": "Input",
                             "channel": 2000,
                         },
@@ -133,7 +137,7 @@ class TestEtherCATReadTask:
             name="test",
             channels=[
                 sy.ethercat.EntryReadChannel(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x6064,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -149,7 +153,7 @@ class TestEtherCATReadTask:
             name="test",
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     parameters=[
                         sy.ethercat.StartupParameter(
                             index=0x8040,
@@ -163,7 +167,7 @@ class TestEtherCATReadTask:
         )
         assert task.config.model_dump(mode="json")["startup_parameters"] == [
             {
-                "device": "slave-key",
+                "device": str(SLAVE_KEY),
                 "parameters": [
                     {
                         "index": 0x8040,
@@ -219,7 +223,7 @@ class TestEtherCATReadTask:
         with pytest.raises(ValidationError, match="data_type"):
             model.model_validate(
                 {
-                    "device": "slave-key",
+                    "device": SLAVE_KEY,
                     "index": 0x6000,
                     "sub_index": 1,
                     "data_type": "",
@@ -229,7 +233,7 @@ class TestEtherCATReadTask:
     def test_entry_channel_data_type_is_optional(self) -> None:
         """Should leave the data type of an entry channel absent until it is set."""
         ch = sy.ethercat.EntryReadChannel.model_validate(
-            {"device": "slave-key", "index": 0x6000, "sub_index": 1}
+            {"device": SLAVE_KEY, "index": 0x6000, "sub_index": 1}
         )
         assert ch.data_type is None
 
@@ -239,9 +243,7 @@ class TestEtherCATReadTask:
         fields = {"index": 0x6000, "sub_index": 1, "data_type": "uint8"}
         del fields[field]
         with pytest.raises(ValidationError):
-            sy.ethercat.EntryReadChannel.model_validate(
-                {"device": "slave-key", **fields}
-            )
+            sy.ethercat.EntryReadChannel.model_validate({"device": SLAVE_KEY, **fields})
 
     @pytest.mark.parametrize(
         ("index", "sub_index", "valid"),
@@ -261,7 +263,7 @@ class TestEtherCATReadTask:
 
         def build() -> sy.ethercat.EntryReadChannel:
             return sy.ethercat.EntryReadChannel(
-                device="slave-key",
+                device=SLAVE_KEY,
                 index=index,
                 sub_index=sub_index,
                 data_type=sy.DataType.INT32,
@@ -287,7 +289,7 @@ class TestEtherCATReadTask:
             channels=[
                 sy.ethercat.EntryReadChannel(
                     key="entry-input-1",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x6064,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -295,7 +297,7 @@ class TestEtherCATReadTask:
                 ),
                 sy.ethercat.EntryReadChannel(
                     key="entry-input-2",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x6077,
                     sub_index=0,
                     data_type=sy.DataType.INT16,
@@ -310,7 +312,10 @@ class TestEtherCATReadTask:
             type="ethercat_read",
             config=task.config.model_dump(),
         )
-        sy.ethercat.ReadTask(created_task)
+        retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.ethercat
@@ -332,7 +337,7 @@ class TestEtherCATWriteTask:
                             "type": "entry",
                             "key": "entry-output-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "index": 0x60FF,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -354,7 +359,7 @@ class TestEtherCATWriteTask:
                             "type": "unresolved",
                             "key": "unresolved-output-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "pdo": "Output",
                             "cmd_channel": 1234,
                             "state_channel": 0,
@@ -386,7 +391,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-1",
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -395,7 +400,7 @@ class TestEtherCATWriteTask:
                 ),
                 sy.ethercat.EntryWriteChannel(
                     key="entry-2",
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x607A,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -414,7 +419,7 @@ class TestEtherCATWriteTask:
             name="test",
             channels=[
                 sy.ethercat.EntryWriteChannel(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -427,7 +432,7 @@ class TestEtherCATWriteTask:
     def test_write_task_state_channel_optional(self) -> None:
         """Test that state_channel is optional (defaults to 0)."""
         channel = sy.ethercat.EntryWriteChannel(
-            device="slave-key",
+            device=SLAVE_KEY,
             index=0x60FF,
             sub_index=0,
             data_type=sy.DataType.INT32,
@@ -448,7 +453,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-output-1",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -464,7 +469,10 @@ class TestEtherCATWriteTask:
             type="ethercat_write",
             config=task.config.model_dump(),
         )
-        sy.ethercat.WriteTask(created_task)
+        retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self, client: sy.Synnax, task_targets: TaskTargets
@@ -479,7 +487,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-1",
-                    device="slave-1",
+                    device=SLAVE_1,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -489,7 +497,7 @@ class TestEtherCATWriteTask:
                 ),
                 sy.ethercat.EntryWriteChannel(
                     key="entry-2",
-                    device="slave-2",
+                    device=SLAVE_2,
                     index=0x6040,
                     sub_index=0,
                     data_type=sy.DataType.UINT16,
@@ -518,248 +526,40 @@ class TestEtherCATWriteTask:
             assert retr_ch == orig_ch
 
 
-@pytest.mark.ethercat
-class TestEtherCATDevice:
-    """Tests for EtherCAT Device configuration."""
-
-    def test_create_device_with_pdos(self, client: sy.Synnax) -> None:
-        """Test that Device can be created with PDO definitions."""
-        rack = client.racks.retrieve_embedded_rack()
-
-        device = sy.ethercat.Device(
-            name="Test Servo Drive",
-            network="eth0",
-            position=1,
-            vendor_id=0x00000002,
-            product_code=0x12345678,
-            revision=0x00010000,
-            serial=12345,
-            rack=rack.key,
-            input_pdos=[
-                sy.ethercat.PDOEntry(
-                    name="Position actual value",
-                    index=0x6064,
-                    sub_index=0,
-                    bit_length=32,
-                    data_type="int32",
-                ),
-                sy.ethercat.PDOEntry(
-                    name="Velocity actual value",
-                    index=0x606C,
-                    sub_index=0,
-                    bit_length=32,
-                    data_type="int32",
-                ),
-            ],
-            output_pdos=[
-                sy.ethercat.PDOEntry(
-                    name="Target velocity",
-                    index=0x60FF,
-                    sub_index=0,
-                    bit_length=32,
-                    data_type="int32",
-                ),
-            ],
-        )
-
-        created_device = client.devices.create(device)
-        assert created_device.key != ""
-        assert created_device.name == "Test Servo Drive"
-        assert created_device.make == "ethercat"
-        assert created_device.model == "slave"
-
-        # Verify properties
-        props = created_device.properties
-        assert props["network"] == "eth0"
-        assert props["position"] == 1
-        assert props["vendor_id"] == 0x00000002
-        assert props["product_code"] == 0x12345678
-        inputs = arr(props, "pdos", "inputs")
-        outputs = arr(props, "pdos", "outputs")
-        assert len(inputs) == 2
-        assert len(outputs) == 1
-        assert obj(inputs[0])["name"] == "Position actual value"
-        assert obj(outputs[0])["name"] == "Target velocity"
-
-    def test_device_auto_key_generation(self) -> None:
-        """Test that Device auto-generates key if not provided."""
-        device = sy.ethercat.Device(
-            rack=1,
-            name="Test Device",
-            network="eth0",
-            position=1,
-        )
-        assert device.key != ""
-        assert len(device.key) > 0
-
-    def test_device_location_format(self) -> None:
-        """Test that device location is formatted as network:position."""
-        device = sy.ethercat.Device(
-            rack=1,
-            name="Test Device",
-            network="enp3s0",
-            position=5,
-        )
-        assert device.location == "enp3s0:5"
-
-    def test_device_default_position(self) -> None:
-        """Test that Device puts the slave at the first bus position by default."""
-        device = sy.ethercat.Device(rack=1, name="Test Device", network="eth0")
-        assert device.properties["position"] == 1
-        assert device.location == "eth0:1"
-
-    def test_device_omits_unset_pdo_names(self) -> None:
-        """Test that Device leaves out the PDO name of an entry that has none."""
-        device = sy.ethercat.Device(
-            rack=1,
-            name="Test Device",
-            network="eth0",
-            position=1,
-            input_pdos=[
-                sy.ethercat.PDOEntry(
-                    name="Input",
-                    index=0x6000,
-                    sub_index=1,
-                    bit_length=1,
-                    data_type="uint8",
-                ),
-                sy.ethercat.PDOEntry(
-                    name="Input",
-                    pdo_name="Channel 2",
-                    index=0x6010,
-                    sub_index=1,
-                    bit_length=1,
-                    data_type="uint8",
-                ),
-            ],
-        )
-        inputs = arr(device.properties, "pdos", "inputs")
-        assert "pdo_name" not in obj(inputs[0])
-        assert obj(inputs[1])["pdo_name"] == "Channel 2"
-
-
-@pytest.mark.ethercat
-class TestPDOEntry:
-    """Tests for PDOEntry validation."""
-
-    def test_pdo_entry_valid(self) -> None:
-        """Test valid PDOEntry creation."""
-        pdo = sy.ethercat.PDOEntry(
-            name="Position actual value",
-            index=0x6064,
-            sub_index=0,
-            bit_length=32,
-            data_type="int32",
-        )
-        assert pdo.name == "Position actual value"
-        assert pdo.index == 0x6064
-        assert pdo.sub_index == 0
-        assert pdo.bit_length == 32
-        assert pdo.data_type == "int32"
-
-    def test_pdo_entry_index_bounds(self) -> None:
-        """Test PDOEntry index validation."""
-        # Valid
-        sy.ethercat.PDOEntry(
-            name="Test",
-            index=0,
-            sub_index=0,
-            bit_length=8,
-            data_type="uint8",
-        )
-        sy.ethercat.PDOEntry(
-            name="Test",
-            index=65535,
-            sub_index=0,
-            bit_length=8,
-            data_type="uint8",
-        )
-
-        # Invalid
-        with pytest.raises(ValidationError):
-            sy.ethercat.PDOEntry(
-                name="Test",
-                index=-1,
-                sub_index=0,
-                bit_length=8,
-                data_type="uint8",
-            )
-        with pytest.raises(ValidationError):
-            sy.ethercat.PDOEntry(
-                name="Test",
-                index=65536,
-                sub_index=0,
-                bit_length=8,
-                data_type="uint8",
-            )
-
-    def test_pdo_entry_bit_length_bounds(self) -> None:
-        """Test PDOEntry bit_length validation."""
-        # Valid
-        sy.ethercat.PDOEntry(
-            name="Test",
-            index=0x6000,
-            sub_index=0,
-            bit_length=1,
-            data_type="uint8",
-        )
-        sy.ethercat.PDOEntry(
-            name="Test",
-            index=0x6000,
-            sub_index=0,
-            bit_length=64,
-            data_type="float64",
-        )
-
-        # Invalid
-        with pytest.raises(ValidationError):
-            sy.ethercat.PDOEntry(
-                name="Test",
-                index=0x6000,
-                sub_index=0,
-                bit_length=0,
-                data_type="uint8",
-            )
-        with pytest.raises(ValidationError):
-            sy.ethercat.PDOEntry(
-                name="Test",
-                index=0x6000,
-                sub_index=0,
-                bit_length=65,
-                data_type="uint8",
-            )
-
-
-def _create_el1008() -> sy.Device:
+def _create_el1008() -> sy.ethercat.slave.Slave:
     """An EL1008-like slave: eight "Input" entries, one per PDO group."""
-    return sy.ethercat.Device(
+    return sy.ethercat.slave.Slave(
         rack=1,
         name="EL1008",
-        network="eth0",
-        position=1,
-        input_pdos=[
-            sy.ethercat.PDOEntry(
-                name="Input",
-                pdo_name=f"Channel {i + 1}",
-                pdo_index=0x1A00 + i,
-                index=0x6000 + 0x10 * i,
-                sub_index=1,
-                bit_length=1,
-                data_type="uint8",
-            )
-            for i in range(8)
-        ],
-        output_pdos=[
-            sy.ethercat.PDOEntry(
-                name="Output",
-                pdo_name="Channel 1",
-                pdo_index=0x1600,
-                index=0x7000,
-                sub_index=1,
-                bit_length=1,
-                data_type="uint8",
-            )
-        ],
+        vendor_id=2,
+        product_code=0x03F03052,
+        revision=0,
+        master=uuid4(),
+        pdos=sy.ethercat.slave.PDOs(
+            inputs=[
+                sy.ethercat.slave.InputEntry(
+                    name="Input",
+                    pdo_name=f"Channel {i + 1}",
+                    pdo_index=0x1A00 + i,
+                    index=0x6000 + 0x10 * i,
+                    sub_index=1,
+                    bit_length=1,
+                    data_type=sy.DataType.UINT8,
+                )
+                for i in range(8)
+            ],
+            outputs=[
+                sy.ethercat.slave.OutputEntry(
+                    name="Output",
+                    pdo_name="Channel 1",
+                    pdo_index=0x1600,
+                    index=0x7000,
+                    sub_index=1,
+                    bit_length=1,
+                    data_type=sy.DataType.UINT8,
+                )
+            ],
+        ),
     )
 
 
@@ -773,7 +573,7 @@ class TestFindEntry:
         assert (entry.index, entry.sub_index, entry.data_type) == (
             0x7000,
             1,
-            "uint8",
+            sy.DataType.UINT8,
         )
 
     def test_repeated_name_with_pdo_name(self) -> None:
@@ -822,38 +622,21 @@ class TestFindEntry:
         )
         assert (entry.index, entry.sub_index) == (0x7000, 1)
 
-    def test_unsupported_entry_elsewhere(self) -> None:
-        """Should resolve a name when another entry on the slave fails validation."""
-        slave = _create_el1008()
-        arr(slave.properties, "pdos", "inputs").append(
-            {
-                "name": "Raw",
-                "index": 0x6100,
-                "sub_index": 1,
-                "bit_length": 128,
-                "data_type": "uint8",
-            }
-        )
-        entry = sy.ethercat.find_entry(slave, "Input", pdo_name="Channel 2")
-        assert (entry.index, entry.sub_index) == (0x6010, 1)
-
     def test_repeated_address(self) -> None:
         """Should resolve once when groups repeat the same object."""
-        slave = sy.ethercat.Device(
-            rack=1,
-            name="EJ7342",
-            input_pdos=[
-                sy.ethercat.PDOEntry(
-                    name="SubIndex 032",
-                    pdo_name=f"DCM TxPDO-Map {i}",
-                    index=0x1C32,
-                    sub_index=0x20,
-                    bit_length=1,
-                    data_type="uint8",
-                )
-                for i in range(4)
-            ],
-        )
+        slave = _create_el1008()
+        slave.pdos.inputs = [
+            sy.ethercat.slave.InputEntry(
+                name="SubIndex 032",
+                pdo_name=f"DCM TxPDO-Map {i}",
+                pdo_index=0x1A00 + i,
+                index=0x1C32,
+                sub_index=0x20,
+                bit_length=1,
+                data_type=sy.DataType.UINT8,
+            )
+            for i in range(4)
+        ]
         entry = sy.ethercat.find_entry(slave, "SubIndex 032")
         assert (entry.index, entry.sub_index) == (0x1C32, 0x20)
 
@@ -928,7 +711,7 @@ class TestEtherCATSlaveResource:
     def test_parses_the_switch_time(self) -> None:
         """Should parse the time of the last switch to Synnax only."""
         slave = sy.ethercat.slave.Slave.model_validate({**self.SLAVE, "switched_at": 5})
-        assert slave.switched_at == sy.TimeStamp(5)
+        assert slave.switched_at == sy.Timestamp(5)
 
     @pytest.mark.parametrize("cycle", [0, 2**32])
     def test_rejects_an_op_mode_cycle_the_esc_cannot_hold(self, cycle: int) -> None:
@@ -957,6 +740,11 @@ class TestEtherCATSlaveResource:
         assert sy.ethercat.slave.resource_id(self.KEY).type == "ethercat_slave"
         assert sy.ethercat.slave.resource_id(self.KEY).key == str(self.KEY)
 
+    def test_keeps_a_wide_serial(self) -> None:
+        """Should keep a serial wider than 32 bits."""
+        data = {**self.SLAVE, "serial": 2**40 + 1}
+        assert sy.ethercat.slave.Slave.model_validate(data).serial == 2**40 + 1
+
     def test_parses_a_startup_parameter_by_data_type(self) -> None:
         """Should parse the variant that the data type names and keep a 64-bit value."""
         slave = sy.ethercat.slave.Slave.model_validate(
@@ -979,7 +767,8 @@ class TestEtherCATSlaveResource:
     @pytest.mark.parametrize(
         "change",
         [
-            {"serial": 2**32},
+            {"serial": 2**53},
+            {"serial": -1},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 0}]}},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1600, "bit_length": 16}]}},
             {"pdos": {"outputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 1}]}},
@@ -998,7 +787,8 @@ class TestEtherCATSlaveResource:
         ],
     )
     def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
-        """Should reject a serial over 32 bits, an entry with no bits or in the wrong
-        PDO range, a bad startup value or type, and a zero binding channel."""
+        """Should reject a serial above 2^53 - 1 or below 0, an entry with no bits or
+        in the wrong PDO range, a bad startup value or type, and a zero binding
+        channel."""
         with pytest.raises(ValidationError):
             sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})

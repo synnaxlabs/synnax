@@ -8,15 +8,31 @@
 // included in the file licenses/APL.txt.
 
 import { narrow, type record, unique, zod } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import type { list } from "@/query/list";
 import type { Live, Retrieves, Trigger } from "@/query/query";
-import type { Keyed, Table } from "@/query/table";
+import {
+  type Members,
+  membership,
+  project,
+  type Reply,
+  Selection,
+  type Source,
+} from "@/query/selection";
+import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 import { util } from "@/util";
+
+const memberKeys = <K extends record.Key, V extends Keyed<K>>(
+  answer: Reply<V>,
+): Members<K, V> => {
+  const keys: Members<K, V> = answer.records.map((r) => r.key);
+  if (answer[project] != null) keys[project] = answer[project];
+  return keys;
+};
 
 /** Query fields only the server can evaluate, shared by most request shapes. */
 const DEFAULT_SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
@@ -233,7 +249,7 @@ export type RetrieverParams<
      * they resolve through the table's fetch. Results hydrate the table under its
      * declared mode.
      */
-    fetch: (query: z.output<Z>, options?: FetchOptions) => Promise<V[]>;
+    fetch: (query: z.output<Z>, options?: FetchOptions) => Promise<V[] | Answer<V>>;
     /**
      * Rule 2: whether a record satisfies the query. Pure; no network. Null when the
      * client cannot decide the record, which refetches the query.
@@ -367,9 +383,9 @@ export abstract class Retriever<
         const keys = keysOnly(query);
         if (keys != null) return (await table.retrieve(keys as K[])).map((r) => r.key);
         return await table.track(async (since) => {
-          const records = await fetch(query, options);
-          table.ingest(records, { since });
-          return records.map((r) => r.key);
+          const answer = answerOf(await fetch(query, options));
+          table.ingest(answer.records, { since, seq: answer.seq });
+          return memberKeys<K, V>(answer);
         });
       },
       compose: (records, q) => records.map((r) => compose(r, q)),
@@ -402,38 +418,54 @@ export abstract class Retriever<
                 ? undefined
                 : (query) => serverComputed(query as z.output<Z>),
             cursor: list.cursor,
-            triggers: triggers?.map(({ attach, version, contentOnly, covers }) => ({
-              attach: (query, onEvent, members) =>
-                attach(query as z.output<Z>, onEvent, members),
-              version,
-              contentOnly,
-              covers:
-                covers == null
-                  ? undefined
-                  : (query, members) => covers(query as z.output<Z>, members),
-            })),
+            triggers: triggers?.map(
+              ({
+                attach,
+                version,
+                contentOnly,
+                covers,
+                [membership]: selects,
+              }: Source<z.output<Z>, K>) => ({
+                [membership]: selects,
+                version,
+                contentOnly,
+                attach: (query, onEvent, members) =>
+                  attach(query as z.output<Z>, onEvent, members),
+                covers:
+                  covers == null
+                    ? undefined
+                    : (query, members) => covers(query as z.output<Z>, members),
+              }),
+            ),
             compare: list.compare,
           });
     const oneSpace: Retrieves<z.output<Z>, D> = cache.queries<z.output<Z>, D, K, V>({
       name,
       table,
       fetch: async (query, options) => {
-        const records = await table.track(async (since) => {
-          const records = await fetch(query, options);
-          table.ingest(records, { since });
-          return records;
+        const attempt = options instanceof Selection ? options : undefined;
+        const answer = await table.track(async (since) => {
+          const result = answerOf(
+            await fetch(query, attempt == null ? options : { signal: attempt.signal }),
+          );
+          if (!attempt?.invalid && !attempt?.signal.aborted)
+            table.ingest(result.records, { since, seq: result.seq });
+          return result;
         });
         const { where, searchTerm } = narrow.isObject(query) ? query : {};
-        util.checkForMultipleOrNoResults(
-          name,
-          {
-            where: narrow.isObject(where) ? where : undefined,
-            searchTerm: typeof searchTerm === "string" ? searchTerm : undefined,
-          },
-          records,
-          true,
-        );
-        return records.map((r) => r.key);
+        const check = () =>
+          util.checkForMultipleOrNoResults(
+            name,
+            {
+              where: narrow.isObject(where) ? where : undefined,
+              searchTerm: typeof searchTerm === "string" ? searchTerm : undefined,
+            },
+            answer.records,
+            true,
+          );
+        if (attempt == null) check();
+        else attempt.check = check;
+        return memberKeys<K, V>(answer);
       },
       compose: (records, q) => compose(records[0], q),
       matches,
@@ -573,7 +605,7 @@ export abstract class Retriever<
    * Returns the live answer of the params, which stays current while a handler is
    * subscribed. For params that address one record, or a bare key list, the `retrieve`
    * of the answer is {@link retrieve}. Any other query returns a live list of the
-   * records that match it, in its `order`, or in key order without one. The list
+   * records that match it, in its `order`, or in storage order without one. The list
    * ignores `after`, and `limit` sets the least window its reads return. Equal queries
    * return the same list.
    * @throws {Error} if a query asks for a list, and the domain has no lists.

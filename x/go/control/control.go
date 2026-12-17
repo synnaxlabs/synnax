@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control defines control authority: the subjects, authority levels, states,
+// and transfers that decide who controls a resource. The Core's framer uses it to
+// decide which writer controls a channel.
 package control
 
 import (
@@ -54,8 +57,8 @@ func (t Transfer[R]) assertValid() {
 	}
 }
 
-// Occurred returns true if a transfer occurred, i.e., one of From or To is not nil and
-// From.Subject != To.Subject.
+// Occurred returns true when exactly one of From and To is nil, or when they differ in
+// subject or authority.
 func (t Transfer[R]) Occurred() bool {
 	t.assertValid()
 	if t.From != nil && t.To != nil {

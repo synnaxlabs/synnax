@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package json is the Oracle plugin that generates JSON parse and serialize functions
+// for the generated C++ types.
 package json
 
 import (
@@ -44,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "json.gen.h",
+		FilenamePattern: "json.gen.h",
 	}
 }
 
@@ -92,7 +94,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate json for %s", outputPath)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -108,7 +110,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if req.RepoRoot != "" && req.ValidateOutputPath(outputPath) != nil {
 			continue
 		}
-		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern))
+		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern))
 	}
 	for d := range deletions {
 		resp.Deletions = append(resp.Deletions, d)
@@ -295,15 +297,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -345,14 +340,97 @@ func (p *Plugin) processStruct(
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
 	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	if check, ok := samplesPerReadCheck(s, data); ok {
+		serializer.Checks = append(serializer.Checks, check)
+	}
 	return serializer, nil
+}
+
+// samplesPerReadCheck returns the check of the max_samples_per_read rule of s, which
+// skips s when one of the rule's fields failed to parse.
+func samplesPerReadCheck(s resolution.Type, data *templateData) (checkData, bool) {
+	rule := validation.SamplesPerReadOf(s)
+	if rule == nil {
+		return checkData{}, false
+	}
+	all, _ := resolution.RecordFields(s, data.table)
+	fields := lo.KeyBy(all, func(f resolution.Field) string { return f.Name })
+	var guards []string
+	rate := func(name string) string {
+		f := fields[name]
+		value, guard := checkTarget(f)
+		guards = append(guards, strings.TrimSuffix(guard, " && "))
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		value, _ = numberValue(f.Type, base, value, memberAccess(f), data)
+		return value
+	}
+	sampleRate, streamRate := rate(rule.SampleRate), rate(rule.StreamRate)
+	items := fields[rule.Items]
+	value, guard := checkTarget(items)
+	guards = append(guards, strings.TrimSuffix(guard, " && "))
+	counted := "[](const auto &) { return true; }"
+	if rule.Flag != "" {
+		not := "!"
+		if rule.Counted {
+			not = ""
+		}
+		counted = fmt.Sprintf(
+			"[](const auto &item) { return %sitem.%s; }",
+			not, memberName(itemFlag(items, rule.Flag, data.table)),
+		)
+		if isUnionItem(items, data.table) {
+			data.AddSystem("variant")
+			counted = fmt.Sprintf(
+				"[](const auto &item) { return std::visit([](const auto &v) "+
+					"{ return %sv.%s; }, item); }",
+				not, memberName(itemFlag(items, rule.Flag, data.table)),
+			)
+		}
+	}
+	return checkData{
+		Invalid: strings.Join(guards, " && "),
+		Call: fmt.Sprintf(
+			"x::json::check_samples_per_read(parser, %q, %s, %s, %s, %s, %d, %s)",
+			casing.FieldSnake(rule.SampleRate), sampleRate, streamRate, value,
+			counted, rule.Max, literal.CppString(rule.Message()),
+		),
+	}, true
+}
+
+// isUnionItem reports whether the items of the list field f are a union.
+func isUnionItem(f resolution.Field, table *resolution.Table) bool {
+	item, _, ok := resolution.Dealias(f.Type.TypeArgs[0], table)
+	if !ok {
+		return false
+	}
+	_, isUnion := item.Form.(resolution.UnionForm)
+	return isUnion
+}
+
+// itemFlag returns the field named flag of the items of the list field f. A union item
+// takes it from its first variant, since the analyzer requires it of every variant.
+func itemFlag(
+	f resolution.Field,
+	flag string,
+	table *resolution.Table,
+) resolution.Field {
+	item, _, _ := resolution.Dealias(f.Type.TypeArgs[0], table)
+	fields := resolution.UnifiedFields(item, table)
+	if form, isUnion := item.Form.(resolution.UnionForm); isUnion {
+		fields = resolution.UnifiedVariantFields(item, form.Variants[0], table)
+	}
+	return lo.Must(lo.Find(
+		fields,
+		func(f resolution.Field) bool { return f.Name == flag },
+	))
 }
 
 // ruleChecks returns the checks of the @validate rules on fields.
 func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	checks := append(patternChecks(fields, data), numberChecks(fields, data)...)
 	checks = append(checks, lengthChecks(fields, data)...)
-	return append(checks, listChecks(fields, data)...)
+	checks = append(checks, listChecks(fields, data)...)
+	return append(checks, itemChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
@@ -377,7 +455,7 @@ func lessThans(s resolution.Type, table *resolution.Table) []checkData {
 				"!(result.%s < result.%s)", memberName(f), memberName(other),
 			),
 			Key:     f.Name,
-			Message: strconv.Quote(message),
+			Message: literal.CppString(message),
 		})
 	}
 	return checks
@@ -406,7 +484,7 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		checks = append(checks, checkData{
 			Invalid:    invalid,
 			Key:        key,
-			Message:    strconv.Quote(message),
+			Message:    literal.CppString(message),
 			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
 			PatternVar: patternVar,
 		})
@@ -427,77 +505,94 @@ func checkTarget(f resolution.Field) (value, guard string) {
 	return value, guard
 }
 
+// fieldCheck returns the function that adds the check of a rule on f to checks, which
+// skips f when it failed to parse or, if optional, is absent.
+func fieldCheck(f resolution.Field, checks *[]checkData) func(invalid, message string) {
+	_, guard := checkTarget(f)
+	return func(invalid, message string) {
+		*checks = append(*checks, checkData{
+			Invalid: guard + invalid,
+			Key:     casing.FieldSnake(f.Name),
+			Message: literal.CppString(message),
+		})
+	}
+}
+
 // numberChecks returns the checks of the min, gt, max, finite, and multiple_of rules on
-// the number fields of fields. A TimeSpan compares its nanoseconds and a Rate its
-// hertz.
+// the number fields of fields.
 func numberChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
-		base := resolution.PrimitiveBase(f.Type, data.table)
-		if !resolution.IsNumberPrimitive(base) {
-			continue
-		}
+		value, _ := checkTarget(f)
 		rules := validation.FieldRules(f, data.table)
-		value, guard := checkTarget(f)
-		value, literal := numberValue(f, base, value, data)
-		add := func(invalid, message string) {
-			checks = append(checks, checkData{
-				Invalid: guard + invalid,
-				Key:     casing.FieldSnake(f.Name),
-				Message: strconv.Quote(message),
-			})
-		}
-		if rules.Min != nil {
-			add(
-				fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
-				"must be greater than or equal to "+literal(rules.Min),
-			)
-		}
-		if rules.GT != nil {
-			add(
-				fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
-				"must be greater than "+literal(rules.GT),
-			)
-		}
-		if rules.Max != nil {
-			add(
-				fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
-				"must be less than or equal to "+literal(rules.Max),
-			)
-		}
-		if rules.Finite {
-			data.AddSystem("cmath")
-			add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
-		}
-		if rules.MultipleOf != nil {
-			step := numberLiteral(rules.MultipleOf)
-			invalid := fmt.Sprintf("%s %% %s != 0", value, step)
-			if base == "float32" || base == "float64" {
-				data.AddSystem("cmath")
-				invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
-			}
-			add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
-		}
+		numberRules(f.Type, rules, value, memberAccess(f), fieldCheck(f, &checks), data)
 	}
 	return checks
 }
 
-// numberValue returns the expression that a number rule on f compares, given its parsed
-// value, and the function that renders a rule bound in a message.
+// numberRules adds the checks of the number rules on a value of type ref to add, given
+// the value and the prefix that accesses its members. A TimeSpan compares its
+// nanoseconds and a Rate its hertz.
+func numberRules(
+	ref resolution.TypeRef,
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+	data *templateData,
+) {
+	base := resolution.PrimitiveBase(ref, data.table)
+	if !resolution.IsNumberPrimitive(base) {
+		return
+	}
+	value, literal := numberValue(ref, base, value, access, data)
+	if rules.Min != nil {
+		add(
+			fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
+			"must be greater than or equal to "+literal(rules.Min),
+		)
+	}
+	if rules.GT != nil {
+		add(
+			fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
+			"must be greater than "+literal(rules.GT),
+		)
+	}
+	if rules.Max != nil {
+		add(
+			fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
+			"must be less than or equal to "+literal(rules.Max),
+		)
+	}
+	if rules.Finite {
+		data.AddSystem("cmath")
+		add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
+	}
+	if rules.MultipleOf != nil {
+		step := numberLiteral(rules.MultipleOf)
+		invalid := fmt.Sprintf("%s %% %s != 0", value, step)
+		if base == "float32" || base == "float64" {
+			data.AddSystem("cmath")
+			invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
+		}
+		add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
+	}
+}
+
+// numberValue returns the expression that a number rule on a value of type ref
+// compares, and the function that renders a rule bound in a message.
 func numberValue(
-	f resolution.Field,
-	base, value string,
+	ref resolution.TypeRef,
+	base, value, access string,
 	data *templateData,
 ) (string, func(*validation.Number) string) {
 	literal := numberLiteral
 	if base == "float32" || base == "float64" {
 		literal = floatLiteral
 	}
-	access := memberAccess(f)
 	switch {
-	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+	case telem.IsTimeSpan(ref, data.table, "cpp"):
 		return access + "nanoseconds()", spanLiteral
-	case telem.IsRate(f.Type, data.table, "cpp"):
+	case telem.IsRate(ref, data.table, "cpp"):
 		return access + "hz()", literal
 	}
 	return value, literal
@@ -508,36 +603,40 @@ func numberValue(
 func lengthChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
-		base := resolution.PrimitiveBase(f.Type, data.table)
-		if !resolution.IsStringPrimitive(base) && base != "bytes" {
-			continue
-		}
+		value, _ := checkTarget(f)
 		rules := validation.FieldRules(f, data.table)
-		value, guard := checkTarget(f)
-		access := memberAccess(f)
-		if telem.IsDataType(f.Type, data.table, "cpp") {
-			value = access + "name()"
-			access = value + "."
-		}
-		add := func(invalid, message string) {
-			checks = append(checks, checkData{
-				Invalid: guard + invalid,
-				Key:     casing.FieldSnake(f.Name),
-				Message: strconv.Quote(message),
-			})
-		}
-		if base == "bytes" {
-			if rules.MinLength != nil {
-				add(
-					fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
-					fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
-				)
-			}
-			continue
-		}
-		stringChecks(rules, value, access, add)
+		lengthRules(f.Type, rules, value, memberAccess(f), fieldCheck(f, &checks), data)
 	}
 	return checks
+}
+
+// lengthRules adds the checks of the length rules on a string or bytes value of type
+// ref to add, given the value and the prefix that accesses its members.
+func lengthRules(
+	ref resolution.TypeRef,
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+	data *templateData,
+) {
+	base := resolution.PrimitiveBase(ref, data.table)
+	if !resolution.IsStringPrimitive(base) && base != "bytes" {
+		return
+	}
+	if telem.IsDataType(ref, data.table, "cpp") {
+		value = access + "name()"
+		access = value + "."
+	}
+	if base != "bytes" {
+		stringChecks(rules, value, access, add)
+		return
+	}
+	if rules.MinLength != nil {
+		add(
+			fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
+			fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
+		)
+	}
 }
 
 // stringChecks adds the length checks of rules on a string value to add, given the
@@ -597,7 +696,7 @@ func listChecks(fields []resolution.Field, data *templateData) []checkData {
 					"%s%ssize() < %d", guard, memberAccess(f), *rules.MinLength,
 				),
 				Key: key,
-				Message: strconv.Quote(
+				Message: literal.CppString(
 					fmt.Sprintf("must hold at least %d items", *rules.MinLength),
 				),
 			})
@@ -643,6 +742,69 @@ func listItemFields(
 		resolution.UnifiedFields(item, table),
 		func(f resolution.Field) string { return f.Name },
 	)
+}
+
+// itemChecks returns the checks of the type rules on each item of the list, fixed-size
+// array, and map fields of fields. An item error binds at key.i, or key.<map key>, with
+// the message of the first rule the item breaks.
+func itemChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		collection, ok := resolution.Collection(f.Type, data.table)
+		if !ok || len(collection.TypeArgs) == 0 {
+			continue
+		}
+		item := collection.TypeArgs[len(collection.TypeArgs)-1]
+		rules := validation.TypeRules(validation.TypeChain(item, data.table))
+		if validation.IsEmpty(rules) {
+			continue
+		}
+		var body strings.Builder
+		add := func(invalid, message string) {
+			fmt.Fprintf(
+				&body,
+				"if (%s) return %s; ",
+				invalid,
+				literal.CppString(message),
+			)
+		}
+		switch base := resolution.PrimitiveBase(item, data.table); {
+		case !rules.Required:
+		case base == "uuid":
+			add("item.is_nil()", "must be non-zero")
+		case resolution.IsNumberPrimitive(base):
+			value, _ := numberValue(item, base, "item", "item.", data)
+			add(value+" == 0", "must be non-zero")
+		case resolution.IsStringPrimitive(base) &&
+			(rules.MinLength == nil || *rules.MinLength <= 1):
+			add("item.empty()", "This field is required")
+		}
+		numberRules(item, rules, "item", "item.", add, data)
+		lengthRules(item, rules, "item", "item.", add, data)
+		var check checkData
+		if rules.Pattern != nil {
+			data.AddSystem("regex")
+			message := "must match " + *rules.Pattern
+			if rules.PatternMessage != nil {
+				message = *rules.PatternMessage
+			}
+			check.PatternVar = memberName(f) + "_item_pattern"
+			check.Pattern = `R"re(` + *rules.Pattern + `)re"`
+			add(fmt.Sprintf("!std::regex_search(item, %s)", check.PatternVar), message)
+		}
+		if body.Len() == 0 {
+			continue
+		}
+		value, guard := checkTarget(f)
+		check.Invalid = strings.TrimSuffix(guard, " && ")
+		check.Call = fmt.Sprintf(
+			`x::json::check_items(parser, "%s", %s, `+
+				`[](const auto &item) -> const char * { %sreturn nullptr; })`,
+			casing.FieldSnake(f.Name), value, body.String(),
+		)
+		checks = append(checks, check)
+	}
+	return checks
 }
 
 // numberLiteral renders n as a C++ literal.
@@ -827,14 +989,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {
@@ -1056,6 +1212,9 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	if !ok {
 		return f.vector(innerType)
 	}
+	if enum, drops := resolution.DropUnknownElem(f.field.Type, f.data.table); drops {
+		return f.dropUnknown(enum, f.vector(innerType))
+	}
 	if structForm, isStruct := elemResolved.Form.(resolution.StructForm); isStruct {
 		structType := f.data.qualifiedName(elemResolved) +
 			f.typeArgsToCpp(structForm.TypeParams, elemType.TypeArgs, f.data)
@@ -1063,6 +1222,18 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	}
 	if union, ok := dealiasUnion(elemType, f.data.table); ok {
 		_, parseFn := f.unionNames(union)
+		if f.field.Optional {
+			return fmt.Sprintf(
+				`[&]() -> std::optional<std::vector<%s>> {
+        if (!parser.has("%s") || parser.field<x::json::json>("%s").is_null())
+            return std::nullopt;
+        std::vector<%s> result;
+        parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
+        return result;
+    }()`,
+				innerType, f.jsonName, f.jsonName, innerType, f.jsonName, parseFn,
+			)
+		}
 		return fmt.Sprintf(
 			`[&] {
         std::vector<%s> result;%s
@@ -1075,6 +1246,26 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		)
 	}
 	return f.vector(innerType)
+}
+
+// dropUnknown wraps the parse expression of a list of the enum with @unknown drop, and
+// drops each parsed value that no member of the enum has.
+func (f fieldParser) dropUnknown(enum resolution.Type, parse string) string {
+	is := cppnaming.EnumIs(enum.Name)
+	if outputPath := f.data.foreignOutputPath(enum); outputPath != "" {
+		f.data.AddInternal(foreignInclude(enum, outputPath, f.data))
+		is = qualify(outputPath, is)
+	}
+	target := "values"
+	guard := ""
+	if f.field.Optional {
+		target, guard = "*values", "if (values) "
+	}
+	return fmt.Sprintf(`[&] {
+        auto values = %s;
+        %sstd::erase_if(%s, [](const std::string &v) { return !%s(v); });
+        return values;
+    }()`, parse, guard, target, is)
 }
 
 // nonEmptyBefore returns the statement that counts the parser's errors before a
@@ -1200,8 +1391,7 @@ func (f fieldParser) union(union resolution.Type) string {
 		f.field.Type,
 		f.data.table,
 	); ok {
-		fallback = fmt.Sprintf(
-			"%s{%s{}}",
+		fallback = defaults.InPlaceVariant(
 			f.cppType,
 			cppnaming.QualifiedVariantTypeName(unionType, uv.Variant.Name),
 		)
@@ -1268,6 +1458,8 @@ func (p *Plugin) compositeFallback(
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool,
 		resolution.ValueKindIdent:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", field.Default.Kind))
 	}
 	return ""
 }
@@ -1433,21 +1625,21 @@ func (w fieldWriter) array(elemType resolution.TypeRef) string {
 		return w.call("x::json::to_array")
 	}
 	if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& item : %s) arr.push_back(%s::to_json(item));
         j["%s"] = arr;
-    }`, w.member, w.data.unionQualifier(elem), w.jsonName)
+    }`, w.source(), w.data.unionQualifier(elem), w.jsonName))
 	}
 	// nlohmann_json cannot serialize vector<vector<Struct>>, so write each inner array
 	// through to_array.
 	if innerElem, ok := arrays.ElementType(elemType, w.data.table); ok &&
 		isStructRef(innerElem, w.data.table) {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& inner : %s) arr.push_back(x::json::to_array(inner));
         j["%s"] = arr;
-    }`, w.member, w.jsonName)
+    }`, w.source(), w.jsonName))
 	}
 	return w.value()
 }
@@ -1555,6 +1747,8 @@ func isScalarDefault(val *resolution.ExpressionValue) bool {
 		resolution.ValueKindIdent,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
 	return false
 }
@@ -1570,7 +1764,10 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	v := *field.Default
 	switch v.Kind {
 	case resolution.ValueKindString:
-		return fmt.Sprintf("%q", v.StringValue)
+		if resolution.PrimitiveBase(field.Type, table) == "bytes" {
+			return "{}"
+		}
+		return literal.CppString(v.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
@@ -1588,7 +1785,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			field.Type,
 			table,
 		); ok {
-			return fmt.Sprintf("%q", ev.Variant.StringValue())
+			return literal.CppString(ev.Variant.StringValue())
 		}
 		if v.IdentValue == "true" || v.IdentValue == "false" {
 			return v.IdentValue
@@ -1613,14 +1810,15 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			return "{}"
 		}
 		if v.IdentValue == "now" && telem.IsTimeStamp(field.Type, table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		// Other unresolvable idents have no C++ rendering; the field stays required.
 		return ""
 	case resolution.ValueKindArray:
 		return ""
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
-	return ""
 }
 
 func isFixedSizeUint8ArrayType(resolved resolution.Type, table *resolution.Table) bool {

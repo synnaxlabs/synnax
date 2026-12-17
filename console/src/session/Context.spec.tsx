@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client } from "@synnaxlabs/client";
-import { testCoreAddress } from "@synnaxlabs/client/testutil";
+import { resource, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  createEmptyRole,
+  createTestClient,
+  createTestUser,
+  TEST_CREDENTIALS,
+  testCoreAddress,
+} from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -47,16 +53,27 @@ describe("Session.Context", () => {
 
 const CORE_KEY = "local";
 
-const createCoreState = (): Session.Core.SliceState => ({
+interface Credentials {
+  username: string;
+  password: string;
+}
+
+const ROOT: Credentials = TEST_CREDENTIALS;
+
+const createCoreState = ({
+  username,
+  password,
+}: Credentials): Session.Core.SliceState => ({
   ...Session.Core.ZERO_SLICE_STATE,
   cores: {
     [CORE_KEY]: {
       key: CORE_KEY,
       name: "Local",
       ...testCoreAddress(),
-      username: "synnax",
-      password: "seldon",
-      secure: false,
+      username,
+      password,
+      insecure: true,
+      cnsa2: false,
     },
   },
   order: [CORE_KEY],
@@ -68,10 +85,10 @@ const createCoreState = (): Session.Core.SliceState => ({
  * waits for the workspace to settle. The settled result is the positive control that
  * unsettling assertions measure against. clients holds every client the hook saw.
  */
-const renderSettled = async () => {
+const renderSettled = async (credentials: Credentials = ROOT) => {
   const { wrapper: Console, store } = await createSessionConsoleWrapper({
     client: null,
-    preloadedState: { [Session.Core.SLICE_NAME]: createCoreState() },
+    preloadedState: { [Session.Core.SLICE_NAME]: createCoreState(credentials) },
   });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
@@ -94,6 +111,24 @@ const renderSettled = async () => {
   return { result, store, clients };
 };
 
+/** Creates a user that may do anything but stream changes, which the framer gates. */
+const createStreamlessUser = async (): Promise<Credentials> => {
+  const root = createTestClient();
+  const role = await createEmptyRole(root);
+  await root.access.policies.create({
+    name: "all but streams",
+    role: role.key,
+    objects: resource.TYPES.filter((type) => type !== "framer").map((type) => ({
+      type,
+      key: "",
+    })),
+    actions: ["create", "delete", "retrieve", "update"],
+  });
+  const { username, password } = await createTestUser(root, { role: role.key });
+  await root.close();
+  return { username, password };
+};
+
 describe("Session.useSettled", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -108,6 +143,13 @@ describe("Session.useSettled", () => {
     const { store, clients } = await renderSettled();
     expect(Session.Core.selectClusterKey(store.getState())).toBeDefined();
     expect(clients.size).toBe(1);
+  });
+
+  it("should settle when the Core denies the stream of changes", async () => {
+    const { clients } = await renderSettled(await createStreamlessUser());
+    const [client] = [...clients];
+    expect(client.connection.status.details.streamDenied).toBe(true);
+    expect(client.connection.status.details.epoch).toEqual(0);
   });
 
   it("should unsettle while a partition swap is in flight", async () => {

@@ -29,9 +29,10 @@ import {
   Synnax,
 } from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
-import { type DragEvent, type ReactElement, useState } from "react";
+import type { DragEvent, ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
+import { OPEN_WINDOW_COMMAND } from "@/feature/panel/commands";
 import {
   createPillHaulItem,
   isPillHaulItem,
@@ -45,7 +46,7 @@ import {
   useMoveTab,
   useMoveTabToNewPanel,
 } from "@/feature/panel/useMoveTab";
-import { OPEN_WINDOW_TRIGGER, useOpenWindow } from "@/feature/panel/useOpenWindow";
+import { useOpenWindow } from "@/feature/panel/useOpenWindow";
 import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -96,7 +97,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
         <Menu.Item
           itemKey="open-in-new-window"
           onClick={() => openWindow(key)}
-          triggerIndicator={key === selected ? OPEN_WINDOW_TRIGGER : undefined}
+          shortcut={key === selected ? OPEN_WINDOW_COMMAND : undefined}
         >
           <Icon.OpenInNewWindow />
           Open in new window
@@ -117,46 +118,31 @@ const contextMenu = Component.renderProp(ContextMenu);
 const canDropTab: Haul.CanDrop = ({ items }) =>
   items.length === 1 && Mosaic.isTabDropHaulItem(items[0]);
 
-interface TabDropReturn extends Haul.UseDropReturn {
-  onDragLeave: () => void;
-  /** Class marking the target as the one a dragged tab would land on. */
-  className: string | false;
-}
-
 // The strip has no drop indicators of its own, so a target that accepts a tab has to
-// say so itself.
+// say so itself. The source panel's pill still takes the drag so a dwell can return to
+// it, but it shows no highlight because a drop there does nothing.
 const useTabDrop = (
   key: panel.Key | undefined,
   onDrop: (origin: TabOrigin) => void,
   onEnter?: () => void,
   enabled: boolean = true,
-): TabDropReturn => {
-  const [over, setOver] = useState(false);
-  const handleDragOver = () => {
-    setOver(true);
-    onEnter?.();
-  };
-  const handleDragLeave = () => setOver(false);
-  const canDrop: Haul.CanDrop = (props) => enabled && canDropTab(props);
-  const { onDragOver, onDrop: handleDrop } = Haul.useDrop({
+): Haul.UseDropTargetReturn => {
+  const { items } = Haul.useDraggingState();
+  const source = Panel.parseTabDragPayload(items[0]?.data)?.panel === key;
+  const props = Haul.useDropTarget({
     type: "PanelSelector",
     key,
-    canDrop,
-    onDragOver: handleDragOver,
+    canDrop: (props) => enabled && canDropTab(props),
+    onDragOver: () => onEnter?.(),
     onDrop: ({ items }: Haul.OnDropProps) => {
-      setOver(false);
       const origin = Panel.parseTabDragPayload(items[0]?.data);
       if (origin == null || origin.panel === key) return [];
       onDrop(origin);
       return items;
     },
   });
-  return {
-    onDragOver,
-    onDrop: handleDrop,
-    onDragLeave: handleDragLeave,
-    className: over && CSS.M("tab-target"),
-  };
+  if (!source) return props;
+  return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
 
 interface TabProps {
@@ -197,14 +183,14 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   const moveTab = useMoveTab();
   const handleMove = (origin: TabOrigin) => moveTab(origin, tabKey);
   const handleDwell = () => dwell.enter(tabKey);
-  const { onDragLeave, className, ...dropProps } = useTabDrop(
+  const { onDragLeave, ...dropProps } = useTabDrop(
     tabKey,
     handleMove,
     handleDwell,
     canEdit,
   );
-  const handleDragLeave = () => {
-    onDragLeave();
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
+    onDragLeave(e);
     dwell.leave(tabKey);
   };
   const handleRef = (pill: HTMLDivElement | null) => onAnchorChange(tabKey, pill);
@@ -212,7 +198,6 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     <Tabs.Tab
       ref={handleRef}
       itemKey={tabKey}
-      className={CSS.cls(className)}
       draggable
       onDragStart={handleDragStart}
       onDragEnd={onDragEnd}
@@ -242,16 +227,10 @@ const CreateButton = (): ReactElement | null => {
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
   const handleCreate = useCreate();
   const moveToNewPanel = useMoveTabToNewPanel();
-  const { className, ...dropProps } = useTabDrop(undefined, moveToNewPanel);
+  const dropProps = useTabDrop(undefined, moveToNewPanel);
   if (!canCreate) return null;
   return (
-    <Button.Button
-      variant="text"
-      textColor={9}
-      className={CSS.cls(className)}
-      onClick={handleCreate}
-      {...dropProps}
-    >
+    <Button.Button variant="text" textColor={9} onClick={handleCreate} {...dropProps}>
       <Icon.Add />
       {selected == null && "Create panel"}
     </Button.Button>

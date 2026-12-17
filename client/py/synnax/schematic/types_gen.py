@@ -28,6 +28,7 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
+    control as control_,
     filter,
     notation as notation_,
     spatial,
@@ -35,6 +36,15 @@ from x import (
     text as text_,
 )
 from x.filter import shorthand
+
+GLOW_OFF: Literal["off"] = "off"
+
+GLOW_FLOWING: Literal["flowing"] = "flowing"
+
+GLOW_CHANGING: Literal["changing"] = "changing"
+
+
+Glow = Literal["off", "flowing", "changing"]
 
 FLEX_ALIGNMENT_START: Literal["start"] = "start"
 
@@ -47,6 +57,25 @@ FLEX_ALIGNMENT_STRETCH: Literal["stretch"] = "stretch"
 
 FlexAlignment = Literal["start", "center", "end", "stretch"]
 
+ENDS_PLAIN: Literal["plain"] = "plain"
+
+ENDS_WELDED: Literal["welded"] = "welded"
+
+ENDS_FLANGED: Literal["flanged"] = "flanged"
+
+ENDS_SOCKET_WELD: Literal["socket_weld"] = "socket_weld"
+
+ENDS_TRI_CLAMP: Literal["tri_clamp"] = "tri_clamp"
+
+ENDS_GROOVED: Literal["grooved"] = "grooved"
+
+ENDS_COMPRESSION: Literal["compression"] = "compression"
+
+
+Ends = Literal[
+    "plain", "welded", "flanged", "socket_weld", "tri_clamp", "grooved", "compression"
+]
+
 PAGE_TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
 
 PAGE_TYPE_LINEPLOT: Literal["lineplot"] = "lineplot"
@@ -57,6 +86,17 @@ PAGE_TYPE_TABLE: Literal["table"] = "table"
 
 
 PageType = Literal["schematic", "lineplot", "log", "table"]
+
+WALL_KIND_SEALED: Literal["sealed"] = "sealed"
+
+WALL_KIND_SHIELD: Literal["shield"] = "shield"
+
+WALL_KIND_ENCLOSURE: Literal["enclosure"] = "enclosure"
+
+WALL_KIND_SCOPE: Literal["scope"] = "scope"
+
+
+WallKind = Literal["sealed", "shield", "enclosure", "scope"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -84,6 +124,37 @@ BUTTON_MODE_PULSE: Literal["pulse"] = "pulse"
 
 
 ButtonMode = Literal["fire", "momentary", "pulse"]
+
+VESSEL_SHAPE_VERTICAL: Literal["vertical"] = "vertical"
+
+VESSEL_SHAPE_HORIZONTAL: Literal["horizontal"] = "horizontal"
+
+VESSEL_SHAPE_SPHERE: Literal["sphere"] = "sphere"
+
+
+VesselShape = Literal["vertical", "horizontal", "sphere"]
+
+VESSEL_HEADS_FLAT: Literal["flat"] = "flat"
+
+VESSEL_HEADS_DISHED: Literal["dished"] = "dished"
+
+VESSEL_HEADS_ROUND: Literal["round"] = "round"
+
+VESSEL_HEADS_CONE: Literal["cone"] = "cone"
+
+
+VesselHeads = Literal["flat", "dished", "round", "cone"]
+
+VESSEL_SUPPORTS_LEGS: Literal["legs"] = "legs"
+
+VESSEL_SUPPORTS_SKIRT: Literal["skirt"] = "skirt"
+
+VESSEL_SUPPORTS_SADDLES: Literal["saddles"] = "saddles"
+
+VESSEL_SUPPORTS_LUGS: Literal["lugs"] = "lugs"
+
+
+VesselSupports = Literal["legs", "skirt", "saddles", "lugs"]
 
 Key: TypeAlias = UUID
 
@@ -147,7 +218,7 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
@@ -246,11 +317,43 @@ class EdgeLabelPosition(BaseModel):
     below: bool = False
 
 
+class Nozzle(BaseModel):
+    """Is a short pipe in the wall of a tank, where a pipe connects.
+
+    Attributes:
+        edge: Is the side of the tank that the nozzle leaves from.
+        at: Is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        blind: Is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        ends: Is how a pipe joins the nozzle. Absent takes the tank's ends.
+    """
+
+    edge: spatial.OuterLocation
+    at: float = Field(ge=0, le=1, allow_inf_nan=False)
+    blind: bool = False
+    ends: Ends | None = None
+
+
+class Wall(BaseModel):
+    """Is the wall of a container: a group box that holds parts inside it.
+
+    Attributes:
+        kind: Is what the wall is, which sets the mark where a line crosses it.
+        outline: Is the symbol that draws the wall around the container.
+        dimensions: Is the size of the container in pixels.
+    """
+
+    kind: WallKind
+    outline: symbol.Ref
+    dimensions: spatial.Dimensions
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -402,10 +505,10 @@ class EdgeLabel(BaseModel):
 
 
 class StateBinding(FormatConfig):
-    """Is how one node reads one state of its symbol.
+    """Is how a node or line reads one state.
 
     Attributes:
-        key: Is the key of the state of the symbol that the binding sets.
+        key: Is the key of the state that the binding sets.
         source: Is where the state reads its value, or nowhere.
         enumeration: Replaces the enumeration of the state.
         match: Replaces the match of the state.
@@ -427,7 +530,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """
@@ -441,7 +544,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
-class SegmentedEdgeConfig(BaseModel):
+class SegmentedEdgeConfig(StalenessConfig):
     """Is the configuration shared by every segmented edge variant.
 
     Attributes:
@@ -454,6 +557,8 @@ class SegmentedEdgeConfig(BaseModel):
             edge follows segments, or the router draws the whole edge when segments is
             empty too.
         label: Is the text written along the edge.
+        states: Binds the states of the line to channels.
+        glow: Sets when the line lights up.
     """
 
     stroke_color: color_.Ref | None = None
@@ -461,6 +566,8 @@ class SegmentedEdgeConfig(BaseModel):
     stroke_width: int = Field(default=2, ge=1, le=20)
     bends: list[spatial.XY] = Field(default_factory=list)
     label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
+    states: list[StateBinding] = Field(default_factory=list)
+    glow: Glow = "changing"
 
 
 class BoxNodeConfig(LabeledConfig):
@@ -710,9 +817,17 @@ class TankNodeConfig(LabeledConfig):
         default_factory=lambda: spatial.Dimensions(width=125, height=200)
     )
     border_radius: border.Radius | None = None
+    shape: VesselShape | None = None
+    heads: VesselHeads | None = None
+    supports: VesselSupports | None = None
+    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
+    ends: Ends | None = None
 
 
 class GroupBoxNodeConfig(BaseModel):
@@ -721,14 +836,49 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
-    locked: bool = False
+    assembly: bool | None = None
+    name: str = ""
+    wall: Wall | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     """Is the configuration for a node that draws a symbol."""
 
     variant: Literal["symbol"] = "symbol"
+    shaft_length: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_diameter: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    probe_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    stack_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    port_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    mounting_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_span: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    turns: int | None = Field(default=None, ge=1, le=12)
+    tube_size: int | None = Field(default=None, ge=1, le=4)
     spec: symbol.Ref
+    ends: Ends | None = None
     color: color_.Ref | None = None
     disabled: bool = False
     motion_disabled: bool = False
@@ -738,6 +888,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    mirrored: bool = False
 
 
 # Is the configuration of one node. The variant selects the symbol rendered for
@@ -824,6 +975,18 @@ class CapillaryEdgeConfig(SegmentedEdgeConfig):
     variant: Literal["capillary"] = "capillary"
 
 
+class VacuumEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for vacuum lines."""
+
+    variant: Literal["vacuum"] = "vacuum"
+
+
+class PowerEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for power lines."""
+
+    variant: Literal["power"] = "power"
+
+
 # Is the configuration of one edge. The variant selects the visual style of the
 # connection.
 EdgeConfig = Annotated[
@@ -835,7 +998,9 @@ EdgeConfig = Annotated[
     | DataEdgeConfig
     | ConnectionEdgeConfig
     | HoseEdgeConfig
-    | CapillaryEdgeConfig,
+    | CapillaryEdgeConfig
+    | VacuumEdgeConfig
+    | PowerEdgeConfig,
     Field(discriminator="variant"),
 ]
 
@@ -844,14 +1009,16 @@ class Node(BaseModel):
     """Is a diagram node representing a symbol in the schematic.
 
     Attributes:
-        key: Is the unique node identifier within the schematic.
+        key: Is the key of the node, unique among the nodes and edges of the schematic.
         position: Is the top-left position of the node.
-        z_index: Is the stacking order of the node within the schematic. Higher values
-            render above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
+        z_index: Is the level the node draws at. Nodes at 0 and above draw over the
+            edges, group boxes draw at -1, and nodes at -2 and below draw under the
+            edges. Higher values draw above lower values.
         config: Is the symbol the node draws and its settings.
         parent: Is the key of the group box node that contains the node. Absent when the
             node is at the top level.
+        locked: Is true when the node stays in place. A locked group box also holds its
+            members in place.
     """
 
     key: str
@@ -859,21 +1026,26 @@ class Node(BaseModel):
     z_index: int = Field(default=0, ge=-32768, le=32767)
     config: NodeConfig
     parent: str | None = None
+    locked: bool = False
 
 
 class Edge(BaseModel):
     """Is a connection between two nodes in the schematic.
 
     Attributes:
-        key: Is the unique edge identifier within the schematic.
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
         source: Is the source endpoint of the edge.
         target: Is the target endpoint of the edge.
+        z_index: Is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
         config: Is the style of the connection and the path it traces.
     """
 
     key: str
     source: Handle
     target: Handle
+    z_index: int = Field(default=0, ge=-32768, le=32767)
     config: EdgeConfig
 
 
@@ -889,6 +1061,8 @@ class Schematic(BaseModel):
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
+        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -897,6 +1071,7 @@ class Schematic(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    ends: Ends | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -908,9 +1083,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         schematics: Are the schematics the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     schematics: list[Schematic] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

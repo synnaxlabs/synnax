@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package instrumentation holds the logging flags of the synnax command. It builds the
+// instrumentation that the Core logs through from those flags.
 package instrumentation
 
 import (

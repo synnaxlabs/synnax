@@ -12,13 +12,14 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/auth/apikey/json.gen.h"
 #include "client/cpp/auth/apikey/types.gen.h"
-#include "client/cpp/auth/auth.h"
+#include "client/cpp/auth/subject.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -36,6 +37,9 @@ using RetrieveClient = freighter::
 /// @brief transport that deletes API keys.
 using DeleteClient = freighter::
     UnaryClient<grpc::auth::APIKeyDeleteRequest, google::protobuf::Empty>;
+/// @brief transport that rotates the API key of the caller's session.
+using RotateClient = freighter::
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
 
 /// @brief returns the API key in a gRPC message. Returns an error when its key is not
 /// a UUID.
@@ -47,12 +51,20 @@ inline std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb)
             .key = key,
             .subject = subject_from_pb(pb.subject()),
             .name = pb.name(),
-            .created = x::telem::TimeStamp(pb.created()),
-            .expires = x::telem::TimeStamp(pb.expires()),
+            .created = x::telem::Timestamp(pb.created()),
+            .expires = x::telem::Timestamp(pb.expires()),
         },
         x::errors::NIL,
     };
 }
+
+/// @brief asks for the longest expiry the Core allows: its maximum key lifetime from
+/// now, or never when it sets no maximum.
+struct LongestExpiry {};
+
+/// @brief when a new key stops logging in: the longest the Core allows, a lifetime from
+/// when the Core creates it, or a fixed time.
+using Expiry = std::variant<LongestExpiry, x::telem::TimeSpan, x::telem::Timestamp>;
 
 /// @brief an API key just created, with the token that holds its secret.
 struct New {
@@ -61,6 +73,14 @@ struct New {
     /// @brief the stored key.
     APIKey key;
 };
+
+/// @brief returns the API key and its token in a gRPC create or rotate response.
+inline std::pair<New, x::errors::Error>
+new_from_pb(const grpc::auth::APIKeyCreateResponse &res) {
+    auto [key, err] = from_pb(res.key());
+    if (err) return {{}, err};
+    return {New{res.token(), key}, x::errors::NIL};
+}
 
 /// @brief creates, lists, and deletes API keys.
 class Client {
@@ -79,17 +99,25 @@ public:
         delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty.
-    [[nodiscard]] std::pair<New, x::errors::Error>
-    create(const std::string &name, const resource::ID &subject = {}) const {
+    /// is empty. Returns a validation error when the name is empty, a lifetime is not
+    /// positive, a time is not in the future, or either is past the Core's limit.
+    [[nodiscard]] std::pair<New, x::errors::Error> create(
+        const std::string &name,
+        const resource::ID &subject = {},
+        const Expiry &expiry = LongestExpiry{}
+    ) const {
         grpc::auth::APIKeyCreateRequest req;
         req.set_name(name);
         if (!subject.is_zero()) subject_to_pb(subject, req.mutable_subject());
+        if (const auto *lifetime = std::get_if<x::telem::TimeSpan>(&expiry))
+            req.set_lifetime(lifetime->nanoseconds());
+        else if (const auto *at = std::get_if<x::telem::Timestamp>(&expiry))
+            req.set_at(at->nanoseconds());
+        else
+            req.mutable_longest();
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
-        auto [key, key_err] = from_pb(res.key());
-        if (key_err) return {{}, key_err};
-        return {New{res.token(), key}, x::errors::NIL};
+        return new_from_pb(res);
     }
 
     /// @brief lists the caller's API keys, or those of the given subjects when the

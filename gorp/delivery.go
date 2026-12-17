@@ -47,6 +47,8 @@ func (db *DB) Observe() observe.Observable[Commit] { return &db.delivery }
 type delivery struct {
 	observer observe.Observer[Commit]
 	ins      alamos.Instrumentation
+	// waitWarning is the wait past which a commit warns about its delivery.
+	waitWarning time.Duration
 	// connected is the number of readers. A commit reads it under the write lock, where
 	// it must not wait for the lock of observer.
 	connected atomic.Int64
@@ -117,7 +119,7 @@ func (d *delivery) run(ctx context.Context, t ticket, state *txState) {
 		Changes:  state.changes.list(),
 		attached: state.attached,
 	})
-	if wait := time.Since(start); wait > waitWarning {
+	if wait := time.Since(start); wait > d.waitWarning {
 		d.ins.L.Warn(
 			"gorp commit waited long for the readers of Observe",
 			zap.Duration("wait", wait),

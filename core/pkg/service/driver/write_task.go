@@ -71,6 +71,10 @@ type WriteTaskConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Channel names the channels in the errors that the statuses of the task show.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	alamos.Instrumentation
 	// Channels are the keys of the channels to stream to the sink.
 	//
@@ -97,6 +101,7 @@ func (c WriteTaskConfig) Override(other WriteTaskConfig) WriteTaskConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
@@ -107,7 +112,7 @@ func (c WriteTaskConfig) Override(other WriteTaskConfig) WriteTaskConfig {
 
 // Validate implements config.Config.
 func (c WriteTaskConfig) Validate() error {
-	v := validate.New("driver.write_task")
+	v := validate.New()
 	v.NotNil("sink", c.Sink)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
@@ -138,6 +143,7 @@ func NewWriteTask(cfgs ...WriteTaskConfig) (*WriteTask, error) {
 	t.Runner, err = NewRunner(RunnerConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
+		Channel:         cfg.Channel,
 		Instrumentation: cfg.Instrumentation,
 		Task:            cfg.Task,
 		Open:            t.open,

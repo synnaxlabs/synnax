@@ -13,23 +13,26 @@ import (
 	"context"
 	"fmt"
 	"runtime/pprof"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
@@ -52,6 +55,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Calculation stores the calculation of each calculated metric channel.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// Framer is used to write metrics to the metric channels.
 	//
 	// [REQUIRED]
@@ -64,6 +71,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Status reports a renamed channel and a calculated metric that does not compile.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	alamos.Instrumentation
 	// CollectionInterval sets the interval at which metrics will be collected from the
@@ -96,6 +107,7 @@ func newTicker(interval time.Duration) (<-chan time.Time, func()) {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.DB = override.Nil(c.DB, other.DB)
@@ -105,19 +117,22 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.NewTicker = override.Nil(c.NewTicker, other.NewTicker)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.metrics")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("framer", c.Framer)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("storage", c.Storage)
 	v.Positive("collection_interval", c.CollectionInterval)
 	v.NotNil("group", c.Group)
+	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -141,30 +156,92 @@ type Service struct {
 	}
 }
 
-const (
-	writerAddr        address.Address = "writer"
-	collectorAddr     address.Address = "collector"
-	loggerAddr        address.Address = "logger"
-	channelBufferSize                 = 10
-)
+const channelBufferSize = 10
+
+// folderName is the name of the top-level channel folder that holds the metrics
+// channels.
+const folderName = "Metrics"
+
+// openFolder returns the top-level channel folder named folderName, and creates it when
+// there is none. A top-level channel that holds the name yields first (yieldName).
+func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
+	g, err := cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
+	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
+		return g, err
+	}
+	if err = yieldName(ctx, cfg); err != nil {
+		return group.Group{}, err
+	}
+	return cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
+}
+
+// yieldName renames the top-level channel named folderName to the first free name of
+// the form Metrics_2, and writes a warning status that names the new name.
+func yieldName(ctx context.Context, cfg ServiceConfig) error {
+	return cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		var ch channel.Channel
+		if err := cfg.Channel.NewRetrieve().
+			Where(channel.MatchPaths(folderName)).
+			Entry(&ch).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		w := cfg.Channel.NewWriter(tx)
+		for n := 2; ; n++ {
+			name := fmt.Sprintf("%s_%d", folderName, n)
+			err := w.Rename(ctx, ch.Key(), name, false)
+			if _, clash := errors.AsType[gorp.UniqueError](err); clash {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			s := status.Status[any]{
+				Name:    name,
+				Variant: status.VariantWarning,
+				Message: "Renamed channel",
+				Description: fmt.Sprintf(
+					"The Core renamed channel %q to %q, because its metrics folder "+
+						"keeps the top-level name %q. Update each reference to the "+
+						"old name.",
+					folderName,
+					name,
+					folderName,
+				),
+				Time: telem.Now(),
+			}
+			return cfg.Status.NewWriter(tx).Set(ctx, &s)
+		}
+	})
+}
 
 // OpenService opens a new metric.Service using the provided configuration. See the
 // ServiceConfig struct for details on the required configuration values. If OpenService
 // returns an error, the service is not safe to use. If OpenService succeeds, it must be
-// shut down by calling Close after use.
+// shut down by calling Close after use. When the channel limit refuses the metrics
+// channels, OpenService raises a warning status and opens a service that records
+// nothing.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(DefaultServiceConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	s := &Service{cfg: cfg}
-	if s.group, err = cfg.Group.CreateOrRetrieve(
-		ctx, "Metrics", resource.TypeChannel,
-	); err != nil {
+	if s.group, err = openFolder(ctx, cfg); err != nil {
 		return nil, err
 	}
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
-	if s.metrics, s.channels, err = s.createChannels(ctx, namePrefix); err != nil {
+	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
+	if errors.Is(err, license.ErrTooMany) {
+		if err = s.reportLimit(ctx, err); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = s.reportLimit(ctx, nil); err != nil {
 		return nil, err
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
@@ -175,8 +252,32 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	return s, nil
 }
 
-// createChannels creates the index and metric channels, retrieving any that already
-// exist by name. It returns the metrics bound to their stored channels.
+// reportLimit raises a warning status when limitErr, the error of a create that the
+// channel limit refused, stops the service from recording metrics, and deletes the
+// status when limitErr is nil.
+func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
+	key := node.ResourceID(s.cfg.HostKey).String() + ":metrics:limit"
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		w := s.cfg.Status.NewWriter(tx)
+		if limitErr == nil {
+			return w.Delete(ctx, key)
+		}
+		return w.Set(ctx, &status.Status[any]{
+			Key:     key,
+			Name:    "Metrics",
+			Variant: status.VariantWarning,
+			Message: "Metrics not recorded",
+			Description: "The Core could not create its metrics channels, because it " +
+				"holds as many channels as its license allows. Delete channels, or " +
+				"activate a license that allows more, then restart the Core. " +
+				limitErr.Error(),
+			Time: telem.Now(),
+		})
+	})
+}
+
+// createChannels finds or creates the index and metric channels. It returns the metrics
+// bound to their stored channels.
 func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,
@@ -202,14 +303,9 @@ func (s *Service) createChannels(
 		}
 		metrics = s.createMetrics(namePrefix, idx.LocalKey)
 		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
-			m.ch.Group = &s.group.Key
 			return m.ch
 		})
-		if err := chWriter.CreateMany(
-			ctx,
-			&metricsChannels,
-			channel.RetrieveIfNameExists(),
-		); err != nil {
+		if err := s.findOrCreate(ctx, tx, metricsChannels); err != nil {
 			return err
 		}
 		for i, ch := range metricsChannels {
@@ -222,57 +318,138 @@ func (s *Service) createChannels(
 	return metrics, metricsChannels, nil
 }
 
+// createCalculatedChannels finds or creates the calculated metrics. A calculated metric
+// that does not compile, such as one that reads a channel of another data type, is an
+// error status of the host and never stops the service. A create that compiles deletes
+// that status.
 func (s *Service) createCalculatedChannels(
 	ctx context.Context,
 	namePrefix string,
 ) error {
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		calculatedChannels := createCalculatedMetrics(namePrefix)
-		for i := range calculatedChannels {
-			calculatedChannels[i].Group = &s.group.Key
-		}
-		return s.cfg.Channel.NewWriter(tx).CreateMany(
-			ctx,
-			&calculatedChannels,
-			channel.RetrieveIfNameExists(),
-		)
+	err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return createCalculatedMetrics(ctx, tx, s.cfg, namePrefix, &s.group.Key)
 	})
+	key := node.ResourceID(s.cfg.HostKey).String() + ":metrics:calculated"
+	if err == nil {
+		return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return s.cfg.Status.NewWriter(tx).Delete(ctx, key)
+		})
+	}
+	diags, ok := errors.AsType[*diagnostics.Diagnostics](err)
+	if !ok {
+		return err
+	}
+	st := status.Status[any]{
+		Key:         key,
+		Name:        "Calculated metrics",
+		Variant:     status.VariantError,
+		Message:     "Failed to create calculated metrics",
+		Description: diags.Error(),
+		Time:        telem.Now(),
+	}
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.cfg.Status.NewWriter(tx).Set(ctx, &st)
+	})
+}
+
+// findOrCreate sets each of chs to the stored channel of its name
+// (channel.RetrieveIfNameExists), and creates each other one in the folder of the
+// metrics.
+func (s *Service) findOrCreate(
+	ctx context.Context,
+	tx gorp.Tx,
+	chs []channel.Channel,
+) error {
+	created := slices.Clone(chs)
+	for i := range created {
+		created[i].Group = &s.group.Key
+	}
+	if err := s.cfg.Channel.NewWriter(tx).CreateMany(
+		ctx,
+		&created,
+		channel.RetrieveIfNameExists(),
+	); err != nil {
+		return err
+	}
+	copy(chs, created)
+	return nil
 }
 
 // Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
 // On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
 // Run drops them. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) (err error) {
-	runCtx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	s.mu.Lock()
-	if s.mu.closed {
-		s.mu.Unlock()
-		return errors.New("run called after close")
-	}
-	if err = s.guard.Begin(); err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	s.mu.stop = stop
-	s.mu.running.Add(1)
-	s.mu.Unlock()
-	defer s.mu.running.Done()
-	defer s.guard.End()
 	pprof.Do(ctx, pprof.Labels("routine", "metrics"), func(ctx context.Context) {
-		err = s.run(ctx, runCtx)
+		err = s.run(ctx)
 	})
 	return err
 }
 
-// run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
-// last metrics while ctx is live.
-func (s *Service) run(ctx, runCtx context.Context) error {
+// begin marks the Service running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (s *Service) begin(stop context.CancelCauseFunc) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	s.mu.stop = stop
+	s.mu.running.Add(1)
+	return nil
+}
+
+func (s *Service) end() {
+	s.guard.End()
+	s.mu.running.Done()
+}
+
+// run runs the writer on ctx and the collector on a child of ctx that Close ends, so
+// that the writer writes the last metrics while ctx is live.
+func (s *Service) run(ctx context.Context) error {
+	collectCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := s.begin(stop); err != nil {
+		return err
+	}
+	defer s.end()
+	// The channel limit refused the metrics channels, so there is nothing to record.
+	if len(s.channels) == 0 {
+		<-collectCtx.Done()
+		return nil
+	}
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(s.cfg.Instrumentation),
 	)
 	defer cancel()
+	requests, err := s.openWriter(sCtx)
+	if err != nil {
+		return err
+	}
+	c := &collector{
+		ins:       s.cfg.Child("collector"),
+		interval:  s.cfg.CollectionInterval,
+		newTicker: s.cfg.NewTicker,
+		metrics:   s.metrics,
+		out:       requests,
+		stopped:   sCtx.Stopped(),
+	}
+	c.run(collectCtx)
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+// openWriter starts a writer on sCtx that runs until the returned inlet closes. The
+// writer then writes the frames it holds. When sCtx ends first, it drops them.
+func (s *Service) openWriter(
+	sCtx signal.Context,
+) (confluence.Inlet[framer.WriterRequest], error) {
 	w, err := s.cfg.Framer.NewStreamWriter(
 		sCtx,
 		framer.WriterConfig{
@@ -285,33 +462,22 @@ func (s *Service) run(ctx, runCtx context.Context) error {
 		},
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c := &collector{
-		ins:       s.cfg.Child("collector"),
-		interval:  s.cfg.CollectionInterval,
-		newTicker: s.cfg.NewTicker,
-		metrics:   s.metrics,
-		stop:      runCtx.Done(),
-	}
-	p := plumber.New()
-	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, w)
-	p.SetSource[framer.WriterRequest](collectorAddr, c)
+	requests := confluence.NewStream[framer.WriterRequest](channelBufferSize)
+	responses := confluence.NewStream[framer.WriterResponse](channelBufferSize)
+	w.InFrom(requests)
+	w.OutTo(responses)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
 	o.OnChange(func(_ context.Context, response framer.WriterResponse) {
 		if response.Err != nil {
 			s.cfg.L.Error("failed to write metrics to node", zap.Error(response.Err))
 		}
 	})
-	p.SetSink[framer.WriterResponse](loggerAddr, o)
-	p.MustConnect[framer.WriterRequest](collectorAddr, writerAddr, channelBufferSize)
-	p.MustConnect[framer.WriterResponse](writerAddr, loggerAddr, channelBufferSize)
-	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	err = sCtx.Wait()
-	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		return nil
-	}
-	return err
+	o.InFrom(responses)
+	w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	o.Flow(sCtx)
+	return requests, nil
 }
 
 // Close makes a running Run flush the metrics it collected and return, and waits for

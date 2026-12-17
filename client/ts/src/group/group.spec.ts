@@ -13,9 +13,15 @@ import { describe, expect, it, vi } from "vitest";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
-import { createTestClient, expectLive, newVirtualChannel } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -25,7 +31,7 @@ const createTopLevel = async (): Promise<group.Group> =>
 const createChain = async (): Promise<group.Group[]> => {
   const root = await createTopLevel();
   const mid = await client.groups.create({
-    name: "mid",
+    name: `mid-${id.create()}`,
     parent: group.resourceID(root.key),
   });
   const leaf = await client.groups.create({
@@ -111,6 +117,18 @@ describe("Group", () => {
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
     });
+    it("should build a rename dispatch entry", () => {
+      expect(client.groups.renameRequest(KEY, "Pumps")).toEqual({
+        endpoint: "/group/dispatch",
+        payload: {
+          key: KEY,
+          dispatchKey: expect.any(String),
+          actions: [group.set({ path: ["name"], value: "Pumps" })],
+        },
+        apply: expect.any(Function),
+        applyResponse: expect.any(Function),
+      });
+    });
   });
   describe("create", () => {
     it("should create a top-level group in a scope", async () => {
@@ -183,6 +201,7 @@ describe("Group", () => {
       const handler = vi.fn();
       const stop = list.onChange(handler);
       expect((await list.retrieve()).records).toEqual([]);
+      await waitForStreamLive(client.connection);
       const child = await client.groups.create({
         name: "child",
         parent: group.resourceID(parent.key),
@@ -268,17 +287,44 @@ describe("Group", () => {
       expect(other.groups.getCachedAncestors(leaf.key)).toBeUndefined();
     });
   });
+  describe("getCachedPath", () => {
+    it("should return the names of the group and each group above it from the top", async () => {
+      const [root, mid, leaf] = await createChain();
+      expect(client.groups.getCachedPath(leaf.key)).toEqual([
+        root.name,
+        mid.name,
+        leaf.name,
+      ]);
+    });
+    it("should return undefined when a group above is not cached", async () => {
+      const [, , leaf] = await createChain();
+      const other = createTestClient();
+      await other.groups.retrieve({ key: leaf.key });
+      expect(other.groups.getCachedPath(leaf.key)).toBeUndefined();
+    });
+    it("should return undefined when the chain comes back to a group it passed", () => {
+      // A v0.62 Core could store a chain that comes back, and sends it as stored.
+      const [a, b] = [uuid.create(), uuid.create()];
+      const other = createTestClient();
+      other.groups.store.ingest([
+        { key: a, name: "a", scope: "channel", parent: group.resourceID(b) },
+        { key: b, name: "b", scope: "channel", parent: group.resourceID(a) },
+      ]);
+      expect(other.groups.getCachedPath(a)).toBeUndefined();
+    });
+  });
   describe("onAncestorsChange", () => {
     it("should call the handler after a rename or a move above the group", async () => {
       const [root, mid, leaf] = await createChain();
       const handler = vi.fn();
       const stop = client.groups.onAncestorsChange(leaf.key, handler);
-      await client.groups.rename(root.key, "renamed");
+      const renamed = `renamed-${id.create()}`;
+      await client.groups.rename(root.key, renamed);
       await expect
         .poll(() => handler.mock.lastCall?.[0])
         .toEqual([
           expect.objectContaining({ key: mid.key }),
-          expect.objectContaining({ key: root.key, name: "renamed" }),
+          expect.objectContaining({ key: root.key, name: renamed }),
         ]);
       await client.groups.setParent(mid.key, null);
       await expect
@@ -371,7 +417,53 @@ describe("Group", () => {
         client.groups.moveRequests([{ type: "label", key: id.create() }]),
       ).toThrow("a label cannot sit in a group");
     });
+    it("should throw for a device of the legacy type", () => {
+      expect(() =>
+        client.groups.moveRequests([{ type: "device", key: id.create() }]),
+      ).toThrow("a device cannot sit in a group");
+    });
   });
+  describe("setGroup", () => {
+    it("should move a channel into a group and back out of it", async () => {
+      const [g, ch] = await Promise.all([createTopLevel(), newVirtualChannel(client)]);
+      await client.channels.setGroup(ch.key, g.key);
+      expect((await client.channels.retrieve(ch.key)).group).toEqual(g.key);
+      await client.channels.setGroup(ch.key);
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+    });
+    it("should move several views into a group in one call", async () => {
+      const proj = await client.projects.create({ name: `project-${id.create()}` });
+      const g = await client.groups.create({
+        name: "views",
+        parent: project.resourceID(proj.key),
+      });
+      const logs = await Promise.all(
+        ["a", "b"].map(
+          async (name) => await client.logs.create({ name, project: proj.key }),
+        ),
+      );
+      await client.logs.setGroup(
+        logs.map(({ key }) => key),
+        g.key,
+      );
+      const moved = await client.logs.retrieve({ groups: [g.key] });
+      expect(moved.map(({ key }) => key).sort()).toEqual(
+        logs.map(({ key }) => key).sort(),
+      );
+    });
+    it("should move a named color into a palette", async () => {
+      const g = await client.groups.create({ name: "palette", scope: "color" });
+      const c = await client.colors.create({
+        name: `color-${id.create()}`,
+        light: "#00ff00",
+      });
+      await client.colors.setGroup(c.key, g.key);
+      expect((await client.colors.retrieve({ key: c.key })).group).toEqual(g.key);
+      await client.colors.setGroup(c.key, null);
+      expect((await client.colors.retrieve({ key: c.key })).group).toBeUndefined();
+    });
+  });
+
   describe("delete", () => {
     it("should correctly delete the group", async () => {
       const g = await createTopLevel();
@@ -400,7 +492,11 @@ describe("Group", () => {
       });
       const key = uuid.create();
       await client.batch.send([
-        client.groups.createRequest({ key, name: "Batched", scope: "channel" }),
+        client.groups.createRequest({
+          key,
+          name: `batched-${id.create()}`,
+          scope: "channel",
+        }),
         ...client.channels.setGroupRequest(ch.key, key),
       ]);
       expect(

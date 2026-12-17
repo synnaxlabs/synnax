@@ -25,6 +25,8 @@ class SemiPeriod(Counter):
         units (str): "Seconds", "Ticks", or "Custom"
     """
 
+    chan_type = "Semi period"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -34,13 +36,6 @@ class SemiPeriod(Counter):
         units: sy.ni.CITimeUnits | Literal["Custom"] | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        """Initialize semi period channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Semi period",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Scaled units", units)

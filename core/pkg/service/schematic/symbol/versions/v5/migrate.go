@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the version 5 format of a symbol, which is the current format. The
+// Core stores and exports symbols in it, and its migration upgrades version 4 symbols
+// to it.
 package v5
 
 import (
@@ -80,8 +83,8 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err error) {
 			var (
 				intern = cfg.Intern(tx)
-				reader = gorp.WrapReader[Key, v4.Symbol](tx)
-				writer = gorp.WrapWriter[Key, Symbol](tx)
+				reader = gorp.WrapReader[Key, *v4.Symbol](tx)
+				writer = gorp.WrapWriter[Key, *Symbol](tx)
 			)
 			iter, err := reader.OpenIterator(gorp.IterOptions{})
 			if err != nil {
@@ -97,7 +100,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 				if s, err = migrateStored(ctx, *old, intern, ins); err != nil {
 					return errors.Wrapf(err, "symbol %v", old.Key)
 				}
-				if err = writer.Set(ctx, s); err != nil {
+				if err = writer.Set(ctx, &s); err != nil {
 					return err
 				}
 			}

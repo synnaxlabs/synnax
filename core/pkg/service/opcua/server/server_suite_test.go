@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -49,7 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func createChannels(ctx SpecContext) {
 	GinkgoHelper()
 	table := MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, channel.Channel]{
+		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, *channel.Channel]{
 			DB:   db,
 			Name: "channel",
 		}),
@@ -82,7 +83,12 @@ type env struct {
 func openEnv(ctx SpecContext, db *gorp.DB) env {
 	GinkgoHelper()
 	var e env
-	MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	e.status = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -124,7 +130,7 @@ func newConnection(endpoint string) server.Connection {
 
 // signed returns a signed connection under the Basic256Sha256 policy that trusts the
 // server as trust says.
-func signed(trust server.ServerTrust) server.Security {
+func signed(trust server.Trust) server.Security {
 	var c server.SecuredChannel
 	c.SetDefaults()
 	c.Policy = server.SecurityPolicyBasic256Sha256
@@ -134,7 +140,7 @@ func signed(trust server.ServerTrust) server.Security {
 
 // encrypted returns a signed and encrypted connection under the Basic256Sha256 policy
 // that trusts the server as trust says.
-func encrypted(trust server.ServerTrust) server.Security {
+func encrypted(trust server.Trust) server.Security {
 	var c server.SecuredChannel
 	c.SetDefaults()
 	c.Policy = server.SecurityPolicyBasic256Sha256
@@ -143,6 +149,6 @@ func encrypted(trust server.ServerTrust) server.Security {
 }
 
 // pinned returns the trust in the one server certificate stored under key.
-func pinned(key certificate.Key) server.ServerTrust {
-	return server.ServerTrust{Variant: server.PinnedServerTrust{Certificate: key}}
+func pinned(key certificate.Key) server.Trust {
+	return server.Trust{Variant: server.PinnedTrust{Certificate: key}}
 }

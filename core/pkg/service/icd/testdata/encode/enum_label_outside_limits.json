@@ -1,5 +1,18 @@
 {
-  "description": "A field writes the label of a value that an enum labels, even outside its min and max, and refuses any other value outside them.",
+  "description": "A field writes the word whose entry has the value of its sample, even outside its min and max.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "State",
+      "entries": [
+        {
+          "key": "run",
+          "value": 1,
+          "name": "Run"
+        }
+      ]
+    }
+  ],
   "message": {
     "name": "command",
     "payload": {
@@ -14,12 +27,15 @@
           "pointer": "/state",
           "type": "integer",
           "max": 0,
-          "enum_values": [
-            {
-              "label": "run",
-              "value": "1"
-            }
-          ]
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "run",
+                "entry": "run"
+              }
+            ]
+          }
         }
       ]
     },
@@ -36,10 +52,6 @@
       "document": {
         "state": "run"
       }
-    },
-    {
-      "samples": [2],
-      "error": "message command: field state: 2 is above the max 0: validation error"
     }
   ]
 }

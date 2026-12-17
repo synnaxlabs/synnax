@@ -13,7 +13,9 @@ import { color } from "@synnaxlabs/x";
 import { type RefCallback, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { cycleOf } from "@/schematic/node/common/custom/builtin";
 import {
+  CycleMotion,
   Motion,
   type MotionParams,
   moves,
@@ -154,9 +156,14 @@ export interface UseRenderParams {
   /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
   motion?: MotionParams;
+  /**
+   * mirrored turns each text of the drawing back, for a drawing that a parent flips
+   * across its vertical axis.
+   */
+  mirrored?: boolean;
 }
 
 interface RenderState {
@@ -165,7 +172,7 @@ interface RenderState {
   prevSvg: string | undefined;
   // The paints on the drawing, so the next paints can undo them.
   prevPaints: Paint[];
-  motion: Motion | null;
+  motion: Motion | CycleMotion | null;
 }
 
 const NO_PAINTS: Paint[] = [];
@@ -189,8 +196,16 @@ const applyMotion = (
 ) => {
   const { drawing } = state;
   if (drawing == null) return;
-  if (params == null || state.motion?.loop !== params.loop) stopMotion(state);
+  const cycle = cycleOf(spec);
+  if (
+    params == null ||
+    state.motion?.loop !== params.loop ||
+    (state.motion instanceof CycleMotion ? state.motion.cycle : undefined) !== cycle
+  )
+    stopMotion(state);
   if (params == null) return;
+  if (state.motion == null && cycle != null)
+    state.motion = new CycleMotion(params.loop, drawing, cycle);
   if (state.motion == null) {
     if (!spec.looks.some(moves)) return;
     const box = Region.measure(spec.drawing.markup);
@@ -233,11 +248,39 @@ const buildDrawing = (
   for (const { namespaceURI, name, value } of Array.from(root.attributes))
     if (namespaceURI !== XMLNS_NAMESPACE && !ROOT_ONLY_ATTRIBUTES.has(name))
       drawing.setAttributeNS(namespaceURI, name, value);
+  // The view box of the host starts at zero, so the drawing moves its own view box
+  // there.
+  const { x, y } = Region.origin(root);
+  if (x !== 0 || y !== 0) {
+    const shift = `translate(${-x} ${-y})`;
+    const own = drawing.getAttribute("transform");
+    drawing.setAttribute("transform", own == null ? shift : `${own} ${shift}`);
+  }
   while (root.firstChild != null) drawing.appendChild(root.firstChild);
   moveMotionStyles(drawing);
   host.appendChild(drawing);
   state.drawing = drawing;
   onMount?.(drawing);
+};
+
+const TEXT_CLASS = CSS.BE("symbol", "text");
+
+// A text turns back inside a group of its own, because the CSS transform that turns it
+// would replace the transform of the text, which places it and which motion writes.
+const applyMirrored = (drawing: SVGGElement, mirrored: boolean) => {
+  if (!mirrored) {
+    for (const group of drawing.querySelectorAll(`.${TEXT_CLASS}`))
+      group.replaceWith(...group.childNodes);
+    return;
+  }
+  for (const text of Region.allGraphics(drawing)) {
+    if (text.localName !== "text" || text.parentElement?.classList.contains(TEXT_CLASS))
+      continue;
+    const group = drawing.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
+    group.classList.add(TEXT_CLASS);
+    text.replaceWith(group);
+    group.appendChild(text);
+  }
 };
 
 const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
@@ -252,13 +295,20 @@ const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
 };
 
 const runRender = (host: Element, params: UseRenderParams, state: RenderState) => {
-  const { spec, paints = NO_PAINTS, onMount, strokeColor, builtIn = false } = params;
+  const {
+    spec,
+    paints = NO_PAINTS,
+    onMount,
+    strokeColor,
+    builtin = false,
+    mirrored = false,
+  } = params;
   if (spec == null) return;
   const { markup } = spec.drawing;
   if (state.prevSvg !== markup) {
     state.prevSvg = markup;
     state.prevPaints = NO_PAINTS;
-    const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
+    const root = builtin ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
       stopMotion(state);
       state.drawing?.remove();
@@ -274,19 +324,22 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   state.prevPaints = paints;
   applySymbolStrokes(drawing, paints, strokeColor);
   applyStrokeScaled(drawing, spec.strokeScaled);
+  applyMirrored(drawing, mirrored);
   applyMotion(spec, params.motion, state);
 };
 
-/// useRender returns a ref callback that mounts the drawing of a custom symbol into the
-/// element it attaches to, as one <g>, and keeps its paints and strokes applied.
-/// Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
-/// The returned callback is stable across renders. When the element detaches, the
-/// drawing is removed and internal state is cleared so the next attach re-creates it
-/// cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
-/// StrictMode's simulated remount). The drawing updates when a param it draws changes
-/// identity, so copy the spec on change and never change it in place.
+/**
+ * useRender returns a ref callback that mounts the drawing of a custom symbol into the
+ * element it attaches to, as one <g>, and keeps its paints and strokes applied.
+ * Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
+ * The returned callback is stable across renders. When the element detaches, the
+ * drawing is removed and internal state is cleared so the next attach re-creates it
+ * cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
+ * StrictMode's simulated remount). The drawing updates when a param it draws changes
+ * identity, so copy the spec on change and never change it in place.
+ */
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
-  const { spec, paints, strokeColor, motion } = params;
+  const { spec, paints, strokeColor, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);
   const paramsRef = useSyncedRef(params);
   const stateRef = useInitializerRef<RenderState>(createRenderState);
@@ -302,12 +355,21 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
     spec?.strokeScaled,
     paints,
     strokeRGBA,
+    mirrored,
   ]);
 
   useLayoutEffect(() => {
     const { spec, motion } = paramsRef.current;
     if (spec != null) applyMotion(spec, motion, stateRef.current);
-  }, [paramsRef, stateRef, spec?.looks, spec?.parts, spec?.states, motion]);
+  }, [
+    paramsRef,
+    stateRef,
+    spec?.looks,
+    spec?.parts,
+    spec?.states,
+    spec?.drawing,
+    motion,
+  ]);
 
   return (el) => {
     if (el == null) {

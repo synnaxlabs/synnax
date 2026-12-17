@@ -50,7 +50,7 @@ var _ = Describe("Reveal", func() {
 		GinkgoHelper()
 		c := file("Plant", r)
 		variant := fileOf(c)
-		variant.CertificatePath = path
+		variant.Path = path
 		c.Variant = variant
 		return c
 	}
@@ -65,7 +65,7 @@ var _ = Describe("Reveal", func() {
 	onDisk := func(r rack.Key) certificate.Certificate {
 		GinkgoHelper()
 		c := holding([]byte(pemText))
-		return atPath(r, fileOf(c).CertificatePath)
+		return atPath(r, fileOf(c).Path)
 	}
 	// chainOf returns the chain that Reveal returns for c.
 	chainOf := func(ctx SpecContext, c certificate.Certificate) []byte {

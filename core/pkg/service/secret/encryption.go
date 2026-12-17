@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -68,11 +69,19 @@ func ParseEncryptionKey(s string) (EncryptionKey, error) {
 // LoadEncryptionKey reads the base64 encryption key in the file at path. When no file
 // exists there, it writes a new random key to path, readable only by its owner, and
 // returns it. When another process creates the file first, it returns the key in that
-// file.
-func LoadEncryptionKey(path string) (EncryptionKey, error) {
+// file. On Windows, "its owner" also includes SYSTEM and the local Administrators
+// group. There, LoadEncryptionKey also removes the access to an existing key file that
+// its folder gives to other accounts: all except these, the file's owner, and the user
+// of this process. It leaves access that the file's own entries give, and logs a
+// warning to ins for it, or when it cannot remove the access.
+func LoadEncryptionKey(ins alamos.Instrumentation, path string) (EncryptionKey, error) {
 	// The read, the temporary file, and the link must all use the same path.
 	path = filepath.Clean(path)
 	k, err := readEncryptionKey(path)
+	if err == nil {
+		restrictToOwner(ins, path)
+		return k, nil
+	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return k, err
 	}
@@ -105,7 +114,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 // when createExclusive returns.
 func createExclusive(path, data string) (err error) {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
+	tmp, err := createTemp(dir, filepath.Base(path)+".")
 	if err != nil {
 		return err
 	}
@@ -121,21 +130,36 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
-var dataKeyKey = []byte("sy_secret_data_key")
+// CheckEncryptionKey returns an error when k cannot decrypt the data key of the stored
+// secrets. On a DB with no such data key, it creates one under k.
+func CheckEncryptionKey(ctx context.Context, db *gorp.DB, k EncryptionKey) error {
+	_, err := openSecretCipher(ctx, db, k)
+	return err
+}
 
-// openCipher returns the AEAD for secret values, under a data key that db stores
-// encrypted under k. The first call creates the data key. It returns an error when k
-// cannot decrypt the stored data key.
+func openSecretCipher(
+	ctx context.Context,
+	db *gorp.DB,
+	k EncryptionKey,
+) (cipher.AEAD, error) {
+	return openCipher(ctx, db, k, "sy_secret_data_key")
+}
+
+// openCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// under k. The first call for a dataKeyKey creates its data key, so callers must not
+// make first calls for the same dataKeyKey at once. It returns an error when k cannot
+// decrypt the stored data key.
 func openCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
+	dataKeyKey string,
 ) (cipher.AEAD, error) {
 	outer, err := newAEAD(k)
 	if err != nil {
 		return nil, err
 	}
-	dataKey, err := loadDataKey(ctx, db, outer)
+	dataKey, err := loadDataKey(ctx, db, outer, []byte(dataKeyKey))
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +178,7 @@ func loadDataKey(
 	ctx context.Context,
 	db *gorp.DB,
 	outer cipher.AEAD,
+	dataKeyKey []byte,
 ) (EncryptionKey, error) {
 	sealed, closer, err := db.Get(dataKeyKey)
 	if errors.Is(err, query.ErrNotFound) {

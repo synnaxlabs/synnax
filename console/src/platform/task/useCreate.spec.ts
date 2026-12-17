@@ -13,9 +13,8 @@ import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
-import { createTestDevice } from "@/platform/device/testutil";
 import { Task } from "@/platform/task";
 import { awaitTaskResourceTab, createSelectedPanel } from "@/platform/task/testutil";
 import { createConsoleWrapper, createTestStore } from "@/testutil";
@@ -26,17 +25,28 @@ const TYPE = "opc_read";
 
 const schemas = {
   type: z.literal(TYPE),
-  config: z.object({ device: z.string().default("") }),
+  config: z.object({ device: z.string().optional() }),
   statusData: z.unknown(),
 };
 
 const getInitialValues: Task.GetInitialValues<typeof schemas> = ({ deviceKey }) => ({
   name: "New Create Task",
   type: TYPE,
-  config: { device: deviceKey ?? "" },
+  config: { device: deviceKey },
 });
 
 const useCreateTest = Task.createUseCreate({ getInitialValues });
+
+// An OPC UA read config names a typed server, so the device is one.
+const createServer = async () => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  return await client.opcua.servers.create({
+    key: uuid.create(),
+    rack: rack.key,
+    name: uniqueName("server"),
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
+};
 
 const setup = async (useCreate: Task.UseCreate = useCreateTest) => {
   const store = await createTestStore();
@@ -46,9 +56,16 @@ const setup = async (useCreate: Task.UseCreate = useCreateTest) => {
   return { created, result };
 };
 
-const createForMake = async (deviceMake: string, deviceKey?: string) => {
+const createFromList = async (
+  devices: Array<{ key: string; configured: boolean }>,
+  deviceKey?: string,
+) => {
   const { created, result } = await setup(
-    Task.createUseCreate({ getInitialValues, deviceMake }),
+    Task.createUseCreate({
+      getInitialValues,
+      retrieveDevices: async (_, { limit }) =>
+        await Promise.resolve(devices.slice(0, limit)),
+    }),
   );
   act(() => result.current({ deviceKey }));
   const key = await awaitTaskResourceTab(created);
@@ -57,7 +74,7 @@ const createForMake = async (deviceMake: string, deviceKey?: string) => {
 
 describe("createUseCreate", () => {
   it("should create a draft row on the rack of its device and open its resource tab", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createServer();
     const { created, result } = await setup();
     act(() => result.current({ deviceKey: dev.key }));
     const key = await awaitTaskResourceTab(created);
@@ -68,33 +85,31 @@ describe("createUseCreate", () => {
     expect(tsk.config.device).toBe(dev.key);
   });
 
-  it("should start on the only device of its make when no device is given", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make });
-    const tsk = await createForMake(make);
-    expect(tsk.config.device).toBe(dev.key);
+  it("should start on the only device it lists when no device is given", async () => {
+    const server = await createServer();
+    const tsk = await createFromList([{ key: server.key, configured: true }]);
+    expect(tsk.config.device).toBe(server.key);
   });
 
-  it("should leave the device empty when several devices share its make", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make });
-    await createTestDevice(client, { make });
-    const tsk = await createForMake(make);
-    expect(tsk.config.device).toBe("");
+  it("should leave the device empty when it lists several devices", async () => {
+    const tsk = await createFromList([
+      { key: uuid.create(), configured: true },
+      { key: uuid.create(), configured: true },
+    ]);
+    expect(tsk.config.device).toBeUndefined();
   });
 
-  it("should leave the device empty when the only device of its make is not configured", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make, configured: false });
-    const tsk = await createForMake(make);
-    expect(tsk.config.device).toBe("");
+  it("should leave the device empty when the only device it lists is not configured", async () => {
+    const tsk = await createFromList([{ key: uuid.create(), configured: false }]);
+    expect(tsk.config.device).toBeUndefined();
   });
 
-  it("should keep a given device over the only device of its make", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make });
-    const given = await createTestDevice(client);
-    const tsk = await createForMake(make, given.key);
+  it("should keep a given device over the only device it lists", async () => {
+    const given = await createServer();
+    const tsk = await createFromList(
+      [{ key: uuid.create(), configured: true }],
+      given.key,
+    );
     expect(tsk.config.device).toBe(given.key);
   });
 
@@ -115,7 +130,7 @@ describe("createUseCreate", () => {
         config: config as z.infer<(typeof schemas)["config"]>,
       }),
     });
-    const dev = await createTestDevice(client);
+    const dev = await createServer();
     const store = await createTestStore();
     const { wrapper } = await createConsoleWrapper({ client, store });
     const created = await createSelectedPanel(store, client);

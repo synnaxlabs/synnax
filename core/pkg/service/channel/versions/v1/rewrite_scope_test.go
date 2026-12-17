@@ -83,12 +83,12 @@ var _ = Describe("Rewriter", func() {
 				Type: types.Chan(types.FromTelem(dt)),
 				ID:   int(key),
 			})
-			Expect(resource.StageRename(
+			Expect(v1.StageRename(
 				ctx,
 				db,
 				resource.ID{Type: resource.TypeChannel, Key: key.String()},
 				name,
-				resource.ReasonClash,
+				v1.ReasonClash,
 			)).To(Succeed())
 		}
 		w = v1.Rewriter{
@@ -347,21 +347,23 @@ var _ = Describe("Rewriter", func() {
 			Expect(keptLines(res)).To(BeEmpty())
 		},
 		Entry("an inline stage",
-			program("flag -> stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
-			"flag_2 -> stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			program("flag => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			"flag_2 => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 		Entry("an inline stage in a named sequence",
-			program("sequence main {\n\tstage a {\n\t\tflag -> stage {\n"+
+			program("sequence main() {\n\tstage a {\n\t\tflag => inline stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
-			"sequence main {\n\tstage a {\n\t\tflag_2 -> stage {\n"+
+			"sequence main() {\n\tstage a {\n\t\tflag_2 => inline stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
 		Entry("an inline sequence",
-			program("flag -> sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
-			"flag_2 -> sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			program("flag => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			"flag_2 => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 	)
 
 	It("Should keep and report a read in an inline stage when a later global holds "+
 		"the new name", func(ctx SpecContext) {
-		src := program("flag -> stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"")
+		src := program(
+			"flag => inline stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"",
+		)
 		Expect(errorsOf(ctx, src, w.Renames)).To(BeEmpty())
 		res := MustSucceed(w.Rewrite(ctx, src))
 		Expect(res.Text).To(Equal(src.Text))

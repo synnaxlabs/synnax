@@ -23,6 +23,9 @@
     z-index: 2;
     display: flex;
     flex-shrink: 0;
+
+    /* An empty list centers its children, which would shrink the axis to no width. */
+    align-self: stretch;
     height: 5rem;
     min-height: 5rem;
 

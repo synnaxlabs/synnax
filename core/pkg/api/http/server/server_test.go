@@ -10,7 +10,6 @@
 package server_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -38,16 +37,11 @@ import (
 var (
 	serverType = resource.ID{Type: resource.TypeHTTPServer}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newServer := func(overrides ...func(*server.Server)) server.Server {
 		var s server.Server
@@ -63,13 +57,27 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, serverType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			serverType,
+		)
 	}
 	// grantWrites lets u write any HTTP server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, serverType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveServer := func(ctx SpecContext, key server.Key) server.Server {
 		GinkgoHelper()
@@ -357,25 +365,12 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) server.Key {
-					GinkgoHelper()
+				byName = testutil.CreateNameOrder(prefix, func(name string) server.Key {
 					return createServer(
 						ctx,
-						func(s *server.Server) { s.Name = prefix + name },
+						func(s *server.Server) { s.Name = name },
 					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []server.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b server.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
 				})
-				byName = []server.Key{tie[0], tie[1], beta, gamma}
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
@@ -389,12 +384,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apiserver.RetrieveRequest{
 							Where: &server.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,
@@ -430,6 +420,29 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newServer()
+				s.Key = uuid.Nil()
+				req := func() apiserver.CreateRequest {
+					return apiserver.CreateRequest{Servers: []server.Server{s}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
+				key := res.Servers[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveServer(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.HTTP.Servers.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()
@@ -463,7 +476,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, serverType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
 			s := newServer()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -538,8 +551,10 @@ var _ = Describe("Service", func() {
 				ch := createChannels(ctx, 1)[0]
 				s := createServer(ctx)
 				grantWrites(ctx, s.Rack)
-				grant(
+				testutil.Grant(
 					ctx,
+					db,
+					svc,
 					u,
 					[]access.Action{access.ActionRetrieve},
 					channel.ResourceID(ch),
@@ -580,7 +595,14 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx, s.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.ResourceID(),
+			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveServer(ctx, s.Key).Rack).To(Equal(other.Key))
 		})

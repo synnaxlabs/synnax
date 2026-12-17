@@ -32,7 +32,7 @@ $Cert = 'C:\ProgramData\Synnax\certs\ca.crt'
 $UvCache = 'C:\Windows\system32\config\systemprofile\AppData\Local\uv'
 $Repo = 'https://raw.githubusercontent.com/synnaxlabs/synnax'
 # The project environment lives in .venv here, so each deploy reuses this one path.
-$Staging = Join-Path $env:TEMP 'runners-staging'
+$Staging = Join-Path $Dir 'staging'
 # The files that pin the dependencies every script runs with.
 $Project = 'pyproject.toml', 'uv.lock'
 $Tasks = [ordered]@{
@@ -47,8 +47,10 @@ $Tasks = [ordered]@{
 }
 
 # The scripts that must start before a deploy stops anything.
-$Checked = 'controller.py', 'dispatch.py', 'agent_deploy.py', 'agent.py'
+$Checked = 'controller.py', 'dispatch.py', 'agent_deploy.py', 'agent.py',
+    'scaler_check.py'
 $AgentDeploy = Join-Path $Staging 'agent_deploy.py'
+$Renewal = 'certificate.ps1'
 
 function Get-Launcher($Name) {
     Join-Path $Dir ('run_' + ($Name -split ' ')[1])
@@ -95,7 +97,9 @@ switch ($Step) {
     }
     'start' {
         Copy-Item (Join-Path $Staging '*.py') $Dir -Force
-        foreach ($f in $Project) { Copy-Item (Join-Path $Staging $f) $Dir -Force }
+        foreach ($f in $Project + $Renewal) {
+            Copy-Item (Join-Path $Staging $f) $Dir -Force
+        }
         Remove-Item (Join-Path $Dir 'gh_token.txt') -ErrorAction SilentlyContinue
         foreach ($name in $Tasks.Keys) {
             $task = $Tasks[$name]
@@ -130,6 +134,15 @@ switch ($Step) {
                 -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
             Start-ScheduledTask -TaskName $name
         }
+        # Each week, renews the certificate of the Core's Tailscale listener when due.
+        $renew = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Renewal"
+        $action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $Dir `
+            -Argument "/c $renew > runner_certificate.out.log 2>&1"
+        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '12:00'
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
+        Register-ScheduledTask -TaskName 'Runner certificate' -Action $action `
+            -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest `
+            -Force | Out-Null
         # A loaded box can take minutes to launch a task, so the 45 s starts after that.
         $deadline = (Get-Date).AddMinutes(5)
         while ((Get-Date) -lt $deadline) {
@@ -154,6 +167,10 @@ switch ($Step) {
             if ($count -ne 1 -or -not $up) { $failed += $name }
         }
         if ($failed) { throw "Exited after start: $($failed -join ', ')" }
+        # The weekly task fails with no signal, so a deploy also renews when due and
+        # fails while the certificate still has days left.
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Dir\$Renewal"
+        if ($LASTEXITCODE -ne 0) { throw 'The certificate renewal failed' }
     }
     'deploy-agents' {
         & $Uv run --project $Staging --locked --no-dev $AgentDeploy install `

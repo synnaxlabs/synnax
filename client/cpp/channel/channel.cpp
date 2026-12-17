@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -87,21 +86,30 @@ Client::retrieve(const Key key, const RetrieveOptions &options) const {
 }
 
 std::pair<Channel, x::errors::Error>
-Client::retrieve(const std::string &name, const RetrieveOptions &options) const {
-    return this->retrieve(Where{.name = name}, x::filter::one, options);
+Client::retrieve(const std::string &path, const RetrieveOptions &options) const {
+    RetrieveOptions strict = options;
+    strict.strict = true;
+    auto [channels, err] = this->retrieve(Where{.path = path}, strict);
+    if (err) return {Channel{}, err};
+    return {std::move(channels[0]), x::errors::NIL};
 }
 
-std::pair<std::vector<Channel>, x::errors::Error>
-Client::retrieve(const std::vector<Key> &keys) const {
-    auto [channels, err] = this->retrieve(Where{.key = keys});
+std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
+    const std::vector<Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
+    auto [channels, err] = this->retrieve(Where{.key = keys}, {}, canceler);
     if (err) return {{}, err};
     // Callers bind the channels to keys by position, so a missing key is an error.
-    std::unordered_set<Key> found;
-    for (const auto &ch: channels)
-        found.insert(ch.key);
+    const auto by_key = map_channel_keys(channels);
+    std::vector<Channel> ordered;
+    ordered.reserve(keys.size());
     std::vector<std::string> missing;
     for (const auto key: keys)
-        if (!found.contains(key)) missing.push_back(std::to_string(key));
+        if (const auto it = by_key.find(key); it != by_key.end())
+            ordered.push_back(it->second);
+        else
+            missing.push_back(std::to_string(key));
     if (!missing.empty())
         return {
             {},
@@ -110,23 +118,27 @@ Client::retrieve(const std::vector<Key> &keys) const {
                 "keys " + x::strings::join(missing, ", ")
             )
         };
-    return {channels, x::errors::NIL};
+    return {std::move(ordered), x::errors::NIL};
 }
 
 std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
-    const std::vector<std::string> &names,
+    const std::vector<std::string> &paths,
     const RetrieveOptions &options
 ) const {
-    return this->retrieve(Where{.name = names}, options);
+    return this->retrieve(Where{.path = paths}, options);
 }
 
-std::pair<std::vector<Channel>, x::errors::Error>
-Client::retrieve(const Where &where, const RetrieveOptions &options) const {
+std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
+    const Where &where,
+    const RetrieveOptions &options,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
     auto [pb_req, pb_err] = RetrieveRequest::from(where, options).to_proto();
     if (pb_err) return {{}, pb_err};
     grpc::channel::RetrieveRequest grpc_req;
     *grpc_req.mutable_request() = pb_req;
-    auto [res, err] = this->retrieve_client->send("/channel/retrieve", grpc_req);
+    auto [res, err] = this->retrieve_client
+                          ->send_cancellable("/channel/retrieve", grpc_req, canceler);
     if (err) return {{}, err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
     if (proto_err) return {{}, proto_err};

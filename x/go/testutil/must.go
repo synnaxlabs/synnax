@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil holds the shared helpers for Ginkgo and Gomega specs: the suite
+// configuration, goroutine leak checks, assertions that unwrap results, and deep
+// equality.
 package testutil
 
 import (
@@ -125,6 +128,17 @@ func MustOpenContext[T interface {
 	Close(ctx context.Context) error
 }](v T, err error) T {
 	gomega.ExpectWithOffset(1, err).ToNot(gomega.HaveOccurred())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(v.Close(ctx)).To(gomega.Succeed())
+	})
+	return v
+}
+
+// DeferCloseContext is DeferClose for a value whose Close takes a ctx. The cleanup
+// closes the value under its own ctx.
+func DeferCloseContext[T interface {
+	Close(ctx context.Context) error
+}](v T) T {
 	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		gomega.Expect(v.Close(ctx)).To(gomega.Succeed())
 	})

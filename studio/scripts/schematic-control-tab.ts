@@ -17,12 +17,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.echoValve();
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
 
     await capture.createComponent(session, "Schematic");
     await session.waitFor(page.locator(".pluto-diagram").first());
-    // "Generic" is the catalog name of the plain valve; "Valve" is its label.
-    const valve = await capture.place(session, "Generic", { x: 500, y: 200 });
+    // "Gate" is the catalog name of the plain valve; "Gate valve" is its label.
+    const valve = await capture.place(session, "Gate", { x: 500, y: 200 });
     await capture.deselect(session, { x: 100, y: 290 });
     await capture.fitView(session);
     await session.moveTo({ x: 800, y: 450 });

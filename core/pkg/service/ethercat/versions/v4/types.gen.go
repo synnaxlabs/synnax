@@ -17,6 +17,8 @@ import (
 	"reflect"
 	"strconv"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -27,7 +29,18 @@ import (
 )
 
 // BaseReadChannel carries the fields every EtherCAT read channel shares.
-type BaseReadChannel = v3.BaseReadChannel
+type BaseReadChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from acquisition.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Channel is the Synnax channel that raw samples are written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Device is the key of the slave the channel reads from, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+}
 
 // StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
 // the slave moves to SAFE-OP.
@@ -35,7 +48,12 @@ type StartupParameter = v3.StartupParameter
 
 // SlaveStartupParameters holds the startup parameters that a read task writes to one
 // slave.
-type SlaveStartupParameters = v3.SlaveStartupParameters
+type SlaveStartupParameters struct {
+	// Device is the key of the slave the parameters are written to, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Parameters are the parameters written to the slave, in order.
+	Parameters []StartupParameter `json:"parameters" msgpack:"parameters"`
+}
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
 type ReadChannelType string
@@ -80,7 +98,7 @@ func (e *EntryReadChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EntryReadChannel) Validate() error {
-	v := validate.New("EntryReadChannel")
+	v := validate.New()
 	if e.DataType != nil {
 		v.NotEmptyString("data_type", *e.DataType)
 	}
@@ -187,7 +205,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case EntryReadChannel:
@@ -222,7 +240,24 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 }
 
 // BaseWriteChannel carries the fields every EtherCAT write channel shares.
-type BaseWriteChannel = v3.BaseWriteChannel
+type BaseWriteChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// CmdChannel is the Synnax channel commands are read from.
+	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	// StateChannel is the Synnax channel the output state is written to.
+	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	// CmdChannelName is the human-readable name of the command channel.
+	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	// StateChannelName is the human-readable name of the state channel.
+	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	// Device is the key of the slave the channel writes to, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+}
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
 type WriteChannelType string
@@ -259,7 +294,7 @@ func (EntryWriteChannel) isWriteChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EntryWriteChannel) Validate() error {
-	v := validate.New("EntryWriteChannel")
+	v := validate.New()
 	if e.DataType != nil {
 		v.NotEmptyString("data_type", *e.DataType)
 	}
@@ -364,7 +399,7 @@ func (u WriteChannel) Type() WriteChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteChannel) Validate() error {
-	v := validate.New("WriteChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case EntryWriteChannel:
@@ -435,7 +470,16 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Base().Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -483,9 +527,11 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.LessThanEq("state_rate", w.StateRate, 1000000000)
 	v.GreaterThan("execution_rate", w.ExecutionRate, 0)
+	v.LessThanEq("execution_rate", w.ExecutionRate, 1000000000)
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

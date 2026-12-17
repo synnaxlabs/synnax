@@ -43,7 +43,6 @@ class CustomSymbol(Symbol):
         self.command_channel = command_channel
 
     def _apply_properties(self) -> None:
-        """Apply actuator configuration if command_channel is set."""
         if self.command_channel is not None:
             self.set_properties(channel_name=self.command_channel)
 

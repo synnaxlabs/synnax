@@ -52,7 +52,7 @@ func (StoredSecret) isSecretVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StoredSecret) Validate() error {
-	v := validate.New("StoredSecret")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	return v.Error()
 }
@@ -61,8 +61,8 @@ func (s StoredSecret) Validate() error {
 // on the rack that uses it.
 type FileSecret struct {
 	Base
-	// FileName is the name of the file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	// Filename is the name of the file in the secrets folder of the rack.
+	Filename string `json:"filename" msgpack:"filename"`
 	// Rack is the rack that reads the file.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 }
@@ -72,7 +72,7 @@ func (FileSecret) isSecretVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FileSecret) Validate() error {
-	v := validate.New("FileSecret")
+	v := validate.New()
 	v.NonZero("rack", f.Rack)
 	v.Exec(f.Base.Validate)
 	return v.Error()
@@ -167,7 +167,7 @@ func (u Secret) Source() Source {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Secret) Validate() error {
-	v := validate.New("Secret")
+	v := validate.New()
 	v.Ternary("source", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StoredSecret:

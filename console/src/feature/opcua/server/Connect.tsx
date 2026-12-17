@@ -9,14 +9,7 @@
 
 import "@/feature/opcua/device/Connect.css";
 
-import {
-  type certificate,
-  type opcua,
-  type secret,
-  status,
-  type Synnax,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -24,13 +17,19 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
-import type { Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { Certificate as PCertificate, Flux } from "@synnaxlabs/pluto";
+import { deep, verbs } from "@synnaxlabs/x";
+import { useState } from "react";
 
 import { NETWORK as DEVICE_NETWORK } from "@/feature/opcua/device/network";
-import { TEST_CONNECTION_COMMAND_TYPE } from "@/feature/opcua/device/scan";
+import {
+  type CertificateInfo,
+  TEST_CONNECTION_COMMAND_TYPE,
+  testConnectionResponseZ,
+} from "@/feature/opcua/device/scan";
 import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { INTEGRATION_KEY } from "@/feature/opcua/device/types";
+import { commandTimeout, retrieveGrantItems } from "@/feature/opcua/server/command";
 import {
   type FormQuery,
   type formSchema,
@@ -38,6 +37,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/opcua/server/form";
+import { Security } from "@/feature/opcua/server/Security";
 import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { CSS } from "@/platform/css";
@@ -47,53 +47,67 @@ import { Secret } from "@/platform/secret";
 
 const path = deep.path<FormValues>();
 
+const CLIENT_CERTIFICATE = deep.variant(
+  path.connection.security,
+  "mode",
+  "sign",
+).clientCertificate;
+const TRUST = deep.variant(path.connection.security, "mode", "sign").serverTrust;
+const PINNED = deep.variant(TRUST, "type", "pinned").certificate;
+const REQUIRED = { variant: "error", message: "Certificate is required" } as const;
 const USERNAME = deep.variant(path.connection.auth, "type", "username");
 const CERTIFICATE_LOGIN = deep.variant(path.connection.auth, "type", "certificate");
 
 type FormParams = Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>;
 
-interface GrantItems {
-  secrets: secret.Key[];
-  certificates: certificate.Key[];
+// The certificate fields hold an empty key for none: a saved client or pinned
+// certificate that the user has not picked.
+const checkEmptyKeys = (params: FormParams): boolean => {
+  const { get, setStatus, validate } = params;
+  const security = get(path.connection.security).value;
+  if (security.mode === "none") return true;
+  const { clientCertificate, serverTrust } = security;
+  const clientEmpty = clientCertificate === "";
+  const pinnedEmpty = serverTrust.type === "pinned" && serverTrust.certificate === "";
+  if (!clientEmpty && !pinnedEmpty) return true;
+  validate();
+  if (clientEmpty) setStatus(CLIENT_CERTIFICATE, REQUIRED);
+  if (pinnedEmpty) setStatus(PINNED, REQUIRED);
+  Form.focusFirstError(params);
+  return false;
+};
+
+interface TrustParams {
+  /** The name of the new certificate. */
+  name: string;
+  /** The certificate that the server offered, as PEM. */
+  pem: string;
 }
 
-const addCertificate = async (
-  client: Synnax,
-  key: certificate.Key,
-  items: GrantItems,
-): Promise<void> => {
-  const c = await client.certificates.retrieve(key);
-  if (c.source === "file") items.certificates.push(c.key);
-  else if (c.privateKey == null)
-    throw new Error(`Certificate ${c.name} has no private key.`);
-  else items.secrets.push(c.privateKey);
-};
-
 /**
- * @returns the secrets and certificates that the Driver reads to connect: the password,
- * the login certificate, and the client certificate of a secured connection.
+ * Saves the certificate that the server offered as a new stored certificate, so the
+ * certificate that a stored server pins stays as it is until a save passes its test.
+ * The form deletes the new certificate when that save fails, and keeps the old pin.
  */
-const retrieveGrantItems = async (
-  client: Synnax,
-  { auth, security }: opcua.server.Connection,
-): Promise<GrantItems> => {
-  const items: GrantItems = { secrets: [], certificates: [] };
-  if (auth.type === "username" && auth.password != null)
-    items.secrets.push(auth.password);
-  if (auth.type === "certificate")
-    await addCertificate(client, auth.certificate, items);
-  if (security.mode !== "none" && security.clientCertificate != null)
-    await addCertificate(client, security.clientCertificate, items);
-  return items;
-};
+const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
+  {
+    name: "server certificate",
+    verbs: verbs.SAVE,
+    update: async ({ client, data: { name, pem } }) =>
+      await client.certificates.create({ name, source: "stored", pem }),
+  },
+);
 
-const MARGIN = TimeSpan.seconds(2);
+/** A failed test that the certificate fields explain. */
+interface Failure {
+  /** The connection that the test failed for. */
+  connection: opcua.server.Connection;
+  /** The certificate that the server presented. */
+  offer?: CertificateInfo;
+  /** Why the server rejected the client certificate. */
+  rejection?: string;
+}
 
-/** The Driver may wait the client timeout once to connect and once for the request. */
-const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
-  new TimeSpan(clientTimeout).mult(2).add(MARGIN);
-
-/** The connect form of a typed OPC UA server. */
 const Connect = ({
   deviceKey,
   rack: defaultRack,
@@ -101,7 +115,10 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps) => {
   const { capture } = Analytics.use();
+  const [failure, setFailure] = useState<Failure | null>(null);
+
   const testConnection = async ({ client, get }: FormParams): Promise<boolean> => {
+    setFailure(null);
     const connection = get(path.connection).value;
     const rack = get(path.rack).value;
     const res = await sendScanCommand(client, rack, {
@@ -110,26 +127,37 @@ const Connect = ({
       args: { serverConnection: connection },
       ...(await retrieveGrantItems(client, connection)),
     });
-    if (res.variant === "error") throw status.toError(res);
-    if (
-      get(path.rack).value !== rack ||
-      !deep.equal(get(path.connection).value, connection)
-    )
-      throw new Error(
-        "The connection changed during the test. Connect again to test it.",
-      );
-    return true;
+    if (res.variant !== "error") {
+      if (
+        get(path.rack).value !== rack ||
+        !deep.equal(get(path.connection).value, connection)
+      )
+        throw new Error(
+          "The connection changed during the test. Connect again to test it.",
+        );
+      return true;
+    }
+    const reply = testConnectionResponseZ.safeParse(res.details?.data);
+    if (reply.success && reply.data.serverCertificate != null)
+      setFailure({ connection, offer: reply.data.serverCertificate });
+    else if (reply.success && reply.data.clientCertificateRejected === true)
+      setFailure({ connection, rejection: res.description });
+    else throw status.toError(res);
+    // The certificate fields show the details, so the footer keeps only the message.
+    throw status.toError({ ...res, description: "" });
   };
 
   const query: FormQuery | null = deviceKey == null ? null : { key: deviceKey };
   const {
     form,
     save,
+    saveAsync,
     status: stat,
     variant,
   } = useForm({
     query,
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
+    beforeValidate: checkEmptyKeys,
     beforeSave: testConnection,
     afterSave: ({ get }) => {
       if (deviceKey == null) capture("device_connected", { integration: "opcua" });
@@ -137,6 +165,28 @@ const Connect = ({
     },
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
+  const { update: remove } = PCertificate.useDelete();
+  const { update: trust } = useTrust({
+    afterSuccess: async ({ data }) => {
+      const prev = form.get(TRUST).value;
+      form.set(TRUST, { type: "pinned", certificate: data.key });
+      if (await saveAsync()) return;
+      form.set(TRUST, prev);
+      // The failure stays shown on the connection with the restored trust.
+      const restored = form.get(path.connection).value;
+      setFailure((f) => (f == null ? null : { ...f, connection: restored }));
+      remove(data.key);
+    },
+  });
+  const handleTrust = ({ pem }: CertificateInfo) => {
+    // The offer goes away, so a second click cannot save a second certificate.
+    setFailure(null);
+    trust({ name: `${form.get(path.name).value} server certificate`, pem });
+  };
+  const connection = Form.useFieldValue(path.connection, { ctx: form });
+  // A failure shows only while the connection is the one that the test failed for.
+  const shown =
+    failure != null && deep.equal(failure.connection, connection) ? failure : null;
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "OPC UA",
@@ -165,6 +215,13 @@ const Connect = ({
               <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
                 {renderAuth}
               </Form.Field>
+            </Form.Section>
+            <Form.Section title="Security">
+              <Security
+                offer={shown?.offer ?? null}
+                onTrust={handleTrust}
+                rejection={shown?.rejection ?? null}
+              />
             </Form.Section>
             <Form.Section title="Advanced">
               <Flex.Box x>
@@ -200,7 +257,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed OPC UA server. */
 export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */
@@ -235,9 +291,8 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
         <div className={CSS.BE("opc-connect", "login")}>
           <Form.TextField
             path={USERNAME.username}
-            showLabel={false}
+            label="User name"
             padHelpText={false}
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Input.Item label="Password" padHelpText={false}>
             <Secret.Select
@@ -309,9 +364,4 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const ENDPOINT_INPUT_PROPS = {
-  placeholder: "opc.tcp://localhost:4840",
-  autoFocus: true,
-} as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "User name", "aria-label": "User name" };
+const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;

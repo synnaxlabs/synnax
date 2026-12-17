@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol exposes schematic symbols to clients of the Core API. Clients manage
+// custom symbols, retrieve the symbols that the Core ships, and import and export
+// symbol groups through it.
 package symbol
 
 import (
@@ -19,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -44,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic.symbol")
+	v := validate.New()
 	v.NotNil("symbol", c.Symbol)
 	return v.Error()
 }
@@ -135,7 +139,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Symbols))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -172,19 +176,23 @@ func (s *Service) fillUses(
 	return nil
 }
 
-// RetrieveBuiltinsResponse holds the built-in symbols.
+// RetrieveBuiltinsResponse holds the built-in symbols and line kinds.
 type RetrieveBuiltinsResponse struct {
 	// Builtins are the symbols that the Core ships, with their states and commands.
 	Builtins []symbol.Builtin `json:"builtins"`
+	// Lines are the line kinds and their states. A line has no commands.
+	Lines []symbol.Builtin `json:"lines"`
 }
 
-// RetrieveBuiltins returns the symbols that the Core ships. Any signed-in subject can
-// read them.
+// RetrieveBuiltins lists the built-in symbols and lines for any signed-in subject.
 func (s *Service) RetrieveBuiltins(
 	context.Context,
 	struct{},
 ) (RetrieveBuiltinsResponse, error) {
-	return RetrieveBuiltinsResponse{Builtins: symbol.Builtins()}, nil
+	return RetrieveBuiltinsResponse{
+		Builtins: symbol.Builtins(),
+		Lines:    schematic.Lines(),
+	}, nil
 }
 
 // DeleteRequest carries the keys of the symbols to delete.
@@ -211,7 +219,7 @@ type (
 		// only supported value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
+	// ExportGroupResponse holds the bundle's contents keyed by filename. The HTTP
 	// transport encodes it as a zip archive.
 	ExportGroupResponse = zip.Files
 )
@@ -245,7 +253,7 @@ func (s *Service) ExportGroup(
 }
 
 type (
-	// ImportGroupRequest holds a bundle's contents keyed by file name. The HTTP
+	// ImportGroupRequest holds a bundle's contents keyed by filename. The HTTP
 	// transport decodes it from a zip archive.
 	ImportGroupRequest = zip.Files
 	// ImportGroupResponse carries the group the import created.

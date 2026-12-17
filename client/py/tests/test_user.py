@@ -81,13 +81,13 @@ class TestUserClient:
         """
         host, port, username, password = login_info
         admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         user = create_user(admin, str(uuid()), "test", empty_role.key)
         new_username = str(uuid())
         admin.users.change_username(user.key, new_username)
         client = sy.Synnax(
-            host=host, port=port, username=new_username, password="test", secure=False
+            host=host, port=port, username=new_username, password="test", insecure=True
         )
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
@@ -99,7 +99,7 @@ class TestUserClient:
         """
         host, port, username, password = login_info
         admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         old_username = str(uuid())
         role = admin.access.roles.create(sy.Role(name="Self Rename"))
@@ -114,7 +114,7 @@ class TestUserClient:
             )
         )
         client = sy.Synnax(
-            host=host, port=port, username=old_username, password="test", secure=False
+            host=host, port=port, username=old_username, password="test", insecure=True
         )
         new_username = str(uuid())
         client.users.change_username(user.key, new_username)
@@ -153,6 +153,14 @@ class TestUserClient:
         client.users.change_name(user.key, name="Thomas Jefferson")
         retrieved = client.users.retrieve(key=user.key)
         assert retrieved.name == "Thomas Jefferson"
+
+    def test_dispatch(self, client: sy.Synnax, new_user: sy.user.User) -> None:
+        """Should apply actions to a user."""
+        user = client.users.create(user=new_user)
+        client.users.dispatch(
+            user.key, sy.user.set(sy.user.SetPayload(path=["name"], value="J. Adams"))
+        )
+        assert client.users.retrieve(key=user.key).name == "J. Adams"
 
     def test_retrieve_not_found(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError for a single user that does not exist."""

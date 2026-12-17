@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { certificate, TimeStamp } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The type of the task that lists the files of a rack. */
 export const TASK_TYPE = "file_browser";

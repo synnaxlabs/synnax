@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, Self, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, task
+from synnax.ethercat import slave
 from x import telem
 
 
@@ -28,14 +29,14 @@ class BaseReadChannel(BaseModel):
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
-        device: Is the key of the slave device the channel reads from.
+        device: Is the key of the slave the channel reads from, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device_.Key = ""
+    device: slave.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -53,7 +54,7 @@ class BaseWriteChannel(BaseModel):
         state_channel: Is the Synnax channel the output state is written to.
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
-        device: Is the key of the slave device the channel writes to.
+        device: Is the key of the slave the channel writes to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -63,7 +64,7 @@ class BaseWriteChannel(BaseModel):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
-    device: device_.Key = ""
+    device: slave.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -156,11 +157,11 @@ class SlaveStartupParameters(BaseModel):
     """Holds the startup parameters that a read task writes to one slave.
 
     Attributes:
-        device: Is the key of the slave device the parameters are written to.
+        device: Is the key of the slave the parameters are written to, if any.
         parameters: Are the parameters written to the slave, in order.
     """
 
-    device: device_.Key = ""
+    device: slave.Key | None = None
     parameters: list[StartupParameter] = Field(default_factory=list)
 
 
@@ -174,9 +175,11 @@ class WriteConfig(task.PersistConfig):
         channels: Are the channels the task drives.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(25), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(25), gt=0, le=1000000000, allow_inf_nan=False
+    )
     execution_rate: telem.Rate = Field(
-        default=telem.Rate(1000), gt=0, allow_inf_nan=False
+        default=telem.Rate(1000), gt=0, le=1000000000, allow_inf_nan=False
     )
     channels: list[WriteChannel] = Field(default_factory=list)
 
@@ -200,3 +203,17 @@ class ReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self

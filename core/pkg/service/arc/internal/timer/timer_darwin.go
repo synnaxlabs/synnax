@@ -23,7 +23,6 @@ const DefaultSpin time.Duration = 0
 // triggers. A kqueue cannot be non-blocking, so the wait goroutine blocks its thread in
 // kevent.
 type platform struct {
-	// kq is the kqueue.
 	kq int
 }
 

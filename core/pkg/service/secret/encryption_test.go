@@ -17,10 +17,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -67,13 +71,15 @@ var _ = Describe("Encryption key", func() {
 			path = filepath.Join(GinkgoT().TempDir(), "secrets.key")
 		})
 		It("Should create a key file when none exists", func() {
-			k := MustSucceed(secret.LoadEncryptionKey(path))
+			k := MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
 			Expect(k).ToNot(Equal(secret.EncryptionKey{}))
 			Expect(path).To(BeAnExistingFile())
 		})
 		It("Should return the saved key on later calls", func() {
-			k := MustSucceed(secret.LoadEncryptionKey(path))
-			Expect(secret.LoadEncryptionKey(path)).To(Equal(k))
+			k := MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
+			Expect(
+				secret.LoadEncryptionKey(alamos.Instrumentation{}, path),
+			).To(Equal(k))
 		})
 		It("Should return the key of the caller that creates the file first", func() {
 			var (
@@ -82,24 +88,57 @@ var _ = Describe("Encryption key", func() {
 				errs = make([]error, len(keys))
 			)
 			for i := range keys {
-				wg.Go(func() { keys[i], errs[i] = secret.LoadEncryptionKey(path) })
+				wg.Go(
+					func() { keys[i], errs[i] = secret.LoadEncryptionKey(alamos.Instrumentation{}, path) },
+				)
 			}
 			wg.Wait()
 			Expect(errors.Join(errs...)).To(Succeed())
-			saved := MustSucceed(secret.LoadEncryptionKey(path))
+			saved := MustSucceed(
+				secret.LoadEncryptionKey(alamos.Instrumentation{}, path),
+			)
 			Expect(keys).To(HaveEach(Equal(saved)))
 			Expect(os.ReadDir(filepath.Dir(path))).To(HaveLen(1))
 		})
 		It("Should reject a file that holds an invalid key", func() {
 			Expect(os.WriteFile(path, []byte("short"), xfs.UserRW)).To(Succeed())
-			Expect(secret.LoadEncryptionKey(path)).Error().To(MatchError(
-				ContainSubstring("invalid secrets key in " + path),
-			))
+			Expect(
+				secret.LoadEncryptionKey(alamos.Instrumentation{}, path),
+			).Error().
+				To(MatchError(
+					ContainSubstring("invalid secrets key in " + path),
+				))
 		})
 		It("Should return the error when the folder does not exist", func() {
 			missing := filepath.Join(path, "nested", "secrets.key")
-			Expect(secret.LoadEncryptionKey(missing)).Error().
+			Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, missing)).Error().
 				To(MatchError(os.ErrNotExist))
 		})
+	})
+})
+
+var _ = Describe("CheckEncryptionKey", func() {
+	var (
+		db *gorp.DB
+		k  secret.EncryptionKey
+	)
+	BeforeEach(func() {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+	})
+	It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should reject a key that did not encrypt the stored secrets", func(
+		ctx SpecContext,
+	) {
+		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
+		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })

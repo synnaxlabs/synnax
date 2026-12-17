@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -24,13 +25,17 @@ import (
 )
 
 var _ = Describe("Recovery Interceptors", func() {
-	panicMessage := "sy.internal---" + recovery.ErrPanic.Error()
+	var panicMessage string
+	BeforeEach(func() {
+		panicMessage = "sy.internal---" + recovery.ErrPanic.Error()
+	})
 	Describe("Unary", func() {
 		It(
 			"should recover a panic and return ErrPanic in a codes.Internal status",
 			func() {
 				interceptor := fgrpc.RecoveryUnaryServerInterceptor(
 					alamos.Instrumentation{},
+					fault.Guard{},
 				)
 				info := &grpc.UnaryServerInfo{FullMethod: "/test.Service/Method"}
 				_, err := interceptor(context.Background(), nil, info,
@@ -44,6 +49,7 @@ var _ = Describe("Recovery Interceptors", func() {
 		It("should pass through a non-panicking handler", func() {
 			interceptor := fgrpc.RecoveryUnaryServerInterceptor(
 				alamos.Instrumentation{},
+				fault.Guard{},
 			)
 			info := &grpc.UnaryServerInfo{FullMethod: "/test.Service/Method"}
 			resp := MustSucceed(interceptor(context.Background(), "req", info,
@@ -59,6 +65,7 @@ var _ = Describe("Recovery Interceptors", func() {
 			func() {
 				interceptor := fgrpc.RecoveryStreamServerInterceptor(
 					alamos.Instrumentation{},
+					fault.Guard{},
 				)
 				info := &grpc.StreamServerInfo{FullMethod: "/test.Service/Stream"}
 				err := interceptor(nil, nil, info,

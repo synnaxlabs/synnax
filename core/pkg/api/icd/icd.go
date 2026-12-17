@@ -7,18 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package icd exposes interface control documents (ICDs) to clients of the Core API.
+// Clients also check and import ICDs through it.
 package icd
 
 import (
 	"context"
+	"maps"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -46,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.icd")
+	v := validate.New()
 	v.NotNil("icd", c.ICD)
 	v.NotNil("errors", c.Errors)
 	return v.Error()
@@ -82,6 +89,39 @@ type CreateResponse struct {
 	ICDs []ICD `json:"icds"`
 }
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.ICDs, func(e icd.ICD, _ int) resource.ID {
+		return icd.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the ICDs of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, icd.Key] {
+	return bind.Replay[CreateResponse, icd.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []icd.Key {
+			return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[icd.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(icd.MatchKeys(rec.Keys...)).
+				Entries(&res.ICDs).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
 func (s *Service) Create(
 	ctx context.Context,
@@ -96,9 +136,7 @@ func (s *Service) Create(
 	return CreateResponse{ICDs: req.ICDs}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single ICD. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single ICD.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -130,13 +168,14 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, icd.ResourceID)
 }
 
-// Retrieve returns the ICDs that req selects and that the subject can retrieve.
+// Retrieve returns the ICDs that req selects and that the subject can retrieve, with
+// their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.ICDs))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -144,7 +183,29 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, icd.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.ICDs); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each ICD to the tasks that use it, leaving out the tasks
+// that the subject cannot retrieve. An ICD with no readable uses gets empty uses.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	icds []icd.ICD,
+) error {
+	for i := range icds {
+		uses, err := s.internal.Uses(ctx, snap, icds[i].Key)
+		if err != nil {
+			return err
+		}
+		icds[i].Uses = snap.Visible(uses)
+	}
+	return nil
 }
 
 type CheckRequest struct {
@@ -156,20 +217,46 @@ type CheckResponse struct {
 	Problems []errors.Payload `json:"problems"`
 }
 
-// Check returns every problem in an ICD without storing it. The subject needs retrieve
-// on that ICD.
+// Check returns every problem in an ICD without storing it, against the enumerations
+// that its fields link and that the subject can retrieve. The subject needs retrieve on
+// that ICD.
 func (s *Service) Check(
-	_ context.Context,
+	ctx context.Context,
 	snap bind.Snapshot,
 	req CheckRequest,
 ) (CheckResponse, error) {
 	if err := snap.Enforce(req.ICD.ResourceID()); err != nil {
 		return CheckResponse{}, err
 	}
-	problems := icd.Check(req.ICD)
+	enumerations, err := s.internal.Enumerations(ctx, snap, req.ICD)
+	if err != nil {
+		return CheckResponse{}, err
+	}
+	maps.DeleteFunc(
+		enumerations,
+		func(k enumeration.Key, _ enumeration.Enumeration) bool {
+			return !snap.Allowed(enumeration.ResourceID(k))
+		},
+	)
+	problems := icd.Check(req.ICD, enumerations)
 	res := CheckResponse{Problems: make([]errors.Payload, len(problems))}
 	for i, p := range problems {
 		res.Problems[i] = s.errors.Encode(p, false)
+	}
+	return res, nil
+}
+
+// Shapes returns each document of the request as a person reads it, and the shapes of
+// its JSON documents. It reads no resource, so any signed-in subject can call it.
+func (s *Service) Shapes(_ context.Context, req ShapesRequest) (ShapesResponse, error) {
+	docs := make([]json.Document, len(req.Documents))
+	for i, d := range req.Documents {
+		docs[i] = json.Document{Data: d}
+	}
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
+	res := ShapesResponse{Samples: make([]Sample, len(samples)), Shapes: shapes}
+	for i, s := range samples {
+		res.Samples[i] = Sample(s)
 	}
 	return res, nil
 }
@@ -190,8 +277,8 @@ type ImportResponse struct {
 	ICD ICD `json:"icd"`
 }
 
-// Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table. With a name, it creates the ICD that holds them.
+// Import replaces the messages of an ICD in tx with those parsed from a DBC file, a
+// field table, or an XTCE file. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

@@ -39,28 +39,20 @@ enum TimeFormat {
   TIME_FORMAT_UNIX_NS = 5;
 }
 
-// FloatEntry maps a payload label to a float channel value.
-message FloatEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  double value = 2;
+// JSONType is the JSON type a channel value is serialized as in a payload.
+enum JSONType {
+  JSON_TYPE_UNSPECIFIED = 0;
+  JSON_TYPE_NUMBER = 1;
+  JSON_TYPE_STRING = 2;
+  JSON_TYPE_BOOLEAN = 3;
 }
 
-// IntegerEntry maps a payload label to a signed integer channel value.
-message IntegerEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  int64 value = 2;
-}
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-message UnsignedEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  uint64 value = 2;
+// Format is the encoding of a whole payload.
+enum Format {
+  FORMAT_UNSPECIFIED = 0;
+  FORMAT_JSON = 1;
+  FORMAT_TEXT = 2;
+  FORMAT_BINARY = 3;
 }
 
 // StringEntry maps a payload label to a string channel value.
@@ -69,12 +61,4 @@ message StringEntry {
   string label = 1;
   // value is the channel value the label maps to.
   string value = 2;
-}
-
-// BooleanEntry maps a payload label to a boolean channel value.
-message BooleanEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  bool value = 2;
 }

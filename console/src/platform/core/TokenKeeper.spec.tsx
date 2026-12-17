@@ -202,7 +202,7 @@ describe("Core.TokenKeeper", () => {
     const core = createCore("Local");
     await renderKeeper(core);
     await waitFor(() => expect(sessionStorage).toHaveLength(1));
-    const { result } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       preloadedState: createCoreState([core], core.key),
     });
     act(() => result.current());
@@ -424,7 +424,7 @@ describe("Core.TokenKeeper", () => {
     const client = new Client({
       host: "127.0.0.1",
       port,
-      secure: false,
+      insecure: true,
       oidc: CODE,
       sessionCookie: token === "",
     });
@@ -433,7 +433,7 @@ describe("Core.TokenKeeper", () => {
     const core = createCore("Local", {
       host: "127.0.0.1",
       port,
-      secure: false,
+      insecure: true,
       username: "",
       password: "",
       oidc: CODE,

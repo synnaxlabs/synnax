@@ -115,9 +115,9 @@ const resolveFromComponentStack = async (componentStack: string): Promise<string
 // sourcemap to fetch.
 const UNFETCHABLE_PROTOCOLS = new Set(["file:", "node:"]);
 
-const isFetchable = (fileName: string): boolean => {
+const isFetchable = (filename: string): boolean => {
   try {
-    return !UNFETCHABLE_PROTOCOLS.has(new URL(fileName).protocol);
+    return !UNFETCHABLE_PROTOCOLS.has(new URL(filename).protocol);
   } catch {
     return false;
   }
@@ -142,7 +142,7 @@ const resolveFrame = async (frame: StackFrame): Promise<string> => {
   if (pos.source == null || pos.line == null) return formatRawFrame(frame);
   const name = pos.name ?? frame.functionName ?? "<anonymous>";
   const column = pos.column == null ? "" : `:${pos.column + 1}`;
-  return `  at ${name} (${cleanFileName(pos.source)}:${pos.line}${column})`;
+  return `  at ${name} (${cleanFilename(pos.source)}:${pos.line}${column})`;
 };
 
 const formatRawFrame = (frame: StackFrame): string => {
@@ -153,7 +153,7 @@ const formatRawFrame = (frame: StackFrame): string => {
 
 const formatRawLocation = (frame: StackFrame): string | null => {
   if (frame.fileName == null) return null;
-  const file = cleanFileName(frame.fileName);
+  const file = cleanFilename(frame.fileName);
   if (frame.lineNumber == null) return file;
   if (frame.columnNumber == null) return `${file}:${frame.lineNumber}`;
   return `${file}:${frame.lineNumber}:${frame.columnNumber}`;
@@ -161,5 +161,5 @@ const formatRawLocation = (frame: StackFrame): string | null => {
 
 // Strip leading "../" segments and "webpack:///" / "webpack-internal:///" prefixes that
 // source maps sometimes emit, keeping frames compact.
-const cleanFileName = (file: string): string =>
+const cleanFilename = (file: string): string =>
   file.replace(/^webpack(?:-internal)?:\/\/\/?/, "").replace(/^(?:\.\.\/)+/, "");

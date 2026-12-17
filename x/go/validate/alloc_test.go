@@ -19,16 +19,23 @@ import (
 
 var _ = Describe("Allocation", func() {
 	var (
-		name  = "name"
-		count = 100000
-		ptr   = &count
-		items = []int{1}
-		zero  = testZeroable{value: 1}
+		name  string
+		count int
+		ptr   *int
+		items []int
+		zero  testZeroable
 	)
+	BeforeEach(func() {
+		name = "name"
+		count = 100000
+		ptr = &count
+		items = []int{1}
+		zero = testZeroable{value: 1}
+	})
 
 	DescribeTable("Should not allocate for a passing check",
 		func(check func(v *validate.Validator) bool) {
-			v := validate.New("test")
+			v := validate.New()
 			Expect(testing.AllocsPerRun(100, func() {
 				check(v)
 			})).To(BeZero())
@@ -61,7 +68,7 @@ var _ = Describe("Allocation", func() {
 	)
 
 	It("Should only box the arguments of a passing Ternaryf", func() {
-		v := validate.New("test")
+		v := validate.New()
 		Expect(testing.AllocsPerRun(100, func() {
 			v.Ternaryf("field", name == "", "invalid: %v", name)
 		})).To(BeNumerically("<=", 1))

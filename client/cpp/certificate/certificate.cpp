@@ -15,6 +15,7 @@
 
 #include "client/cpp/certificate/actions.gen.h"
 #include "client/cpp/certificate/certificate.h"
+#include "client/cpp/certificate/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 
@@ -35,7 +36,7 @@ to_input(const Certificate &certificate, const std::string &private_key_pem) {
     if (!file.key.is_nil()) in.set_key(file.key.to_string());
     in.set_name(file.name);
     in.set_source(file.source);
-    in.set_certificate_path(file.certificate_path);
+    in.set_path(file.path);
     if (file.private_key_file.has_value())
         in.set_private_key_file(*file.private_key_file);
     if (file.details.has_value()) {

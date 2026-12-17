@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { z } from "zod";
+import * as z from "zod";
 
 import { context } from "@/context";
 import { CSS } from "@/css";
@@ -264,7 +264,10 @@ export const Provider = memo(
     const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
       const key = id.create();
       ref.current = { key, source, items, onSuccessfulDrop };
-      setDragging({ key, source, items });
+      const next = { key, source, items };
+      // A drop target's handler for the event that started the drag must see it.
+      stateRef.current = next;
+      setDragging(next);
     };
 
     const finish = (key: string, result: OnSuccessfulDropProps | null) => {
@@ -456,16 +459,16 @@ export const useDrag = ({ type, key }: UseDragProps): UseDragReturn => {
     setPreview(event, preview, anchor);
     dimSources(event.currentTarget);
     // A source that unmounts mid-drag fires `dragend` on a detached node, which never
-    // reaches here. Mouse events resume only once a drag is over, so the first one ends
-    // a drag its own source cannot.
-    document.addEventListener(
-      "mousemove",
-      (e) => {
-        if (startedRef.current.items.length === 0) return;
-        end(xy.construct({ x: e.screenX, y: e.screenY }));
-      },
-      { once: true },
-    );
+    // reaches here. Mouse events resume only once a drag is over, so the first one with
+    // no button held ends a drag its own source cannot. Firefox fires one move with the
+    // button held just after dragstart.
+    const handleMouseMove = (e: MouseEvent) => {
+      if (e.buttons !== 0) return;
+      document.removeEventListener("mousemove", handleMouseMove);
+      if (startedRef.current.items.length === 0) return;
+      end(xy.construct({ x: e.screenX, y: e.screenY }));
+    };
+    document.addEventListener("mousemove", handleMouseMove);
   };
   // Dragend reports a drop effect when a drop happened, maybe in another window.
   const onDragEnd = (e: DragEvent | MouseEvent) =>
@@ -543,29 +546,6 @@ export const useDrop = ({
   return { onDragOver: handleDragOver, onDrop: handleDrop };
 };
 
-/** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
-export interface UseDragAndDropProps
-  extends
-    Omit<UseDragProps, "source">,
-    Omit<UseDropProps, "target">,
-    optional.Optional<Item, "key"> {}
-
-/** Return value of {@link useDragAndDrop}. */
-export interface UseDragAndDropReturn extends UseDragReturn, UseDropReturn {}
-
-/** Wires an element up as both a drag source and a drop target of `type`. */
-export const useDragAndDrop = ({
-  type,
-  key,
-  ...rest
-}: UseDragAndDropProps): UseDragAndDropReturn => {
-  const generatedKey = useId();
-  const sourceAndTarget: Item = { key: key ?? generatedKey, type };
-  const dragProps = useDrag(sourceAndTarget);
-  const dropProps = useDrop({ ...rest, ...sourceAndTarget });
-  return { ...dragProps, ...dropProps };
-};
-
 /** Return value of {@link useDragOver}. */
 export interface UseDragOverReturn {
   /** Whether a drag is over the element or one of its children. */
@@ -581,20 +561,18 @@ export interface UseDragOverReturn {
 export const useDragOver = (): UseDragOverReturn => {
   // Entering a child fires dragenter on it before dragleave on the parent.
   const depth = useRef(0);
-  const [over, setOver] = useState(false);
+  // The drag that is over the element. A drop fires no dragleave, so the mark holds
+  // only while that same drag is in flight.
+  const [overDrag, setOverDrag] = useState<DraggingState | null>(null);
   const ref = useDraggingRef();
-  const dragging = useDraggingState().items.length > 0;
-  useEffect(() => {
-    if (dragging) return;
-    depth.current = 0;
-    setOver(false);
-  }, [dragging]);
+  const dragging = useDraggingState();
   // An untracked drag, such as an external file, never resets the state when it ends.
   const tracked = () => ref.current.items.length > 0;
   const onDragEnter = () => {
     if (!tracked()) return;
+    if (overDrag !== ref.current) depth.current = 0;
     depth.current += 1;
-    setOver(true);
+    setOverDrag(ref.current);
   };
   const onDragLeave: DragEventHandler = (e) => {
     if (!tracked()) return;
@@ -603,9 +581,61 @@ export const useDragOver = (): UseDragOverReturn => {
     const to = e.relatedTarget;
     const outside = to instanceof Node && !e.currentTarget.contains(to);
     depth.current = outside ? 0 : Math.max(0, depth.current - 1);
-    if (depth.current === 0) setOver(false);
+    if (depth.current === 0) setOverDrag(null);
   };
+  const over = overDrag === dragging && dragging.items.length > 0;
   return { over, onDragEnter, onDragLeave };
+};
+
+/** Return value of {@link useDropTarget}: props to spread onto a drop target. */
+export interface UseDropTargetReturn
+  extends UseDropReturn, Omit<UseDragOverReturn, "over"> {
+  /** Set while the target can take the current drag. */
+  "data-droppable"?: true;
+  /** Set while a drag that the target can take is over it. */
+  "data-drag-over"?: true;
+}
+
+/**
+ * Wires an element up as a drop target of `type` that shows a light highlight while it
+ * can take the current drag, and a strong one while the drag is over it.
+ */
+export const useDropTarget = (props: UseDropProps): UseDropTargetReturn => {
+  const dropProps = useDrop(props);
+  const { over, ...dragOverProps } = useDragOver();
+  const droppable = props.canDrop(useDraggingState());
+  return {
+    ...dropProps,
+    ...dragOverProps,
+    "data-droppable": droppable ? true : undefined,
+    "data-drag-over": droppable && over ? true : undefined,
+  };
+};
+
+/** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
+export interface UseDragAndDropProps
+  extends
+    Omit<UseDragProps, "source">,
+    Omit<UseDropProps, "target">,
+    optional.Optional<Item, "key"> {}
+
+/** Return value of {@link useDragAndDrop}. */
+export interface UseDragAndDropReturn extends UseDragReturn, UseDropTargetReturn {}
+
+/**
+ * Wires an element up as both a drag source and a drop target of `type`, highlighted as
+ * {@link useDropTarget} highlights it.
+ */
+export const useDragAndDrop = ({
+  type,
+  key,
+  ...rest
+}: UseDragAndDropProps): UseDragAndDropReturn => {
+  const generatedKey = useId();
+  const sourceAndTarget: Item = { key: key ?? generatedKey, type };
+  const dragProps = useDrag(sourceAndTarget);
+  const dropProps = useDropTarget({ ...rest, ...sourceAndTarget });
+  return { ...dragProps, ...dropProps };
 };
 
 /** {@link CanDrop} matching any drag containing at least one item of `type`. */

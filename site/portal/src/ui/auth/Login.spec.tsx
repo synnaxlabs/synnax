@@ -9,12 +9,12 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Invited } from "@/server/invitation";
 import { Auth } from "@/ui/auth";
+import { stubBackground } from "@/ui/testutil";
 
 // Clerk is the external service the portal signs in through. Its stores hand Login a
 // client that answers each sign-in step as the test asks.
@@ -22,19 +22,12 @@ const clerk = vi.hoisted(() => ({
   client: { signIn: { create: vi.fn() } },
 }));
 
-vi.mock("@clerk/astro/client", () => {
-  const store = <T,>(value: () => T) => ({
-    subscribe: (listener: (value: T) => void) => {
-      listener(value());
-      return () => {};
-    },
-  });
-  return {
-    $isLoadedStore: store(() => true),
-    $clerkStore: store(() => clerk),
-    $userStore: store(() => null),
-  };
-});
+vi.mock("@clerk/astro/client", async () =>
+  (await import("@/ui/testutil")).createClerkStores(
+    () => true,
+    () => clerk,
+  ),
+);
 
 const EMAIL_CODE = {
   strategy: "email_code",
@@ -52,24 +45,7 @@ const email = (): HTMLInputElement =>
   screen.getByDisplayValue<HTMLInputElement>("ada@acme.co");
 
 describe("Login", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();
@@ -91,6 +67,19 @@ describe("Login", () => {
         "We email you our release notes. You can unsubscribe at any time.",
       ),
     ).toBeTruthy();
+  });
+
+  it("should not log in again while the first attempt is loading", async () => {
+    clerk.client.signIn.create.mockReturnValue(new Promise(() => {}));
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    const submit = screen.getByText("Log in", { selector: "button" });
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(submit);
+    expect(clerk.client.signIn.create).toHaveBeenCalledTimes(1);
   });
 
   describe("second step", () => {

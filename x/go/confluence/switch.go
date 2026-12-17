@@ -25,13 +25,13 @@ type SwitchFunc[V Value] func(context.Context, V) (address.Address, bool, error)
 // writes the value to the matching Outlet.
 type Switch[V Value] struct {
 	Switch SwitchFunc[V]
-	UnarySink[V]
+	AbstractUnarySink[V]
 	AbstractAddressableSource[V]
 }
 
 // Flow implements the Flow interface, reading values from the Outlet, resolving their
 // address, and sending them to the correct Inlet. If an address cannot be found, the
-// switch will exit with an address.ErrTargetNotFound error.
+// switch will exit with an address.ErrNotFound error.
 func (sw *Switch[V]) Flow(ctx signal.Context, opts ...Option) {
 	fo := NewOptions(opts)
 	fo.AttachClosables(InletMapToClosables(sw.Out)...)
@@ -56,7 +56,7 @@ type BatchSwitchFunc[I, O Value] func(context.Context, I, map[address.Address]O)
 // BatchSwitch should be used in cases where certain parts of a value may need to be
 // routed to different locations.
 type BatchSwitch[I, O Value] struct {
-	UnarySink[I]
+	AbstractUnarySink[I]
 	Switch  BatchSwitchFunc[I, O]
 	addrMap map[address.Address]O
 	AbstractAddressableSource[O]
@@ -64,7 +64,7 @@ type BatchSwitch[I, O Value] struct {
 
 // Flow implements the Flow interface, reading batches from the Outlet, resolving their
 // address, and sending them to the correct Inlet. If an address cannot be found, the
-// BatchSwitch will exit with an address.NotFound error.
+// BatchSwitch will exit with an address.ErrNotFound error.
 func (bsw *BatchSwitch[I, O]) Flow(ctx signal.Context, opts ...Option) {
 	fo := NewOptions(opts)
 	fo.AttachClosables(InletMapToClosables(bsw.Out)...)

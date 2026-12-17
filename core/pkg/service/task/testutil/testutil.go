@@ -149,7 +149,6 @@ func (t *Tasks) openDevice(ctx context.Context, cfg *TasksConfig) (err error) {
 	if cfg.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		DB:     cfg.DB,
 		Status: cfg.Status,
-		Rack:   cfg.Rack,
 	}); err != nil {
 		return err
 	}
@@ -181,11 +180,11 @@ type Targets struct{ cfg TargetsConfig }
 // cfg.
 func NewTargets(cfg TargetsConfig) *Targets { return &Targets{cfg: cfg} }
 
-// CreateDevice creates a device with key on the configured rack for configs to
-// reference.
+// CreateDevice stores a legacy device with key on the configured rack, as a v0.62 Core
+// stored it, for configs to reference.
 func (t *Targets) CreateDevice(ctx context.Context, key device.Key) error {
 	return t.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return t.cfg.Device.NewWriter(tx).Create(ctx, &device.Device{
+		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &device.Device{
 			Key:      key,
 			Rack:     t.cfg.Rack,
 			Name:     key,

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func compileForStatement(
@@ -37,10 +38,8 @@ func compileForStatement(
 		return false, compileForTwoIdent(ctx, clause, expr)
 	case hasDeclare && len(idents) == 1:
 		return false, compileForSingleIdent(ctx, idents[0].GetText(), expr)
-	case expr != nil:
-		return false, compileForCondition(ctx, expr)
 	default:
-		return false, compileForInfinite(ctx)
+		return false, compileForCondition(ctx, expr)
 	}
 }
 
@@ -409,6 +408,8 @@ func emitSeriesElement(
 	ctx.Writer.WriteLocalSet(l.elem)
 }
 
+// compileForCondition compiles a loop that runs while expr is true, or forever when
+// expr is nil.
 func compileForCondition(
 	ctx context.Context[parser.IForStatementContext],
 	expr parser.IExpressionContext,
@@ -435,54 +436,13 @@ func compileForCondition(
 		ContinueDepth: continueDepth,
 	})
 
-	if _, err = expression.Compile(bodyCtx.Child(expr)); err != nil {
-		return err
-	}
-	ctx.Writer.WriteI32Eqz()
-	ctx.Writer.WriteBrIf(1) // br to $break if condition is false
-
-	if block := ctx.AST.Block(); block != nil {
-		if _, err = CompileBlock(bodyCtx.Child(block)); err != nil {
+	if expr != nil {
+		if err = compileCondition(bodyCtx.Child(expr)); err != nil {
 			return err
 		}
+		ctx.Writer.WriteI32Eqz()
+		ctx.Writer.WriteBrIf(1) // br to $break if condition is false
 	}
-
-	// br $continue
-	ctx.Writer.WriteBr(0)
-
-	// end loop
-	ctx.Writer.WriteEnd()
-
-	// end block
-	ctx.Writer.WriteEnd()
-
-	return nil
-}
-
-func compileForInfinite(
-	ctx context.Context[parser.IForStatementContext],
-) error {
-	loopScope, err := ctx.Scope.GetChildByParserRule(ctx.AST)
-	if err != nil {
-		return err
-	}
-	loopCtx := ctx.WithScope(loopScope)
-
-	// block $break
-	ctx.Writer.WriteBlock(wasm.BlockTypeEmpty)
-	loopCtx = loopCtx.EnterBlock()
-	breakDepth := loopCtx.BlockDepth()
-
-	// loop $continue
-	ctx.Writer.WriteLoop(wasm.BlockTypeEmpty)
-	loopCtx = loopCtx.EnterBlock()
-	ctx.Writer.WriteLoopBudget(ctx.LoopBudget)
-	continueDepth := loopCtx.BlockDepth()
-
-	bodyCtx := loopCtx.EnterLoop(context.LoopEntry{
-		BreakDepth:    breakDepth,
-		ContinueDepth: continueDepth,
-	})
 
 	if block := ctx.AST.Block(); block != nil {
 		if _, err = CompileBlock(bodyCtx.Child(block)); err != nil {
@@ -509,7 +469,7 @@ func compileBreakStatement(
 	if !ok {
 		return errors.New("break outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.BreakDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.BreakDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
@@ -521,7 +481,7 @@ func compileContinueStatement(
 	if !ok {
 		return errors.New("continue outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.ContinueDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.ContinueDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
@@ -576,6 +536,8 @@ func emitZero(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(0)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }
 
@@ -587,5 +549,7 @@ func emitOne(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(1)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }

@@ -11,85 +11,85 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+import "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 
 // TemperatureUnits are the engineering units for a temperature measurement.
-type TemperatureUnits = v3.TemperatureUnits
+type TemperatureUnits = v4.TemperatureUnits
 
 const (
 	// TemperatureUnitsCelsius is degrees Celsius.
-	TemperatureUnitsCelsius TemperatureUnits = v3.TemperatureUnitsCelsius
+	TemperatureUnitsCelsius TemperatureUnits = v4.TemperatureUnitsCelsius
 	// TemperatureUnitsFahrenheit is degrees Fahrenheit.
-	TemperatureUnitsFahrenheit TemperatureUnits = v3.TemperatureUnitsFahrenheit
+	TemperatureUnitsFahrenheit TemperatureUnits = v4.TemperatureUnitsFahrenheit
 	// TemperatureUnitsKelvin is kelvins.
-	TemperatureUnitsKelvin TemperatureUnits = v3.TemperatureUnitsKelvin
+	TemperatureUnitsKelvin TemperatureUnits = v4.TemperatureUnitsKelvin
 )
 
 // ThermocoupleType selects the thermocouple alloy type.
-type ThermocoupleType = v3.ThermocoupleType
+type ThermocoupleType = v4.ThermocoupleType
 
 // BaseReadChannel carries the fields every LabJack read channel shares.
-type BaseReadChannel = v3.BaseReadChannel
+type BaseReadChannel = v4.BaseReadChannel
 
 // ReadChannel is a single LabJack read channel. The type field selects the input mode
 // and the fields that accompany it.
-type ReadChannel = v3.ReadChannel
+type ReadChannel = v4.ReadChannel
 
 // ReadChannelVariant is implemented by every ReadChannel variant.
-type ReadChannelVariant = v3.ReadChannelVariant
+type ReadChannelVariant = v4.ReadChannelVariant
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
-type ReadChannelType = v3.ReadChannelType
+type ReadChannelType = v4.ReadChannelType
 
 const (
 	// AnalogReadChannelType reads a voltage from an analog input port.
-	AnalogReadChannelType ReadChannelType = v3.AnalogReadChannelType
+	AnalogReadChannelType ReadChannelType = v4.AnalogReadChannelType
 	// DigitalReadChannelType reads a digital input line.
-	DigitalReadChannelType ReadChannelType = v3.DigitalReadChannelType
+	DigitalReadChannelType ReadChannelType = v4.DigitalReadChannelType
 	// ThermocoupleReadChannelType reads temperature from a thermocouple.
-	ThermocoupleReadChannelType ReadChannelType = v3.ThermocoupleReadChannelType
+	ThermocoupleReadChannelType ReadChannelType = v4.ThermocoupleReadChannelType
 )
 
 // AnalogReadChannel reads a voltage from an analog input port.
-type AnalogReadChannel = v3.AnalogReadChannel
+type AnalogReadChannel = v4.AnalogReadChannel
 
 // DigitalReadChannel reads a digital input line.
-type DigitalReadChannel = v3.DigitalReadChannel
+type DigitalReadChannel = v4.DigitalReadChannel
 
 // ThermocoupleReadChannel reads temperature from a thermocouple.
-type ThermocoupleReadChannel = v3.ThermocoupleReadChannel
+type ThermocoupleReadChannel = v4.ThermocoupleReadChannel
 
 // BaseWriteChannel carries the fields every LabJack write channel shares.
-type BaseWriteChannel = v3.BaseWriteChannel
+type BaseWriteChannel = v4.BaseWriteChannel
 
 // WriteChannel is a single LabJack write channel. The type field selects the output
 // mode.
-type WriteChannel = v3.WriteChannel
+type WriteChannel = v4.WriteChannel
 
 // WriteChannelVariant is implemented by every WriteChannel variant.
-type WriteChannelVariant = v3.WriteChannelVariant
+type WriteChannelVariant = v4.WriteChannelVariant
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
-type WriteChannelType = v3.WriteChannelType
+type WriteChannelType = v4.WriteChannelType
 
 const (
 	// AnalogWriteChannelType drives an analog output on a DAC port.
-	AnalogWriteChannelType WriteChannelType = v3.AnalogWriteChannelType
+	AnalogWriteChannelType WriteChannelType = v4.AnalogWriteChannelType
 	// DigitalWriteChannelType drives a digital output line on a DIO port.
-	DigitalWriteChannelType WriteChannelType = v3.DigitalWriteChannelType
+	DigitalWriteChannelType WriteChannelType = v4.DigitalWriteChannelType
 )
 
 // AnalogWriteChannel drives an analog output on a DAC port.
-type AnalogWriteChannel = v3.AnalogWriteChannel
+type AnalogWriteChannel = v4.AnalogWriteChannel
 
 // DigitalWriteChannel drives a digital output line on a DIO port.
-type DigitalWriteChannel = v3.DigitalWriteChannel
+type DigitalWriteChannel = v4.DigitalWriteChannel
 
 // ReadConfig configures a LabJack read task.
-type ReadConfig = v3.ReadConfig
+type ReadConfig = v4.ReadConfig
 
 // WriteConfig configures a LabJack write task.
-type WriteConfig = v3.WriteConfig
+type WriteConfig = v4.WriteConfig
 
 // ScanConfig configures a LabJack scan task.
-type ScanConfig = v3.ScanConfig
+type ScanConfig = v4.ScanConfig

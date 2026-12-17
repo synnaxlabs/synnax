@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -42,7 +43,7 @@ var _ = Describe("NewFieldMigration", func() {
 		missing = resource.ID{Type: resource.TypeChannel, Key: "missing"}
 		label   = resource.ID{Type: resource.TypeLabel, Key: "label"}
 	)
-	migration := v0.NewFieldMigration(v0.FieldConfig[string, member]{
+	migration := v0.NewFieldMigration(v0.FieldConfig[string, *member]{
 		Name: "member_parent",
 		Converts: func(rel v0.Relationship) bool {
 			return rel.Type == v0.RelationshipTypeParentOf
@@ -65,24 +66,23 @@ var _ = Describe("NewFieldMigration", func() {
 				Type: v0.RelationshipTypeLabeledBy,
 				To:   label,
 			}
-			Expect(gorp.WrapWriter[string, member](db).
-				Set(ctx, member{Key: child.Key})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *member](db).
+				Set(ctx, &member{Key: child.Key})).To(Succeed())
 			stored := []v0.Relationship{
 				{From: parent, Type: v0.RelationshipTypeParentOf, To: child},
 				{From: parent, Type: v0.RelationshipTypeParentOf, To: missing},
 				labeled,
 			}
-			Expect(gorp.WrapWriter[string, v0.Relationship](db).
-				Set(ctx, stored...)).To(Succeed())
+			Expect(gorp.WrapWriter[string, *v0.Relationship](db).
+				Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  "member",
 				Migrations: []gorp.Migration{migration},
 			})).To(Succeed())
 			var m member
-			Expect(gorp.NewRetrieve[string, member]().
-				Where(gorp.MatchKeys[string, member](child.Key)).
-				Entry(&m).
+			Expect(gorp.BindValue(gorp.NewRetrieve[string, *member]().
+				Where(gorp.MatchKeys[string, *member](child.Key)), &m).
 				Exec(ctx, db)).To(Succeed())
 			Expect(m.Parent).To(Equal(parent.Key))
 			rels := MustSucceed(v0.RetrieveRelationships(
@@ -113,13 +113,12 @@ var _ = Describe("Graph", func() {
 		aToB = v0.Relationship{From: a, Type: v0.RelationshipTypeParentOf, To: b}
 		bToC = v0.Relationship{From: b, Type: v0.RelationshipTypeParentOf, To: c}
 		Expect(v0.DefineResources(ctx, db, a, b, c)).To(Succeed())
-		Expect(gorp.WrapWriter[string, v0.Relationship](db).Set(ctx, aToB, bToC)).
+		Expect(gorp.WrapWriter[string, *v0.Relationship](db).Set(ctx, &aToB, &bToC)).
 			To(Succeed())
 		resources = func(ctx context.Context) []v0.Resource {
 			GinkgoHelper()
 			var out []v0.Resource
-			Expect(gorp.NewRetrieve[string, v0.Resource]().
-				Entries(&out).
+			Expect(gorp.BindValues(gorp.NewRetrieve[string, *v0.Resource](), &out).
 				Exec(ctx, db)).To(Succeed())
 			return out
 		}

@@ -14,8 +14,9 @@ import { describe, expect, it } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
+import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -46,24 +47,26 @@ describe("Kafka.Cluster.useConnectModal", () => {
       client,
     });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should create a cluster with two brokers", async () => {
+  it("should create a cluster with two brokers and report it", async () => {
     const rack = await createRack();
+    const analytics = createTestSink();
     const name = uniqueName("kafka_cluster");
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
       client,
+      analytics,
     });
     fireEvent.change(await screen.findByPlaceholderText("Cluster name"), {
       target: { value: name },
     });
     fireEvent.click(screen.getByText("Add broker"));
-    const hosts = await screen.findAllByPlaceholderText("broker.example.com");
+    const hosts = await screen.findAllByLabelText(/^Host/);
     fireEvent.change(hosts[0], { target: { value: "a.example.com" } });
     fireEvent.change(hosts[1], { target: { value: "b.example.com" } });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () => {
       const [cluster] = await client.kafka.clusters.retrieve({
         where: { name: { eq: name } },
@@ -75,6 +78,11 @@ describe("Kafka.Cluster.useConnectModal", () => {
         auth: { mechanism: "none" },
       });
     });
+    await waitFor(() =>
+      expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+        integration: "kafka",
+      }),
+    );
   });
 
   it("should save an edit and keep the fields it did not change", async () => {
@@ -85,7 +93,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(cluster.name), {
       target: { value: renamed },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         name: renamed,
@@ -101,7 +109,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
     await selectFromDropdown("Plaintext", "TLS");
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         name: cluster.name,
@@ -118,12 +126,12 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
     await selectFromDropdown("None", "SCRAM-SHA-512");
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", password.name));
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         auth: {
@@ -142,7 +150,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     });
     fireEvent.click(await screen.findByText("Add broker"));
     await waitFor(() => {
-      const hosts = screen.getAllByPlaceholderText("broker.example.com");
+      const hosts = screen.getAllByLabelText(/^Host/);
       expect(document.activeElement).toBe(hosts[1]);
     });
   });
@@ -154,7 +162,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     });
     fireEvent.click(await screen.findByText("Add broker"));
     fireEvent.click(screen.getByText("Add broker"));
-    const hosts = await screen.findAllByPlaceholderText("broker.example.com");
+    const hosts = await screen.findAllByLabelText(/^Host/);
     fireEvent.change(hosts[2], { target: { value: "c.example.com" } });
     fireEvent.click(screen.getAllByLabelText("Remove broker")[1]);
     await waitFor(() =>

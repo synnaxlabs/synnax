@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
-import { type json, map, type payload, uuid } from "@synnaxlabs/x";
+import { type enumeration, icd } from "@synnaxlabs/client";
+import { id, type json, map, type payload, uuid } from "@synnaxlabs/x";
 
 import { fieldNames } from "@/platform/icd/fieldNames";
 
@@ -46,43 +46,107 @@ export const readKind = ({
   return "integer";
 };
 
+/** A new enumeration that a read field links, named once its ICD is known. */
+export interface UnnamedEnumeration {
+  key: enumeration.Key;
+  entries: enumeration.Entry[];
+}
+
+/** A field that reads an inferred field, and the new enumeration that it links. */
+export interface ReadField {
+  field: icd.JSONField;
+  /** Absent when the field links no enumeration. */
+  enumeration?: UnnamedEnumeration;
+}
+
 /**
  * @returns a field named name that reads the values of an inferred field. Enum labels
- * that all spell numbers read as those numbers. Other labels read as their positions.
+ * that all spell numbers read as those numbers. Other labels read as their positions:
+ * the field links a new enumeration with an entry and a word per label.
  */
-export const createReadField = (inferred: Labeled, name: string): icd.JSONField => {
+export const createReadField = (inferred: Labeled, name: string): ReadField => {
   const { pointer, enumLabels: labels } = inferred;
   const type = readKind(inferred);
   if (labels.length === 0 || spellNumbers(labels))
-    return createField({ ...inferred, kind: type }, name);
-  const enumValues = labels.map((label, i) => ({ label, value: i.toString() }));
-  return icd.jsonFieldZ.parse({ name, pointer, type, enumValues });
+    return { field: createField({ ...inferred, kind: type }, name) };
+  const entries = labels.map((label, value) => ({
+    key: id.create(),
+    value,
+    name: label,
+    abnormal: false,
+  }));
+  const enumeration = { key: uuid.create(), entries };
+  const words = entries.map(({ key, name: text }) => ({ text, entry: key }));
+  const states = { enumeration: enumeration.key, words };
+  return {
+    field: icd.jsonFieldZ.parse({ name, pointer, type, states }),
+    enumeration,
+  };
+};
+
+const NUMBER_KINDS: ReadonlySet<payload.Kind> = new Set([
+  "integer",
+  "unsigned",
+  "float",
+]);
+
+const SCALAR_KINDS: ReadonlySet<payload.Kind> = new Set([
+  ...NUMBER_KINDS,
+  "boolean",
+  "string",
+]);
+
+/**
+ * @returns the kind that holds the values of each kind. A string kind gives string.
+ * Else number kinds give one kind, or float for number kinds that differ, and a
+ * boolean kind with them adds nothing. Integer and unsigned widen to float too, which
+ * rounds unsigned values above 2^53, since a shape does not tell whether its integers
+ * are negative. Other kinds, such as timestamp, keep the first kind.
+ */
+const widenKind = (kinds: payload.Kind[]): payload.Kind => {
+  const [first] = kinds;
+  if (kinds.every((k) => k === first)) return first;
+  if (!kinds.every((k) => SCALAR_KINDS.has(k))) return first;
+  if (kinds.includes("string")) return "string";
+  const numbers = new Set(kinds.filter((k) => NUMBER_KINDS.has(k)));
+  return numbers.size === 1 ? [...numbers][0] : "float";
 };
 
 /**
  * @returns one inferred field for each pointer of fields, in the order of the first
  * field at that pointer. It is that first field with the sorted labels of every field
- * at the pointer, or with no labels when one of them has none.
+ * at the pointer, or with no labels when one of them has none. Kinds that differ
+ * widen as widenKind gives.
  */
 export const mergeFields = <
-  F extends Pick<json.InferredField, "pointer" | "enumLabels">,
+  F extends Pick<json.InferredField, "pointer" | "kind" | "enumLabels">,
 >(
   fields: F[],
 ): F[] => {
   const byPointer = new Map<string, F[]>();
   for (const f of fields) map.getOrInsert(byPointer, f.pointer, () => []).push(f);
   return [...byPointer.values()].map((same) => {
+    const kind = widenKind(same.map((f) => f.kind));
     const labels = same.map(({ enumLabels: l }) => l);
-    if (labels.some((l) => l.length === 0)) return { ...same[0], enumLabels: [] };
-    return { ...same[0], enumLabels: [...new Set(labels.flat())].sort() };
+    if (labels.some((l) => l.length === 0)) return { ...same[0], kind, enumLabels: [] };
+    return { ...same[0], kind, enumLabels: [...new Set(labels.flat())].sort() };
   });
 };
 
-/** @returns a read field for each inferred field, named after its pointer. */
-export const createReadFields = (inferred: Labeled[]): icd.JSONField[] => {
-  const names = fieldNames(inferred.map(({ pointer }) => pointer));
-  return inferred.map((f, i) => createReadField(f, names[i]));
-};
+/**
+ * @returns each enumeration of created that a field of fields links, named after the
+ * ICD that holds the fields and the field, such as `Plant: state`.
+ */
+export const nameEnumerations = (
+  icdName: string,
+  fields: icd.JSONField[],
+  created: ReadonlyMap<enumeration.Key, UnnamedEnumeration>,
+): enumeration.New[] =>
+  fields.flatMap((field) => {
+    const key = "states" in field ? field.states?.enumeration : undefined;
+    const e = key == null ? undefined : created.get(key);
+    return e == null ? [] : [{ ...e, name: `${icdName}: ${field.name}` }];
+  });
 
 /** @returns the name of the kind of document that holds the field at present. */
 export const kindOf = (present: string): string => fieldNames([present])[0];

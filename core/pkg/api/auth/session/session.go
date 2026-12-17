@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package session lets clients of the Core API log in, renew a session, and retrieve
+// and end sessions.
 package session
 
 import (
@@ -61,7 +63,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.auth.session")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)
@@ -130,14 +132,26 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.Login(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof)
 	if err != nil {
 		return CreateResponse{}, err
 	}
+	return s.Respond(ctx, session, tk, req.Cookie)
+}
+
+// Respond returns the response of a session opened with token, and delivers the token
+// as Create does when cookie is set.
+func (s *Service) Respond(
+	ctx context.Context,
+	session auth.Session,
+	token string,
+	cookie bool,
+) (CreateResponse, error) {
 	res := CreateResponse{
-		Token:   apiauth.Deliver(ctx, s.auth, tk, req.Cookie),
+		Token:   apiauth.Deliver(ctx, s.auth, token, cookie),
 		Session: session,
 	}
+	var err error
 	if res.User, err = s.userOf(ctx, session.Subject); err != nil {
 		return CreateResponse{}, err
 	}

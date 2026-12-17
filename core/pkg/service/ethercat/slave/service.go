@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package slave stores the EtherCAT slaves on each master, with their statuses,
+// synchronization modes, and PDO entries. EtherCAT tasks read and write the PDO entries
+// of these slaves.
 package slave
 
 import (
@@ -58,7 +61,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ethercat.slave")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -68,7 +71,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Slave]
+	table   *gorp.Table[Key, *Slave]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -86,7 +89,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Slave]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Slave]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -95,23 +98,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, Slave]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_ethercat_slave_action_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-		}); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_ethercat_slave_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -130,6 +124,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of EtherCAT slaves.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query over the stored slaves.
 func (s *Service) NewRetrieve() Retrieve {

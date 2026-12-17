@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,11 +50,11 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 				GinkgoT().Context(),
 				distribution.LayerConfig{Storage: store.Layer},
 			)
-			return core{node: n, layer: MustSucceed(svctestutil.OpenLayer(ctx, n))}
+			return core{node: n, layer: MustSucceed(svclayer.Open(ctx, n))}
 		}
 		stop := func(c core) {
 			GinkgoHelper()
-			Expect(c.layer.Close()).To(Succeed())
+			Expect(c.layer.Close(ctx)).To(Succeed())
 			Expect(c.node.Close()).To(Succeed())
 		}
 		unapply := func() {
@@ -108,7 +108,9 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			},
 		}
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).Set(ctx, sch)
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](
+				tx,
+			).Set(ctx, &sch)
 		})).To(Succeed())
 		stop(old)
 

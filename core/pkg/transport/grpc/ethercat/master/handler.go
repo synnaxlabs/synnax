@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package master serves the EtherCAT master API routes over gRPC. It translates
+// requests and responses between protobuf and API types.
 package master
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -21,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/master/pb"
 	svcmaster "github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	masterpb "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -55,30 +55,20 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[master.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[master.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[master.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[master.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[master.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
-	_ grpc.BackwardTranslator[master.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[master.CreateRequest, *CreateRequest]        = createRequestTranslator{}
+	_ grpc.ForwardTranslator[master.CreateResponse, *CreateResponse]       = createResponseTranslator{}
+	_ grpc.BackwardTranslator[master.RetrieveRequest, *pb.RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.BackwardTranslator[master.DispatchRequest, *DispatchRequest]    = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[master.DeleteRequest, *DeleteRequest]        = deleteRequestTranslator{}
 )
-
-// invalid types a request parse error as a validation error at path.
-func invalid(err error, path ...string) error {
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, err.Error()),
-		path...,
-	)
-}
 
 func (createRequestTranslator) Backward(
 	_ context.Context,
@@ -86,7 +76,7 @@ func (createRequestTranslator) Backward(
 ) (master.CreateRequest, error) {
 	list, err := masterpb.MastersFromPB(req.Masters)
 	if err != nil {
-		return master.CreateRequest{}, invalid(err, "masters")
+		return master.CreateRequest{}, common.Invalid(err, "masters")
 	}
 	return master.CreateRequest{Masters: list}, nil
 }
@@ -108,16 +98,9 @@ func (retrieveRequestTranslator) Backward(
 ) (master.RetrieveRequest, error) {
 	r, err := pb.RetrieveRequestFromPB(req)
 	if err != nil {
-		return master.RetrieveRequest{}, invalid(err)
+		return master.RetrieveRequest{}, common.Invalid(err)
 	}
 	return r, nil
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res master.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
 }
 
 func (dispatchRequestTranslator) Backward(
@@ -126,13 +109,11 @@ func (dispatchRequestTranslator) Backward(
 ) (master.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return master.DispatchRequest{}, invalid(err, "key")
+		return master.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcmaster.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return master.DispatchRequest{}, invalid(err, "actions", strconv.Itoa(i))
-		}
+	acts, err := common.DecodeActions[svcmaster.Action](req.Actions)
+	if err != nil {
+		return master.DispatchRequest{}, err
 	}
 	return master.DispatchRequest{
 		Key:         key,
@@ -149,7 +130,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return master.DeleteRequest{}, invalid(err, "keys")
+		return master.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return master.DeleteRequest{Keys: keys}, nil
 }
@@ -164,10 +145,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.EtherCATMasterCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &EtherCATMasterRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[master.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &EtherCATMasterRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.EtherCATMasterRetrieve = retrieve
 	dispatch := &dispatchServer{

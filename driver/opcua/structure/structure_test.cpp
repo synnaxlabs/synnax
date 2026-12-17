@@ -63,7 +63,6 @@ class TypesTest : public ::testing::Test {
 protected:
     void SetUp() override {
         auto server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4880;
         server_cfg.motor = testutil::Motor{
             .speed = 1500.0,
             .running = true,
@@ -71,12 +70,9 @@ protected:
         };
         server_cfg.sensor = std::vector<UA_Double>{1.5, 2.5};
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
         connection::Config cfg;
-        cfg.endpoint = "opc.tcp://localhost:4880";
-        cfg.security_mode = "None";
-        cfg.security_policy = "None";
+        cfg.endpoint = server->endpoint();
         this->pool = std::make_unique<connection::Pool>(testutil::create_store());
         this->conn = ASSERT_NIL_P(this->pool->acquire(cfg, "[test] "));
     }

@@ -68,7 +68,6 @@ export const BaseSwatch = ({
       : contrastOverCheckerboard(gray.l0) >= contrastOverCheckerboard(gray.l11)
         ? gray.l0
         : gray.l11;
-  const dragging = Haul.useDraggingState();
   const canDrop: Haul.CanDrop = ({ items }) => {
     const [k] = filterHaulItems(items);
     return disabled !== true && onChange != null && k != null && k.key !== hex;
@@ -84,11 +83,7 @@ export const BaseSwatch = ({
   });
   return (
     <Button.Button
-      className={CSS.cls(
-        CSS.B("color-swatch"),
-        CSS.dropRegion(canDrop(dragging)),
-        className,
-      )}
+      className={CSS.cls(CSS.B("color-swatch"), className)}
       square
       disabled={disabled}
       draggable={draggable}

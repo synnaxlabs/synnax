@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { type enumeration, icd } from "@synnaxlabs/client";
 import { payload, TimeStamp, uuid } from "@synnaxlabs/x";
+
+import { hasWords, RAW_VALUES } from "@/platform/icd/words";
 
 type Type = icd.JSONField["type"];
 
@@ -46,11 +48,10 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
     return word === "true";
   },
   timestamp: (text) => {
-    try {
-      return { type: "constant", value: new TimeStamp(text.trim()) };
-    } catch (cause) {
-      throw new Error("Enter a date.", { cause });
-    }
+    // parse reads only date text, so a person who types "2026" gets an error, not 1970.
+    const value = TimeStamp.parse(text.trim());
+    if (value == null) throw new Error("Enter a date.");
+    return { type: "constant", value };
   },
   uuid: (text) => {
     const result = icd.uuidDefaultZ.safeParse({ type: "constant", value: text.trim() });
@@ -95,15 +96,30 @@ export const CONSTANT_ZERO_DEFAULTS: typeof ZERO_DEFAULTS = {
 
 /**
  * @returns field with the constant default that text spells, or field as it is when
- * text is empty. A field with enum values also takes the label of a value.
+ * text is empty. A string field with enum values also takes the label of a value. A
+ * field with words takes only a word, and stores the value of its entry in entries.
  * @throws an Error that says what to enter when text spells no default of the field.
  */
-export const parseDefault = (field: icd.JSONField, text: string): icd.JSONField => {
+export const parseDefault = (
+  field: icd.JSONField,
+  text: string,
+  entries: enumeration.Entry[] = [],
+): icd.JSONField => {
   if (text === "") return field;
+  if (hasWords(field)) {
+    const { words } = field.states;
+    const word = words.find((w) => w.text === text);
+    if (word == null)
+      throw new Error(`Enter one of: ${words.map((w) => w.text).join(", ")}.`);
+    const entry = entries.find(({ key }) => key === word.entry);
+    if (entry == null) throw new Error(`No entry has the word ${text}.`);
+    const value = RAW_VALUES[field.type](entry.value);
+    return icd.jsonFieldZ.parse({ ...field, default: value });
+  }
   const mapped =
-    "enumValues" in field
+    field.type === "string"
       ? field.enumValues.find(({ label }) => label === text)?.value
       : undefined;
-  const value: unknown = PARSERS[field.type](mapped == null ? text : String(mapped));
+  const value: unknown = PARSERS[field.type](mapped ?? text);
   return icd.jsonFieldZ.parse({ ...field, default: value });
 };

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -91,7 +92,7 @@ func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	for _, run := range runs {
-		wg.Go(func() { errs.add(errors.Skip(run(ctx), context.Canceled)) })
+		wg.Go(func() { errs.add(run(ctx)) })
 	}
 	DeferCleanup(func() {
 		errs.stopping.Store(true)
@@ -99,6 +100,14 @@ func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
 		wg.Wait()
 		Expect(errs.err()).To(Succeed())
 	})
+}
+
+// runOf returns the Run of cp as an owner run for runOwners.
+func runOf(cp *checkpoint.Owner) func(context.Context) error {
+	return func(ctx context.Context) error {
+		cp.Run(ctx)
+		return nil
+	}
 }
 
 var _ = Describe("Check: executor", func() {
@@ -114,6 +123,12 @@ var _ = Describe("Check: executor", func() {
 			Append:   func(*log.Entry) {},
 			Executor: ex,
 			OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+			Bounds: state.Bounds{
+				Length:   1 << 30,
+				Pointers: 4096,
+				Span:     7 * telem.Day,
+			},
+			Now: func() telem.TimeStamp { return 0 },
 		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 		cp = MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
@@ -123,10 +138,9 @@ var _ = Describe("Check: executor", func() {
 			OnFailed:   func(_ uint64, err error) { errs.add(err) },
 			Executor:   ex,
 		}))
-		runOwners(errs, st.Run, cp.Run)
+		runOwners(errs, st.Run, runOf(cp))
 		Expect(st.Switch(2)).To(Succeed())
 		Eventually(func() error { return readErr(fs, 2) }).
-			WithTimeout(5 * time.Second).
 			Should(Succeed())
 	},
 		Entry("that runs each job on a goroutine", false),
@@ -149,6 +163,12 @@ var _ = Describe("Check: executor", func() {
 			Append:   func(e *log.Entry) { l.Append(e) },
 			Executor: ex,
 			OnHead:   func(uint64, *state.Snapshot) {},
+			Bounds: state.Bounds{
+				Length:   1 << 30,
+				Pointers: 4096,
+				Span:     7 * telem.Day,
+			},
+			Now: func() telem.TimeStamp { return 0 },
 		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 		l = MustSucceed(log.Start(log.Config{
 			FS:       fs,
@@ -168,9 +188,10 @@ var _ = Describe("Check: executor", func() {
 				errs.add(st.Switch(g))
 				switched <- g
 			},
-			DB:         db,
-			Generation: 1,
-			Sequence:   1,
+			DB:            db,
+			Generation:    1,
+			Sequence:      1,
+			DeleteReserve: reserve,
 		}))
 		runOwners(errs, st.Run, l.Run)
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
@@ -213,15 +234,16 @@ var _ = Describe("Check: executor", func() {
 				cp.Head(g, &state.Snapshot{})
 				switched <- g
 			},
-			DB:         db,
-			Generation: 1,
-			Sequence:   1,
+			DB:            db,
+			Generation:    1,
+			Sequence:      1,
+			DeleteReserve: reserve,
 		}))
 		// The log passes three quarters before the checkpointer's first step is on the
 		// executor.
 		runOwners(errs, l.Run)
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		runOwners(errs, cp.Run)
+		runOwners(errs, runOf(cp))
 		Eventually(ready).WithTimeout(10 * time.Second).
 			Should(Receive(Equal(uint64(2))))
 		var e log.Entry
@@ -230,7 +252,6 @@ var _ = Describe("Check: executor", func() {
 		Eventually(switched).WithTimeout(10 * time.Second).
 			Should(Receive(Equal(uint64(2))))
 		Eventually(func() error { return readErr(fs, 2) }).
-			WithTimeout(5 * time.Second).
 			Should(Succeed())
 	},
 		Entry("that runs each job on a goroutine", false),

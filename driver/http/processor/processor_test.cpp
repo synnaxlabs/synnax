@@ -11,6 +11,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -37,6 +39,13 @@ using ::testing::Pair;
 // Only bounds a hang. A loaded runner can stall a loopback request for seconds, so a
 // test that wants a timeout sets a short one itself.
 const auto TIMEOUT = 5 * x::telem::SECOND;
+const std::string CERT_PATH = "driver/http/testutil/test_cert.pem";
+const std::string KEY_PATH = "driver/http/testutil/test_key.pem";
+
+std::string read_file(const std::string &path) {
+    std::ifstream file(path);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
 
 /// @brief starts a mock server with routes. The server stops when it is destroyed.
 std::unique_ptr<testutil::Server> serve(std::vector<testutil::Route> routes) {
@@ -56,6 +65,20 @@ route(const std::string &path, const x::telem::TimeSpan delay = x::telem::TimeSp
         .content_type = "text/plain",
         .delay = delay,
     };
+}
+
+/// @returns a started TLS server with a route at "/r" that answers 200 "ok".
+/// @param client_cert_required whether the server asks for a client certificate.
+std::unique_ptr<testutil::Server> serve_tls(const bool client_cert_required = false) {
+    auto server = std::make_unique<testutil::Server>(testutil::ServerConfig{
+        .routes = {route("/r")},
+        .secure = true,
+        .cert_path = CERT_PATH,
+        .key_path = KEY_PATH,
+        .client_ca_path = client_cert_required ? CERT_PATH : "",
+    });
+    EXPECT_NIL(server->start());
+    return server;
 }
 
 Request make_request(
@@ -172,6 +195,52 @@ TEST(ProcessorTest, UnreachableError) {
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::UNREACHABLE_ERROR);
 }
 
+/// @brief it should mark a request that times out after it reached the server as sent.
+TEST(ProcessorTest, TimeoutAfterSendIsSent) {
+    const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
+    auto req = make_request(server->base_url(), "/slow");
+    req.timeout = x::telem::SECOND;
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should mark an in-flight request that the processor fails on shutdown as
+/// sent.
+TEST(ProcessorTest, ShutdownAfterSendIsSent) {
+    const auto server = serve({route("/slow", 10 * x::telem::SECOND)});
+    auto req = make_request(server->base_url(), "/slow");
+    req.timeout = 10 * x::telem::SECOND;
+
+    auto proc = std::make_unique<Processor>();
+    std::pair<Response, x::errors::Error> result;
+    std::thread caller([&] { result = proc->execute(req); });
+    ASSERT_EVENTUALLY_TRUE(!server->received_requests().empty());
+    proc.reset();
+    caller.join();
+    ASSERT_OCCURRED_AS(result.second, errors::CRITICAL_ERROR);
+    EXPECT_TRUE(result.first.sent);
+}
+
+/// @brief it should mark a request to a host that does not answer as not sent.
+TEST(ProcessorTest, UnreachableIsNotSent) {
+    const Request req{
+        .url = "http://192.0.2.1:1/",
+        .timeout = 100 * x::telem::MILLISECOND,
+    };
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_FALSE(resp.sent);
+}
+
 /// @brief it should return the results of a batch in order, and an error status as a
 /// response.
 TEST(ProcessorTest, BatchReturnsResultsInOrder) {
@@ -242,21 +311,52 @@ TEST(ProcessorTest, SerialRequestsAfterServerError) {
         EXPECT_EQ(received[i].body, bodies[i]);
 }
 
-/// @brief it should refuse a self-signed certificate unless verify_ssl is false.
-TEST(ProcessorTest, VerifySSL) {
-    testutil::Server server({
-        .routes = {route("/r")},
-        .secure = true,
-        .cert_path = "driver/http/testutil/test_cert.pem",
-        .key_path = "driver/http/testutil/test_key.pem",
-    });
-    ASSERT_NIL(server.start());
-    auto req = make_request(server.base_url(), "/r");
+/// @brief it should refuse a self-signed certificate unless verification is disabled.
+TEST(ProcessorTest, VerificationDisabled) {
+    const auto server = serve_tls();
+    auto req = make_request(server->base_url(), "/r");
 
     Processor proc;
-    req.verify_ssl = true;
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
-    req.verify_ssl = false;
+    req.tls.verification_disabled = true;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should trust a server certificate that chains to the certificate
+/// authority of the request.
+TEST(ProcessorTest, CertificateAuthority) {
+    const auto server = serve_tls();
+    auto req = make_request(server->base_url(), "/r");
+    req.tls.certificate_authority = read_file(CERT_PATH);
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should present the client certificate of the request to a server that
+/// requires one.
+TEST(ProcessorTest, ClientCertificate) {
+    const auto server = serve_tls(true);
+    auto req = make_request(server->base_url(), "/r");
+    req.tls.certificate_authority = read_file(CERT_PATH);
+
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
+    req.tls.certificate = read_file(CERT_PATH);
+    req.tls.private_key = read_file(KEY_PATH);
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should read the client private key from the certificate PEM when the
+/// request has no separate key.
+TEST(ProcessorTest, ClientCertificateWithKey) {
+    const auto server = serve_tls(true);
+    auto req = make_request(server->base_url(), "/r");
+    req.tls.certificate_authority = read_file(CERT_PATH);
+    req.tls.certificate = read_file(CERT_PATH) + read_file(KEY_PATH);
+    Processor proc;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
     EXPECT_EQ(resp.body, "ok");
 }
@@ -734,7 +834,7 @@ TEST(ProcessorTest, PollTimeoutDoesNotDelayFasterServer) {
     };
 
     Processor proc(1 * x::telem::SECOND);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto results = proc.execute(reqs);
     ASSERT_EQ(results.size(), 2);
     for (const auto &result: results)
@@ -776,7 +876,7 @@ TEST(ProcessorTest, ResponseLargerThanMaxResponseSizeErrors) {
         auto req = make_request(server->base_url(), path);
         req.max_response_size = 1024;
         const auto [resp, err] = proc.execute(req);
-        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        ASSERT_OCCURRED_AS(err, errors::TOO_LARGE_ERROR);
         EXPECT_EQ(
             err.data(),
             "response body is larger than the max_response_size of the device"

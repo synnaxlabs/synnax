@@ -30,6 +30,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// frameEncoder is the frame encoder that the specs read with.
+var frameEncoder = framer.NewFrameEncoder(errors.NewCodec())
+
 // readBounds spans every timestamp the specs write.
 var readBounds = telem.TimeRange{Start: 0, End: telem.SecondTS * 100}
 
@@ -135,10 +138,12 @@ func response(
 			ctx context.Context,
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
+			untimed svcchannel.Keys,
 		) (*svcframer.Iterator, error) {
-			cfg.Keys, cfg.Bounds = keys, bounds
+			cfg.Keys, cfg.Bounds, cfg.UntimedKeys = keys, bounds, untimed
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
+		Name: func(_ context.Context, err error) error { return err },
 	}
 }
 
@@ -170,7 +175,7 @@ func encodeSamples(
 ) []byte {
 	GinkgoHelper()
 	data, terminator := splitRecords(
-		MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res)),
+		MustSucceed(encode(ctx, frameEncoder, res)),
 	)
 	Expect(terminator).To(BeEmpty())
 	c := codec.NewStatic(svcchannel.Keys{ch.Key()}, []telem.DataType{ch.DataType})
@@ -200,37 +205,44 @@ func (w *failFirstWriter) Write(p []byte) (int, error) {
 var _ = Describe("Read", func() {
 	Describe("NewFrameEncoder", func() {
 		It("Should emit the frame media type", func(ctx SpecContext) {
-			Expect(framer.NewFrameEncoder(ctx, errors.NewCodec()).ContentType()).
+			Expect(frameEncoder.ContentType()).
 				To(Equal("application/vnd.synnax.frame"))
 		})
 
-		It("Should encode the read as data records and an empty terminator", func(
-			ctx SpecContext,
-		) {
-			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3),
-			)
-			b := MustSucceed(
-				framer.NewFrameEncoder(ctx, errors.NewCodec()).
-					Encode(read(ctx, index, channels...)),
-			)
-			data, terminator := splitRecords(b)
-			Expect(terminator).To(BeEmpty())
-			Expect(data).To(HaveLen(1))
-			c := codec.NewStatic(
-				svcchannel.KeysFromChannels(channels),
-				[]telem.DataType{telem.Float32T},
-			)
-			fr := MustSucceed(c.Decode(data[0]))
-			Expect(fr.Count()).To(Equal(1))
-			Expect(fr.Get(channels[0].Key()).Series[0]).
-				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
-		})
+		It(
+			"Should encode the read and its time as records and an empty terminator",
+			func(ctx SpecContext) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				b := MustSucceed(
+					encode(ctx, frameEncoder, read(ctx, index, channels...)),
+				)
+				data, terminator := splitRecords(b)
+				Expect(terminator).To(BeEmpty())
+				Expect(data).To(HaveLen(1))
+				c := codec.NewStatic(
+					svcchannel.KeysFromChannels(channels),
+					[]telem.DataType{telem.Float32T},
+				)
+				fr := MustSucceed(c.Decode(data[0]))
+				Expect(fr.Count()).To(Equal(2))
+				values := fr.Get(channels[0].Key()).Series[0]
+				Expect(
+					values,
+				).To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
+				stamps := fr.Get(index.Key()).Series[0]
+				Expect(stamps).To(MatchSeriesDataV[telem.TimeStamp](
+					telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
+				))
+				Expect(stamps.AlignmentBounds()).To(Equal(values.AlignmentBounds()))
+			},
+		)
 
 		It("Should encode the alignment multiples of a limited read", func(
 			ctx SpecContext,
@@ -250,7 +262,7 @@ var _ = Describe("Read", func() {
 				}},
 			})
 			data, terminator := splitRecords(
-				MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res)),
+				MustSucceed(encode(ctx, frameEncoder, res)),
 			)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -281,7 +293,7 @@ var _ = Describe("Read", func() {
 				svcframer.IteratorConfig{ChunkSize: 2},
 			)
 			res.Latest = 2
-			b := MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res))
+			b := MustSucceed(encode(ctx, frameEncoder, res))
 			data, terminator := splitRecords(b)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -311,7 +323,7 @@ var _ = Describe("Read", func() {
 				svcframer.IteratorConfig{ChunkSize: 2},
 			)
 			res.Earliest = 2
-			b := MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res))
+			b := MustSucceed(encode(ctx, frameEncoder, res))
 			data, terminator := splitRecords(b)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -398,8 +410,7 @@ var _ = Describe("Read", func() {
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
 			b := MustSucceed(
-				framer.NewFrameEncoder(ctx, errors.NewCodec()).
-					Encode(read(ctx, index, channels...)),
+				encode(ctx, frameEncoder, read(ctx, index, channels...)),
 			)
 			data, terminator := splitRecords(b)
 			Expect(data).To(BeEmpty())
@@ -418,7 +429,8 @@ var _ = Describe("Read", func() {
 				telem.NewSeriesV[float32](1, 2),
 			)
 			var w failFirstWriter
-			Expect(framer.NewFrameEncoder(ctx, errors.NewCodec()).EncodeStream(
+			Expect(frameEncoder.EncodeStream(
+				ctx,
 				&w,
 				read(ctx, index, channels...),
 			)).To(Succeed())
@@ -434,7 +446,7 @@ var _ = Describe("Read", func() {
 		) {
 			var buf bytes.Buffer
 			Expect(
-				framer.NewFrameEncoder(ctx, errors.NewCodec()).EncodeStream(&buf, 42),
+				frameEncoder.EncodeStream(ctx, &buf, 42),
 			).
 				To(MatchError(ContainSubstring("cannot encode a value of type int")))
 		})

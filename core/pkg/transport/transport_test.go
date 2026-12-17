@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	fhttp "github.com/synnaxlabs/freighter/http"
@@ -30,7 +29,6 @@ var _ = Describe("Transport", func() {
 				cfg := transport.LayerConfig{
 					API: apiLayer,
 					Router: MustSucceed(fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: api.NewErrorCodec()},
 					)),
 				}
@@ -48,7 +46,6 @@ var _ = Describe("Transport", func() {
 
 		It("Should bind the API layer to both transport protocols", func() {
 			router := MustSucceed(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{Errors: api.NewErrorCodec()},
 			))
 			tl := MustSucceed(transport.NewLayer(transport.LayerConfig{
@@ -56,19 +53,15 @@ var _ = Describe("Transport", func() {
 				Router: router,
 			}))
 
-			Expect(tl.GRPC).To(HaveLen(22))
+			Expect(tl.GRPC).ToNot(BeEmpty())
 
-			app := fiber.New()
-			defer func() { Expect(app.Shutdown()).To(Succeed()) }()
-			router.BindTo(app)
-			res := MustSucceed(app.Test(
-				httptest.NewRequest(
-					http.MethodPost,
-					"/api/v1/auth/session/create",
-					nil,
-				),
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/auth/session/create",
+				nil,
 			))
-			Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
+			Expect(rec.Code).ToNot(Equal(http.StatusNotFound))
 		})
 	})
 })

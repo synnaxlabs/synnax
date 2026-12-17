@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group stores groups, the named folders that organize other records in a tree.
+// The scope of a group sets which types of record it can hold.
 package group
 
 import (
 	"context"
 	"io"
+	"maps"
 	"slices"
 	"uuid"
 
@@ -40,37 +43,61 @@ type MoveMembers func(
 	top *resource.ID,
 ) error
 
+// NameRule returns name as a group stores it, or a validation error when a group of its
+// scope cannot hold it.
+type NameRule func(name string) (string, error)
+
+// DeleteMembers deletes the records in groups that would keep the groups from being
+// deleted, in tx, before the delete of groups. Every group of groups has one scope.
+type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
+
 type ServiceConfig struct {
 	alamos.Instrumentation
 	DB *gorp.DB
 	// MoveMembers runs in each write that moves groups under a new top parent. Nil
 	// means no record belongs to the top parent of its group.
 	MoveMembers MoveMembers
+	// NameRules holds the rule of the names of the groups of each scope that has one,
+	// and each namespaced scope needs one. Each create of a group of the scope runs it,
+	// and each change of its name.
+	NameRules map[resource.Type]NameRule
+	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
+	// A delete of a group whose scope has no hook removes only an empty group.
+	DeleteMembers map[resource.Type]DeleteMembers
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
-// Override implements ServiceConfig.
+// Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
+	c.NameRules = override.Nil(c.NameRules, other.NameRules)
+	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
 	return c
 }
 
-// Validate implements ServiceConfig.
+// Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("group")
+	v := validate.New()
 	v.NotNil("db", c.DB)
+	for _, scope := range slices.Sorted(maps.Keys(memberRules)) {
+		if memberRules[scope].namespaced {
+			v.NotNil("name_rules."+string(scope), c.NameRules[scope])
+		}
+	}
 	return v.Error()
 }
 
 type Service struct {
 	cfg     ServiceConfig
 	signals io.Closer
-	table   *gorp.Table[Key, Group]
+	table   *gorp.Table[Key, *Group]
 	indexes indexes
-	state   *actions.State[Key, Action]
+	// siblings holds the index of the names of the groups of each namespaced scope.
+	siblings map[resource.Type]siblingIndex
+	state    *actions.State[Key, Action]
 }
 
 func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error) {
@@ -79,14 +106,19 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 		return nil, err
 	}
 	s := &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		cfg:      cfg,
+		indexes:  newIndexes(),
+		siblings: newSiblingIndexes(),
+		state:    actions.NewState[Key, Action](cfg.DB),
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Group]{
+	indexes := s.indexes.all()
+	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
+		indexes = append(indexes, s.siblings[scope])
+	}
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Group]{
 		DB:              cfg.DB,
 		Name:            tableName,
-		Indexes:         s.indexes.all(),
+		Indexes:         indexes,
 		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
@@ -112,7 +144,10 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 }
 
 // CreateOrRetrieve returns the top-level group of scope named name, creating it when no
-// such group exists.
+// such group exists. The rule of the scope puts name in its stored form first, and
+// CreateOrRetrieve returns the error of the rule when no group can hold it. A create
+// that another holder of the name refuses returns an error in which errors.As finds the
+// gorp.UniqueError of the clash.
 func (s *Service) CreateOrRetrieve(
 	ctx context.Context,
 	name string,
@@ -120,25 +155,49 @@ func (s *Service) CreateOrRetrieve(
 ) (Group, error) {
 	var g Group
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		err := s.NewRetrieve().
-			Where(MatchNames(name)).
-			Where(MatchScopes(scope)).
-			Where(MatchHasParent(false)).
-			Entry(&g).
-			Exec(ctx, tx)
-		if !errors.Is(err, query.ErrNotFound) {
+		w := s.NewWriter(tx)
+		named := Group{Name: name, Scope: scope}
+		if err := w.checkName(&named); err != nil {
 			return err
 		}
-		g = Group{Name: name, Scope: scope}
-		return s.NewWriter(tx).Create(ctx, &g)
+		found, err := s.retrieveTop(ctx, tx, named.Name, scope, &g)
+		if err != nil || found {
+			return err
+		}
+		g, g.Key = named, uuid.New()
+		return w.insert(ctx, &g)
 	}); err != nil {
 		return Group{}, err
 	}
 	return g, nil
 }
 
+// retrieveTop reads the top-level group of scope named name into g, and returns false
+// when there is none.
+func (s *Service) retrieveTop(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	scope resource.Type,
+	g *Group,
+) (bool, error) {
+	err := s.NewRetrieve().
+		Where(MatchNames(name)).
+		Where(MatchScopes(scope)).
+		Where(MatchHasParent(false)).
+		Entry(g).
+		Exec(ctx, tx)
+	if errors.Is(err, query.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Idempotency returns the idempotency index of groups.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Changes returns the changes that c made to groups.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Group] {
 	return s.table.Changes(c)
 }
 
@@ -150,6 +209,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		onMove:     s.cfg.MoveMembers,
+		rules:      s.cfg.NameRules,
+		onDelete:   s.cfg.DeleteMembers,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -186,8 +247,10 @@ func (s *Service) Close() error {
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Group]
+	table      *gorp.Table[Key, *Group]
 	onMove     MoveMembers
+	rules      map[resource.Type]NameRule
+	onDelete   map[resource.Type]DeleteMembers
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -218,11 +281,19 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 			return err
 		}
 	}
+	if err := w.checkName(g); err != nil {
+		return err
+	}
+	return w.insert(ctx, g)
+}
+
+// insert creates g, whose name the rule of its scope has checked.
+func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
-		return err
+		return SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, g.Key, NewCreateAction(CreatePayload{Group: *g}))
 	return nil
@@ -236,47 +307,90 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 // group has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var (
-		top   *resource.ID
-		moved bool
+		top    *resource.ID
+		moved  bool
+		stored string
 	)
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Group](key)).
-		ChangeErr(func(ctx gorp.Context, g Group) (Group, error) {
-			next, err := Reduce(g, acts...)
+		Where(gorp.MatchKeys[Key, *Group](key)).
+		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
+			next, err := Reduce(*g, acts...)
 			if err != nil {
-				return Group{}, err
+				return nil, err
 			}
+			// A name that the upgrade kept stays writable while it does not change.
+			if next.Name != g.Name {
+				if err = w.checkName(&next); err != nil {
+					return nil, err
+				}
+			}
+			stored = next.Name
 			if err = next.Validate(); err != nil {
-				return Group{}, err
+				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
-				return next, nil
+				return &next, nil
 			}
 			var scope resource.Type
 			if next.Parent != nil {
 				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
-					return Group{}, err
+					return nil, err
 				}
 			}
-			if top, moved, err = w.checkMove(ctx, g, next.Parent); err != nil {
-				return Group{}, err
+			if top, moved, err = w.checkMove(ctx, *g, next.Parent); err != nil {
+				return nil, err
 			}
 			if next.Parent != nil {
 				if err = checkScope(next, scope); err != nil {
-					return Group{}, err
+					return nil, err
 				}
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return SiblingError(err)
 	}
 	if moved {
 		if err := w.moveMembers(ctx, []Key{key}, top); err != nil {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	w.dispatcher.Attach(w.tx, key, withName(acts, stored)...)
+	return nil
+}
+
+// withName returns acts with the value of each set of the name replaced by name, so the
+// broadcast carries the name that the group stores.
+func withName(acts []Action, name string) []Action {
+	cloned := false
+	for i, a := range acts {
+		if a.Set == nil || !slices.Equal(a.Set.Path, []string{"name"}) ||
+			a.Set.Value == name {
+			continue
+		}
+		if !cloned {
+			acts, cloned = slices.Clone(acts), true
+		}
+		p := *a.Set
+		p.Value = name
+		acts[i].Set = &p
+	}
+	return acts
+}
+
+// checkName puts the name of g in the form that the rule of its scope stores, and
+// returns the error of the rule when g cannot hold the name. A scope with no rule takes
+// any name.
+func (w Writer) checkName(g *Group) error {
+	rule, ok := w.rules[g.Scope]
+	if !ok {
+		return nil
+	}
+	name, err := rule(g.Name)
+	if err != nil {
+		return err
+	}
+	g.Name = name
 	return nil
 }
 
@@ -311,9 +425,8 @@ func (w Writer) parentScope(
 			return "", validate.PathedError(err, "parent")
 		}
 		var p Group
-		if err = w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Group](key)).
-			Entry(&p).
+		if err = gorp.BindValue(w.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Group](key)), &p).
 			Exec(ctx, w.tx); err != nil {
 			if errors.Is(err, query.ErrNotFound) {
 				return "", validate.PathedError(errors.Wrapf(
@@ -326,8 +439,8 @@ func (w Writer) parentScope(
 	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode, resource.TypePanel,
-		resource.TypePolicy, resource.TypeRange, resource.TypeRangeAlias,
-		resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypePolicy, resource.TypeRange, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol,
 		resource.TypeStatus, resource.TypeTable, resource.TypeTask, resource.TypeUser,
 		resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
@@ -339,13 +452,18 @@ func (w Writer) parentScope(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {
@@ -360,15 +478,20 @@ func checkScope(g Group, parentScope resource.Type) error {
 	), "parent")
 }
 
-// Delete deletes the groups with keys. It returns a validation error when a group holds
-// a member or a group that keys does not name.
+// Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
+// scope of the groups. The commit sends no action batch on the deleted groups. It
+// returns a validation error when a group still holds a member or a group that keys
+// does not name.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
+	if err := w.deleteMembers(ctx, keys); err != nil {
+		return err
+	}
 	named := set.New(
 		lo.Map(keys, func(k Key, _ int) string { return gorp.FormatKey(k) })...,
 	)
-	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Group](keys...)).
-		Guard(func(ctx gorp.Context, g Group) error {
+	if err := w.table.NewDelete().
+		Where(gorp.MatchKeys[Key, *Group](keys...)).
+		Guard(func(ctx gorp.Context, g *Group) error {
 			deps, err := w.table.Dependents(ctx, ctx.Snapshot, g.Key)
 			if err != nil {
 				return err
@@ -386,7 +509,38 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			}
 			return nil
 		}).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Drop(w.tx, keys...)
+	return nil
+}
+
+// deleteMembers runs the DeleteMembers hook of each scope of the groups with keys, on
+// the groups of that scope.
+func (w Writer) deleteMembers(ctx context.Context, keys []Key) error {
+	if len(w.onDelete) == 0 {
+		return nil
+	}
+	var groups []Group
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Group](keys...)).
+		SkipMissingKeys(), &groups).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	byScope := make(map[resource.Type][]Key)
+	for _, g := range groups {
+		if _, ok := w.onDelete[g.Scope]; ok {
+			byScope[g.Scope] = append(byScope[g.Scope], g.Key)
+		}
+	}
+	for _, scope := range slices.Sorted(maps.Keys(byScope)) {
+		if err := w.onDelete[scope](ctx, w.tx, byScope[scope]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Rename renames the group with the given key by applying a set of the name.

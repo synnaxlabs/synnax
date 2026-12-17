@@ -34,7 +34,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 	var (
 		db    *gorp.DB
 		svc   *status.Service
-		racks *gorp.Table[rack.Key, rack.Rack]
+		racks *gorp.Table[rack.Key, *rack.Rack]
 	)
 	// setStatus writes st in its own transaction, the way a caller outside an existing
 	// operation does.
@@ -52,7 +52,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
-		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 			DB: db, Name: string(resource.TypeRack),
 		}))
 		svc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
@@ -139,9 +139,10 @@ var _ = Describe("Dispatch", Ordered, func() {
 					key := uuid.New().String()
 					Expect(setStatus(ctx, &status.Status[any]{
 						Key: key, Name: "by_key_orig", Variant: status.VariantInfo,
-						Message: "old", Time: telem.Now(),
+						Message: "old", Time: telem.Now().Add(-telem.Second),
 					})).To(Succeed())
 
+					before := telem.Now()
 					gotKey, multi := MustSucceed2(
 						svc.SetByKeyOrName(
 							ctx,
@@ -162,7 +163,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 					).To(Succeed())
 					Expect(s.Variant).To(Equal(status.VariantWarning))
 					Expect(s.Message).To(Equal("new"))
-					Expect(s.Time).ToNot(BeZero())
+					Expect(s.Time).To(BeNumerically(">=", before))
 				},
 			)
 

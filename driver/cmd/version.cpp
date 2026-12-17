@@ -16,7 +16,7 @@
 
 namespace driver::cmd::sub {
 std::string version() {
-    return "v" + std::string(SYNNAX_DRIVER_VERSION);
+    return "v" + std::string(driver::version::get());
 }
 
 int version(x::args::Parser &args) {

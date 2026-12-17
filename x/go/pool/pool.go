@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pool caches resources such as network connections by key and gives them to
+// callers again, so that a caller opens a new resource only when no healthy one is
+// cached.
 package pool
 
 import (
@@ -18,10 +21,6 @@ import (
 )
 
 // ErrClosed is returned by Acquire after Close has been called.
-//
-// Acquiring from a closed pool is a programming error: the contract is that the caller
-// stops using the pool before calling Close. ErrClosed exists to surface that bug
-// deterministically rather than silently allocate an untracked adapter.
 var ErrClosed = errors.New("pool: closed")
 
 // Adapter is a poolable resource (such as a network connection) that a Pool caches and
@@ -60,26 +59,20 @@ func Open[K comparable, A Adapter](factory Factory[K, A]) *Pool[K, A] {
 }
 
 // Acquire returns an adapter for the given key, creating one via the Factory if no
-// healthy adapter is already cached.
-//
-// Calling Acquire after Close is a programming error: the contract is that the caller
-// stops using the pool before Close runs. As a safety net for buggy callers, Acquire
-// returns ErrClosed instead of silently allocating an adapter that nothing will ever
-// close.
+// healthy adapter is already cached. Callers must stop using the pool before Close. A
+// call after Close returns ErrClosed.
 func (p *Pool[K, A]) Acquire(key K) (A, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.pool == nil {
 		return types.Zero[A](), ErrClosed
 	}
-	if adapters, ok := p.pool[key]; ok {
-		for _, adapter := range adapters {
-			if adapter.Healthy() {
-				if err := adapter.Acquire(); err != nil {
-					return types.Zero[A](), err
-				}
-				return adapter, nil
+	for _, adapter := range p.pool[key] {
+		if adapter.Healthy() {
+			if err := adapter.Acquire(); err != nil {
+				return types.Zero[A](), err
 			}
+			return adapter, nil
 		}
 	}
 	return p.open(key)

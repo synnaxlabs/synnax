@@ -11,6 +11,7 @@ package types
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"text/template"
 
@@ -55,6 +56,9 @@ type aliasDecl struct {
 	// Consts are the type's member re-declarations (enum values or union
 	// discriminator values), emitted directly below the alias.
 	Consts []aliasConst
+	// Values re-exports the function that lists the members of an enum whose readers
+	// drop unknown values. Nil when the type has none.
+	Values *aliasConst
 }
 
 type aliasConst struct{ Name, Type, Target, Doc string }
@@ -186,6 +190,18 @@ func buildAliasDecls(
 				Doc:    doc.Get(v.Domains),
 			})
 		}
+		if !form.IsIntEnum && resolution.DropsUnknown(d.typ) {
+			decl.Values = &aliasConst{
+				Name:   name + "Values",
+				Type:   name,
+				Target: prefix + "." + target + "Values",
+				Doc: fmt.Sprintf(
+					"returns each %s member. A reader drops a value that the list "+
+						"does not hold.",
+					name,
+				),
+			}
+		}
 	case declStruct:
 		form, ok := d.typ.Form.(resolution.StructForm)
 		if !ok {
@@ -199,6 +215,8 @@ func buildAliasDecls(
 		}
 		b.addType(name, target, typeDoc, nil)
 		b.addUnion(name, target, form)
+	default:
+		panic(fmt.Sprintf("unknown declaration kind %d", d.kind))
 	}
 	return b.decls
 }
@@ -306,6 +324,11 @@ const (
 	{{.Name}} {{.Type}} = {{.Target}}
 {{- end}}
 )
+{{- end}}
+{{- with .Values}}
+
+{{formatDoc .Name .Doc}}
+func {{.Name}}() []{{.Type}} { return {{.Target}}() }
 {{- end}}
 {{- end}}
 `))

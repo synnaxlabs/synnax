@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds version 1 of the ICD format, the current one. Its migration lifts v0
+// ICDs, and task config migrations use it to move inline writes into ICD messages.
 package v1
 
 import (
@@ -14,7 +16,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp/migrate"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
@@ -78,8 +79,10 @@ func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {
 		payload.KindJSON,
 		payload.KindUUID,
 		payload.KindBytes:
+		fallthrough
+	default:
+		return BinaryField{Variant: UnsignedBinaryField{BinaryBaseField: base}}
 	}
-	return BinaryField{Variant: UnsignedBinaryField{BinaryBaseField: base}}
 }
 
 var numberKinds = set.New(payload.KindFloat, payload.KindInteger, payload.KindUnsigned)
@@ -162,6 +165,3 @@ func migrateReadBinding(old v0.ReadBinding, _ int) ReadBinding {
 	}
 	return b
 }
-
-// Migration lifts stored ICDs from v0 to v1.
-var Migration = migrate.NewInstrumentedEntry("v63_message_cycle_time", migrateStored)

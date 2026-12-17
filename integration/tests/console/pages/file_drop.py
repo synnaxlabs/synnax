@@ -90,6 +90,9 @@ class FileDrop(ConsoleCase):
                 for relative_path, name, _ in goldens
             ]
             self.console.layout.drop_files(paths)
+            # Only the log names channels by key, so it needs confirmation.
+            dialog = self.console.layout.import_dialog(os.path.basename(paths[0]))
+            dialog.get_by_role("button", name="Import", exact=True).click()
             for _, name, _ in goldens:
                 self.console.layout.wait_for_tab(name)
         for _, name, page_class in goldens:
@@ -106,12 +109,12 @@ class FileDrop(ConsoleCase):
     def test_drop_non_json_file(self) -> None:
         """Drop a non-JSON file and assert the failure surfaces."""
         self.log("Dropping a non-JSON file")
-        file_name = f"drop_notes_{self.suffix}.txt"
-        path = str(self.results_dir / file_name)
+        filename = f"drop_notes_{self.suffix}.txt"
+        path = str(self.results_dir / filename)
         with open(path, "w", encoding="utf-8") as f:
             f.write("not an envelope")
         self.console.layout.drop_files([path])
-        if not self.console.notifications.wait_for("Failed to import", name=file_name):
+        if not self.console.notifications.wait_for("Failed to import", name=filename):
             raise AssertionError(
                 "Dropping a non-JSON file did not surface a failure notification"
             )

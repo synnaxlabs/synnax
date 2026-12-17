@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -36,11 +36,11 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		firstOpen := true
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
-				Expect(first.Close()).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
 			}
 		})
 		const metricName = "sy_node_1_metrics_total_size_gb"
@@ -86,10 +86,12 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).Set(ctx, sch)
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](
+				tx,
+			).Set(ctx, &sch)
 		})).To(Succeed())
 		firstOpen = false
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		// The store is now as 0.62 left it: the step has not run.
 		record := []byte("gorp.migration.Composition")
 		b, closer := MustSucceed2(n.Storage.KV.Get(record))
@@ -102,7 +104,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		b = MustSucceed(json.Marshal(applied))
 		Expect(n.Storage.KV.Set(ctx, record, b)).To(Succeed())
 
-		second := MustOpen(svctestutil.OpenLayer(ctx, n))
+		second := MustOpenContext(layer.Open(ctx, n))
 		var taker channel.Channel
 		Expect(second.Channel.NewRetrieve().
 			Where(channel.MatchKeys(never)).

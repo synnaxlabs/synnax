@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Device) (Device, error) {
 
 // Handle applies the set to the device.
 func (p SetPayload) Handle(d Device) (Device, error) {
-	return apply(d, patch.Set(p))
+	return patch.Apply(d, patch.Set(p))
 }
 
 // Handle applies the remove to the device.
 func (p RemovePayload) Handle(d Device) (Device, error) {
-	return apply(d, patch.Remove(p))
+	return patch.Apply(d, patch.Remove(p))
 }
 
 // Handle applies the insert to the device.
 func (p InsertPayload) Handle(d Device) (Device, error) {
-	return apply(d, patch.Insert(p))
+	return patch.Apply(d, patch.Insert(p))
 }
 
 // Handle applies the move to the device.
 func (p MovePayload) Handle(d Device) (Device, error) {
-	return apply(d, patch.Move(p))
-}
-
-func apply[A patch.Action](d Device, a A) (Device, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = d.Patch(c)
-	}
-	if err != nil {
-		return Device{}, err
-	}
-	return d, nil
+	return patch.Apply(d, patch.Move(p))
 }

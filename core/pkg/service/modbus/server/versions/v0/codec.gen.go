@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -287,6 +288,7 @@ func (nv *Number) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Read) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
 	if err := rv.Location.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -298,6 +300,9 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = rv.Location.DecodeOrc(r); err != nil {
 		return err
 	}
@@ -413,6 +418,12 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if s.Group != nil {
+		w.Bool(true)
+		w.Write((*s.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -472,6 +483,19 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Group = &hv
 		}
 	}
 	return nil
@@ -551,6 +575,7 @@ func (vv *Value) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (wv Write) EncodeOrc(w *orc.Writer) error {
+	w.String(wv.Key)
 	if err := wv.Location.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -561,6 +586,9 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wv *Write) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if wv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = wv.Location.DecodeOrc(r); err != nil {
 		return err
 	}

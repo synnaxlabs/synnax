@@ -13,10 +13,14 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include "client/cpp/certificate/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+
+#include "core/pkg/service/tls/pb/tls.pb.h"
 
 namespace synnax::tls {
 
@@ -29,6 +33,13 @@ struct SystemRootsServerTrust {
 
     static SystemRootsServerTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::ServerTrustSystemRootsPayload;
+    [[nodiscard]] std::
+        pair<::service::tls::pb::ServerTrustSystemRootsPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<SystemRootsServerTrust, x::errors::Error>
+    from_proto(const ::service::tls::pb::ServerTrustSystemRootsPayload &pb);
 };
 
 /// @brief CertificateAuthorityServerTrust trusts only the server certificates that one
@@ -41,6 +52,14 @@ struct CertificateAuthorityServerTrust {
 
     static CertificateAuthorityServerTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::ServerTrustCertificateAuthorityPayload;
+    [[nodiscard]] std::pair<
+        ::service::tls::pb::ServerTrustCertificateAuthorityPayload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<CertificateAuthorityServerTrust, x::errors::Error>
+    from_proto(const ::service::tls::pb::ServerTrustCertificateAuthorityPayload &pb);
 };
 
 /// @brief ValidationDisabledServerTrust accepts any server certificate.
@@ -49,6 +68,13 @@ struct ValidationDisabledServerTrust {
 
     static ValidationDisabledServerTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::ServerTrustValidationDisabledPayload;
+    [[nodiscard]] std::
+        pair<::service::tls::pb::ServerTrustValidationDisabledPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<ValidationDisabledServerTrust, x::errors::Error>
+    from_proto(const ::service::tls::pb::ServerTrustValidationDisabledPayload &pb);
 };
 
 /// @brief ServerTrust is which server certificates the client trusts. A certificate
@@ -60,17 +86,26 @@ using ServerTrust = std::variant<
 
 ServerTrust parse_server_trust(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const ServerTrust &value);
+[[nodiscard]] std::pair<::service::tls::pb::ServerTrust, x::errors::Error>
+to_proto(const ServerTrust &value);
+std::pair<ServerTrust, x::errors::Error>
+server_trust_from_proto(const ::service::tls::pb::ServerTrust &pb);
 
 /// @brief TLS configures a TLS connection to a server.
 struct TLS {
     /// @brief server_trust is which server certificates the client trusts.
-    ServerTrust server_trust = SystemRootsServerTrust{};
+    ServerTrust server_trust = ServerTrust{std::in_place_type<SystemRootsServerTrust>};
     /// @brief client_certificate is the certificate and private key that the client
     /// presents to the server. Absent presents no certificate.
     std::optional<::synnax::certificate::Key> client_certificate;
 
     static TLS parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::TLS;
+    [[nodiscard]] std::pair<::service::tls::pb::TLS, x::errors::Error> to_proto() const;
+    static std::pair<TLS, x::errors::Error>
+    from_proto(const ::service::tls::pb::TLS &pb);
 };
 
 /// @brief PlaintextTransport connects over plain TCP, with no encryption.
@@ -79,6 +114,13 @@ struct PlaintextTransport {
 
     static PlaintextTransport parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::TransportPlaintextPayload;
+    [[nodiscard]] std::
+        pair<::service::tls::pb::TransportPlaintextPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<PlaintextTransport, x::errors::Error>
+    from_proto(const ::service::tls::pb::TransportPlaintextPayload &pb);
 };
 
 /// @brief TLSTransport connects over TLS.
@@ -87,6 +129,12 @@ struct TLSTransport : public TLS {
 
     static TLSTransport parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tls::pb::TransportTlsPayload;
+    [[nodiscard]] std::pair<::service::tls::pb::TransportTlsPayload, x::errors::Error>
+    to_proto() const;
+    static std::pair<TLSTransport, x::errors::Error>
+    from_proto(const ::service::tls::pb::TransportTlsPayload &pb);
 };
 
 /// @brief Transport is how a client connects to a server: in plain text or over TLS.
@@ -94,4 +142,8 @@ using Transport = std::variant<PlaintextTransport, TLSTransport>;
 
 Transport parse_transport(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Transport &value);
+[[nodiscard]] std::pair<::service::tls::pb::Transport, x::errors::Error>
+to_proto(const Transport &value);
+std::pair<Transport, x::errors::Error>
+transport_from_proto(const ::service::tls::pb::Transport &pb);
 }

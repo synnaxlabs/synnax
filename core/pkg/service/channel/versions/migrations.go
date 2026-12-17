@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the migration chain of the channel table.
 package versions
 
 import (
@@ -29,8 +30,11 @@ func NewMigrations(host node.Key, cfg parser.Config) []gorp.Migration {
 		v1.IndexGroupMigration,
 		v1.NameMigration,
 		v1.NameRuleMigration,
+		v1.FolderNameRuleMigration,
 		v1.NewClashMigration(host),
+		v1.NewParenMigration(cfg),
 		v1.NewCalculationTextMigration(cfg),
+		v2.StageCalculations,
 		v2.Migration,
 	}
 }

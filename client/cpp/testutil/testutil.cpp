@@ -9,24 +9,48 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <stdexcept>
+#include <utility>
+
+#include "httplib.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "client/cpp/transport.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
 
 synnax::Config test_client_config() {
     x::env::Parser env("SYNNAX_TEST");
     synnax::Config cfg;
+    cfg.username = "synnax";
+    cfg.password = "synnax-test-password";
     cfg.host = env.field("host", cfg.host);
     cfg.port = env.field("port", cfg.port);
+    cfg.insecure = true;
     if (const auto err = env.error()) throw std::runtime_error(err.message());
     return cfg;
 }
 
 synnax::Synnax new_test_client() {
     return synnax::Synnax(test_client_config());
+}
+
+synnax::framer::Client unauthenticated_framer_client(const uint16_t port) {
+    synnax::details::Transport t(
+        port,
+        "127.0.0.1",
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
+    );
+    return {
+        std::move(t.frame_stream),
+        std::move(t.frame_write),
+        std::move(t.frame_iterate),
+        synnax::channel::Client(t.chan_retrieve, t.chan_create)
+    };
 }
 
 synnax::Config
@@ -48,10 +72,14 @@ std::mt19937 random_generator(const std::string &suite_name) {
 }
 
 std::string make_unique_channel_name(const std::string &base_name) {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static std::uniform_int_distribution<> dis(1, 99999999);
-    return base_name + "_" + std::to_string(dis(gen));
+    // Many processes create thousands of channels on one Core, so a 64-bit suffix
+    // keeps the chance that two names match negligible.
+    static std::mt19937_64 gen = [] {
+        std::random_device rd;
+        std::seed_seq seed{rd(), rd(), rd(), rd()};
+        return std::mt19937_64(seed);
+    }();
+    return base_name + "_" + std::to_string(gen());
 }
 
 synnax::channel::Channel create_virtual_channel(
@@ -76,6 +104,19 @@ create_indexed_pair(synnax::Synnax &client) {
         false
     ));
     return {idx, data};
+}
+
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    const x::telem::Timestamp start,
+    const std::string &subject
+) {
+    return synnax::framer::WriterConfig{
+        .channels = keys,
+        .start = start,
+        .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
+        .subject = x::control::Subject{subject},
+    };
 }
 
 void assert_frames_equal(
@@ -115,4 +156,72 @@ void assert_frames_equal(
             )
         );
     }
+}
+
+std::pair<x::json::json, x::errors::Error>
+post_api(const std::string &path, const x::json::json &body) {
+    const auto cfg = test_client_config();
+    httplib::Client http(cfg.host, cfg.port);
+    const auto send = [&http](
+                          const std::string &route,
+                          const httplib::Headers &headers,
+                          const x::json::json &req
+                      ) -> std::pair<x::json::json, x::errors::Error> {
+        const auto
+            res = http.Post("/api/v1" + route, headers, req.dump(), "application/json");
+        if (!res)
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::UNEXPECTED,
+                    "POST " + route + " failed: " + httplib::to_string(res.error())
+                )
+            };
+        if (res->status != 200)
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::UNEXPECTED,
+                    "POST " + route + " answered " + std::to_string(res->status) +
+                        ": " + res->body
+                )
+            };
+        return {x::json::json::parse(res->body), x::errors::NIL};
+    };
+    httplib::Headers headers{{"Accept", "application/json"}};
+    const x::json::json proof{
+        {"method", "password"},
+        {"username", cfg.username},
+        {"password", cfg.password},
+    };
+    const auto [session, err] = send(
+        "/auth/session/create",
+        headers,
+        x::json::json{{"proof", proof}}
+    );
+    if (err) return {{}, err};
+    headers.emplace(
+        "Authorization",
+        "Bearer " + session.at("token").get<std::string>()
+    );
+    return send(path, headers, body);
+}
+
+std::pair<synnax::channel::Channel, x::errors::Error> create_calculated_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const std::string &expression
+) {
+    const x::json::json input{
+        {"name", name},
+        {"calculation", {{"expression", expression}}},
+    };
+    const auto [res, err] = post_api(
+        "/calculation/create",
+        x::json::json{{"calculations", x::json::json::array({input})}}
+    );
+    if (err) return {{}, err};
+    return client.channels.retrieve(
+        res.at("calculations").at(0).at("output").get<synnax::channel::Key>()
+    );
 }

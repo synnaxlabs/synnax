@@ -8,9 +8,13 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/node/common/form/ActivationDelay";
+export * from "@/schematic/node/common/form/Binding";
 export * from "@/schematic/node/common/form/Color";
+export * from "@/schematic/node/common/form/Command";
 export * from "@/schematic/node/common/form/Control";
+export * from "@/schematic/node/common/form/Ends";
 export * from "@/schematic/node/common/form/input";
+export * from "@/schematic/node/common/form/Label";
 export * from "@/schematic/node/common/form/Match";
 export * from "@/schematic/node/common/form/NegatedSwitch";
 export * from "@/schematic/node/common/form/Radius";

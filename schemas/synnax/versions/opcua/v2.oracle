@@ -51,8 +51,8 @@ Sampling union on type {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    sample_rate      = 50
-    stream_rate      = 25
+    sample_rate      = 50Hz
+    stream_rate      = 25Hz
     device           device.Key = "" {
         @doc value "is the key of the device representing the OPC UA server."
     }

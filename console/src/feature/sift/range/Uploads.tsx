@@ -17,9 +17,9 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Ranger, Status as PStatus } from "@synnaxlabs/pluto";
-import { bounds, TimeRange } from "@synnaxlabs/x";
+import { bounds, primitive, TimeRange } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { useList } from "@/feature/sift/range/list";
 import { useUploadModal } from "@/feature/sift/range/useUploadModal";
 
@@ -61,10 +61,10 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
             </Text.Text>
           )}
         </Flex.Box>
-        {description != null && description !== "" && (
-          <Text.Text level="small" color={9}>
+        {primitive.isNonZero(description) && (
+          <Status.Description level="small" color={9}>
             {description}
-          </Text.Text>
+          </Status.Description>
         )}
       </Flex.Box>
       <Button.Button
@@ -87,12 +87,12 @@ export interface UploadsProps {
 
 /**
  * The Sift uploads of a range, with their progress, and an action that uploads the
- * range. It renders nothing until the range has an upload or a Sift device exists, or
- * the uploads fail to list.
+ * range. It renders nothing until the range has an upload or a Sift environment exists,
+ * or the uploads fail to list.
  */
 export const Uploads = ({ rangeKey }: UploadsProps) => {
   const rangeName = Ranger.useResult({ key: rangeKey }).data?.name ?? "";
-  const connected = Device.useConnected();
+  const connected = Environment.useConnected();
   const open = useUploadModal();
   const uploads = useList(rangeKey);
   const data = uploads.data ?? [];

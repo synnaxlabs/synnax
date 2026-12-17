@@ -27,6 +27,7 @@ from synnax.resource import ID, CrudeID, Type
 from synnax.transport import send_batch
 from synnax.util import request_where, returns_one, sole
 from x import filter
+from x.lists import normalize
 from x.params import deprecate_positional
 
 
@@ -178,7 +179,7 @@ class Client:
         :param keys: Keeps groups with one of these keys.
         :param search_term: A fuzzy search term matched against group names.
         :param limit: The maximum number of groups to retrieve.
-        :param order: The order of the groups. Defaults to key order.
+        :param order: The order of the groups. Defaults to no set order.
         :param after: Retrieves the groups past this position in the order: the key of
             the last group of the page before, and its value of the order field.
         :param one: Returns one group for any filter.
@@ -204,10 +205,24 @@ class Client:
         return sole("group", req, res.groups) if single else res.groups
 
     def rename(self, key: Key, name: str) -> Empty:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        return self._client.send(
-            "/group/dispatch", _DispatchReq(key=key, actions=[action]), Empty
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         )
+        return Empty()
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a group, in order, in one transaction.
+
+        :param key: The key of the group.
+        :param actions: The actions to apply, such as ``group.set`` and
+            ``group.set_parent``.
+        :raises NotFoundError: If no group has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = _DispatchReq(key=key, actions=normalize(actions))
+        self._client.send("/group/dispatch", req, Empty)
 
     def delete(self, keys: list[Key]) -> Empty:
         return self._client.send("/group/delete", _DeleteReq(keys=keys), Empty)

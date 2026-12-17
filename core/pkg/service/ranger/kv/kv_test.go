@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -40,9 +41,7 @@ var _ = Describe("KV", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		g := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
-		}))
+		g := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
@@ -269,7 +268,12 @@ var _ = Describe("Dispatch", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		g := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		g := MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		rangerSvc := MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 			DB:    db,
@@ -308,7 +312,7 @@ var _ = Describe("Dispatch", func() {
 		err := apply(ctx, pair.GorpKey(), set("key", "other"))
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).
-			To(MatchError(ContainSubstring(`unknown object member name "key"`)))
+			To(MatchError(ContainSubstring(`[key]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal([]kv.Pair{pair}))
 	})
 
@@ -335,6 +339,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         p.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[i].Seq,
+				ID:          frames[i].ID,
 				Actions:     []kv.Action{kv.NewCreateAction(kv.CreatePayload{Pair: p})},
 			}))
 		}
@@ -357,6 +362,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created[0].GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []kv.Action{
 					kv.NewCreateAction(kv.CreatePayload{Pair: created[0]}),
 				},
@@ -365,6 +371,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created[1].GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions: []kv.Action{
 					kv.NewCreateAction(kv.CreatePayload{Pair: created[1]}),
 				},
@@ -373,6 +380,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         pair.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[2].Seq,
+				ID:          frames[2].ID,
 				Actions:     []kv.Action{set("value", "after")},
 			},
 		}))

@@ -10,7 +10,7 @@
 import { actions, kafka, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const RESOURCE_NAME = "Kafka cluster";
 
@@ -18,8 +18,8 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = kafka.cluster.RetrieveSingleParams;
 
-/** The Kafka cluster with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/** The Kafka cluster with the key, with its status. `use` suspends until it loads. */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   kafka.cluster.Cluster
 >({
@@ -29,6 +29,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.kafka.clusters.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.kafka.clusters.watch(query).getCached(),
+});
+
+/** The Kafka clusters that match the query, with their statuses. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  kafka.cluster.RetrieveRequest,
+  kafka.cluster.Cluster[]
+>({
+  name: "Kafka clusters",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.kafka.clusters.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.kafka.clusters.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.kafka.clusters.watch(query).getCached()?.records,
 });
 
 export interface RenameParams extends Pick<kafka.cluster.Cluster, "key" | "name"> {}

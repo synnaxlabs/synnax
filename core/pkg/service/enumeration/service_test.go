@@ -11,12 +11,16 @@ package enumeration_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -47,13 +51,13 @@ func (u *user) DecodeOrc(r *orc.Reader) (err error) {
 
 // openUsers opens a table of users whose reference refuses the delete of the
 // enumeration that a user holds.
-func openUsers(ctx context.Context, db *gorp.DB) *gorp.Table[string, user] {
+func openUsers(ctx context.Context, db *gorp.DB) *gorp.Table[string, *user] {
 	GinkgoHelper()
-	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, user]{
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *user]{
 		DB:   db,
 		Name: "user",
-		References: []gorp.Reference[string, user]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, user, enumeration.Key]{
+		References: []gorp.Reference[string, *user]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *user, enumeration.Key]{
 				Name:     "enumeration",
 				Table:    "enumeration",
 				OnDelete: gorp.Restrict,
@@ -108,9 +112,39 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop a named color the Core lacks and keep a held one", func(
+			ctx SpecContext,
+		) {
+			groups := channeltestutil.OpenGroups(ctx, db)
+			colors := MustOpen(
+				color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
+			)
+			tx := DeferClose(db.OpenTx())
+			trip := color.Named{
+				Name:  "Trip",
+				Light: MustSucceed(xcolor.Parse("#ff0000")),
+			}
+			Expect(colors.NewWriter(tx).Create(ctx, &trip)).To(Succeed())
+			held := &color.Ref{Variant: color.NamedRef{Key: trip.Key}}
+			e := enumeration.Enumeration{Name: "Breaker", Entries: []enumeration.Entry{
+				{Key: "tripped", Value: 0, Name: "Tripped", Color: held},
+				{
+					Key:   "open",
+					Value: 1,
+					Name:  "Open",
+					Color: &color.Ref{Variant: color.NamedRef{Key: uuid.New()}},
+				},
+			}}
+			Expect(svc.DropDangling(ctx, tx, &e)).To(Succeed())
+			Expect(e.Entries[0].Color).To(Equal(held))
+			Expect(e.Entries[1].Color).To(BeNil())
+		})
+	})
+
 	Describe("Uses", func() {
 		var (
-			users *gorp.Table[string, user]
+			users *gorp.Table[string, *user]
 			e     enumeration.Enumeration
 			tx    gorp.Tx
 		)
@@ -130,7 +164,7 @@ var _ = Describe("Service", func() {
 		It("Should return each record that uses the enumeration", func(
 			ctx SpecContext,
 		) {
-			Expect(users.NewCreate().Entries(&[]user{
+			Expect(users.NewCreate().Entries(&[]*user{
 				{Key: "a", Enumeration: e.Key},
 				{Key: "b", Enumeration: e.Key},
 			}).Exec(ctx, tx)).To(Succeed())
@@ -155,5 +189,20 @@ var _ = Describe("Service", func() {
 				Where(enumeration.MatchKeys(e.Key)).
 				Exists(ctx, tx)).To(BeTrue())
 		})
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		svc := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[enumeration.Key]{
+			Keys: []enumeration.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

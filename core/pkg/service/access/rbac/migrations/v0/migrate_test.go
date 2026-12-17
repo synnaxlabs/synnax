@@ -50,7 +50,7 @@ func roleOf(
 func storeLegacyUser(ctx context.Context, db *gorp.DB, u user.User) user.User {
 	GinkgoHelper()
 	u.Key = uuid.New()
-	Expect(gorp.WrapWriter[user.Key, user.User](db).Set(ctx, u)).To(Succeed())
+	Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &u)).To(Succeed())
 	return u
 }
 
@@ -93,9 +93,9 @@ var _ = Describe("Legacy Permission Migration", func() {
 				Objects:  []resource.ID{{Type: "schematic"}},
 				Actions:  []access.Action{"all"},
 			}
-			writer := gorp.WrapWriter[uuid.UUID, policyv0.Policy](legacyDB)
-			Expect(writer.Set(ctx, adminPolicy)).To(Succeed())
-			Expect(writer.Set(ctx, schematicPolicy)).To(Succeed())
+			writer := gorp.WrapWriter[uuid.UUID, *policyv0.Policy](legacyDB)
+			Expect(writer.Set(ctx, &adminPolicy)).To(Succeed())
+			Expect(writer.Set(ctx, &schematicPolicy)).To(Succeed())
 
 			roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 				DB: db,
@@ -149,7 +149,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 				To(Equal(operatorRole.Key))
 
 			// Legacy policies should be deleted
-			reader := gorp.WrapReader[uuid.UUID, policyv0.Policy](tx2)
+			reader := gorp.WrapReader[uuid.UUID, *policyv0.Policy](tx2)
 			iter := MustOpen(reader.OpenIterator(gorp.IterOptions{}))
 			legacyCount := 0
 			for iter.First(); iter.Valid(); iter.Next() {
@@ -208,7 +208,10 @@ var _ = Describe("Legacy Permission Migration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		passwordSvc := MustOpen(
-			password.OpenService(ctx, password.ServiceConfig{DB: db}),
+			password.OpenService(ctx, password.ServiceConfig{
+				DB:         db,
+				WeakHashes: new(true),
+			}),
 		)
 		userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
 			DB: db,

@@ -18,20 +18,24 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,13 +64,13 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		store = storagetestutil.OpenLayer(GinkgoT().Context())
 		DeferCleanup(func() { Expect(store.Close()).To(Succeed()) })
 	}
-	stop := func(c core) {
+	stop := func(ctx SpecContext, c core) {
 		GinkgoHelper()
 		if *c.stopped {
 			return
 		}
 		*c.stopped = true
-		Expect(c.layer.Close()).To(Succeed())
+		Expect(c.layer.Close(ctx)).To(Succeed())
 		Expect(c.node.Close()).To(Succeed())
 	}
 	start := func(ctx SpecContext) core {
@@ -77,11 +81,11 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		)
 		c := core{
 			node:    n,
-			layer:   MustSucceed(svctestutil.OpenLayer(ctx, n)),
+			layer:   MustSucceed(svclayer.Open(ctx, n)),
 			db:      n.DB,
 			stopped: new(bool),
 		}
-		DeferCleanup(func() { stop(c) })
+		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
 		return c
 	}
 	applied := func() []string {
@@ -108,7 +112,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	// The step then runs as a Core that opened after every channel so far.
 	clearLinks := func(ctx SpecContext, old core) core {
 		GinkgoHelper()
-		stop(old)
+		stop(ctx, old)
 		keys := slices.DeleteFunc(applied(), func(k string) bool { return k == step })
 		Expect(store.KV.Set(ctx, appliedKey, MustSucceed(json.Marshal(keys)))).
 			To(Succeed())
@@ -179,11 +183,11 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		}
 		tbl.Rows = []table.Row{row}
 		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).
-				Set(ctx, sch); err != nil {
+			if err := gorp.WrapWriter[schematic.Key, *schematic.Schematic](tx).
+				Set(ctx, &sch); err != nil {
 				return err
 			}
-			return gorp.WrapWriter[table.Key, table.Table](tx).Set(ctx, tbl)
+			return gorp.WrapWriter[table.Key, *table.Table](tx).Set(ctx, &tbl)
 		})).To(Succeed())
 		return sch, tbl
 	}
@@ -247,6 +251,57 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal(
 			[]channel.Key{0, dead.Key(), live.Key()},
 		))
+	})
+
+	It("Should clear a never-issued key from an Arc graph node, after which the Arc "+
+		"saves and its compile names the input", func(ctx SpecContext) {
+		old := openOld(ctx)
+		live := createChannel(ctx, old)
+		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		g := graph.Graph{
+			Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
+			Edges: graph.Edges{{
+				Key:    "edge",
+				Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
+			}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"source": {"type": "on", "channel": float64(never)},
+				"sink":   {"type": "write", "channel": float64(live.Key())},
+			},
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Key:    uuid.New(),
+			Name:   "imported",
+			Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+		}}}
+		key := a.Base().Key
+		Expect(old.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
+		})).To(Succeed())
+		c := clearLinks(ctx, old)
+		var stored arc.Arc
+		Expect(c.layer.Arc.NewRetrieve().
+			Where(arc.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, c.db)).To(Succeed())
+		src, ok := stored.Base().Source.Variant.(arc.GraphSource)
+		Expect(ok).To(BeTrue())
+		Expect(src.Graph.Inputs["source"]).ToNot(HaveKey("channel"))
+		Expect(src.Graph.Inputs["sink"]).To(HaveKeyWithValue("channel", BeNumerically(
+			"==",
+			live.Key(),
+		)))
+		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return c.layer.Arc.NewWriter(tx).Apply(ctx, key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"name"}, Value: "renamed"},
+			))
+		})).To(Succeed())
+		Expect(c.layer.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring(
+				"[E5004]: invalid flow connection: node 'source' (on) missing " +
+					"required input 'channel'",
+			)))
 	})
 
 	It("Should keep a key leased to another node", func(ctx SpecContext) {

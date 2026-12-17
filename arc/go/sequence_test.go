@@ -156,11 +156,11 @@ var _ = Describe("Sequence", func() {
 			h := newRuntimeHarness(ctx, `
 			import `+module+`
 
-			sequence main {
+			sequence main() {
 			    `+call+`
 			    "after" -> log
 			}
-			true => main`, resolver,
+			true => main()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -197,13 +197,13 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    `+header+` {
 				        "one" -> log
 				    }
 				    "two" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -213,7 +213,7 @@ var _ = Describe("Sequence", func() {
 				Expect(drainStrings(out, 101)).To(Equal([]string{"one", "two"}))
 			},
 			Entry("named", "sequence first"),
-			Entry("anonymous", "sequence"),
+			Entry("anonymous", "inline sequence"),
 		)
 
 		It("Advances through consecutive nested sequences", func(ctx SpecContext) {
@@ -221,7 +221,7 @@ var _ = Describe("Sequence", func() {
 				map[string]channelDef{"log": {types.String(), 101}},
 			)
 			h := newRuntimeHarness(ctx, `
-			sequence main {
+			sequence main() {
 			    sequence a {
 			        "a" -> log
 			    }
@@ -230,7 +230,7 @@ var _ = Describe("Sequence", func() {
 			    }
 			    "c" -> log
 			}
-			1 => main`, resolver,
+			1 => main()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -247,7 +247,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence mid {
 				        sequence deep {
 				            "deep" -> log
@@ -255,7 +255,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -274,12 +274,12 @@ var _ = Describe("Sequence", func() {
 					"log":       {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence only {
 				        "ran" -> log
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -303,13 +303,13 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(100ms)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -334,9 +334,9 @@ var _ = Describe("Sequence", func() {
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage monitor {
-				        sequence {
+				        inline sequence {
 				            "ramp start" -> log
 				            time.wait(100ms)
 				            "ramp done" -> log
@@ -345,7 +345,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -369,21 +369,21 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Advances past a completed inline sequence flow target",
+			"Advances past a completed anonymous sequence flow target",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    "before" -> log
-				    1 -> sequence {
+				    1 => inline sequence {
 				        "s1" -> log
 				        "s2" -> log
 				    }
 				    "final" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -397,14 +397,14 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Preserves stage transitions around nested and inline stages",
+			"Preserves stage transitions around nested and anonymous stages",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger": {types.U8(), 100},
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage pressurize {
 				        "pressurize" -> log
 				        trigger > 0 => next
@@ -413,12 +413,12 @@ var _ = Describe("Sequence", func() {
 				        "hold" -> log
 				        time.wait(100ms) -> 50 > 40 => next
 				    }
-				    stage {
-				        "inline" -> log
+				    inline stage {
+				        "anonymous" -> log
 				        time.wait(100ms) => pressurize
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -432,7 +432,7 @@ var _ = Describe("Sequence", func() {
 				advance(h, ctx, 330*telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(drainStrings(out, 101)).To(
-					Equal([]string{"pressurize", "hold", "inline", "pressurize"}),
+					Equal([]string{"pressurize", "hold", "anonymous", "pressurize"}),
 				)
 			},
 		)
@@ -444,7 +444,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage a {
 				        "a" -> log
 				        time.interval(50ms) => next
@@ -453,7 +453,7 @@ var _ = Describe("Sequence", func() {
 				        "b" -> log
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -473,7 +473,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence bump {
 				        x := 1
 				        str(x) -> log
@@ -481,7 +481,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -499,14 +499,14 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence inner {
 				        "held" -> log
 				        stage hold {}
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -519,23 +519,23 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Keeps an inline sequence target inside a stage from exiting the stage",
+			"Keeps an anonymous sequence target inside a stage from exiting the stage",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger": {types.U8(), 100},
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage m {
-				        1 -> sequence {
+				        1 => inline sequence {
 				            "body" -> log
 				        }
 				        trigger == 1 => next
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -544,7 +544,7 @@ var _ = Describe("Sequence", func() {
 				settle(h, ctx)
 				out, _ := h.Flush()
 				Expect(drainStrings(out, 101)).To(Equal([]string{"body"}),
-					"inline body completion must freeze, not exit the stage")
+					"anonymous body completion must freeze, not exit the stage")
 
 				h.Ingest(100, telem.NewSeriesV[uint8](1))
 				advance(h, ctx, 10*telem.Millisecond)
@@ -561,7 +561,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    sequence s1 {
 				        time.wait(100ms)
 				        "tick" -> log
@@ -570,7 +570,7 @@ var _ = Describe("Sequence", func() {
 				        time.wait(100ms) => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -598,15 +598,15 @@ var _ = Describe("Sequence", func() {
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    trigger -> select() -> {
-				        true: sequence {
+				        true: inline sequence {
 				            "case" -> log
 				        }
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -627,15 +627,15 @@ var _ = Describe("Sequence", func() {
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    trigger -> select() -> {
-				        true: stage {
+				        true: inline stage {
 				            "case" -> log
 				        }
 				    }
 				    "after" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -650,25 +650,25 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Hands off to a top-level scope from inside a nested sequence",
+			"Moves the parent on when a named sequence in a nested sequence completes",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence ramp {
 				        "ramp" -> log
-				        1 => abort
+				        1 => inline abort()
 				    }
 				    stage hold {
 				        "hold" -> log
 				    }
 				}
-				sequence abort {
+				sequence abort() {
 				    "abort" -> log
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -676,8 +676,8 @@ var _ = Describe("Sequence", func() {
 				settle(h, ctx)
 				out, _ := h.Flush()
 				Expect(drainStrings(out, 101)).To(
-					Equal([]string{"ramp", "abort"}),
-					"the cross-scope jump hands control away; hold must not run",
+					Equal([]string{"ramp", "abort", "hold"}),
+					"abort is the last step of ramp, so ramp completes with it",
 				)
 			},
 		)
@@ -690,7 +690,7 @@ var _ = Describe("Sequence", func() {
 					"log":     {types.String(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    sequence inner {
 				        "inner" -> log
 				        trigger => skip
@@ -700,7 +700,7 @@ var _ = Describe("Sequence", func() {
 				        "skip" -> log
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -717,11 +717,163 @@ var _ = Describe("Sequence", func() {
 		)
 	})
 
+	// `=> next` in the last stage of a sequence completes the sequence, the same way
+	// a last flow step does.
+	Describe("Completion through next in the last stage", func() {
+		It(
+			"Should exit a top-level sequence and start it again on a new trigger",
+			func(ctx SpecContext) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 100},
+					"log":       {types.String(), 101},
+					"done_cmd":  {types.U8(), 102},
+				})
+				h := newRuntimeHarness(ctx, `
+				sequence main() {
+				    stage only {
+				        "ran" -> log
+				        done_cmd == 1 => next
+				    }
+				}
+				start_cmd => main()`, resolver,
+					channels.Digest{Key: 100, DataType: telem.Uint8T},
+					channels.Digest{Key: 101, DataType: telem.StringT},
+					channels.Digest{Key: 102, DataType: telem.Uint8T},
+				)
+				defer h.Close(ctx)
+
+				trigger(h, ctx, 100)
+				out, _ := h.Flush()
+				Expect(countOf(out, 101, "ran")).To(Equal(1))
+
+				trigger(h, ctx, 100)
+				out, _ = h.Flush()
+				Expect(countOf(out, 101, "ran")).To(Equal(0),
+					"a running sequence must not restart on a new trigger")
+
+				trigger(h, ctx, 102)
+				trigger(h, ctx, 100)
+				out, _ = h.Flush()
+				Expect(countOf(out, 101, "ran")).To(Equal(1),
+					"a completed sequence must accept a new trigger")
+			},
+		)
+
+		It(
+			"Should advance the parent when the last stage of a nested sequence ends it",
+			func(ctx SpecContext) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 100},
+					"log":       {types.String(), 101},
+					"done_cmd":  {types.U8(), 102},
+				})
+				h := newRuntimeHarness(ctx, `
+				sequence main() {
+				    sequence inner {
+				        stage only {
+				            "inner" -> log
+				            done_cmd == 1 => next
+				        }
+				    }
+				    "after" -> log
+				}
+				start_cmd => main()`, resolver,
+					channels.Digest{Key: 100, DataType: telem.Uint8T},
+					channels.Digest{Key: 101, DataType: telem.StringT},
+					channels.Digest{Key: 102, DataType: telem.Uint8T},
+				)
+				defer h.Close(ctx)
+
+				trigger(h, ctx, 100)
+				out, _ := h.Flush()
+				Expect(drainStrings(out, 101)).To(Equal([]string{"inner"}))
+
+				trigger(h, ctx, 102)
+				out, _ = h.Flush()
+				Expect(drainStrings(out, 101)).To(Equal([]string{"after"}))
+			},
+		)
+
+		It(
+			"Should keep a stage active when the sequence declared inside it ends",
+			func(ctx SpecContext) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 100},
+					"log":       {types.String(), 101},
+					"done_cmd":  {types.U8(), 102},
+				})
+				h := newRuntimeHarness(ctx, `
+				sequence main() {
+				    stage hold {
+				        sequence inner {
+				            stage only {
+				                done_cmd == 1 => next
+				            }
+				        }
+				    }
+				    stage after {
+				        "after" -> log
+				    }
+				}
+				start_cmd => main()`, resolver,
+					channels.Digest{Key: 100, DataType: telem.Uint8T},
+					channels.Digest{Key: 101, DataType: telem.StringT},
+					channels.Digest{Key: 102, DataType: telem.Uint8T},
+				)
+				defer h.Close(ctx)
+
+				trigger(h, ctx, 100)
+				h.Flush()
+				trigger(h, ctx, 102)
+				out, _ := h.Flush()
+				Expect(countOf(out, 101, "after")).To(Equal(0),
+					"the stage must not advance when its inner sequence ends")
+			},
+		)
+
+		It(
+			"Should flush the writes of the last stage in the cycle it ends",
+			func(ctx SpecContext) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 100},
+					"src":       {types.F32(), 101},
+					"dst":       {types.F32(), 102},
+				})
+				h := newRuntimeHarness(ctx, `
+				sequence main() {
+				    stage only {
+				        src -> dst
+				        src > 5 => next
+				    }
+				}
+				start_cmd => main()`, resolver,
+					channels.Digest{Key: 100, DataType: telem.Uint8T},
+					channels.Digest{Key: 101, DataType: telem.Float32T},
+					channels.Digest{Key: 102, DataType: telem.Float32T},
+				)
+				defer h.Close(ctx)
+
+				trigger(h, ctx, 100)
+				h.Flush()
+				h.Ingest(101, telem.NewSeriesV[float32](10))
+				advance(h, ctx, 10*telem.Millisecond)
+				out, _ := h.Flush()
+				Expect(lastF32(out, 102)).To(Equal(float32(10)))
+
+				h.Ingest(101, telem.NewSeriesV[float32](20))
+				advance(h, ctx, 20*telem.Millisecond)
+				out, _ = h.Flush()
+				Expect(out.Get(102).Series).To(BeEmpty(),
+					"the sequence must have ended in the cycle of the write")
+			},
+		)
+	})
+
 	// A reassignment takes effect when its stage runs, even reached out of source
 	// order or after a skipped stage; guards against the old source-order chain.
 	Describe("Reactive re-expression", func() {
 		src := `
-    sequence main {
+    sequence main() {
         rx f32 := rx_src + 1
         stage rx_entry {
             rx -> rx_out
@@ -747,7 +899,7 @@ var _ = Describe("Sequence", func() {
             rx -> rx_out
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 		newH := func(ctx SpecContext) *runtimeHarness {
 			GinkgoHelper()
 			resolver := channelSymbols(map[string]channelDef{
@@ -846,7 +998,7 @@ var _ = Describe("Sequence", func() {
 
 	Describe("Channel alias re-expression", func() {
 		src := `
-    sequence main {
+    sequence main() {
         ra := ch_init
         stage r_entry {
             ra -> ra_out
@@ -861,7 +1013,7 @@ var _ = Describe("Sequence", func() {
             c_to_a >= 1 => r_a
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 		newH := func(ctx SpecContext) *runtimeHarness {
 			GinkgoHelper()
 			resolver := channelSymbols(map[string]channelDef{
@@ -932,7 +1084,7 @@ var _ = Describe("Sequence", func() {
 					"c_to_a":    {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         ra := ch_init
         stage w_entry {
             e_to_c >= 1 => w_c
@@ -945,7 +1097,7 @@ var _ = Describe("Sequence", func() {
             c_to_a >= 1 => w_a
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
 					channels.Digest{Key: 202, DataType: telem.Uint8T},
@@ -979,7 +1131,7 @@ var _ = Describe("Sequence", func() {
 					"d_to_a":    {types.U8(), 105},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         ra := ch_init
         stage r_entry {
             e_to_c >= 1 => r_c
@@ -996,7 +1148,7 @@ var _ = Describe("Sequence", func() {
             d_to_a >= 1 => r_a
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
 					channels.Digest{Key: 202, DataType: telem.Uint8T},
@@ -1068,11 +1220,11 @@ var _ = Describe("Sequence", func() {
 					"out":       {vt, 101},
 				})
 				h := newRuntimeHarness(ctx, `
-					sequence main {
+					sequence main() {
 					    a `+arcType+` := `+lit+`
 					    a -> out
 					}
-					start_cmd => main`, resolver,
+					start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: dt},
 				)
@@ -1101,13 +1253,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-					sequence main {
+					sequence main() {
 					    a i64 := `+lit+`
 					    stage s {
 					        a -> out
 					    }
 					}
-					start_cmd => main`, resolver,
+					start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Int64T},
 				)
@@ -1134,14 +1286,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-					sequence main {
+					sequence main() {
 					    a i64 := 0
 					    stage s {
 					        a = `+lit+`
 					        a -> out
 					    }
 					}
-					start_cmd => main`, resolver,
+					start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Int64T},
 				)
@@ -1167,12 +1319,12 @@ var _ = Describe("Sequence", func() {
 					"valve_cmd": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    1 -> valve_cmd
 				    wait(500ms)
 				    0 -> valve_cmd
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -1196,12 +1348,12 @@ var _ = Describe("Sequence", func() {
 				"c":         {types.U8(), 103},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    1 -> a
 				    1 -> b
 				    1 -> c
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 				channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -1225,11 +1377,11 @@ var _ = Describe("Sequence", func() {
 					"finished":  {types.U8(), 203},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    `+steps+`
 				    1 -> finished
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
 					channels.Digest{Key: 202, DataType: telem.Uint8T},
 					channels.Digest{Key: 203, DataType: telem.Uint8T},
@@ -1275,13 +1427,13 @@ var _ = Describe("Sequence", func() {
 					"finished":  {types.U8(), 202},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    latched u8 := 1
 				    level => latched
 				    latched -> out
 				    1 -> finished
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
@@ -1316,17 +1468,17 @@ var _ = Describe("Sequence", func() {
 					"finished":  {types.U8(), 202},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage outer {
+				stage outer() {
 				    src u8 := 0
 				    level -> src
-				    1 -> sequence {
+				    1 => inline sequence {
 				        latched u8 := 1
 				        src => latched
 				        latched -> out
 				        1 -> finished
 				    }
 				}
-				start_cmd => outer`, resolver,
+				start_cmd => outer()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
@@ -1359,13 +1511,13 @@ var _ = Describe("Sequence", func() {
 				func make_key() str {
 				    return "ox_alarm"
 				}
-				sequence main {
+				sequence main() {
 				    make_key()
 				    make_key()
 				    make_key()
 				    1 -> done
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -1384,12 +1536,12 @@ var _ = Describe("Sequence", func() {
 				"pressure":  {types.F32(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    1 -> press_cmd
 				    pressure > 50
 				    0 -> press_cmd
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 				channels.Digest{Key: 102, DataType: telem.Float32T},
@@ -1424,7 +1576,7 @@ var _ = Describe("Sequence", func() {
 					"pressure":  {types.F32(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage on {
 				        1 -> press_cmd
 				        pressure > 50 => off
@@ -1433,7 +1585,7 @@ var _ = Describe("Sequence", func() {
 				        0 -> press_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Float32T},
@@ -1470,7 +1622,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    return state
 				}
-				sequence main {
+				sequence main() {
 				    stage start {
 				        interval(200ms) -> bang(sensor=press_pt, set_point=50) -> press_vlv_cmd
 				        stop_cmd => yield
@@ -1479,7 +1631,7 @@ var _ = Describe("Sequence", func() {
 				        start_cmd => start
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -1522,7 +1674,7 @@ var _ = Describe("Sequence", func() {
 				"toggle_cmd": {types.U8(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage on {
 				        1 -> toggle_cmd
 				        wait(500ms) => off
@@ -1531,7 +1683,7 @@ var _ = Describe("Sequence", func() {
 				        0 -> toggle_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 			)
@@ -1556,7 +1708,7 @@ var _ = Describe("Sequence", func() {
 					"pressure":      {types.F32(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage normal {
 				        1 -> normal_cmd
 				        pressure > 100 => emergency
@@ -1566,7 +1718,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> emergency_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -1599,7 +1751,7 @@ var _ = Describe("Sequence", func() {
 				HIGH f32 := 25
 				LOW f32 := 5
 
-				sequence main {
+				sequence main() {
 				    stage press {
 				        1 -> press_vlv_cmd
 				        pressure > HIGH => vent
@@ -1613,7 +1765,7 @@ var _ = Describe("Sequence", func() {
 				        0 -> vent_vlv_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -1643,7 +1795,7 @@ var _ = Describe("Sequence", func() {
 	Describe("Transition arrows", func() {
 		const (
 			sibling = `
-			sequence main {
+			sequence main() {
 			    stage a {
 			        "a" -> log
 			        cmd == 1 ARROW b
@@ -1652,9 +1804,9 @@ var _ = Describe("Sequence", func() {
 			        "b" -> log
 			    }
 			}
-			1 => main`
+			1 => main()`
 			next = `
-			sequence main {
+			sequence main() {
 			    stage a {
 			        "a" -> log
 			        cmd == 1 ARROW next
@@ -1663,31 +1815,47 @@ var _ = Describe("Sequence", func() {
 			        "b" -> log
 			    }
 			}
-			1 => main`
+			1 => main()`
 			// A later cmd == 2 reaches hold only while main is still running.
-			crossScope = `
-			sequence main {
+			named = `
+			sequence main() {
 			    stage flight {
 			        "flight" -> log
-			        cmd == 1 ARROW abort
+			        cmd == 1 ARROW abort()
 			        cmd == 2 => hold
 			    }
 			    stage hold {
 			        "hold" -> log
 			    }
 			}
-			sequence abort {
+			sequence abort() {
 			    "abort" -> log
 			}
-			1 => main`
+			1 => main()`
+			// The copy of abort runs inside flight, so a later cmd == 2 reaches hold.
+			copied = `
+			sequence main() {
+			    stage flight {
+			        "flight" -> log
+			        cmd == 1 ARROW inline abort()
+			        cmd == 2 => hold
+			    }
+			    stage hold {
+			        "hold" -> log
+			    }
+			}
+			sequence abort() {
+			    "abort" -> log
+			}
+			1 => main()`
 			// main completes after one step, so a later value can re-enter it.
 			root = `
-			sequence main {
+			sequence main() {
 			    "main" -> log
 			}
-			cmd == 1 ARROW main`
-			inline = `
-			cmd == 1 ARROW stage {
+			cmd == 1 ARROW main()`
+			anonymous = `
+			cmd == 1 ARROW inline stage {
 			    "body" -> log
 			}`
 		)
@@ -1724,42 +1892,33 @@ var _ = Describe("Sequence", func() {
 			},
 			Entry("sibling, =>, false", sibling, "=>", uint8(0), []string{"a"}),
 			Entry("sibling, =>, true", sibling, "=>", uint8(1), []string{"a", "b"}),
-			Entry("sibling, ->, false", sibling, "->", uint8(0), []string{"a", "b"}),
-			Entry("sibling, ->, true", sibling, "->", uint8(1), []string{"a", "b"}),
 			Entry("next, =>, false", next, "=>", uint8(0), []string{"a"}),
 			Entry("next, =>, true", next, "=>", uint8(1), []string{"a", "b"}),
-			Entry("next, ->, false", next, "->", uint8(0), []string{"a", "b"}),
-			Entry("next, ->, true", next, "->", uint8(1), []string{"a", "b"}),
 			Entry(
-				"cross-scope, =>, false",
-				crossScope, "=>", uint8(0), []string{"flight", "hold"},
+				"named body, =>, false",
+				named, "=>", uint8(0), []string{"flight", "hold"},
 			),
 			Entry(
-				"cross-scope, =>, true",
-				crossScope, "=>", uint8(1), []string{"flight", "abort"},
+				"named body, =>, true",
+				named, "=>", uint8(1), []string{"flight", "abort"},
 			),
 			Entry(
-				"cross-scope, ->, false",
-				crossScope, "->", uint8(0), []string{"flight", "abort"},
+				"inline copy, =>, false",
+				copied, "=>", uint8(0), []string{"flight", "hold"},
 			),
 			Entry(
-				"cross-scope, ->, true",
-				crossScope, "->", uint8(1), []string{"flight", "abort"},
+				"inline copy, =>, true",
+				copied, "=>", uint8(1), []string{"flight", "abort", "hold"},
 			),
 			Entry("root, =>, false", root, "=>", uint8(0), []string(nil)),
 			Entry("root, =>, true", root, "=>", uint8(1), []string{"main"}),
-			Entry("root, ->, false", root, "->", uint8(0), []string{"main", "main"}),
-			Entry("root, ->, true", root, "->", uint8(1), []string{"main", "main"}),
-			Entry("inline, =>, false", inline, "=>", uint8(0), []string(nil)),
-			Entry("inline, =>, true", inline, "=>", uint8(1), []string{"body"}),
-			Entry("inline, ->, false", inline, "->", uint8(0), []string{"body"}),
-			Entry("inline, ->, true", inline, "->", uint8(1), []string{"body"}),
+			Entry("anonymous, =>, false", anonymous, "=>", uint8(0), []string(nil)),
+			Entry("anonymous, =>, true", anonymous, "=>", uint8(1), []string{"body"}),
 		)
 	})
 
-	// A jump to a top-level scope acts only when it is the first true jump in source
-	// order. It stops the whole top-level scope that holds it, then starts its target.
-	Describe("Jumps to a top-level scope", func() {
+	// A line that names a top-level stage or sequence starts a copy of it.
+	Describe("Names of a stage or sequence", func() {
 		const (
 			start uint32 = iota + 100
 			a
@@ -1855,46 +2014,46 @@ var _ = Describe("Sequence", func() {
 			}
 		}
 
-		const twoJumpsToAbort = `
-		sequence main {
+		const twoUsesOfAbort = `
+		sequence main() {
 		    stage armed {
 		        "main" -> log
-		        a == 1 => abort
-		        b == 1 => abort
+		        a == 1 => abort()
+		        b == 1 => abort()
 		    }
 		}
-		sequence abort {
+		sequence abort() {
 		    stage safed { "abort" -> log }
 		}
-		start == 1 => main`
+		start == 1 => main()`
 
 		DescribeTable(
-			"Should start the target from each jump to it",
-			func(ctx SpecContext, jump string) {
-				p := open(ctx, twoJumpsToAbort)
+			"Should start a copy from each line that names the body",
+			func(ctx SpecContext, line string) {
+				p := open(ctx, twoUsesOfAbort)
 				p.write("start")
-				p.write(jump)
+				p.write(line)
 				Expect(p.phase()).To(Equal(phase{log: []string{"main", "abort"}}))
 			},
-			Entry("first jump", "a"),
-			Entry("second jump", "b"),
+			Entry("first line", "a"),
+			Entry("second line", "b"),
 		)
 
 		It(
-			"Should start the target from a jump and from an entry point",
+			"Should start a copy from a stage and from the top level",
 			func(ctx SpecContext) {
 				p := open(ctx, `
-			sequence main {
+			sequence main() {
 			    stage armed {
 			        "main" -> log
-			        b == 1 => abort
+			        b == 1 => abort()
 			    }
 			}
-			sequence abort {
+			sequence abort() {
 			    stage safed { "abort" -> log }
 			}
-			start == 1 => main
-			a == 1 => abort`)
+			start == 1 => main()
+			a == 1 => abort()`)
 				p.write("start")
 				p.write("b")
 				Expect(p.phase()).To(Equal(phase{log: []string{"main", "abort"}}))
@@ -1902,228 +2061,54 @@ var _ = Describe("Sequence", func() {
 		)
 
 		DescribeTable(
-			"Should start a scope from each entry point to it",
+			"Should start a copy from each top-level flow",
 			func(ctx SpecContext, entry string) {
 				p := open(ctx, `
-				sequence main {
+				sequence main() {
 				    stage armed { "main" -> log }
 				}
-				a == 1 => main
-				b == 1 => main`)
+				a == 1 => main()
+				b == 1 => main()`)
 				p.write(entry)
 				Expect(p.phase()).To(Equal(phase{log: []string{"main"}}))
 			},
-			Entry("first entry point", "a"),
-			Entry("second entry point", "b"),
+			Entry("first flow", "a"),
+			Entry("second flow", "b"),
 		)
 
 		DescribeTable(
-			"Should act only on the first true jump in source order",
-			func(ctx SpecContext, source string, expected []string) {
-				p := open(ctx, source)
-				p.write("start")
-				p.write("a", "b")
-				Expect(p.phase()).To(Equal(phase{log: expected}))
-			},
-			Entry("two jumps in one stage", `
-			sequence main {
-			    stage armed {
-			        a == 1 => abort
-			        b == 1 => flight
-			    }
-			}
-			sequence abort { stage s { "abort" -> log } }
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`, []string{"abort"}),
-			Entry("two jumps in a top-level stage", `
-			stage armed {
-			    a == 1 => abort
-			    b == 1 => flight
-			}
-			sequence abort { stage s { "abort" -> log } }
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => armed`, []string{"abort"}),
-			Entry("a next before a jump", `
-			sequence main {
-			    stage armed {
-			        b == 1 => next
-			        a == 1 => abort
-			    }
-			    stage hold { "hold" -> log }
-			}
-			sequence abort { stage s { "abort" -> log } }
-			start == 1 => main`, []string{"hold"}),
-			Entry("a stage jump before a jump in its inline sequence", `
-			sequence main {
-			    stage armed {
-			        a == 1 => abort
-			        sequence { stage r { b == 1 => flight } }
-			    }
-			}
-			sequence abort { stage s { "abort" -> log } }
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`, []string{"abort"}),
-			Entry("a jump in an inline sequence before a stage jump", `
-			sequence main {
-			    stage armed {
-			        sequence { stage r { b == 1 => flight } }
-			        a == 1 => abort
-			    }
-			}
-			sequence abort { stage s { "abort" -> log } }
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`, []string{"flight"}),
-		)
-
-		DescribeTable(
-			"Should act on an inner transition before the jump",
+			"Should start each body whose line is true in the same cycle",
 			func(ctx SpecContext, source string) {
 				p := open(ctx, source)
 				p.write("start")
 				p.write("a", "b")
-				Expect(p.phase()).To(Equal(phase{log: []string{"r2", "abort"}}))
+				Expect(p.phase().log).To(ConsistOf("abort", "flight"))
 			},
-			Entry("the jump in the enclosing stage", `
-			sequence main {
+			Entry("two lines in a stage of a sequence", `
+			sequence main() {
 			    stage armed {
-			        a == 1 => abort
-			        sequence {
-			            stage r { b == 1 => next }
-			            stage r2 { "r2" -> log }
-			        }
+			        a == 1 => inline abort()
+			        b == 1 => inline flight()
 			    }
 			}
-			sequence abort { stage s { "abort" -> log } }
-			start == 1 => main`),
-			Entry("the jump in the inner stage", `
-			sequence main {
-			    stage armed {
-			        sequence {
-			            stage r {
-			                a == 1 => abort
-			                b == 1 => next
-			            }
-			            stage r2 { "r2" -> log }
-			        }
-			    }
+			sequence abort() { stage s { "abort" -> log } }
+			sequence flight() { stage f { "flight" -> log } }
+			start == 1 => main()`),
+			Entry("two lines in a top-level stage", `
+			stage armed() {
+			    a == 1 => inline abort()
+			    b == 1 => inline flight()
 			}
-			sequence abort { stage s { "abort" -> log } }
-			start == 1 => main`),
+			sequence abort() { stage s { "abort" -> log } }
+			sequence flight() { stage f { "flight" -> log } }
+			start == 1 => armed()`),
 		)
 
-		const flight = `
-		sequence flight {
-		    stage f {
-		        "flight" -> log
-		        probe -> alive_flight
-		    }
-		}`
-
-		DescribeTable(
-			"Should stop the whole top-level scope that holds the jump",
-			func(ctx SpecContext, source, name string) {
-				p := open(ctx, source+flight)
-				p.write("start")
-				p.write("a")
-				Expect(p.phase()).To(Equal(phase{log: []string{name, "flight"}}))
-				p.write("probe")
-				Expect(p.phase()).To(Equal(phase{alive: []string{"alive_flight"}}))
-				p.write("start")
-				Expect(p.phase()).To(Equal(phase{log: []string{name}}))
-			},
-			Entry("a stage of a sequence", `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        probe -> alive_main
-			        a == 1 => flight
-			    }
-			}
-			start == 1 => main`, "main"),
-			Entry("an inline sequence in a stage", `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        probe -> alive_main
-			        sequence {
-			            stage release {
-			                probe -> alive_inner
-			                a == 1 => flight
-			            }
-			        }
-			    }
-			}
-			start == 1 => main`, "main"),
-			Entry("a sequence that is a step", `
-			sequence main {
-			    sequence ramp {
-			        stage r {
-			            "main" -> log
-			            probe -> alive_inner
-			            a == 1 => flight
-			        }
-			    }
-			    stage hold { "hold" -> log }
-			}
-			start == 1 => main`, "main"),
-			Entry("a top-level stage", `
-			stage idle {
-			    "idle" -> log
-			    probe -> alive_main
-			    a == 1 => flight
-			}
-			start == 1 => idle`, "idle"),
-			Entry("an inline sequence in a top-level stage", `
-			stage idle {
-			    "idle" -> log
-			    probe -> alive_main
-			    sequence {
-			        stage release {
-			            probe -> alive_inner
-			            a == 1 => flight
-			        }
-			    }
-			}
-			start == 1 => idle`, "idle"),
-		)
-
-		It("Should restart a sequence that jumps to itself", func(ctx SpecContext) {
+		It("Should not act on a losing transition after its stage restarts", func(
+			ctx SpecContext,
+		) {
 			p := open(ctx, `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        probe -> alive_main
-			        a == 1 => main
-			    }
-			}
-			start == 1 => main`)
-			p.write("start")
-			p.write("a")
-			Expect(p.phase()).To(Equal(phase{log: []string{"main", "main"}}))
-			p.write("probe")
-			Expect(p.phase()).To(Equal(phase{alive: []string{"alive_main"}}))
-		})
-
-		DescribeTable(
-			"Should not act on a losing transition after its scope restarts",
-			func(ctx SpecContext, source string, log []string) {
-				p := open(ctx, source)
-				p.write("start")
-				p.write("a", "b")
-				Expect(p.phase()).To(Equal(phase{log: log}))
-			},
-			Entry("a self-jump to a top-level scope", `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        a == 1 => main
-			        b == 1 => flight
-			    }
-			}
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`, []string{"main", "main"}),
-			Entry("a stage that transitions to itself", `
-			sequence main {
+			sequence main() {
 			    stage s {
 			        "s" -> log
 			        a == 1 => s
@@ -2131,38 +2116,30 @@ var _ = Describe("Sequence", func() {
 			    }
 			    stage t { "t" -> log }
 			}
-			start == 1 => main`, []string{"s", "s"}),
-		)
+			start == 1 => main()`)
+			p.write("start")
+			p.write("a", "b")
+			Expect(p.phase()).To(Equal(phase{log: []string{"s", "s"}}))
+		})
 
-		It(
-			"Should not restart a target that is already running",
-			func(ctx SpecContext) {
-				p := open(ctx, `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        a == 1 => abort
-			    }
-			}
-			sequence abort {
+		It("Should not start a copy again while it runs", func(ctx SpecContext) {
+			p := open(ctx, `
+			sequence abort() {
 			    stage s {
 			        "abort" -> log
 			        probe -> alive_flight
 			    }
 			}
-			start == 1 => main
-			b == 1 => abort`)
-				p.write("b")
-				p.write("start")
-				p.write("a")
-				Expect(p.phase()).To(Equal(phase{log: []string{"abort", "main"}}))
-				p.write("probe")
-				Expect(p.phase()).To(Equal(phase{alive: []string{"alive_flight"}}))
-			},
-		)
+			b == 1 => abort()`)
+			p.write("b")
+			p.write("b")
+			Expect(p.phase()).To(Equal(phase{log: []string{"abort"}}))
+			p.write("probe")
+			Expect(p.phase()).To(Equal(phase{alive: []string{"alive_flight"}}))
+		})
 
 		DescribeTable(
-			"Should start the target in the cycle of the jump",
+			"Should start a copy in the cycle of the flow that starts it",
 			func(ctx SpecContext, source string) {
 				p := open(ctx, source)
 				p.write("start")
@@ -2170,74 +2147,65 @@ var _ = Describe("Sequence", func() {
 				p.writeOnce("a")
 				Expect(p.phase()).To(Equal(phase{log: []string{"flight"}}))
 			},
-			Entry("target declared after the source", `
-			sequence main {
-			    stage armed { a == 1 => flight }
+			Entry("a body declared after the flow", `
+			sequence main() {
+			    stage armed { a == 1 => flight() }
 			}
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`),
-			Entry("target declared before the source", `
-			sequence flight { stage f { "flight" -> log } }
-			sequence main {
-			    stage armed { a == 1 => flight }
+			sequence flight() { stage f { "flight" -> log } }
+			start == 1 => main()`),
+			Entry("a body declared before the flow", `
+			sequence flight() { stage f { "flight" -> log } }
+			sequence main() {
+			    stage armed { a == 1 => flight() }
 			}
-			start == 1 => main`),
+			start == 1 => main()`),
 		)
 
-		DescribeTable(
+		It(
 			"Should not run a triggered body of a stage that left and entered again",
-			func(ctx SpecContext, source string, log []string) {
-				p := open(ctx, source)
+			func(
+				ctx SpecContext,
+			) {
+				p := open(ctx, `
+			sequence main() {
+			    stage armed {
+			        "armed" -> log
+			        b == 1 => inline stage { probe -> alive_inner }
+			        a == 1 => next
+			    }
+			    stage hold { start == 1 => armed }
+			}
+			start == 1 => main()`)
 				p.write("start")
 				p.write("b")
 				p.write("a")
 				p.write("start")
-				Expect(p.phase()).To(Equal(phase{log: log}))
+				Expect(p.phase()).To(Equal(phase{log: []string{"armed", "armed"}}))
 				p.write("probe")
 				Expect(p.phase()).To(Equal(phase{}))
 				p.write("b")
 				p.write("probe")
 				Expect(p.phase()).To(Equal(phase{alive: []string{"alive_inner"}}))
 			},
-			Entry("left through a jump to a top-level scope", `
-			sequence main {
-			    stage armed {
-			        "armed" -> log
-			        b == 1 => stage { probe -> alive_inner }
-			        a == 1 => flight
-			    }
-			}
-			sequence flight { stage f { "flight" -> log } }
-			start == 1 => main`, []string{"armed", "flight", "armed"}),
-			Entry("left through a transition to another stage", `
-			sequence main {
-			    stage armed {
-			        "armed" -> log
-			        b == 1 => stage { probe -> alive_inner }
-			        a == 1 => next
-			    }
-			    stage hold { start == 1 => armed }
-			}
-			start == 1 => main`, []string{"armed", "armed"}),
 		)
 	})
 
 	Describe("Composition", func() {
-		It("Inline stage in sequence resumes after => next", func(ctx SpecContext) {
+		It("Anonymous stage in sequence resumes after => next", func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{
 				"start_cmd": {types.U8(), 100},
 				"ox_cmd":    {types.U8(), 101},
 				"pressure":  {types.F32(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    1 -> ox_cmd
-				    stage {
+				    inline stage {
 				        pressure < 15 => next
 				    }
 				    0 -> ox_cmd
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 				channels.Digest{Key: 102, DataType: telem.Float32T},
@@ -2260,7 +2228,7 @@ var _ = Describe("Sequence", func() {
 		})
 
 		It(
-			"Inline sequence in stage runs alongside reactive flows",
+			"Anonymous sequence in stage runs alongside reactive flows",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -2269,9 +2237,9 @@ var _ = Describe("Sequence", func() {
 					"pressure":  {types.F32(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage fire {
-				        sequence {
+				        inline sequence {
 				            1 -> ox_cmd
 				        }
 				        pressure < 15 => exit
@@ -2281,7 +2249,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> vent_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -2293,7 +2261,7 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"inline sub-sequence's first write should fire on stage entry")
+					"anonymous sub-sequence's first write should fire on stage entry")
 				h.channelState.ClearReads()
 
 				h.Ingest(103, telem.NewSeriesV[float32](10))
@@ -2314,16 +2282,16 @@ var _ = Describe("Sequence", func() {
 					"b":         {types.F32(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
-				    stage {
+				sequence main() {
+				    inline stage {
 				        1 -> a
 				        b > 5 => next
 				    }
-				    stage {
+				    inline stage {
 				        0 -> a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Float32T},
@@ -2356,13 +2324,13 @@ var _ = Describe("Sequence", func() {
 					"b":         {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    1 -> a
-				    sequence {
+				    inline sequence {
 				        1 -> b
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -2396,9 +2364,9 @@ var _ = Describe("Sequence", func() {
 					"vent_vlv_cmd":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence {
+				inline sequence {
 				    wait(2s)
-				    sequence {
+				    inline sequence {
 				        1 -> press_vlv_cmd
 				        wait(250ms)
 				        0 -> press_vlv_cmd
@@ -2486,7 +2454,7 @@ var _ = Describe("Sequence", func() {
 					"ox_mpv_cmd": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence {
+				inline sequence {
 				    stage cat {
 				        wait(2s) => next
 				    }
@@ -2552,9 +2520,9 @@ var _ = Describe("Sequence", func() {
 					"x": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence {
+				inline sequence {
 				    stage cat {
-				        sequence {
+				        inline sequence {
 				            wait(1s) => after
 				        }
 				    }
@@ -2594,9 +2562,9 @@ var _ = Describe("Sequence", func() {
 					"x":         {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage a {
-				        sequence {
+				        inline sequence {
 				            wait(500ms) => b
 				        }
 				    }
@@ -2604,7 +2572,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> x
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -2637,7 +2605,7 @@ var _ = Describe("Sequence", func() {
 					"x_outer":   {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence {
+				inline sequence {
 				    sequence inner {
 				        stage a {
 				            start_cmd => target
@@ -2679,13 +2647,13 @@ var _ = Describe("Sequence", func() {
 					"x":         {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
-				    trigger => other
+				sequence main() {
+				    trigger => other()
 				}
-				sequence other {
+				sequence other() {
 				    1 -> x
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -2702,7 +2670,7 @@ var _ = Describe("Sequence", func() {
 		)
 	})
 
-	Describe("Inline routing case body lifetime", func() {
+	Describe("Anonymous routing case body lifetime", func() {
 		// mk builds `trigger -> select() -> { true: <body> }` inside a stage,
 		// so <body> is entered once when trigger fires select's true output.
 		mk := func(ctx SpecContext, body string) *runtimeHarness {
@@ -2713,7 +2681,7 @@ var _ = Describe("Sequence", func() {
 				"cpu":       {types.F64(), 102},
 				"out":       {types.Bool(), 103},
 			})
-			prog := "\nsequence WU {\n stage watcher {\n trigger -> select() -> {\n true: " + body + "\n }\n }\n}\nstart_cmd => WU"
+			prog := "\nsequence WU() {\n stage watcher {\n trigger -> select() -> {\n true: " + body + "\n }\n }\n}\nstart_cmd => WU()"
 			return newRuntimeHarness(ctx, prog, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.BooleanT},
@@ -2757,9 +2725,9 @@ var _ = Describe("Sequence", func() {
 		}
 
 		It(
-			"Re-triggering an active inline stage does not stack instances",
+			"Re-triggering an active anonymous stage does not stack instances",
 			func(ctx SpecContext) {
-				h := mk(ctx, "stage { cpu > 0 => out }")
+				h := mk(ctx, "inline stage { cpu > 0 => out }")
 				defer h.Close(ctx)
 				enter(h, ctx)
 				for range 9 { // spam trigger -> re-activate the already-active stage
@@ -2786,13 +2754,13 @@ var _ = Describe("Sequence", func() {
 			},
 			Entry("bare inline flow fires once and done", "cpu > 0 => out", 1),
 			Entry(
-				"inline sequence fires once and done",
-				"sequence { cpu > 0 => out }",
+				"anonymous sequence fires once and done",
+				"inline sequence { cpu > 0 => out }",
 				1,
 			),
 			Entry(
-				"inline stage fires on every cpu update",
-				"stage { cpu > 0 => out }",
+				"anonymous stage fires on every cpu update",
+				"inline stage { cpu > 0 => out }",
 				4,
 			),
 		)
@@ -2801,7 +2769,7 @@ var _ = Describe("Sequence", func() {
 	Describe("Routing table => transitions", func() {
 		// select() routes flag to one of two sibling stages via `=>`.
 		selectProg := `
-			sequence WU {
+			sequence WU() {
 			    stage router {
 			        flag -> select() -> {
 			            true: 1 => high_stage,
@@ -2811,7 +2779,7 @@ var _ = Describe("Sequence", func() {
 			    stage high_stage { 1 -> high_out }
 			    stage low_stage { 1 -> low_out }
 			}
-			start_cmd => WU`
+			start_cmd => WU()`
 
 		DescribeTable(
 			"select routes the => transition to the stage picked by the input",
@@ -2854,7 +2822,7 @@ var _ = Describe("Sequence", func() {
 			        hi = 1
 			    }
 			}
-			sequence WU {
+			sequence WU() {
 			    stage router {
 			        signal -> route() -> {
 			            lo: 1 => lo_stage,
@@ -2866,7 +2834,7 @@ var _ = Describe("Sequence", func() {
 			    stage mid_stage { 1 -> mid_out }
 			    stage hi_stage { 1 -> hi_out }
 			}
-			start_cmd => WU`
+			start_cmd => WU()`
 
 		DescribeTable("custom multi-output router jumps to the matching stage",
 			func(ctx SpecContext, signal float64, hit uint32) {
@@ -2905,9 +2873,9 @@ var _ = Describe("Sequence", func() {
 		)
 	})
 
-	Describe("Inline routing case bodies", func() {
+	Describe("Anonymous routing case bodies", func() {
 		It(
-			"Anonymous top-level stage dispatches into the inline branch matching the routed output",
+			"Anonymous top-level stage dispatches into the anonymous branch matching the routed output",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"flag":      {types.Bool(), 100},
@@ -2915,10 +2883,10 @@ var _ = Describe("Sequence", func() {
 					"false_out": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    flag -> select() -> {
-				        true: stage { 1 -> true_out },
-				        false: stage { 1 -> false_out }
+				        true: inline stage { 1 -> true_out },
+				        false: inline stage { 1 -> false_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},
@@ -2931,14 +2899,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"true branch inline must fire when flag is truthy")
+					"true branch anonymous must fire when flag is truthy")
 				Expect(out.Get(102).Series).To(BeEmpty(),
-					"false branch inline must not fire when flag is truthy")
+					"false branch anonymous must not fire when flag is truthy")
 			},
 		)
 
 		It(
-			"Named gated top-level stage dispatches inline branch only after activation",
+			"Named gated top-level stage dispatches anonymous branch only after activation",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -2946,11 +2914,11 @@ var _ = Describe("Sequence", func() {
 					"true_out":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				stage main {
+				stage main() {
 				    flag -> select() -> {
-				        true: stage { 1 -> true_out }
+				        true: inline stage { 1 -> true_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
@@ -2963,7 +2931,7 @@ var _ = Describe("Sequence", func() {
 				advance(h, ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(out.Get(102).Series).To(BeEmpty(),
-					"inline must not fire before main is activated")
+					"anonymous must not fire before main() is activated")
 
 				h.Ingest(100, telem.NewSeriesV[uint8](1))
 				h.Tick(ctx, telem.Millisecond)
@@ -2971,12 +2939,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ = h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline must fire once main is activated and flag is truthy")
+					"anonymous must fire once main() is activated and flag is truthy")
 			},
 		)
 
 		It(
-			"Inline sequence body in a top-level stage runs its sequential steps in order",
+			"Anonymous sequence body in a top-level stage runs its sequential steps in order",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"flag":  {types.Bool(), 100},
@@ -2984,9 +2952,9 @@ var _ = Describe("Sequence", func() {
 					"out_b": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    flag -> select() -> {
-				        true: sequence {
+				        true: inline sequence {
 				            1 -> out_a
 				            2 -> out_b
 				        }
@@ -3002,14 +2970,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first sequential step of inline sequence must fire")
+					"first sequential step of anonymous sequence must fire")
 				Expect(lastU8(out, 102)).To(Equal(uint8(2)),
-					"second sequential step of inline sequence must fire")
+					"second sequential step of anonymous sequence must fire")
 			},
 		)
 
 		It(
-			"Inline routing directly in a sequence body dispatches without duplicate transitions",
+			"Anonymous routing directly in a sequence body dispatches without duplicate transitions",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3017,11 +2985,11 @@ var _ = Describe("Sequence", func() {
 					"true_out":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    flag -> select() -> {
-				        true: stage { 1 -> true_out }
+				        true: inline stage { 1 -> true_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
@@ -3036,12 +3004,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline must fire once when routed directly from a sequence body")
+					"anonymous must fire once when routed directly from a sequence body")
 			},
 		)
 
 		It(
-			"Inline body transition to a sibling stage advances the enclosing sequence",
+			"Anonymous body transition to a sibling stage advances the enclosing sequence",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":  {types.U8(), 100},
@@ -3050,14 +3018,14 @@ var _ = Describe("Sequence", func() {
 					"second_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first_stage {
 				        flag -> select() -> {
-				            true: stage {
+				            true: inline stage {
 				                1 -> first_out,
-				                1 -> second_stage
+				                1 => second_stage
 				            }
 				        }
 				    }
@@ -3079,14 +3047,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline first_out write must fire")
+					"anonymous first_out write must fire")
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"transition from inline body to sibling stage must advance main")
+					"transition from anonymous body to sibling stage must advance main")
 			},
 		)
 
 		It(
-			"Inline body navigates to a named sibling stage as its sole write",
+			"Anonymous body navigates to a named sibling stage as its sole write",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":   {types.U8(), 100},
@@ -3094,12 +3062,12 @@ var _ = Describe("Sequence", func() {
 					"reached_out": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
 				        flag -> select() -> {
-				            true: stage { 1 -> following_stage }
+				            true: inline stage { 1 => following_stage }
 				        }
 				    }
 				    stage following_stage {
@@ -3119,26 +3087,26 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"following_stage must activate after inline body fires its cross-stage write")
+					"following_stage must activate after anonymous body fires its cross-stage write")
 			},
 		)
 
 		It(
-			"Completion of inline routing does not auto-advance the enclosing sequence",
+			"Completion of anonymous routing does not auto-advance the enclosing sequence",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
-					"start_cmd":  {types.U8(), 100},
-					"flag":       {types.Bool(), 101},
-					"inline_out": {types.U8(), 102},
-					"second_out": {types.U8(), 103},
+					"start_cmd":     {types.U8(), 100},
+					"flag":          {types.Bool(), 101},
+					"anonymous_out": {types.U8(), 102},
+					"second_out":    {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
 				        flag -> select() -> {
-				            true: stage { 1 -> inline_out }
+				            true: inline stage { 1 -> anonymous_out }
 				        }
 				    }
 				    stage second {
@@ -3159,29 +3127,29 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline body must fire its write")
+					"anonymous body must fire its write")
 				Expect(out.Get(103).Series).To(BeEmpty(),
-					"main must remain on 'first' after inline routing completes; "+
+					"main must remain on 'first' after anonymous routing completes; "+
 						"'second' must not auto-advance")
 			},
 		)
 
 		It(
-			"Doubly-nested inline activation fires the inner body in the same cycle",
+			"Doubly-nested anonymous activation fires the inner body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
 					"inner_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        true -> select() -> {
-				            true: stage {
+				            true: inline stage {
 				                true -> select() -> {
-				                    true: stage { 1 -> inner_out }
+				                    true: inline stage { 1 -> inner_out }
 				                }
 				            }
 				        }
@@ -3196,28 +3164,28 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"doubly-nested inline body must activate when outer body fires its inner select")
+					"doubly-nested anonymous body must activate when outer body fires its inner select")
 			},
 		)
 
 		It(
-			"Triply-nested inline activation fires the innermost body in the same cycle",
+			"Triply-nested anonymous activation fires the innermost body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":     {types.U8(), 100},
 					"innermost_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        true -> select() -> {
-				            true: stage {
+				            true: inline stage {
 				                true -> select() -> {
-				                    true: stage {
+				                    true: inline stage {
 				                        true -> select() -> {
-				                            true: stage { 1 -> innermost_out }
+				                            true: inline stage { 1 -> innermost_out }
 				                        }
 				                    }
 				                }
@@ -3234,30 +3202,30 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"triply-nested inline body must activate via the chain of inline selects")
+					"triply-nested anonymous body must activate via the chain of anonymous selects")
 			},
 		)
 
 		It(
-			"Quadruply-nested inline activation fires the innermost body in the same cycle",
+			"Quadruply-nested anonymous activation fires the innermost body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":     {types.U8(), 100},
 					"innermost_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        true -> select() -> {
-				            true: stage {
+				            true: inline stage {
 				                true -> select() -> {
-				                    true: stage {
+				                    true: inline stage {
 				                        true -> select() -> {
-				                            true: stage {
+				                            true: inline stage {
 				                                true -> select() -> {
-				                                    true: stage { 1 -> innermost_out }
+				                                    true: inline stage { 1 -> innermost_out }
 				                                }
 				                            }
 				                        }
@@ -3276,22 +3244,22 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"quadruply-nested inline body must activate via the chain of inline selects")
+					"quadruply-nested anonymous body must activate via the chain of anonymous selects")
 			},
 		)
 	})
 
-	Describe("Inline flow target bodies", func() {
+	Describe("Anonymous flow target bodies", func() {
 		It(
-			"Anonymous top-level stage fires its inline flow body when the source fires",
+			"Anonymous top-level stage fires its anonymous flow body when the source fires",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"flag":     {types.U8(), 100},
 					"true_out": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage {
-				    flag -> stage { 1 -> true_out }
+				inline stage {
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3302,12 +3270,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"inline flow body must fire when its source channel fires")
+					"anonymous flow body must fire when its source channel fires")
 			},
 		)
 
 		It(
-			"Named gated top-level stage fires its inline flow body only after activation",
+			"Named gated top-level stage fires its anonymous flow body only after activation",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3315,10 +3283,10 @@ var _ = Describe("Sequence", func() {
 					"true_out":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				stage main {
-				    flag -> stage { 1 -> true_out }
+				stage main() {
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3330,7 +3298,7 @@ var _ = Describe("Sequence", func() {
 				advance(h, ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(out.Get(102).Series).To(BeEmpty(),
-					"inline must not fire before main is activated")
+					"anonymous must not fire before main is activated")
 
 				h.Ingest(100, telem.NewSeriesV[uint8](1))
 				h.Tick(ctx, telem.Millisecond)
@@ -3338,12 +3306,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ = h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline must fire once main is activated and flag is truthy")
+					"anonymous must fire once main is activated and flag is truthy")
 			},
 		)
 
 		It(
-			"Inline sequence flow body runs its sequential steps in order",
+			"Anonymous sequence flow body runs its sequential steps in order",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"flag":  {types.U8(), 100},
@@ -3351,8 +3319,8 @@ var _ = Describe("Sequence", func() {
 					"out_b": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage {
-				    flag -> sequence {
+				inline stage {
+				    flag => inline sequence {
 				        1 -> out_a
 				        2 -> out_b
 				    }
@@ -3367,14 +3335,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first sequential step of inline sequence must fire")
+					"first sequential step of anonymous sequence must fire")
 				Expect(lastU8(out, 102)).To(Equal(uint8(2)),
-					"second sequential step of inline sequence must fire")
+					"second sequential step of anonymous sequence must fire")
 			},
 		)
 
 		It(
-			"Inline flow body directly in a sequence body dispatches without duplicate transitions",
+			"Anonymous flow body directly in a sequence body dispatches without duplicate transitions",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3382,10 +3350,10 @@ var _ = Describe("Sequence", func() {
 					"true_out":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
-				    flag -> stage { 1 -> true_out }
+				sequence main() {
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3399,12 +3367,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline must fire once when routed directly from a sequence body")
+					"anonymous must fire once when routed directly from a sequence body")
 			},
 		)
 
 		It(
-			"Inline flow body transition to a sibling stage advances the enclosing sequence",
+			"Anonymous flow body transition to a sibling stage advances the enclosing sequence",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":  {types.U8(), 100},
@@ -3413,13 +3381,13 @@ var _ = Describe("Sequence", func() {
 					"second_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first_stage {
-				        flag -> stage {
+				        flag => inline stage {
 				            1 -> first_out,
-				            1 -> second_stage
+				            1 => second_stage
 				        }
 				    }
 				    stage second_stage {
@@ -3440,14 +3408,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline first_out write must fire")
+					"anonymous first_out write must fire")
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"transition from inline body to sibling stage must advance main")
+					"transition from anonymous body to sibling stage must advance main")
 			},
 		)
 
 		It(
-			"Inline flow body navigates to a named sibling stage as its sole write",
+			"Anonymous flow body navigates to a named sibling stage as its sole write",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":   {types.U8(), 100},
@@ -3455,11 +3423,11 @@ var _ = Describe("Sequence", func() {
 					"reached_out": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
-				        flag -> stage { 1 -> following_stage }
+				        flag => inline stage { 1 => following_stage }
 				    }
 				    stage following_stage {
 				        1 -> reached_out
@@ -3478,25 +3446,25 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"following_stage must activate after inline body fires its cross-stage write")
+					"following_stage must activate after anonymous body fires its cross-stage write")
 			},
 		)
 
 		It(
-			"Completion of an inline flow body does not auto-advance the enclosing sequence",
+			"Completion of an anonymous flow body does not auto-advance the enclosing sequence",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
-					"start_cmd":  {types.U8(), 100},
-					"flag":       {types.U8(), 101},
-					"inline_out": {types.U8(), 102},
-					"second_out": {types.U8(), 103},
+					"start_cmd":     {types.U8(), 100},
+					"flag":          {types.U8(), 101},
+					"anonymous_out": {types.U8(), 102},
+					"second_out":    {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
-				        flag -> stage { 1 -> inline_out }
+				        flag => inline stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
@@ -3516,27 +3484,27 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline body must fire its write")
+					"anonymous body must fire its write")
 				Expect(out.Get(103).Series).To(BeEmpty(),
-					"main must remain on 'first' after the inline body completes; "+
+					"main must remain on 'first' after the anonymous body completes; "+
 						"'second' must not auto-advance")
 			},
 		)
 
 		It(
-			"Doubly-nested inline flow body fires the inner body in the same cycle",
+			"Doubly-nested anonymous flow body fires the inner body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
 					"inner_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
-				        1 -> stage {
-				            1 -> stage { 1 -> inner_out }
+				        1 => inline stage {
+				            1 => inline stage { 1 -> inner_out }
 				        }
 				    }
 				}`, resolver,
@@ -3549,25 +3517,25 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"doubly-nested inline flow body must activate when the outer body fires")
+					"doubly-nested anonymous flow body must activate when the outer body fires")
 			},
 		)
 
 		It(
-			"Triply-nested inline flow body fires the innermost body in the same cycle",
+			"Triply-nested anonymous flow body fires the innermost body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":     {types.U8(), 100},
 					"innermost_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
-				        1 -> stage {
-				            1 -> stage {
-				                1 -> stage { 1 -> innermost_out }
+				        1 => inline stage {
+				            1 => inline stage {
+				                1 => inline stage { 1 -> innermost_out }
 				            }
 				        }
 				    }
@@ -3581,26 +3549,26 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"triply-nested inline flow body must activate via the chain of inline bodies")
+					"triply-nested anonymous flow body must activate via the chain of anonymous bodies")
 			},
 		)
 
 		It(
-			"Quadruply-nested inline flow body fires the innermost body in the same cycle",
+			"Quadruply-nested anonymous flow body fires the innermost body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd":     {types.U8(), 100},
 					"innermost_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
-				        1 -> stage {
-				            1 -> stage {
-				                1 -> stage {
-				                    1 -> stage { 1 -> innermost_out }
+				        1 => inline stage {
+				            1 => inline stage {
+				                1 => inline stage {
+				                    1 => inline stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3615,27 +3583,27 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"quadruply-nested inline flow body must activate via the chain of inline bodies")
+					"quadruply-nested anonymous flow body must activate via the chain of anonymous bodies")
 			},
 		)
 	})
 
-	Describe("Mixed inline dispatch nesting", func() {
+	Describe("Mixed anonymous dispatch nesting", func() {
 		It(
-			"Flow body wrapping an inline routing body fires the inner body in the same cycle",
+			"Flow body wrapping an anonymous routing body fires the inner body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
 					"inner_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
-				        1 -> stage {
+				        1 => inline stage {
 				            true -> select() -> {
-				                true: stage { 1 -> inner_out }
+				                true: inline stage { 1 -> inner_out }
 				            }
 				        }
 				    }
@@ -3649,25 +3617,25 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"inline routing body nested in a flow body must fire in the same cycle")
+					"anonymous routing body nested in a flow body must fire in the same cycle")
 			},
 		)
 
 		It(
-			"Routing body wrapping an inline flow body fires the inner body in the same cycle",
+			"Routing body wrapping an anonymous flow body fires the inner body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
 					"inner_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        true -> select() -> {
-				            true: stage {
-				                1 -> stage { 1 -> inner_out }
+				            true: inline stage {
+				                1 => inline stage { 1 -> inner_out }
 				            }
 				        }
 				    }
@@ -3681,7 +3649,7 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"inline flow body nested in a routing body must fire in the same cycle")
+					"anonymous flow body nested in a routing body must fire in the same cycle")
 			},
 		)
 
@@ -3693,14 +3661,14 @@ var _ = Describe("Sequence", func() {
 					"innermost_out": {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				start_cmd => main
+				start_cmd => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
-				        1 -> stage {
+				        1 => inline stage {
 				            true -> select() -> {
-				                true: stage {
-				                    1 -> stage { 1 -> innermost_out }
+				                true: inline stage {
+				                    1 => inline stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3720,16 +3688,16 @@ var _ = Describe("Sequence", func() {
 		)
 	})
 
-	Describe("Top-level inline flow bodies", func() {
+	Describe("Top-level anonymous flow bodies", func() {
 		It(
-			"Module-scope inline stage flow body fires when its source fires",
+			"Module-scope anonymous stage flow body fires when its source fires",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger": {types.U8(), 100},
 					"out":     {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> stage { 1 -> out }`, resolver,
+				trigger => inline stage { 1 -> out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -3739,12 +3707,12 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"module-scope inline flow body must fire when its source channel fires")
+					"module-scope anonymous flow body must fire when its source channel fires")
 			},
 		)
 
 		It(
-			"Module-scope inline stage flow body fires on a single trigger edge",
+			"Module-scope anonymous stage flow body fires on a single trigger edge",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger":    {types.U8(), 100},
@@ -3753,7 +3721,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				trigger -> direct_out
-				trigger -> stage { 1 -> stage_out }`, resolver,
+				trigger => inline stage { 1 -> stage_out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -3767,13 +3735,13 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
 					"plain flow must fire on the triggering edge")
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"inline stage flow body must fire on the same cycle as the "+
+					"anonymous stage flow body must fire on the same cycle as the "+
 						"triggering edge, not one cycle later")
 			},
 		)
 
 		It(
-			"Module-scope inline stage flow body fires every parallel write",
+			"Module-scope anonymous stage flow body fires every parallel write",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger": {types.U8(), 100},
@@ -3782,7 +3750,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> stage {
+				trigger => inline stage {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3798,16 +3766,16 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first parallel write of module-scope inline stage must fire")
+					"first parallel write of module-scope anonymous stage must fire")
 				Expect(lastU8(out, 102)).To(Equal(uint8(2)),
-					"second parallel write of module-scope inline stage must fire")
+					"second parallel write of module-scope anonymous stage must fire")
 				Expect(lastU8(out, 103)).To(Equal(uint8(3)),
-					"third parallel write of module-scope inline stage must fire")
+					"third parallel write of module-scope anonymous stage must fire")
 			},
 		)
 
 		It(
-			"Module-scope inline sequence flow body runs three steps in order",
+			"Module-scope anonymous sequence flow body runs three steps in order",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger": {types.U8(), 100},
@@ -3816,7 +3784,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> sequence {
+				trigger => inline sequence {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3832,24 +3800,24 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first step of module-scope inline sequence must fire")
+					"first step of module-scope anonymous sequence must fire")
 				Expect(lastU8(out, 102)).To(Equal(uint8(2)),
-					"second step of module-scope inline sequence must fire")
+					"second step of module-scope anonymous sequence must fire")
 				Expect(lastU8(out, 103)).To(Equal(uint8(3)),
-					"third step of module-scope inline sequence must fire")
+					"third step of module-scope anonymous sequence must fire")
 			},
 		)
 
 		It(
-			"Module-scope nested inline flow bodies fire the inner body in the same cycle",
+			"Module-scope nested anonymous flow bodies fire the inner body in the same cycle",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"trigger":   {types.U8(), 100},
 					"inner_out": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> stage {
-				    1 -> stage { 1 -> inner_out }
+				trigger => inline stage {
+				    1 => inline stage { 1 -> inner_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3860,14 +3828,14 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"nested module-scope inline flow body must activate in the same cycle")
+					"nested module-scope anonymous flow body must activate in the same cycle")
 			},
 		)
 	})
 
-	Describe("Sequence-scope inline flow bodies", func() {
+	Describe("Sequence-scope anonymous flow bodies", func() {
 		It(
-			"Fires constant-gated inline bodies on stage entry and cascades",
+			"Fires constant-gated anonymous bodies on stage entry and cascades",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3876,15 +3844,15 @@ var _ = Describe("Sequence", func() {
 					"out_c":     {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage s1 {
-				        1 -> stage {
+				        1 => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3893,7 +3861,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> out_c
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -3904,16 +3872,16 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, 100)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first stage's constant-gated inline stage body must fire on entry")
+					"first stage's constant-gated anonymous stage body must fire on entry")
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"second stage's constant-gated inline sequence body must fire on entry")
+					"second stage's constant-gated anonymous sequence body must fire on entry")
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
-					"third stage must fire after the inline-body transitions cascade")
+					"third stage must fire after the anonymous-body transitions cascade")
 			},
 		)
 
 		It(
-			"Cascades when the first stage's inline body is gated by an external edge",
+			"Cascades when the first stage's anonymous body is gated by an external edge",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3923,15 +3891,15 @@ var _ = Describe("Sequence", func() {
 					"ext":       {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage s1 {
-				        ext -> stage {
+				        ext => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3940,7 +3908,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> out_c
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -3953,9 +3921,9 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, 104)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"externally-gated inline stage body must fire on its edge")
+					"externally-gated anonymous stage body must fire on its edge")
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"second stage's constant-gated inline body must fire on entry, "+
+					"second stage's constant-gated anonymous body must fire on entry, "+
 						"not wait for another external edge")
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
 					"third stage must fire after the cascade completes")
@@ -3963,7 +3931,7 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Cascades constant-gated inline bodies within a single tick",
+			"Cascades constant-gated anonymous bodies within a single tick",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"start_cmd": {types.U8(), 100},
@@ -3972,15 +3940,15 @@ var _ = Describe("Sequence", func() {
 					"out_c":     {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage s1 {
-				        1 -> stage {
+				        1 => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3989,7 +3957,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> out_c
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4001,9 +3969,9 @@ var _ = Describe("Sequence", func() {
 				h.Tick(ctx, telem.Millisecond)
 				out, _ := h.Flush()
 				Expect(lastU8(out, 101)).To(Equal(uint8(1)),
-					"first inline body must fire in the triggering tick")
+					"first anonymous body must fire in the triggering tick")
 				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"second stage's inline body must fire in the same tick, not the next")
+					"second stage's anonymous body must fire in the same tick, not the next")
 				Expect(lastU8(out, 103)).To(Equal(uint8(1)),
 					"third stage must fire in the same tick")
 			},
@@ -4066,10 +4034,10 @@ var _ = Describe("Sequence", func() {
 			h := newRuntimeHarness(ctx, `
 				SOME_CONST f32 := 42.0
 
-				sequence main {
+				sequence main() {
 				    SOME_CONST => const_output
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.Float32T},
 			)
@@ -4086,12 +4054,12 @@ var _ = Describe("Sequence", func() {
 				"log":       {types.String(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage a {
 				        "hello" -> log
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.StringT},
 			)
@@ -4187,12 +4155,12 @@ var _ = Describe("Sequence", func() {
 				    log = msg
 				}
 
-				sequence main {
+				sequence main() {
 				    stage a {
 				        event_log("pressurizing")
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
@@ -4215,7 +4183,7 @@ var _ = Describe("Sequence", func() {
 					"log":       {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence ctrl {
+				sequence ctrl() {
 				    stage start {
 				        "start" -> log
 				        stop_cmd => stop
@@ -4224,7 +4192,7 @@ var _ = Describe("Sequence", func() {
 				        "stop" -> log
 				    }
 				}
-				start_cmd => ctrl`, resolver,
+				start_cmd => ctrl()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.StringT},
@@ -4254,7 +4222,7 @@ var _ = Describe("Sequence", func() {
 					"temp_b":     {types.F32(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage on {
 				        1 -> heater_cmd
 				(temp_a > 90 and temp_b > 90) => off
@@ -4263,7 +4231,7 @@ var _ = Describe("Sequence", func() {
 				        0 -> heater_cmd
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Float32T},
@@ -4307,7 +4275,7 @@ var _ = Describe("Sequence", func() {
 					"a_out":     {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage a {
 				        1 -> a_out
 				        go_b => b
@@ -4317,7 +4285,7 @@ var _ = Describe("Sequence", func() {
 				        go_a => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4366,7 +4334,7 @@ var _ = Describe("Sequence", func() {
 				    n = n + 1
 				    return n
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> bump() -> count
 				        go_b => b
@@ -4375,7 +4343,7 @@ var _ = Describe("Sequence", func() {
 				        go_a => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4427,12 +4395,12 @@ var _ = Describe("Sequence", func() {
 				    n = n + 1
 				    return n
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> bump() -> count
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4467,7 +4435,7 @@ var _ = Describe("Sequence", func() {
 				    n = n + 1
 				    return n
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> bump() -> count
 				        go_b => b
@@ -4476,7 +4444,7 @@ var _ = Describe("Sequence", func() {
 				        go_a => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4532,7 +4500,7 @@ var _ = Describe("Sequence", func() {
 				    total = total + f32(count) * f32(scale)
 				    return total
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> accumulate() -> sum_out
 				        go_b => b
@@ -4541,7 +4509,7 @@ var _ = Describe("Sequence", func() {
 				        go_a => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4594,7 +4562,7 @@ var _ = Describe("Sequence", func() {
 				    acc = acc + "x"
 				    return acc
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> trail() -> log
 				        go_b => b
@@ -4603,7 +4571,7 @@ var _ = Describe("Sequence", func() {
 				        go_a => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4657,7 +4625,7 @@ var _ = Describe("Sequence", func() {
 				    n = n + 1
 				    return n
 				}
-				sequence main {
+				sequence main() {
 				    stage a {
 				        tick -> bump() -> staged_out
 				        go_b => b
@@ -4667,7 +4635,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				}
 				tick -> bump() -> free_out
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4719,9 +4687,9 @@ var _ = Describe("Sequence", func() {
 				    n = n + 1
 				    return n
 				}
-				sequence main {
+				sequence main() {
 				    stage outer {
-				        sequence {
+				        inline sequence {
 				            stage inner1 {
 				                tick -> bump() -> count
 				                go_inner2 => inner2
@@ -4732,7 +4700,7 @@ var _ = Describe("Sequence", func() {
 				        }
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4785,7 +4753,7 @@ var _ = Describe("Sequence", func() {
 					"done_out":   {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage a {
 				        1 -> heartbeat
 				        wait(500ms) => done
@@ -4798,7 +4766,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> done_out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4886,7 +4854,7 @@ var _ = Describe("Sequence", func() {
 					"pulse":      {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage a {
 				        interval(100ms) -> pulse
 				        abort_cmd => parked
@@ -4895,7 +4863,7 @@ var _ = Describe("Sequence", func() {
 				        resume_cmd => a
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -4954,7 +4922,7 @@ var _ = Describe("Sequence", func() {
 					"halted":    {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        1 -> running
 				        abort_cmd => halt
@@ -4964,7 +4932,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> halted
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5038,7 +5006,7 @@ var _ = Describe("Sequence", func() {
 					"whichever target activated, run deactivated so valve drops to 0")
 			},
 			Entry("abort declared first beats success", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        1 -> valve
 				        abort_signal => abort
@@ -5053,9 +5021,9 @@ var _ = Describe("Sequence", func() {
 				        1 -> succeeded
 				    }
 				}
-				start_cmd => main`, uint32(104), uint32(105)),
+				start_cmd => main()`, uint32(104), uint32(105)),
 			Entry("success declared first beats abort", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        1 -> valve
 				        success_signal => done
@@ -5070,7 +5038,7 @@ var _ = Describe("Sequence", func() {
 				        1 -> succeeded
 				    }
 				}
-				start_cmd => main`, uint32(105), uint32(104)),
+				start_cmd => main()`, uint32(105), uint32(104)),
 		)
 	})
 
@@ -5084,14 +5052,14 @@ var _ = Describe("Sequence", func() {
 					"out2":      {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 5
 				    stage s1 {
 				        x -> out
 				        x * 2 -> out2
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5111,13 +5079,13 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 5
 				    stage s1 {
 				        `+`f"x: {x}"`+` -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.StringT},
 			)
@@ -5138,7 +5106,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 0
 				    stage s1 {
 				        x = x + 1
@@ -5149,7 +5117,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5175,13 +5143,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.Bool(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x bool $= true
 				    stage s1 {
 				        x -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.BooleanT},
 				)
@@ -5203,7 +5171,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x bool $= false
 				    stage s1 {
 				        x = not(x)
@@ -5214,7 +5182,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.BooleanT},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5253,14 +5221,14 @@ var _ = Describe("Sequence", func() {
 					"out2":      {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 2 + 3
 				    stage s1 {
 				        x -> out
 				        x * 2 -> out2
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5280,13 +5248,13 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 2 + 3
 				    stage s1 {
 				        `+`f"x: {x}"`+` -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Uint8T},
 				channels.Digest{Key: 101, DataType: telem.StringT},
 			)
@@ -5307,7 +5275,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x u8 $= 2 + 3
 				    stage s1 {
 				        x = x + 1
@@ -5318,7 +5286,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5345,13 +5313,13 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				x := 2 + 3
-				sequence main {
+				sequence main() {
 				    y i64 $= x + 1
 				    stage s1 {
 				        y -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5374,7 +5342,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    start $= time.now()
 				    stage s1 {
 				        rd -> start + 0 -> out
@@ -5384,7 +5352,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 104, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5415,14 +5383,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 2 + 3
 				    y $= x + 1
 				    stage s1 {
 				        y -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5441,14 +5409,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 2 + 3
 				    stage s1 {
 				        y $= x + 1
 				        y -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5469,7 +5437,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 2 + 3
 				    stage s1 {
 				        y $= x + 1
@@ -5481,7 +5449,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5506,14 +5474,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x $= 2 + 3
 				    stage s1 {
 				        y $= x + 1
 				        y -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -5532,13 +5500,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.Bool(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x bool $= 1 > 0
 				    stage s1 {
 				        x -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.BooleanT},
 				)
@@ -5560,7 +5528,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x bool $= 1 < 0
 				    stage s1 {
 				        x = not(x)
@@ -5571,7 +5539,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.BooleanT},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -5612,7 +5580,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    sequence s1 {
 				        counter $= 2 + 3
 				        counter = counter + 1
@@ -5622,7 +5590,7 @@ var _ = Describe("Sequence", func() {
 				        time.wait(100ms) => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -5640,7 +5608,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    sequence s1 {
 				        stamp $= time.now()
 				        stamp = stamp + 1
@@ -5650,7 +5618,7 @@ var _ = Describe("Sequence", func() {
 				        time.wait(100ms) => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -5814,13 +5782,13 @@ var _ = Describe("Sequence", func() {
 		It("Waits for a computed duration", func(ctx SpecContext) {
 			h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(duration=10ms + 10ms)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			expectWaitOf20ms(ctx, h)
 		})
@@ -5829,13 +5797,13 @@ var _ = Describe("Sequence", func() {
 			h := newRuntimeHarness(ctx, `
 				import time
 				d := i64 ns(10ms * 2)
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(duration=d)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			expectWaitOf20ms(ctx, h)
 		})
@@ -5846,13 +5814,13 @@ var _ = Describe("Sequence", func() {
 			h := newRuntimeHarness(ctx, `
 				import time
 				d := 10ms * 2
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(duration=d)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			expectWaitOf20ms(ctx, h)
 		})
@@ -5862,13 +5830,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				import time
 				`+declarations+`
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(duration=`+duration+`)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				expectWaitOf20ms(ctx, h)
 			},
@@ -5936,13 +5904,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				import time
 				`+declare(entry)+`
-				sequence main {
+				sequence main() {
 				    sequence pause {
 				        time.wait(duration=d)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				expectWaitOf(ctx, h, span)
 			},
@@ -5953,14 +5921,14 @@ var _ = Describe("Sequence", func() {
 			func(ctx SpecContext, entry string, span telem.TimeSpan) {
 				h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    `+declare(entry)+`
 				    sequence pause {
 				        time.wait(duration=d)
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				expectWaitOf(ctx, h, span)
 			},
@@ -5972,11 +5940,11 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				import time
 				`+declare(entry)+`
-				stage main {
+				stage main() {
 				    x u8 := 3
 				    time.interval(period=d) -> `+`f"v={x}"`+` -> log
 				}
-				1 -> main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				for elapsed := telem.TimeSpan(0); elapsed <= 5*period/2; elapsed += period / 4 {
 					advance(h, ctx, elapsed)
@@ -5994,14 +5962,14 @@ var _ = Describe("Sequence", func() {
 		) {
 			h := newRuntimeHarness(ctx, `
 				import time
-				stage main {
+				stage main() {
 				    d := 2s
 				    time.interval(d) -> "tick" -> log
-				    raw -> sequence {
+				    raw => inline sequence {
 				        1s -> d
 				    }
 				}
-				1 -> main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			// ticksUntil advances in quarter seconds to end and returns the fire times.
 			elapsed := telem.TimeSpan(0)
@@ -6033,7 +6001,7 @@ var _ = Describe("Sequence", func() {
 		It("Waits for the duration of a reassigned variable", func(ctx SpecContext) {
 			h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    d := 60000ms
 				    stage shorten {
 				        20ms -> d
@@ -6044,7 +6012,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			advance(h, ctx, telem.Millisecond)
 			advance(h, ctx, 2*telem.Millisecond)
@@ -6055,7 +6023,7 @@ var _ = Describe("Sequence", func() {
 		DescribeTable("Waits for the 1 s that a variable of 1500 ms typed in s holds",
 			func(ctx SpecContext, top, body string) {
 				h := newRuntimeHarness(ctx, "import time\n"+top+
-					"\nsequence main {\n"+body+"\n}\n1 => main", resolver, digests...)
+					"\nsequence main() {\n"+body+"\n}\n1 => main()", resolver, digests...)
 				defer h.Close(ctx)
 				advance(h, ctx, telem.Millisecond)
 				advance(h, ctx, 2*telem.Millisecond)
@@ -6078,7 +6046,7 @@ var _ = Describe("Sequence", func() {
 		) {
 			h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    d i64 s := 1500ms
 				    stage lengthen {
 				        d = 5000ms
@@ -6089,7 +6057,7 @@ var _ = Describe("Sequence", func() {
 				    }
 				    "done" -> log
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			advance(h, ctx, telem.Millisecond)
 			advance(h, ctx, 2*telem.Millisecond)
@@ -6099,7 +6067,7 @@ var _ = Describe("Sequence", func() {
 		DescribeTable("Converts a variable written to a variable of another unit",
 			func(ctx SpecContext, write, expected string) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    d := 1min
 				    other := 120s
 				    typed i64 ms := 2min
@@ -6110,7 +6078,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"d={d} other={other} typed={typed} p={p}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6152,13 +6120,13 @@ var _ = Describe("Sequence", func() {
 		DescribeTable("Gives a sequence variable the value of a cast of a literal",
 			func(ctx SpecContext, entry, expected string) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    d `+entry+`
 				    stage write {
 				        raw -> `+`f"d={d}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6173,14 +6141,14 @@ var _ = Describe("Sequence", func() {
 				    d `+entry+`
 				    return d
 				}
-				sequence main {
+				sequence main() {
 				    d `+kind+` ms := 0ms
 				    stage write {
 				        raw -> body() -> d
 				        raw -> `+`f"d={d}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6190,14 +6158,14 @@ var _ = Describe("Sequence", func() {
 		DescribeTable("Gives a variable the value of an assigned cast of a literal",
 			func(ctx SpecContext, write, expected string) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    d i64 ms := 0ms
 				    stage write {
 				        `+write+`
 				        raw -> `+`f"d={d}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6214,7 +6182,7 @@ var _ = Describe("Sequence", func() {
 				    x i64 ms := `+calculation+`
 				    return x
 				}
-				sequence main {
+				sequence main() {
 				    t := 2s
 				    x i64 ms := 0ms
 				    y i64 ms := 0ms
@@ -6224,7 +6192,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"x={x} y={y}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6249,7 +6217,7 @@ var _ = Describe("Sequence", func() {
 				    x = x `+op+` `+value+`
 				    return i64(x)
 				}
-				sequence main {
+				sequence main() {
 				    a := 0
 				    b := 0
 				    stage write {
@@ -6258,7 +6226,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"a={a} b={b}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6302,7 +6270,7 @@ var _ = Describe("Sequence", func() {
 			"Keeps an integer exact for a factor that is not exact in a float",
 			func(ctx SpecContext, write, expected string) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    fine i64 nm := 0nm
 				    coarse i64 um := 3um
 				    stage write {
@@ -6310,7 +6278,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"fine={fine} coarse={coarse}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6322,14 +6290,14 @@ var _ = Describe("Sequence", func() {
 		DescribeTable("Converts a variable in a unit that is not a time",
 			func(ctx SpecContext, declarations, expected string) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    `+declarations+`
 				    stage write {
 				        src -> dst
 				        raw -> `+`f"src={src} dst={dst}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6354,7 +6322,7 @@ var _ = Describe("Sequence", func() {
 				    held `+to+` $= x
 				    return held
 				}
-				sequence main {
+				sequence main() {
 				    src := `+value+`
 				    d `+to+` := `+zero+`
 				    stage write {
@@ -6362,7 +6330,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"d={d}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6377,7 +6345,7 @@ var _ = Describe("Sequence", func() {
 			ctx SpecContext,
 		) {
 			h := newRuntimeHarness(ctx, `
-			sequence main {
+			sequence main() {
 			    src := 2s
 			    held i64 ms $= src
 			    calc i64 ms $= src * 2
@@ -6385,7 +6353,7 @@ var _ = Describe("Sequence", func() {
 			        raw -> `+`f"held={held} calc={calc}"`+` -> log
 			    }
 			}
-			1 => main`, resolver, digests...)
+			1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			Expect(lastLog(ctx, h)).To(Equal("held=2000 calc=4000"))
 		})
@@ -6399,7 +6367,7 @@ var _ = Describe("Sequence", func() {
 				expected string,
 			) {
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    `+declarations+`
 				    stage write {
 				        src -> dst
@@ -6407,7 +6375,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"src={src} dst={dst}"`+` -> log
 				    }
 				}
-				1 => main`,
+				1 => main()`,
 					channelSymbols(map[string]channelDef{
 						"raw":  {types.I64(), 100},
 						"log":  {types.String(), 101},
@@ -6434,14 +6402,14 @@ var _ = Describe("Sequence", func() {
 				func show(x i64 ns) str {
 				    return `+`f"x={x}"`+`
 				}
-				sequence main {
+				sequence main() {
 				    `+declaration+`
 				    stage write {
 				        6s -> d
 				        raw -> show(x=d) -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				// The first cycle starts the sequence, and each later trigger logs.
 				Expect(logsOf(ctx, h, 4)).To(Equal([]string{
@@ -6453,7 +6421,8 @@ var _ = Describe("Sequence", func() {
 			Entry("in a typed unit", `d i64 ms := 5s`),
 		)
 
-		DescribeTable("Gives a function input a literal and a variable in the same way",
+		DescribeTable(
+			"Gives a function input a literal and a variable in the same way",
 			func(ctx SpecContext, param, arg, expected string) {
 				h := newRuntimeHarness(ctx, `
 				p := 14.7psi
@@ -6469,14 +6438,19 @@ var _ = Describe("Sequence", func() {
 			},
 			Entry("a literal in the same unit", `f64 psi`, `14.7psi`, "14.7"),
 			Entry("a variable in the same unit", `f64 psi`, `p`, "14.7"),
-			Entry("a literal in another unit", `f64 bar`, `14.7psi`, "1.01352972"),
-			Entry("a variable in another unit", `f64 bar`, `p`, "1.01352972"),
+			Entry(
+				"a literal in another unit",
+				`f64 bar`,
+				`14.7psi`,
+				"1.013529322095749",
+			),
+			Entry("a variable in another unit", `f64 bar`, `p`, "1.013529322095749"),
 		)
 
 		DescribeTable("Holds a value as the number in its unit in a calculation",
 			func(ctx SpecContext, funcs, write, expected string) {
 				h := newRuntimeHarness(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    a i64 s := 2s
 				    b i64 ms := 1ms
 				    c i64 s := 0s
@@ -6488,7 +6462,7 @@ var _ = Describe("Sequence", func() {
 				        raw -> `+`f"b={b} c={c} n={n} p={p}"`+` -> log
 				    }
 				}
-				1 => main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
@@ -6651,11 +6625,11 @@ var _ = Describe("Sequence", func() {
 		It("Fires an interval at a computed period", func(ctx SpecContext) {
 			h := newRuntimeHarness(ctx, `
 				import time
-				stage main {
+				stage main() {
 				    x u8 := 3
 				    time.interval(period=10ms + 10ms) -> `+`f"v={x}"`+` -> log
 				}
-				1 -> main`, resolver, digests...)
+				1 => main()`, resolver, digests...)
 			defer h.Close(ctx)
 			for elapsed := telem.TimeSpan(0); elapsed <= 50*telem.Millisecond; elapsed += 5 * telem.Millisecond {
 				advance(h, ctx, elapsed)
@@ -6763,7 +6737,7 @@ var _ = Describe("Sequence", func() {
 			})
 			h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    sequence s1 {
 				        k := time.now()
 				        k -> out
@@ -6772,7 +6746,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.Int64T},
 			)
 			defer h.Close(ctx)
@@ -6803,7 +6777,7 @@ var _ = Describe("Sequence", func() {
 			})
 			h := newRuntimeHarness(ctx, `
 				import time
-				sequence main {
+				sequence main() {
 				    stage s1 {
 				        k := time.now()
 				        k -> out
@@ -6813,7 +6787,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.Int64T},
 			)
 			defer h.Close(ctx)
@@ -6837,12 +6811,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.I64(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 1 + 2
 				    y := x + 1
 				    y -> out
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.Int64T},
 			)
 			defer h.Close(ctx)
@@ -6858,12 +6832,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.I64(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 1 + 2
 				    x = 10
 				    x -> out
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.Int64T},
 			)
 			defer h.Close(ctx)
@@ -6881,12 +6855,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.I64(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    x := 1 + 2
 				    y := x
 				    y -> out
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Int64T},
 				)
 				defer h.Close(ctx)
@@ -7045,11 +7019,11 @@ var _ = Describe("Sequence", func() {
 				func f(t i64 ns) {} i64 ns {
 				    return t
 				}
-				sequence main {
+				sequence main() {
 				    f(time.now())
 				    7 -> out
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.Int64T},
 			)
 			defer h.Close(ctx)
@@ -7168,13 +7142,13 @@ var _ = Describe("Sequence", func() {
 
 			It("Fires from a reactive variable in a stage", func(ctx SpecContext) {
 				h := newRuntimeHarness(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    stage run {
 				        s := raw * 2
 				        f(s + 1) -> out
 				    }
 				}
-				trig => main`, resolver, digests...)
+				trig => main()`, resolver, digests...)
 				defer h.Close(ctx)
 
 				trigger(h, ctx, 99)
@@ -7211,7 +7185,7 @@ var _ = Describe("Sequence", func() {
 			startMain := func(ctx SpecContext, program string, values ...int64) []int64 {
 				GinkgoHelper()
 				h := newRuntimeHarness(
-					ctx, record+program+"\ntrig => main", resolver, digests...,
+					ctx, record+program+"\ntrig => main()", resolver, digests...,
 				)
 				defer h.Close(ctx)
 				trigger(h, ctx, 99)
@@ -7229,19 +7203,19 @@ var _ = Describe("Sequence", func() {
 					Expect(startMain(ctx, program, 5, 7)).To(Equal(expected))
 				},
 				Entry("a computed channel input", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        record(raw * 2)
 				    }
 				}`, []int64{10, 14}),
 				Entry("a named input", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        record(v=raw * 2)
 				    }
 				}`, []int64{10, 14}),
 				Entry("a reactive variable declared in the stage", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        s := raw * 2
 				        record(s)
@@ -7249,13 +7223,13 @@ var _ = Describe("Sequence", func() {
 				}`, []int64{10, 14}),
 				Entry("a reactive variable declared at the top level", `
 				s := raw * 2
-				sequence main {
+				sequence main() {
 				    stage run {
 				        record(s + 1)
 				    }
 				}`, []int64{11, 15}),
 				Entry("a later function that reads the channel", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        record(rd())
 				    }
@@ -7264,7 +7238,7 @@ var _ = Describe("Sequence", func() {
 				    return raw
 				}`, []int64{5, 7}),
 				Entry("a flow with an explicit trigger", `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        raw -> record(raw * 2)
 				    }
@@ -7273,7 +7247,7 @@ var _ = Describe("Sequence", func() {
 
 			It("Runs a bare call with no reactive input once", func(ctx SpecContext) {
 				Expect(startMain(ctx, `
-				sequence main {
+				sequence main() {
 				    stage run {
 				        record(2 + 1)
 				    }
@@ -7284,7 +7258,7 @@ var _ = Describe("Sequence", func() {
 				"Waits in a sequence step for a raw sample after the step starts",
 				func(ctx SpecContext, program string, expected int64) {
 					h := newRuntimeHarness(
-						ctx, record+program+"\ntrig => main", resolver, digests...,
+						ctx, record+program+"\ntrig => main()", resolver, digests...,
 					)
 					defer h.Close(ctx)
 					h.Ingest(100, telem.NewSeriesV[int64](3))
@@ -7300,23 +7274,23 @@ var _ = Describe("Sequence", func() {
 					Expect(drainOut(out)).To(Equal([]int64{expected, 9}))
 				},
 				Entry("a computed channel input", `
-				sequence main {
+				sequence main() {
 				    record(raw * 2)
 				    9 -> out
 				}`, int64(10)),
 				Entry("a named input", `
-				sequence main {
+				sequence main() {
 				    record(v=raw * 2)
 				    9 -> out
 				}`, int64(10)),
 				Entry("a reactive variable declared in the sequence", `
-				sequence main {
+				sequence main() {
 				    s := raw * 2
 				    record(s)
 				    9 -> out
 				}`, int64(10)),
 				Entry("a later function that reads the channel", `
-				sequence main {
+				sequence main() {
 				    record(rd())
 				    9 -> out
 				}
@@ -7327,11 +7301,11 @@ var _ = Describe("Sequence", func() {
 
 			It("Waits in a step until raw has a sample", func(ctx SpecContext) {
 				h := newRuntimeHarness(ctx, record+`
-				sequence main {
+				sequence main() {
 				    record(raw * 2)
 				    9 -> out
 				}
-				trig => main`, resolver, digests...)
+				trig => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				trigger(h, ctx, 99)
 				out, _ := h.Flush()
@@ -7346,11 +7320,11 @@ var _ = Describe("Sequence", func() {
 
 			It("Runs a step with no channel input at once", func(ctx SpecContext) {
 				h := newRuntimeHarness(ctx, record+`
-				sequence main {
+				sequence main() {
 				    record(2 + 1)
 				    9 -> out
 				}
-				trig => main`, resolver, digests...)
+				trig => main()`, resolver, digests...)
 				defer h.Close(ctx)
 				trigger(h, ctx, 99)
 				out, _ := h.Flush()
@@ -7366,11 +7340,11 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "hello"
 				    my_var -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -7386,13 +7360,13 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    stage read {
 				        my_var := "hello"
 				        my_var -> out
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -7408,12 +7382,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "hello"
 				    "updated" -> my_var
 				    my_var -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -7431,14 +7405,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "initial"
 				    stage write {
 				        "updated" -> my_var
 				        my_var -> out
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -7456,13 +7430,13 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.U8(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "my_var"
 				    1 -> out
 				    other := "other"
 				    2 -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -7481,7 +7455,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage s1 {
 				        counter $= 0
 				        1 => counter + 1 => counter
@@ -7492,7 +7466,7 @@ var _ = Describe("Sequence", func() {
 				        1 => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -7527,7 +7501,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    x := cpu * 2
 				    x -> out
 				}`, resolver,
@@ -7558,7 +7532,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    x := cpu * 2
 				    x -> out
 				}`, resolver,
@@ -7574,9 +7548,7 @@ var _ = Describe("Sequence", func() {
 					advance(h, ctx, telem.Millisecond)
 				}
 				out, _ := h.Flush()
-				for _, s := range out.Get(202).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 202)...)
 			}
 			feed(5)
 			feed(5)
@@ -7592,7 +7564,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.String(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    x := "v: " + str(cpu)
 				    x -> out
 				}`, resolver,
@@ -7608,9 +7580,7 @@ var _ = Describe("Sequence", func() {
 					advance(h, ctx, telem.Millisecond)
 				}
 				out, _ := h.Flush()
-				for _, s := range out.Get(202).Series {
-					got = append(got, s.Unmarshal[string]()...)
-				}
+				got = append(got, readAll[string](out, 202)...)
 			}
 			feed(5)
 			feed(5)
@@ -7625,7 +7595,7 @@ var _ = Describe("Sequence", func() {
 				"out2": {types.U8(), 203},
 			})
 			h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    x := cpu * 2
 				    x -> out
 				    x + 1 -> out2
@@ -7694,12 +7664,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "hello"
 				    my_var = "updated"
 				    my_var -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -7715,14 +7685,14 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "initial"
 				    stage write {
 				        my_var = "updated"
 				        my_var -> out
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -7740,14 +7710,14 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "top"
 				    stage write {
 				        my_var = "updated"
 				        my_var -> out
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -7766,12 +7736,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    counter u8 := 5
 				    counter = counter + 1
 				    counter -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -7788,11 +7758,11 @@ var _ = Describe("Sequence", func() {
 				"out_a":     {types.U8(), 201},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    sink := out_a
 				    1 -> sink
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 201, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -7809,13 +7779,13 @@ var _ = Describe("Sequence", func() {
 				"out_b":     {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    sink := out_a
 				    u8(1) -> sink
 				    sink = out_b
 				    u8(2) -> sink
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 201, DataType: telem.Uint8T},
 				channels.Digest{Key: 202, DataType: telem.Uint8T},
 			)
@@ -7835,12 +7805,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.U8(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor_a
 				    src = sensor_b
 				    src -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -7861,14 +7831,14 @@ var _ = Describe("Sequence", func() {
 				"out_b":     {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    stage w {
 				        sink := out_a
 				        sink = out_b
 				        trig -> sink
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 201, DataType: telem.Uint8T},
 				channels.Digest{Key: 202, DataType: telem.Uint8T},
 			)
@@ -7892,13 +7862,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor_a
 				    src = sensor_b
 				    src = sensor_c
 				    src -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -7923,13 +7893,13 @@ var _ = Describe("Sequence", func() {
 					"out_c":     {types.U8(), 203},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    sink := out_a
 				    sink = out_b
 				    sink = out_c
 				    u8(9) -> sink
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 201, DataType: telem.Uint8T},
 					channels.Digest{Key: 202, DataType: telem.Uint8T},
 					channels.Digest{Key: 203, DataType: telem.Uint8T},
@@ -7957,12 +7927,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor
 				    src = sensor
 				    src -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -7984,11 +7954,11 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor
 				    src -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8010,11 +7980,11 @@ var _ = Describe("Sequence", func() {
 					"ghost":     {types.U8(), 299},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    sink := ghost
 				    u8(1) -> sink
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				)
 				defer h.Close(ctx)
 
@@ -8031,12 +8001,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    r = in_val + u8(100)
 				    r -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8058,13 +8028,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    r = in_val + u8(10)
 				    r = in_val + u8(100)
 				    r -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8086,13 +8056,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    r -> out
 				    r = in_val + u8(100)
 				    r -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8100,9 +8070,7 @@ var _ = Describe("Sequence", func() {
 				var got []uint8
 				drain := func() {
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						got = append(got, s.Unmarshal[uint8]()...)
-					}
+					got = append(got, readAll[uint8](out, 101)...)
 				}
 				step := func(val uint8) {
 					h.Ingest(200, telem.NewSeriesV(val))
@@ -8131,13 +8099,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    r -> out
 				    r = in_val + u8(100)
 				    r -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8164,12 +8132,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.U8(), 101},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor_a
 				    src = sensor_b
 				    src + u8(1) -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -8195,13 +8163,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    a := sensor_a
 				    b := sensor_b
 				    b = sensor_c
 				    a + b -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8228,7 +8196,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    r := in_val + u8(1)
 				    stage s1 {
 				        r -> out
@@ -8238,7 +8206,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8246,9 +8214,7 @@ var _ = Describe("Sequence", func() {
 				var got []uint8
 				drain := func() {
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						got = append(got, s.Unmarshal[uint8]()...)
-					}
+					got = append(got, readAll[uint8](out, 101)...)
 				}
 				trigger(h, ctx, 100)
 				h.Ingest(200, telem.NewSeriesV[uint8](5))
@@ -8284,13 +8250,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    u8(1) -> gate
 				    r = in_val + u8(100)
 				    r -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 104, DataType: telem.Uint8T},
 				)
@@ -8327,7 +8293,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    my_var u8 := 1
 				    stage s1 {
 				        my_var -> out
@@ -8338,7 +8304,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8361,7 +8327,7 @@ var _ = Describe("Sequence", func() {
 				"go1":       {types.U8(), 103},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    count u8 := 0
 				    stage s1 {
 				        count + 1 -> count
@@ -8373,7 +8339,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -8381,9 +8347,7 @@ var _ = Describe("Sequence", func() {
 			var got []uint8
 			drain := func() {
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 101)...)
 			}
 			// Increments fire once per scope entry; reads fire only on unconsumed
 			// values.
@@ -8406,7 +8370,7 @@ var _ = Describe("Sequence", func() {
 				"go1":       {types.U8(), 103},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    count u8 := 0
 				    stage s1 {
 				        count + 1 -> count
@@ -8417,7 +8381,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 101, DataType: telem.Uint8T},
 			)
 			defer h.Close(ctx)
@@ -8425,9 +8389,7 @@ var _ = Describe("Sequence", func() {
 			var got []uint8
 			drain := func() {
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 101)...)
 			}
 			trigger(h, ctx, 100)
 			drain()
@@ -8449,7 +8411,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    l := out_a
 				    stage s1 {
 				        u8(1) -> l
@@ -8460,7 +8422,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 				)
@@ -8489,7 +8451,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    r := in_a
 				    stage s1 {
 				        r -> out
@@ -8500,7 +8462,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 105, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8537,7 +8499,7 @@ var _ = Describe("Sequence", func() {
 					"go1":       {types.U8(), 104},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    r := in_a
 				    stage s1 {
 				        r * 2 -> out
@@ -8548,7 +8510,7 @@ var _ = Describe("Sequence", func() {
 				        go1 => s1
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 					channels.Digest{Key: 105, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8573,7 +8535,7 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Re-points a channel-read variable from an inline sequence",
+			"Re-points a channel-read variable from an anonymous sequence",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"cpu": {types.U8(), 201},
@@ -8581,10 +8543,10 @@ var _ = Describe("Sequence", func() {
 					"go2": {types.U8(), 203},
 				})
 				h := newRuntimeHarness(ctx, `
-				stage {
+				inline stage {
 				    x := cpu * 2
 				    x -> out
-				    go2 -> sequence {
+				    go2 => inline sequence {
 				        x = cpu * 3
 				    }
 				}`, resolver,
@@ -8650,7 +8612,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage s1 {
 				        counter := 0
 				        1 => counter + 1 => counter
@@ -8661,7 +8623,7 @@ var _ = Describe("Sequence", func() {
 				        1 => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -8681,7 +8643,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    stage s1 {
 				        counter $= 0
 				        1 => counter + 1 => counter
@@ -8692,7 +8654,7 @@ var _ = Describe("Sequence", func() {
 				        1 => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -8712,7 +8674,7 @@ var _ = Describe("Sequence", func() {
 					map[string]channelDef{"log": {types.String(), 101}},
 				)
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    sequence s1 {
 				        counter `+decl+` 0
 				        counter = counter + 1
@@ -8722,7 +8684,7 @@ var _ = Describe("Sequence", func() {
 				        time.wait(100ms) => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -8743,7 +8705,7 @@ var _ = Describe("Sequence", func() {
 					"log_s": {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `import time
-				sequence main {
+				sequence main() {
 				    counter_c := 0
 				    counter_s $= 0
 				    stage s1 {
@@ -8757,7 +8719,7 @@ var _ = Describe("Sequence", func() {
 				        1 => s1
 				    }
 				}
-				1 => main`, resolver,
+				1 => main()`, resolver,
 					channels.Digest{Key: 101, DataType: telem.StringT},
 					channels.Digest{Key: 102, DataType: telem.StringT},
 				)
@@ -8782,12 +8744,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    my_var := "hello"
 				    my_var = "updated"
 				    `+`f"val={my_var}"`+` -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -8805,12 +8767,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    counter u8 := 5
 				    counter = counter + 1
 				    `+`f"n={counter}"`+` -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -8827,14 +8789,14 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence main {
+				sequence main() {
 				    flag bool $= false
 				    stage s1 {
 				        flag = not(flag)
 				        f"flag={flag}" -> out
 				    }
 				}
-				start_cmd => main`, resolver,
+				start_cmd => main()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -8854,12 +8816,12 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.String(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    src := sensor_a
 				    src = sensor_b
 				    `+`f"v={src}"`+` -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.StringT},
 				)
 				defer h.Close(ctx)
@@ -8880,12 +8842,12 @@ var _ = Describe("Sequence", func() {
 				"out":       {types.String(), 102},
 			})
 			h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
 				    r = in_val + u8(100)
 				    `+`f"r={r}"`+` -> out
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 				channels.Digest{Key: 102, DataType: telem.StringT},
 			)
 			defer h.Close(ctx)
@@ -8907,14 +8869,14 @@ var _ = Describe("Sequence", func() {
 					"out_fmt":    {types.String(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    ia := sensor
-				    stage {
+				    inline stage {
 				        ia -> out_direct
 				        `+`f"a={ia}"`+` -> out_fmt
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 					channels.Digest{Key: 103, DataType: telem.StringT},
 				)
@@ -8938,13 +8900,13 @@ var _ = Describe("Sequence", func() {
 					"out":       {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				sequence s {
+				sequence s() {
 				    r := in_val + u8(1)
-				    stage {
+				    inline stage {
 				        r -> out
 				    }
 				}
-				start_cmd => s`, resolver,
+				start_cmd => s()`, resolver,
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
 				)
 				defer h.Close(ctx)
@@ -8964,14 +8926,14 @@ var _ = Describe("Sequence", func() {
 	// at each fire; writes alone never fire it.
 	Describe("Triggered expression variable reads", func() {
 		fmtSrc := `
-    sequence main {
+    sequence main() {
         v u8 := 3
         stage s1 {
             set_ch -> v
             go_ch -> ` + `f"v={v}"` + ` -> out
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 		newH := func(ctx SpecContext, src string) *runtimeHarness {
 			GinkgoHelper()
 			resolver := channelSymbols(map[string]channelDef{
@@ -9049,14 +9011,14 @@ var _ = Describe("Sequence", func() {
 			"reads the latest value through a triggered expression",
 			func(ctx SpecContext) {
 				h := newH(ctx, `
-    sequence main {
+    sequence main() {
         v u8 := 3
         stage s1 {
             set_ch -> v
             go_ch -> str(v) -> out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 				defer h.Close(ctx)
 				trigger(h, ctx, 300)
 				trigger(h, ctx, 302)
@@ -9071,14 +9033,14 @@ var _ = Describe("Sequence", func() {
 
 		It("reads the latest value of a stateful variable", func(ctx SpecContext) {
 			h := newH(ctx, `
-    sequence main {
+    sequence main() {
         v u8 $= 3
         stage s1 {
             set_ch -> v
             go_ch -> `+`f"v={v}"`+` -> out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 			defer h.Close(ctx)
 			trigger(h, ctx, 300)
 			trigger(h, ctx, 302)
@@ -9094,7 +9056,7 @@ var _ = Describe("Sequence", func() {
 			"samples every variable in a multi-placeholder format string",
 			func(ctx SpecContext) {
 				h := newH(ctx, `
-    sequence main {
+    sequence main() {
         a u8 := 3
         b u8 := 3
         stage s1 {
@@ -9102,7 +9064,7 @@ var _ = Describe("Sequence", func() {
             go_ch -> `+`f"{a}-{b}"`+` -> out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 				defer h.Close(ctx)
 				trigger(h, ctx, 300)
 				trigger(h, ctx, 302)
@@ -9125,7 +9087,7 @@ var _ = Describe("Sequence", func() {
 				"back_ch":   {types.U8(), 305},
 			})
 			h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         stage s1 {
             v u8 := 3
             set_ch -> v
@@ -9136,7 +9098,7 @@ var _ = Describe("Sequence", func() {
             back_ch => s1
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 				channels.Digest{Key: 300, DataType: telem.Uint8T},
 				channels.Digest{Key: 301, DataType: telem.Uint8T},
 				channels.Digest{Key: 302, DataType: telem.Uint8T},
@@ -9159,12 +9121,12 @@ var _ = Describe("Sequence", func() {
 
 		It("fires per interval tick with the live value", func(ctx SpecContext) {
 			h := newH(ctx, `import time
-    stage main {
+    stage main() {
         x u8 := 3
         set_ch -> x
         time.interval(50ms) -> `+`f"v={x}"`+` -> out
     }
-    1 -> main`)
+    1 => main()`)
 			defer h.Close(ctx)
 			advance(h, ctx, 0)
 			advance(h, ctx, 60*telem.Millisecond)
@@ -9186,14 +9148,14 @@ var _ = Describe("Sequence", func() {
     func echo(tag str) {n u8} str {
         return tag
     }
-    sequence main {
+    sequence main() {
         v str := "initial"
         stage s1 {
             tag_ch -> v
             go_ch -> echo(tag=v) -> echo_out
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 		newH := func(ctx SpecContext) *runtimeHarness {
 			GinkgoHelper()
 			resolver := channelSymbols(map[string]channelDef{
@@ -9265,7 +9227,7 @@ var _ = Describe("Sequence", func() {
     func echo(tag str) {n u8} str {
         return tag
     }
-    sequence main {
+    sequence main() {
         stage s1 {
             acc str $= "initial"
             tag_ch -> acc
@@ -9276,7 +9238,7 @@ var _ = Describe("Sequence", func() {
             back_ch >= 1 => s1
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 		newH := func(ctx SpecContext) *runtimeHarness {
 			GinkgoHelper()
 			resolver := channelSymbols(map[string]channelDef{
@@ -9410,12 +9372,12 @@ var _ = Describe("Sequence", func() {
     func reader(channel chan f32) {n u8} f32 {
         return channel
     }
-    sequence main {
+    sequence main() {
         stage s1 {
             go_ch -> reader(channel=data_ch) -> reader_out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 		})
 
 		It("reads the latest data through a channel alias", func(ctx SpecContext) {
@@ -9423,13 +9385,13 @@ var _ = Describe("Sequence", func() {
     func reader(channel chan f32) {n u8} f32 {
         return channel
     }
-    sequence main {
+    sequence main() {
         a := data_ch
         stage s1 {
             go_ch -> reader(channel=a) -> reader_out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 		})
 
 		runWrite := func(ctx SpecContext, src string) {
@@ -9450,12 +9412,12 @@ var _ = Describe("Sequence", func() {
     func writer(channel chan f32) {value f32} {
         channel = value
     }
-    sequence main {
+    sequence main() {
         stage s1 {
             data_ch -> writer(channel=sink_ch)
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 		})
 
 		It("writes each value through a channel alias", func(ctx SpecContext) {
@@ -9463,13 +9425,13 @@ var _ = Describe("Sequence", func() {
     func writer(channel chan f32) {value f32} {
         channel = value
     }
-    sequence main {
+    sequence main() {
         w := sink_ch
         stage s1 {
             data_ch -> writer(channel=w)
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 		})
 
 		It(
@@ -9486,7 +9448,7 @@ var _ = Describe("Sequence", func() {
     func writer(channel chan f32) {value f32} {
         channel = value
     }
-    sequence main {
+    sequence main() {
         w := sink_a
         stage s1 {
             data_ch -> writer(channel=w)
@@ -9497,7 +9459,7 @@ var _ = Describe("Sequence", func() {
             data_ch -> writer(channel=w)
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 330, DataType: telem.Uint8T},
 					channels.Digest{Key: 331, DataType: telem.Float32T},
 					channels.Digest{Key: 332, DataType: telem.Float32T},
@@ -9529,14 +9491,14 @@ var _ = Describe("Sequence", func() {
     func reader(channel chan f32) {n u8} f32 {
         return channel
     }
-    sequence main {
+    sequence main() {
         a := data_ch
         stage s1 {
             a = data2_ch
             go_ch -> reader(channel=a) -> reader_out
         }
     }
-    start_cmd => main`)
+    start_cmd => main()`)
 				defer h.Close(ctx)
 				trigger(h, ctx, 320)
 				h.Ingest(325, telem.NewSeriesV[float32](7.5))
@@ -9559,16 +9521,16 @@ var _ = Describe("Sequence", func() {
 					"tick_ch":   {types.U8(), 341},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         rate := i64 ns(100ms)
         stage s1 {
             interval(rate) -> tick_ch
-            wait(1s) -> sequence {
+            wait(1s) => inline sequence {
                 rate = i64 ns(2s)
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 340, DataType: telem.Uint8T},
 					channels.Digest{Key: 341, DataType: telem.Uint8T},
 				)
@@ -9611,16 +9573,16 @@ var _ = Describe("Sequence", func() {
 					"done_ch":   {types.U8(), 343},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         hold := i64 ns(5s)
         stage s1 {
-            wait(300ms) -> sequence {
+            wait(300ms) => inline sequence {
                 hold = i64 ns(1s)
             }
             wait(duration=hold) -> done_ch
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 342, DataType: telem.Uint8T},
 					channels.Digest{Key: 343, DataType: telem.Uint8T},
 				)
@@ -9648,16 +9610,16 @@ var _ = Describe("Sequence", func() {
 					"done_ch":   {types.U8(), 345},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         hold := i64 ns(500ms)
         stage s1 {
-            wait(200ms) -> sequence {
+            wait(200ms) => inline sequence {
                 hold = i64 ns(3s)
             }
             wait(duration=hold) -> done_ch
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 344, DataType: telem.Uint8T},
 					channels.Digest{Key: 345, DataType: telem.Uint8T},
 				)
@@ -9687,16 +9649,16 @@ var _ = Describe("Sequence", func() {
 					"tick_ch":   {types.U8(), 347},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(1s) -> sequence {
+            wait(1s) => inline sequence {
                 rate = 1hz
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 346, DataType: telem.Uint8T},
 					channels.Digest{Key: 347, DataType: telem.Uint8T},
 				)
@@ -9734,16 +9696,16 @@ var _ = Describe("Sequence", func() {
 				"tick_ch":   {types.U8(), 349},
 			})
 			h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(300ms) -> sequence {
+            wait(300ms) => inline sequence {
                 rate = 0hz
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 				channels.Digest{Key: 348, DataType: telem.Uint8T},
 				channels.Digest{Key: 349, DataType: telem.Uint8T},
 			)
@@ -9767,12 +9729,12 @@ var _ = Describe("Sequence", func() {
 					"tick_ch":   {types.U8(), 354},
 				})
 				h := newRuntimeHarness(ctx, declarations+`
-    sequence main {
+    sequence main() {
         stage s1 {
             interval(period=`+period+`) -> tick_ch
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 353, DataType: telem.Uint8T},
 					channels.Digest{Key: 354, DataType: telem.Uint8T},
 				)
@@ -9842,16 +9804,16 @@ var _ = Describe("Sequence", func() {
 				"log_ch":    {types.String(), 351},
 			})
 			h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         text := "hello"
         stage s1 {
             interval(300ms) -> text -> log_ch
-            wait(100ms) -> sequence {
+            wait(100ms) => inline sequence {
                 text = "goodbye"
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 				channels.Digest{Key: 350, DataType: telem.Uint8T},
 				channels.Digest{Key: 351, DataType: telem.StringT},
 			)
@@ -9886,16 +9848,16 @@ var _ = Describe("Sequence", func() {
 				"out_ch":    {types.U8(), 353},
 			})
 			h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         k u8 := 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) -> sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 				channels.Digest{Key: 352, DataType: telem.Uint8T},
 				channels.Digest{Key: 353, DataType: telem.Uint8T},
 			)
@@ -9923,17 +9885,17 @@ var _ = Describe("Sequence", func() {
 					"live_out":  {types.U8(), 356},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         k u8 := 5
         stage s1 {
             interval(10s) -> k -> slow_out
             k -> live_out
-            wait(100ms) -> sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 354, DataType: telem.Uint8T},
 					channels.Digest{Key: 355, DataType: telem.Uint8T},
 					channels.Digest{Key: 356, DataType: telem.Uint8T},
@@ -9967,16 +9929,16 @@ var _ = Describe("Sequence", func() {
 					"out_ch":    {types.U8(), 358},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         k u8 $= 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) -> sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 357, DataType: telem.Uint8T},
 					channels.Digest{Key: 358, DataType: telem.Uint8T},
 				)
@@ -10124,13 +10086,13 @@ var _ = Describe("Sequence", func() {
 					"out_str":   {types.String(), 371},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         v := src_ch - f32(1)
         stage s1 {
             v -> "tick" -> out_str
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 369, DataType: telem.Uint8T},
 					channels.Digest{Key: 370, DataType: telem.Float32T},
 					channels.Digest{Key: 371, DataType: telem.StringT},
@@ -10167,14 +10129,14 @@ var _ = Describe("Sequence", func() {
     func stamp(tag str) {n u8} str {
         return tag
     }
-    sequence main {
+    sequence main() {
         fp str := ""
         stage s1 {
             1 -> stamp(tag="parent") -> fp
             fp -> fp_out
         }
     }
-    start_cmd => main`
+    start_cmd => main()`
 
 		It("executes a one-shot capture chain exactly once", func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{
@@ -10210,13 +10172,13 @@ var _ = Describe("Sequence", func() {
 					"other_out": {types.F32(), 424},
 				})
 				h := newRuntimeHarness(ctx, fn+`
-    sequence main {
+    sequence main() {
         stage s1 {
             `+call+`
             other -> other_out
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 420, DataType: telem.Uint8T},
 					channels.Digest{Key: 421, DataType: telem.Float32T},
 					channels.Digest{Key: 422, DataType: telem.StringT},
@@ -10282,12 +10244,12 @@ var _ = Describe("Sequence", func() {
 				"log":       {types.String(), 433},
 			})
 			h := newRuntimeHarness(ctx, fn+`
-    sequence main {
+    sequence main() {
         stage s1 {
             `+flow+`
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 				channels.Digest{Key: 430, DataType: telem.Uint8T},
 				channels.Digest{Key: 431, DataType: telem.Float32T},
 				channels.Digest{Key: 432, DataType: telem.Float32T},
@@ -10435,13 +10397,13 @@ var _ = Describe("Sequence", func() {
     func seen() {v f32} str {
         return "seen"
     }
-    sequence main {
+    sequence main() {
         stage s1 {
             event_log("armed")
             data -> seen() -> out_str
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 402, DataType: telem.Uint8T},
 					channels.Digest{Key: 403, DataType: telem.StringT},
 					channels.Digest{Key: 404, DataType: telem.Float32T},
@@ -10478,7 +10440,7 @@ var _ = Describe("Sequence", func() {
     func event_log(msg str) {
         log = msg
     }
-    sequence main {
+    sequence main() {
         stage a {
             event_log("a")
             go_b => b
@@ -10487,7 +10449,7 @@ var _ = Describe("Sequence", func() {
             go_a => a
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 406, DataType: telem.Uint8T},
 					channels.Digest{Key: 407, DataType: telem.Uint8T},
 					channels.Digest{Key: 408, DataType: telem.Uint8T},
@@ -10511,12 +10473,12 @@ var _ = Describe("Sequence", func() {
 					"ts_out":    {types.I64(), 411},
 				})
 				h := newRuntimeHarness(ctx, `import time
-    sequence main {
+    sequence main() {
         stage s1 {
             time.now() -> ts_out
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 410, DataType: telem.Uint8T},
 					channels.Digest{Key: 411, DataType: telem.Int64T},
 				)
@@ -10554,13 +10516,13 @@ var _ = Describe("Sequence", func() {
     func event_log(msg str) {
         log = msg
     }
-    sequence main {
+    sequence main() {
         stage s1 {
             interval(50ms) -> tick_ch
             event_log("once")
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 412, DataType: telem.Uint8T},
 					channels.Digest{Key: 413, DataType: telem.Uint8T},
 					channels.Digest{Key: 414, DataType: telem.StringT},
@@ -10595,12 +10557,12 @@ var _ = Describe("Sequence", func() {
 					"done_ch":   {types.U8(), 416},
 				})
 				h := newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         stage s1 {
             wait(100ms) -> done_ch
         }
     }
-    start_cmd => main`, resolver,
+    start_cmd => main()`, resolver,
 					channels.Digest{Key: 415, DataType: telem.Uint8T},
 					channels.Digest{Key: 416, DataType: telem.Uint8T},
 				)
@@ -10644,7 +10606,7 @@ var _ = Describe("Sequence", func() {
 				"pt_seen":   {types.F32(), ptSeen},
 			})
 			return newRuntimeHarness(ctx, `
-    sequence main {
+    sequence main() {
         stage a {
             go_cmd == 1 => next
         }
@@ -10652,7 +10614,7 @@ var _ = Describe("Sequence", func() {
             pt -> pt_seen
         }
     }
-    start_cmd == 1 => main`, resolver,
+    start_cmd == 1 => main()`, resolver,
 				channels.Digest{Key: startCmd, DataType: telem.Uint8T},
 				channels.Digest{Key: goCmd, DataType: telem.Uint8T},
 				channels.Digest{Key: ptIdx, DataType: telem.TimestampT},
@@ -10717,6 +10679,2487 @@ var _ = Describe("Sequence", func() {
 				}
 				Expect(seen(h)).To(Equal([]float32{3, 4}))
 			},
+		)
+	})
+
+	Describe("Parameters", func() {
+		const (
+			startA uint32 = 100 + iota
+			startB
+			tank
+			gate
+			valveA
+			valveB
+			outA
+			outB
+			log
+			override
+		)
+		resolver := channelSymbols(map[string]channelDef{
+			"start_a":  {types.U8(), int(startA)},
+			"start_b":  {types.U8(), int(startB)},
+			"tank":     {types.F32(), int(tank)},
+			"gate":     {types.U8(), int(gate)},
+			"valve_a":  {types.U8(), int(valveA)},
+			"valve_b":  {types.U8(), int(valveB)},
+			"out_a":    {types.F32(), int(outA)},
+			"out_b":    {types.F32(), int(outB)},
+			"log":      {types.String(), int(log)},
+			"override": {types.F32(), int(override)},
+		})
+		open := func(ctx SpecContext, source string) *runtimeHarness {
+			GinkgoHelper()
+			h := newRuntimeHarness(ctx, source, resolver,
+				channels.Digest{Key: startA, DataType: telem.Uint8T},
+				channels.Digest{Key: startB, DataType: telem.Uint8T},
+				channels.Digest{Key: tank, DataType: telem.Float32T},
+				channels.Digest{Key: gate, DataType: telem.Uint8T},
+				channels.Digest{Key: valveA, DataType: telem.Uint8T},
+				channels.Digest{Key: valveB, DataType: telem.Uint8T},
+				channels.Digest{Key: outA, DataType: telem.Float32T},
+				channels.Digest{Key: outB, DataType: telem.Float32T},
+				channels.Digest{Key: log, DataType: telem.StringT},
+				channels.Digest{Key: override, DataType: telem.Float32T},
+			)
+			DeferCleanup(func() { h.Close(ctx) })
+			return h
+		}
+		// level ingests a tank level and lets the program settle.
+		level := func(h *runtimeHarness, ctx SpecContext, value float32) {
+			h.Ingest(tank, telem.NewSeriesV(value))
+			for range 5 {
+				advance(h, ctx, telem.Millisecond)
+			}
+		}
+		// written reports whether the last flush holds a write to key.
+		written := func(fr telem.Frame[uint32], key uint32) bool {
+			return len(fr.Get(key).Series) > 0
+		}
+
+		const fill = `
+		sequence fill(limit f32, valve chan u8) {
+		    stage open {
+		        1 -> valve
+		        tank > limit => next
+		    }
+		    stage close {
+		        0 -> valve
+		    }
+		}`
+
+		It("Should not run a declared copy of a body that no flow starts", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)`)
+			level(h, ctx, 50)
+			out, _ := h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		It("Should start the copy of a body that a variable names", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
+		It("Should bind the named arguments of a variable that names a copy", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(valve=valve_a, limit=10)
+			start_a == 1 => a`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
+		It("Should start one copy of a body from two flows that name a variable", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a
+			start_b == 1 => a`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		It(
+			"Should not start a running copy of a body that a variable names again",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 5)
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			},
+		)
+
+		It("Should start the copy of a body that a variable names again from a body "+
+			"that it exited to", func(ctx SpecContext) {
+			h := open(ctx, `
+			sequence main() {
+			    stage press {
+			        1 -> valve_a
+			        gate == 1 => abort()
+			    }
+			}
+			stage abort() {
+			    0 -> valve_a
+			}
+			a := main()
+			start_a == 1 => a
+			start_b == 1 => a`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		DescribeTable("Should leave the body of a flow that starts by a variable",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, fill+source+`
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, outA)).To(BeTrue())
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 6)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("a stage", `
+				a := fill(10, valve_a)
+				stage main() {
+				    tank -> out_a
+				    gate == 1 => a
+				}`),
+			Entry("a stage of a sequence", `
+				a := fill(10, valve_a)
+				sequence main() {
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => a
+				    }
+				}`),
+			Entry("a stage that declares the variable", `
+				stage main() {
+				    a := fill(10, valve_a)
+				    tank -> out_a
+				    gate == 1 => a
+				}`),
+			Entry("a stage of a sequence that declares the variable", `
+				sequence main() {
+				    a := fill(10, valve_a)
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => a
+				    }
+				}`),
+		)
+
+		It("Should give each copy of a stage its own copy of the body of its variable",
+			func(ctx SpecContext) {
+				h := open(ctx, fill+`
+				stage arm(l f32, v chan u8) {
+				    a := fill(l, v)
+				    gate == 1 => a
+				}
+				start_a == 1 => arm(10, valve_a)
+				start_b == 1 => arm(30, valve_b)`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, startB)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 35)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(0)))
+			},
+		)
+
+		It("Should exit from the copy of the body of a variable that a stage declares",
+			func(ctx SpecContext) {
+				h := open(ctx, `
+				stage abort() {
+				    tank -> out_a
+				}
+				sequence run() {
+				    stage open {
+				        1 -> valve_a
+				        start_b == 1 => abort()
+				    }
+				}
+				stage main() {
+				    a := run()
+				    gate == 1 => a
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(5)))
+			},
+		)
+
+		DescribeTable(
+			"Should start the copy of a body from a flow before the declaration",
+			func(ctx SpecContext, target string, valve uint8) {
+				h := open(ctx, fill+`
+				start_a == 1 => main()
+				a := fill(10, valve_a)
+				stage main() {
+				    gate == 1 => `+target+`
+				}`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(valve))
+			},
+			Entry("at the top", "a", uint8(1)),
+			Entry("at a stage", "a.close", uint8(0)),
+		)
+
+		DescribeTable(
+			"Should start a variable from the copy of the body of a variable before it",
+			func(ctx SpecContext, target string, valve uint8) {
+				h := open(ctx, fill+`
+				x := starter()
+				a := fill(10, valve_a)
+				sequence starter() {
+				    stage wait {
+				        gate == 1 => `+target+`
+				    }
+				}
+				start_a == 1 => x`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(valve))
+			},
+			Entry("at the top", "a", uint8(1)),
+			Entry("at a stage", "a.close", uint8(0)),
+		)
+
+		DescribeTable(
+			"Should start the copy of a body again from its own variable in one cycle",
+			func(ctx SpecContext, target string) {
+				h := open(ctx, `
+				a := cycle(valve_a)
+				sequence cycle(valve chan u8) {
+				    stage open {
+				        1 -> valve
+				        tank > 10 => next
+				    }
+				    stage close {
+				        0 -> valve
+				        gate == 1 => `+target+`
+				    }
+				}
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				h.Ingest(gate, telem.NewSeriesV[uint8](1))
+				advance(h, ctx, telem.Millisecond)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 5)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("at the top", "a"),
+			Entry("at a stage", "a.open"),
+		)
+
+		DescribeTable(
+			"Should start a part of the copy of a body in the cycle of a line in its run",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, startB)
+				h.Flush()
+
+				h.Ingest(gate, telem.NewSeriesV[uint8](1))
+				advance(h, ctx, telem.Millisecond)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			},
+			Entry("at a stage from a body that the copy exits to", `
+			a := cycle()
+			sequence cycle() {
+			    stage open {
+			        start_b == 1 => other()
+			    }
+			    stage close {
+			        1 -> valve_b
+			    }
+			}
+			sequence other() {
+			    stage wait {
+			        gate == 1 => a.close
+			    }
+			}
+			start_a == 1 => a`),
+			Entry("at the top from the body of a second variable", `
+			a := ping()
+			b := pong()
+			sequence ping() {
+			    stage wait {
+			        1 -> valve_b
+			        start_b == 1 => b
+			    }
+			}
+			sequence pong() {
+			    stage wait {
+			        0 -> valve_b
+			        gate == 1 => a
+			    }
+			}
+			start_a == 1 => a`),
+		)
+
+		It("Should keep apart two variables of one name that two stages declare", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			sequence main() {
+			    stage one {
+			        p := fill(10, valve_a)
+			        gate == 1 => p
+			    }
+			    stage two {
+			        p := fill(10, valve_b)
+			        gate == 1 => p
+			    }
+			}
+			start_a == 1 => main()`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			Expect(written(out, valveB)).To(BeFalse())
+		})
+
+		Describe("A start at a member", func() {
+			It("Should start a stopped copy of a sequence at the stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				start_b == 1 => a.close`)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				series := out.Get(valveA).Series
+				Expect(series).To(HaveLen(1))
+				Expect(series[0].Unmarshal[uint8]()).To(Equal([]uint8{0}))
+			})
+
+			It("Should go to the stage when the copy of the sequence runs", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				start_a == 1 => a
+				start_b == 1 => a.close`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			DescribeTable("Should start a copy from a stage above its variable",
+				func(ctx SpecContext, target string, value uint8) {
+					h := open(ctx, `
+					stage user() {
+					    gate == 1 => `+target+`
+					}
+					a := fill(10, valve_a)`+fill+`
+					start_a == 1 => user()`)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(written(out, valveA)).To(BeFalse())
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(value))
+				},
+				Entry("at its first stage", "a", uint8(1)),
+				Entry("at a later stage", "a.close", uint8(0)),
+			)
+
+			It("Should use the copy of the variable that a second variable names", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				b := a
+				start_a == 1 => a
+				start_b == 1 => b.close`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It("Should not start the stage again when it is the active one", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				start_b == 1 => a.close`)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It("Should go ahead and back to a stage of a copy of a sequence", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence tour() {
+				    stage one {
+				        1 -> out_a
+				    }
+				    stage two {
+				        2 -> out_a
+				    }
+				    stage three {
+				        3 -> out_a
+				    }
+				}
+				a := tour()
+				start_a == 1 => a
+				start_b == 1 => a.three
+				gate == 1 => a.one`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+
+			It("Should keep the variables of a sequence that goes to a stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence fill() {
+				    held f32 := 0
+				    stage open {
+				        tank -> held
+				    }
+				    stage close {
+				        held -> out_a
+				    }
+				}
+				a := fill()
+				start_a == 1 => a
+				start_b == 1 => a.close`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 7)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(7)))
+			})
+
+			It("Should stop the body that the copy of a sequence exited to", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				stage abort() {
+				    tank -> out_a
+				}
+				sequence run() {
+				    stage open {
+				        1 -> valve_a
+				        gate == 1 => abort()
+				    }
+				    stage close {
+				        0 -> valve_a
+				    }
+				}
+				a := run()
+				start_a == 1 => a
+				start_b == 1 => a.close`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, outA)).To(BeTrue())
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 6)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			})
+
+			It("Should start a stage in full through two sequences", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence outer() {
+				    stage idle {
+				        1 -> valve_a
+				    }
+				    sequence phase {
+				        stage first {
+				            tank -> out_a
+				        }
+				        stage hold {
+				            tank -> out_b
+				            stage watch {
+				                1 -> valve_b
+				            }
+				        }
+				    }
+				}
+				a := outer()
+				start_a == 1 => a.phase.hold`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+				Expect(written(out, valveA)).To(BeFalse())
+				Expect(written(out, outA)).To(BeFalse())
+			})
+		})
+
+		Describe("A variable that declares its stage or sequence", func() {
+			const tour = `
+			a := sequence {
+			    stage one {
+			        1 -> out_a
+			        gate == 1 => next
+			    }
+			    stage two {
+			        2 -> out_a
+			    }
+			}`
+
+			It("Should start the sequence", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+			})
+
+			It("Should start the stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				a := stage {
+				    1 -> out_a
+				}
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should start one copy from each line that names it", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, tour+`
+				start_a == 1 => a
+				start_b == 1 => a`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			})
+
+			It("Should go to a stage of the sequence", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => a
+				start_b == 1 => a.two`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+			})
+
+			It("Should use the variable above its declaration", func(ctx SpecContext) {
+				h := open(ctx, `
+				start_a == 1 => a`+tour)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should go between two variables and back", func(ctx SpecContext) {
+				h := open(ctx, `
+				main := sequence {
+				    stage run {
+				        1 -> out_a
+				        gate == 1 => abort
+				    }
+				}
+				abort := sequence {
+				    stage safe {
+				        2 -> out_a
+				        gate == 1 => main
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should start again from its own stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				main := sequence {
+				    stage run {
+				        1 -> out_a
+				        gate == 1 => next
+				    }
+				    stage done {
+				        2 -> out_a
+				        gate == 1 => main
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(1)))
+			})
+
+			It("Should declare the variable in a stage", func(ctx SpecContext) {
+				h := open(ctx, `
+				stage main() {
+				    watch := stage {
+				        tank -> out_a
+				    }
+				    gate == 1 => watch
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(5)))
+			})
+		})
+
+		Describe("A member after a call", func() {
+			const tour = `
+			sequence tour() {
+			    stage one {
+			        1 -> out_a
+			    }
+			    stage two {
+			        2 -> out_a
+			    }
+			    stage three {
+			        3 -> out_a
+			    }
+			}`
+
+			It("Should start a new copy of the sequence at the stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, tour+`
+				start_a == 1 => tour().three`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+
+			It("Should bind the arguments of the call", func(ctx SpecContext) {
+				h := open(ctx, fill+`
+				start_b == 1 => fill(10, valve_a).close`)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				series := out.Get(valveA).Series
+				Expect(series).To(HaveLen(1))
+				Expect(series[0].Unmarshal[uint8]()).To(Equal([]uint8{0}))
+			})
+
+			It("Should give each line its own copy", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 => tour().two
+				start_b == 1 => tour().three`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(2)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			})
+
+			It("Should leave the stage that holds the line", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				sequence main() {
+				    stage wait {
+				        9 -> out_b
+				        start_b == 1 => tour().three
+				    }
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(9)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+				Expect(written(out, outB)).To(BeFalse())
+			})
+
+			It("Should start a stage of a nested sequence", func(ctx SpecContext) {
+				h := open(ctx, `
+				sequence outer() {
+				    stage idle {
+				        1 -> out_a
+				    }
+				    sequence phase {
+				        stage first {
+				            2 -> out_a
+				        }
+				        stage hold {
+				            3 -> out_a
+				        }
+				    }
+				}
+				start_a == 1 => outer().phase.hold`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+
+			It("Should start the member from a routing table", func(ctx SpecContext) {
+				h := open(ctx, tour+`
+				start_a == 1 -> select() -> {
+				    true: tour().three,
+				    false: tour().two
+				}`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(3)))
+			})
+		})
+
+		Describe("An inline copy of the body that a variable names", func() {
+			const purge = `
+			stage purge() {
+			    inline a
+			}
+			start_a == 1 => purge()`
+
+			It("Should run a new copy of the body with the arguments of the variable",
+				func(ctx SpecContext) {
+					h := open(ctx, fill+`
+					a := fill(10, valve_a)`+purge)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				})
+
+			It("Should bind an expression argument of the variable", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				l f32 := 10
+				a := fill(l * 2, valve_a)`+purge)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 25)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+
+			It(
+				"Should keep its state apart from the copy that the variable names",
+				func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				gate == 1 => a.close`+purge)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+			)
+
+			DescribeTable("Should start a new copy of a sequence at the stage",
+				func(ctx SpecContext, lines string, triggers ...uint32) {
+					h := open(ctx, fill+`
+					a := fill(10, valve_a)
+					`+lines)
+					for _, key := range triggers {
+						out, _ := h.Flush()
+						Expect(written(out, valveA)).To(BeFalse())
+						trigger(h, ctx, key)
+					}
+					for range 5 {
+						advance(h, ctx, telem.Millisecond)
+					}
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+				Entry("in a stage", `
+				stage shutdown() {
+				    inline a.close
+				}
+				start_a == 1 => shutdown()`, startA),
+				Entry("as a step of a sequence", `
+				sequence main() {
+				    stage wait {
+				        gate == 1 => next
+				    }
+				    inline a.close
+				}
+				start_a == 1 => main()`, startA, gate),
+				Entry("at the top level", "inline a.close"),
+				Entry("after a trigger", "start_a == 1 => inline a.close", startA),
+			)
+
+			It("Should start at the stage again when its holder starts again", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence cycle(valve chan u8) {
+				    stage open {
+				        1 -> valve
+				    }
+				    stage close {
+				        0 -> valve
+				        gate == 1 => open
+				    }
+				}
+				a := cycle(valve_a)
+				stage shutdown() {
+				    inline a.close
+				    start_b == 1 => next
+				}
+				start_a == 1 => shutdown()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+		})
+
+		It("Should run each call as its own instance", func(ctx SpecContext) {
+			h := open(ctx, fill+`
+			start_a == 1 => fill(10, valve_a)
+			start_b == 1 => fill(20, valve_b)`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			Expect(written(out, valveB)).To(BeFalse())
+
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			Expect(written(out, valveB)).To(BeFalse())
+
+			level(h, ctx, 25)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(0)))
+		})
+
+		It("Should take arguments by name and a default", func(ctx SpecContext) {
+			h := open(ctx, `
+			sequence set(out chan f32, value f32 = 7.5) {
+			    stage write {
+			        value -> out
+			    }
+			}
+			start_a == 1 => set(out=out_a)
+			start_b == 1 => set(value=-2.5, out=out_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			out, _ := h.Flush()
+			Expect(lastF32(out, outA)).To(Equal(float32(7.5)))
+			Expect(lastF32(out, outB)).To(Equal(float32(-2.5)))
+		})
+
+		It("Should give each instance its own variables", func(ctx SpecContext) {
+			h := open(ctx, `
+			sequence fill(limit f32, valve chan u8) {
+			    high := limit * 2
+			    stage open {
+			        1 -> valve
+			        tank > high => next
+			    }
+			    stage close {
+			        0 -> valve
+			    }
+			}
+			start_a == 1 => fill(10, valve_a)
+			start_b == 1 => fill(20, valve_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			h.Flush()
+
+			level(h, ctx, 25)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			Expect(written(out, valveB)).To(BeFalse())
+
+			level(h, ctx, 45)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(0)))
+		})
+
+		It("Should run a top-level stage with parameters", func(ctx SpecContext) {
+			h := open(ctx, `
+			stage hold(valve chan u8) {
+			    1 -> valve
+			}
+			start_a == 1 => hold(valve_a)
+			start_b == 1 => hold(valve_b)`)
+			trigger(h, ctx, startB)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		// change is an authority change that a spec expects, with 0 for all channels.
+		type change struct {
+			authority uint8
+			channel   uint32
+		}
+		// step triggers a channel and gives the authority changes that must follow.
+		type step struct {
+			key     uint32
+			changes []change
+		}
+		// expectChanges runs source and checks the authority changes of each step.
+		expectChanges := func(ctx SpecContext, source string, steps []step) {
+			GinkgoHelper()
+			h := open(ctx, "import control\n"+source)
+			for _, s := range steps {
+				trigger(h, ctx, s.key)
+				flushed := h.FlushAuthority()
+				got := make([]change, 0, len(flushed))
+				for _, c := range flushed {
+					ch := change{authority: c.Authority}
+					if c.Channel != nil {
+						ch.channel = *c.Channel
+					}
+					got = append(got, ch)
+				}
+				if len(s.changes) == 0 {
+					Expect(got).To(BeEmpty(), source)
+					continue
+				}
+				Expect(got).To(ConsistOf(s.changes), source)
+			}
+		}
+		const set220 = `
+		        control.set_authority(value=220, channel=valve)
+		        1 -> valve`
+
+		DescribeTable(
+			"Should set authority from a stage and from a sequence",
+			func(ctx SpecContext, params, body, calls string, steps ...step) {
+				expectChanges(ctx, "stage take("+params+") {"+body+"\n}\n"+calls, steps)
+				expectChanges(
+					ctx,
+					"sequence take("+params+") {\nstage run {"+body+"\n}\n}\n"+calls,
+					steps,
+				)
+			},
+			Entry("on the channel of each instance", "valve chan u8", set220, `
+			start_a == 1 => take(valve_a)
+			start_b == 1 => take(valve_b)`,
+				step{startB, []change{{220, valveB}}},
+				step{startA, []change{{220, valveA}}},
+			),
+			Entry("at the authority of each instance", "level u8, valve chan u8", `
+			    control.set_authority(value=level, channel=valve)
+			    1 -> valve`, `
+			start_a == 1 => take(220, valve_a)
+			start_b == 1 => take(90, valve_b)`,
+				step{startA, []change{{220, valveA}}},
+				step{startB, []change{{90, valveB}}},
+			),
+			Entry("on two channels at two authorities", "high chan u8, low chan u8", `
+			    control.set_authority(value=220, channel=high)
+			    control.set_authority(value=90, channel=low)
+			    1 -> high
+			    1 -> low`, `
+			start_a == 1 => take(valve_a, valve_b)
+			start_b == 1 => take(valve_b, valve_a)`,
+				step{startA, []change{{220, valveA}, {90, valveB}}},
+				step{startB, []change{{220, valveB}, {90, valveA}}},
+			),
+			Entry(
+				"on all channels with no channel argument",
+				"level u8, valve chan u8",
+				`
+			    control.set_authority(value=level)
+			    1 -> valve`,
+				`
+			start_a == 1 => take(220, valve_a)
+			start_b == 1 => take(90, valve_b)`,
+				step{startA, []change{{220, 0}}},
+				step{startB, []change{{90, 0}}},
+			),
+			Entry("on a channel parameter and a channel by name", "valve chan u8", `
+			    control.set_authority(value=220, channel=valve)
+			    control.set_authority(value=90, channel=valve_b)
+			    1 -> valve`, `
+			start_a == 1 => take(valve_a)`,
+				step{startA, []change{{220, valveA}, {90, valveB}}},
+			),
+			Entry("on a top-level alias", "valve chan u8", set220, `
+			sink := valve_a
+			start_a == 1 => take(sink)`,
+				step{startA, []change{{220, valveA}}},
+			),
+			Entry("in a callee of a sequence", "valve chan u8", set220, `
+			sequence arm(valve chan u8) {
+			    stage wait {
+			        gate == 1 => take(valve)
+			    }
+			}
+			start_a == 1 => arm(valve_a)
+			start_b == 1 => arm(valve_b)`,
+				step{startA, nil},
+				step{startB, nil},
+				step{gate, []change{{220, valveA}, {220, valveB}}},
+			),
+			Entry("in a callee of a stage", "valve chan u8", set220, `
+			stage arm(valve chan u8) {
+			    gate == 1 => take(valve)
+			}
+			start_a == 1 => arm(valve_a)
+			start_b == 1 => arm(valve_b)`,
+				step{startA, nil},
+				step{startB, nil},
+				step{gate, []change{{220, valveA}, {220, valveB}}},
+			),
+		)
+
+		DescribeTable("Should set authority from the steps of a sequence",
+			func(ctx SpecContext, source string, steps ...step) {
+				expectChanges(ctx, source, steps)
+			},
+			Entry("in each stage", `
+			sequence run(valve chan u8) {
+			    stage take {
+			        control.set_authority(value=220, channel=valve)
+			        1 -> valve
+			        gate == 1 => next
+			    }
+			    stage give {
+			        control.set_authority(value=90, channel=valve)
+			        0 -> valve
+			    }
+			}
+			start_a == 1 => run(valve_a)`,
+				step{startA, []change{{220, valveA}}},
+				step{gate, []change{{90, valveA}}},
+			),
+			Entry("as a step of its own", `
+			sequence run(level u8, valve chan u8) {
+			    control.set_authority(value=level, channel=valve)
+			    stage hold {
+			        1 -> valve
+			    }
+			}
+			start_a == 1 => run(220, valve_a)
+			start_b == 1 => run(90, valve_b)`,
+				step{startA, []change{{220, valveA}}},
+				step{startB, []change{{90, valveB}}},
+			),
+		)
+
+		It("Should take a top-level constant and a top-level alias", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			threshold f32 := 10
+			sink := valve_b
+			start_a == 1 => fill(threshold, sink)`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(0)))
+		})
+
+		It("Should pass the parameters of the caller to its callee", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			sequence arm(limit f32, valve chan u8) {
+			    stage wait {
+			        gate == 1 => fill(limit, valve)
+			    }
+			}
+			start_a == 1 => arm(10, valve_a)
+			start_b == 1 => arm(20, valve_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			out, _ := h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+
+			trigger(h, ctx, gate)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			Expect(written(out, valveB)).To(BeFalse())
+		})
+
+		It("Should pass a value parameter to a function input", func(ctx SpecContext) {
+			h := open(ctx, `
+			func add(offset f32) {value f32} f32 {
+			    return value + offset
+			}
+			sequence shift(offset f32, out chan f32) {
+			    stage run {
+			        tank -> add(offset=offset) -> out
+			    }
+			}
+			start_a == 1 => shift(1, out_a)
+			start_b == 1 => shift(100, out_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			level(h, ctx, 5)
+			out, _ := h.Flush()
+			Expect(lastF32(out, outA)).To(Equal(float32(6)))
+			Expect(lastF32(out, outB)).To(Equal(float32(105)))
+		})
+
+		It("Should read a channel parameter in an expression and a variable", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, `
+			sequence scale(src chan f32, gain f32, out chan f32) {
+			    doubled := src * 2
+			    stage run {
+			        doubled + gain -> out
+			    }
+			}
+			start_a == 1 => scale(tank, 1, out_a)
+			start_b == 1 => scale(tank, 10, out_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			level(h, ctx, 3)
+			out, _ := h.Flush()
+			Expect(lastF32(out, outA)).To(Equal(float32(7)))
+			Expect(lastF32(out, outB)).To(Equal(float32(16)))
+		})
+
+		// reassigned runs two calls and gives what each wrote before and after the
+		// gate.
+		reassigned := func(ctx SpecContext, source string) (before, after [2]float32) {
+			GinkgoHelper()
+			h := open(ctx, source)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			level(h, ctx, 10)
+			out, _ := h.Flush()
+			before = [2]float32{lastF32(out, outA), lastF32(out, outB)}
+			trigger(h, ctx, gate)
+			h.Flush()
+			level(h, ctx, 20)
+			out, _ = h.Flush()
+			after = [2]float32{lastF32(out, outA), lastF32(out, outB)}
+			return before, after
+		}
+
+		DescribeTable("Should reassign a variable that reads a parameter of a sequence",
+			func(ctx SpecContext, source string, before, after [2]float32) {
+				gotBefore, gotAfter := reassigned(ctx, source)
+				Expect(gotBefore).To(Equal(before))
+				Expect(gotAfter).To(Equal(after))
+			},
+			Entry("a value parameter", `
+			sequence scale(gain f32, out chan f32) {
+			    x := tank * gain
+			    stage first {
+			        x -> out
+			        gate == 1 => next
+			    }
+			    stage second {
+			        x = tank * gain * 2
+			        x -> out
+			    }
+			}
+			start_a == 1 => scale(3, out_a)
+			start_b == 1 => scale(5, out_b)`,
+				[2]float32{30, 50}, [2]float32{120, 200},
+			),
+			Entry("a channel parameter", `
+			sequence scale(src chan f32, out chan f32) {
+			    x := src * 3
+			    stage first {
+			        x -> out
+			        gate == 1 => next
+			    }
+			    stage second {
+			        x = src * 6
+			        x -> out
+			    }
+			}
+			start_a == 1 => scale(tank, out_a)
+			start_b == 1 => scale(tank, out_b)`,
+				[2]float32{30, 30}, [2]float32{120, 120},
+			),
+			Entry("a channel parameter and a value parameter", `
+			sequence scale(src chan f32, gain f32, out chan f32) {
+			    x := src * gain
+			    stage first {
+			        x -> out
+			        gate == 1 => next
+			    }
+			    stage second {
+			        x = src * gain * 2
+			        x -> out
+			    }
+			}
+			start_a == 1 => scale(tank, 3, out_a)
+			start_b == 1 => scale(tank, 5, out_b)`,
+				[2]float32{30, 50}, [2]float32{120, 200},
+			),
+			Entry("a top-level constant as the argument", `
+			low f32 := 3
+			high f32 := 5
+			sequence scale(gain f32, out chan f32) {
+			    x := tank * gain
+			    stage first {
+			        x -> out
+			        gate == 1 => next
+			    }
+			    stage second {
+			        x = tank * gain * 2
+			        x -> out
+			    }
+			}
+			start_a == 1 => scale(low, out_a)
+			start_b == 1 => scale(high, out_b)`,
+				[2]float32{30, 50}, [2]float32{120, 200},
+			),
+			Entry("a variable of one stage", `
+			sequence scale(src chan f32, gain f32, out chan f32) {
+			    stage first {
+			        x := src * gain
+			        x = src * gain * 2
+			        x -> out
+			    }
+			}
+			start_a == 1 => scale(tank, 3, out_a)
+			start_b == 1 => scale(tank, 5, out_b)`,
+				[2]float32{60, 100}, [2]float32{120, 200},
+			),
+		)
+
+		DescribeTable("Should reassign a variable that reads a parameter of a stage",
+			func(ctx SpecContext, source string, before, after [2]float32) {
+				gotBefore, gotAfter := reassigned(ctx, source)
+				Expect(gotBefore).To(Equal(before))
+				Expect(gotAfter).To(Equal(after))
+			},
+			Entry("a value parameter", `
+			stage scale(gain f32, out chan f32) {
+			    x := tank * gain
+			    x = tank * gain * 2
+			    x -> out
+			}
+			start_a == 1 => scale(3, out_a)
+			start_b == 1 => scale(5, out_b)`,
+				[2]float32{60, 100}, [2]float32{120, 200},
+			),
+			Entry("a channel parameter", `
+			stage scale(src chan f32, out chan f32) {
+			    x := src * 3
+			    x = src * 6
+			    x -> out
+			}
+			start_a == 1 => scale(tank, out_a)
+			start_b == 1 => scale(tank, out_b)`,
+				[2]float32{60, 60}, [2]float32{120, 120},
+			),
+			Entry("a channel parameter and a value parameter", `
+			stage scale(src chan f32, gain f32, out chan f32) {
+			    x := src * gain
+			    x = src * gain * 2
+			    x -> out
+			}
+			start_a == 1 => scale(tank, 3, out_a)
+			start_b == 1 => scale(tank, 5, out_b)`,
+				[2]float32{60, 100}, [2]float32{120, 200},
+			),
+		)
+
+		DescribeTable("Should wait for the time of a parameter that has a unit",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, "import time\n"+source)
+				trigger(h, ctx, startA)
+				advance(h, ctx, telem.Second)
+				out, _ := h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+				advance(h, ctx, 2500*telem.Millisecond)
+				advance(h, ctx, 2600*telem.Millisecond)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			},
+			Entry("in milliseconds, in a sequence", `
+			sequence hold(d i64 ms, valve chan u8) {
+			    stage wait {
+			        time.wait(duration=d) => next
+			    }
+			    stage open {
+			        1 -> valve
+			    }
+			}
+			start_a == 1 => hold(2s, valve_a)`),
+			Entry("in seconds, in a sequence", `
+			sequence hold(d i64 s, valve chan u8) {
+			    stage wait {
+			        time.wait(duration=d) => next
+			    }
+			    stage open {
+			        1 -> valve
+			    }
+			}
+			start_a == 1 => hold(2s, valve_a)`),
+			Entry("in milliseconds, in a stage", `
+			stage open(valve chan u8) {
+			    1 -> valve
+			}
+			stage hold(d i64 ms, valve chan u8) {
+			    time.wait(duration=d) => open(valve)
+			}
+			start_a == 1 => hold(2s, valve_a)`),
+			Entry("in seconds, in a stage", `
+			stage open(valve chan u8) {
+			    1 -> valve
+			}
+			stage hold(d i64 s, valve chan u8) {
+			    time.wait(duration=d) => open(valve)
+			}
+			start_a == 1 => hold(2s, valve_a)`),
+		)
+
+		It("Should keep an anonymous body in its own instance", func(ctx SpecContext) {
+			h := open(ctx, `
+			sequence watch(limit f32, valve chan u8) {
+			    stage armed {
+			        tank > limit => inline stage {
+			            1 -> valve
+			        }
+			    }
+			}
+			start_a == 1 => watch(10, valve_a)
+			start_b == 1 => watch(20, valve_b)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			level(h, ctx, 15)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			Expect(written(out, valveB)).To(BeFalse())
+		})
+
+		It("Should show a value parameter in a format string", func(ctx SpecContext) {
+			h := open(ctx, `
+			sequence report(limit f32) {
+			    stage write {
+			        f"limit {limit}" -> log
+			    }
+			}
+			start_a == 1 => report(10)
+			start_b == 1 => report(20)`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, startB)
+			out, _ := h.Flush()
+			Expect(drainStrings(out, log)).To(Equal([]string{"limit 10", "limit 20"}))
+		})
+
+		It("Should take a top-level variable computed at run time", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			threshold f32 := 5.0 * 2.0
+			start_a == 1 => fill(threshold, valve_a)`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
+		// armed holds line in a stage that writes override to its variable l.
+		armed := func(declaration, line string) string {
+			return `
+			stage arm() {
+			    ` + declaration + `
+			    override -> l
+			    ` + line + `
+			}
+			start_a == 1 => arm()`
+		}
+		// arm is armed with a variable l that starts at 10.
+		arm := func(line string) string { return armed("l f32 := 10", line) }
+		// raise sets l to 20.
+		raise := func(h *runtimeHarness, ctx SpecContext) {
+			h.Ingest(override, telem.NewSeriesV[float32](20))
+			for range 5 {
+				advance(h, ctx, telem.Millisecond)
+			}
+		}
+		// doubled is fill with a limit that its body doubles.
+		const doubled = `
+		sequence fill(limit f32, valve chan u8) {
+		    stage open {
+		        1 -> valve
+		        tank > limit * 2 => next
+		    }
+		    stage close {
+		        0 -> valve
+		    }
+		}`
+
+		It("Should give a variable in a stage the value of its argument when its "+
+			"copy starts", func(ctx SpecContext) {
+			h := open(ctx, fill+arm("a := fill(l, valve_a)\n gate == 1 => a"))
+			trigger(h, ctx, startA)
+			raise(h, ctx)
+			trigger(h, ctx, gate)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+
+			level(h, ctx, 25)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
+		DescribeTable(
+			"Should keep the value that a variable of the holder has when an inline "+
+				"copy starts",
+			func(ctx SpecContext, source string, scale float32) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				raise(h, ctx)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument",
+				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
+			Entry("in an expression argument",
+				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
+			Entry("in the same expression in the body",
+				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
+			Entry("with no trigger", fill+arm("inline fill(l, valve_a)"), float32(1)),
+			Entry("in an expression argument with no trigger",
+				fill+arm("inline fill(l * 2, valve_a)"), float32(2)),
+			Entry(
+				"with no trigger, for a variable that the holder computes",
+				fill+armed(
+					"l f32 := 5.0 * 2.0",
+					"inline fill(l, valve_a)",
+				),
+				float32(1),
+			),
+			Entry("in an expression argument with no trigger, for a variable that the "+
+				"holder computes",
+				fill+armed("l f32 := 5.0 * 2.0", "inline fill(l * 2, valve_a)"),
+				float32(2)),
+			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
+			        true: true => inline fill(l, valve_a)
+			    }`), float32(1)),
+		)
+
+		DescribeTable(
+			"Should take the value that a variable of the holder has after a write",
+			func(ctx SpecContext, source string, scale float32) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+
+				level(h, ctx, 25*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument",
+				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
+			Entry("in an expression argument",
+				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
+			Entry("in the same expression in the body",
+				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
+			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
+			        true: true => inline fill(l, valve_a)
+			    }`), float32(1)),
+		)
+
+		DescribeTable(
+			"Should take the value again when the holder starts again",
+			func(ctx SpecContext, line string, scale float32) {
+				h := open(ctx, fill+armed("l f32 $= 10", line+`
+			    start_b == 1 => next`))
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				raise(h, ctx)
+				trigger(h, ctx, startB)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 25*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "inline fill(l, valve_a)", float32(1)),
+			Entry(
+				"in an expression argument",
+				"inline fill(l * 2, valve_a)",
+				float32(2),
+			),
+		)
+
+		// relay holds a copy of fill that starts on start_b, in a copy that arm holds.
+		relay := func(call string) string {
+			return fill + `
+			sequence relay(limit f32, valve chan u8) {
+			    stage wait {
+			        start_b == 1 => inline ` + call + `
+			    }
+			}` + arm("gate == 1 => inline relay(l, valve_a)")
+		}
+
+		DescribeTable(
+			"Should keep the value of a parameter that a nested copy takes at its start",
+			func(ctx SpecContext, call string, scale float32) {
+				h := open(ctx, relay(call))
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				raise(h, ctx)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "fill(limit, valve)", float32(1)),
+			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
+		)
+
+		DescribeTable(
+			"Should give a nested copy the value that its holder took at its own start",
+			func(ctx SpecContext, call string, scale float32) {
+				h := open(ctx, relay(call))
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				raise(h, ctx)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "fill(limit, valve)", float32(1)),
+			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
+		)
+
+		DescribeTable("Should give an exit the value that its argument has at the exit",
+			func(ctx SpecContext, call string, scale float32) {
+				h := open(ctx, fill+arm("gate == 1 => "+call))
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+
+				level(h, ctx, 25*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "fill(l, valve_a)", float32(1)),
+			Entry("in an expression argument", "fill(l * 2, valve_a)", float32(2)),
+		)
+
+		It(
+			"Should give an exit the value that a parameter of an inline copy holds",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+			stage watch(limit f32) {
+			    gate == 1 => fill(limit, valve_a)
+			}`+arm("inline watch(l)"))
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+		)
+
+		// form is a stage or a sequence, with the text that uses it.
+		type form struct{ name, declaration, use string }
+		// forms returns items as each kind of stage or sequence, where limit is 10.
+		forms := func(keyword, items string) []form {
+			var (
+				body    = " {\n" + items + "\n}"
+				literal = strings.ReplaceAll(body, "limit", "10")
+			)
+			return []form{
+				{"a " + keyword, keyword + " watch()" + literal, "watch()"},
+				{
+					"a " + keyword + " with parameters",
+					keyword + " watch(limit f32)" + body,
+					"watch(10)",
+				},
+				{"an anonymous " + keyword, "", keyword + literal},
+			}
+		}
+		// both returns items as each kind of stage, and of sequence with one stage.
+		both := func(items string) []form {
+			return append(
+				forms("stage", items),
+				forms("sequence", "stage run {\n"+items+"\n}")...,
+			)
+		}
+		// uses returns an entry for each form as an inline copy.
+		uses := func(forms []form) []TableEntry {
+			entries := make([]TableEntry, len(forms))
+			for i, f := range forms {
+				entries[i] = Entry(f.name, f.declaration, "inline "+f.use)
+			}
+			return entries
+		}
+		// starts returns an entry for each form with each way to start an inline copy.
+		starts := func(forms []form) []TableEntry {
+			entries := make([]TableEntry, 0, 3*len(forms))
+			for _, f := range forms {
+				use := "inline " + f.use
+				entries = append(entries,
+					Entry(f.name+" with no trigger", f.declaration, use),
+					Entry(f.name+" on true", f.declaration, "true => "+use),
+					Entry(f.name+" on a trigger", f.declaration, "gate == 1 => "+use),
+				)
+			}
+			return entries
+		}
+		// exits returns an entry for each named form that a line of main names.
+		exits := func(forms []form) []TableEntry {
+			var entries []TableEntry
+			for _, f := range forms {
+				if f.declaration == "" {
+					continue
+				}
+				lines := "tank -> out_b\ngate == 1 => " + f.use
+				entries = append(entries,
+					Entry(f.name+" from a stage", f.declaration,
+						"stage main() {\n"+lines+"\n}"),
+					Entry(f.name+" from a sequence", f.declaration,
+						"sequence main() {\nstage run {\n"+lines+"\n}\n}"),
+				)
+			}
+			return entries
+		}
+		// watch is a body that writes tank plus 10 to out_a.
+		const watch = "tank + limit -> out_a"
+
+		DescribeTable("Should run a body inside the stage that holds it",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				stage main() {
+				    `+use+`
+				    tank -> out_b
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+			},
+			starts(both(watch)),
+			Entry("a stage declared in the stage", "",
+				"stage watch {\ntank + 10 -> out_a\n}"),
+			Entry("a sequence declared in the stage", "",
+				"sequence watch {\nstage run {\ntank + 10 -> out_a\n}\n}"),
+		)
+
+		DescribeTable("Should run a body as a step of the sequence that holds it",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				sequence main() {
+				    `+use+`
+				    1 -> valve_b
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(written(out, valveB)).To(BeFalse())
+			},
+			starts(both(watch)),
+		)
+
+		// stops runs line in a stage, then leaves the stage on start_b.
+		stops := func(ctx SpecContext, declaration, line string) {
+			GinkgoHelper()
+			h := open(ctx, declaration+`
+			sequence outer() {
+			    stage main {
+			        `+line+`
+			        start_b == 1 => next
+			    }
+			    stage after {
+			        1 -> valve_b
+			    }
+			}
+			start_a == 1 => outer()`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			level(h, ctx, 5)
+			out, _ := h.Flush()
+			Expect(lastF32(out, outA)).To(Equal(float32(15)))
+
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+			level(h, ctx, 5)
+			out, _ = h.Flush()
+			Expect(written(out, outA)).To(BeFalse())
+		}
+
+		DescribeTable("Should stop a body when the stage that holds it stops",
+			func(ctx SpecContext, declaration, use string) {
+				stops(ctx, declaration, use)
+			},
+			starts(both(watch)),
+		)
+
+		DescribeTable("Should stop a body when the sequence that holds it stops",
+			func(ctx SpecContext, declaration, use string) {
+				stops(ctx, declaration, "inline sequence {\n"+use+"\n}")
+			},
+			starts(both(watch)),
+		)
+
+		// copies returns a program that uses each form two times, in each place.
+		copies := func() []TableEntry {
+			var (
+				stages    = forms("stage", "limit -> out_a")
+				sequences = forms("sequence", "limit -> out_a")
+				entries   = make([]TableEntry, 0, 2*len(stages)+3*len(sequences))
+			)
+			for _, f := range append(stages, sequences...) {
+				use := "inline " + f.use
+				lines := "start_a == 1 => " + use + "\nstart_b == 1 => " + use
+				entries = append(entries,
+					Entry(f.name+" inline at the top level", f.declaration, lines),
+					Entry(f.name+" in a stage", f.declaration,
+						"stage main() {\n"+lines+"\n}\ngate == 1 => main()"),
+				)
+				if f.declaration != "" {
+					entries = append(entries, Entry(
+						f.name+" at the top level", f.declaration,
+						"start_a == 1 => "+f.use+"\nstart_b == 1 => "+f.use,
+					))
+				}
+			}
+			for _, f := range sequences {
+				use := "inline " + f.use
+				entries = append(entries, Entry(f.name+" in a sequence", f.declaration,
+					"sequence main() {\nstart_a == 1 => "+use+
+						"\nstart_b == 1 => "+use+"\n}\ngate == 1 => main()"))
+			}
+			return entries
+		}
+
+		DescribeTable("Should give each use its own copy",
+			func(ctx SpecContext, declaration, program string) {
+				h := open(ctx, declaration+"\n"+program)
+				trigger(h, ctx, gate)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(10)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(10)))
+			},
+			copies(),
+		)
+
+		DescribeTable("Should not start a body again while it runs",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				stage main() {
+				    gate == 1 => `+use+`
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(10)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			},
+			uses(both("limit -> out_a")),
+		)
+
+		DescribeTable("Should start a sequence again after it completes",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				stage main() {
+				    gate == 1 => `+use+`
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				for range 2 {
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(10)))
+				}
+			},
+			uses(forms("sequence", "limit -> out_a")),
+		)
+
+		DescribeTable(
+			"Should move a sequence to its next step when a body completes",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				sequence main() {
+				    `+use+`
+				    1 -> valve_b
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 15)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			},
+			starts(
+				forms(
+					"sequence",
+					"stage hold {\ntank > limit => next\n}\n1 -> valve_a",
+				),
+			),
+		)
+
+		DescribeTable("Should move a sequence to its next step on next in a stage",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				sequence main() {
+				    `+use+`
+				    1 -> valve_b
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			},
+			starts(forms("stage", "tank > limit => next")),
+		)
+
+		DescribeTable("Should end a body on next and keep its stage active",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				stage main() {
+				    `+use+`
+				    tank -> out_b
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+
+				level(h, ctx, 25)
+				h.Flush()
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+			},
+			starts(both(watch+"\ntank > limit * 2 => next")),
+		)
+
+		DescribeTable("Should start a stage again after next ends it",
+			func(ctx SpecContext, declaration, use string) {
+				h := open(ctx, declaration+`
+				stage main() {
+				    gate == 1 => `+use+`
+				}
+				start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				for range 2 {
+					trigger(h, ctx, gate)
+					level(h, ctx, 5)
+					out, _ := h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(15)))
+					level(h, ctx, 25)
+					h.Flush()
+				}
+			},
+			uses(forms("stage", watch+"\ntank > limit * 2 => next")),
+		)
+
+		DescribeTable(
+			"Should stop the body that holds a line and start the body it names",
+			func(ctx SpecContext, declaration, main string) {
+				h := open(ctx, declaration+"\n"+main+"\nstart_a == 1 => main()")
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(written(out, outA)).To(BeFalse())
+
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(written(out, outB)).To(BeFalse())
+			},
+			exits(both(watch)),
+		)
+
+		DescribeTable("Should start a sequence again when a line in it names it",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			},
+			Entry("a sequence", `
+			sequence main() {
+			    stage open {
+			        1 -> valve_a
+			        gate == 1 => next
+			    }
+			    stage close {
+			        0 -> valve_a
+			        start_b == 1 => main()
+			    }
+			}
+			start_a == 1 => main()`),
+			Entry("a sequence with parameters", `
+			sequence main(valve chan u8) {
+			    stage open {
+			        1 -> valve
+			        gate == 1 => next
+			    }
+			    stage close {
+			        0 -> valve
+			        start_b == 1 => main(valve)
+			    }
+			}
+			start_a == 1 => main(valve_a)`),
+		)
+
+		DescribeTable("Should start a stage again when a line in it names it",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			},
+			Entry("a stage", `
+			stage main() {
+			    1 -> valve_a
+			    start_b == 1 => main()
+			}
+			start_a == 1 => main()`),
+			Entry("a stage with parameters", `
+			stage main(valve chan u8) {
+			    1 -> valve
+			    start_b == 1 => main(valve)
+			}
+			start_a == 1 => main(valve_a)`),
+		)
+
+		// loop is a main and an abort that name each other.
+		const loop = `
+		sequence main() {
+		    stage press {
+		        1 -> valve_a
+		        gate == 1 => abort()
+		    }
+		}
+		stage abort() {
+		    0 -> valve_a
+		    start_b == 1 => main()
+		}
+		start_a == 1 => main()`
+
+		It("Should run two bodies that name each other", func(ctx SpecContext) {
+			h := open(ctx, loop)
+			trigger(h, ctx, startA)
+			for range 2 {
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				trigger(h, ctx, startB)
+			}
+		})
+
+		It("Should run a loop with an argument that changes at run time", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, `
+			sequence main() {
+			    limit f32 $= 5
+			    stage press {
+			        1 -> valve_a
+			        override -> limit
+			        gate == 1 => abort(limit * 2)
+			    }
+			}
+			sequence abort(x f32) {
+			    stage hold {
+			        0 -> valve_a
+			        tank > x => next
+			        start_b == 1 => main()
+			    }
+			    stage over {
+			        2 -> valve_a
+			        start_b == 1 => main()
+			    }
+			}
+			start_a == 1 => main()`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			level(h, ctx, 9)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			level(h, ctx, 11)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+
+			trigger(h, ctx, startB)
+			h.Ingest(override, telem.NewSeriesV[float32](20))
+			for range 5 {
+				advance(h, ctx, telem.Millisecond)
+			}
+			trigger(h, ctx, gate)
+			level(h, ctx, 11)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			level(h, ctx, 41)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+		})
+
+		It("Should not start a line again while a copy of its body runs", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, loop)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+
+			trigger(h, ctx, gate)
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		// abortSequence is a main that exits to a sequence of two stages.
+		const abortSequence = `
+		sequence main() {
+		    stage press {
+		        1 -> valve_a
+		        gate == 1 => abort()
+		    }
+		}
+		sequence abort() {
+		    stage vent {
+		        0 -> valve_a
+		        start_b == 1 => next
+		    }
+		    stage hold {
+		        2 -> valve_a
+		        start_b == 1 => vent
+		    }
+		}
+		start_a == 1 => main()`
+
+		DescribeTable(
+			"Should start a line again from a body that it exited to",
+			func(ctx SpecContext, source string, steps []uint32, exited uint8) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				for _, step := range steps {
+					trigger(h, ctx, step)
+				}
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(exited))
+
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				// The body that the line exited to no longer runs.
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			},
+			Entry("a stage", loop, []uint32{gate}, uint8(0)),
+			Entry(
+				"the first stage of a sequence",
+				abortSequence,
+				[]uint32{gate},
+				uint8(0),
+			),
+			Entry(
+				"the last stage of a sequence",
+				abortSequence,
+				[]uint32{gate, startB},
+				uint8(2),
+			),
+		)
+
+		It(
+			"Should stop the top-level body when an inline copy in it names a body",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+			stage abort() {
+			    1 -> valve_b
+			}
+			stage watch(limit f32) {
+			    tank > limit => abort()
+			}
+			sequence main() {
+			    stage run {
+			        tank -> out_b
+			        inline watch(10)
+			    }
+			}
+			start_a == 1 => main()`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(written(out, outB)).To(BeFalse())
+			},
+		)
+
+		DescribeTable("Should take a variable that its sequence writes before the call",
+			func(ctx SpecContext, argument string, expected float32) {
+				h := open(ctx, `
+				sequence lift(base f32, src chan f32, out chan f32) {
+				    stage run {
+				        src + base -> out
+				    }
+				}
+				sequence caller() {
+				    amount f32 := 1
+				    stage set {
+				        10 -> amount
+				        gate == 1 => lift(`+argument+`, tank, out_a)
+				    }
+				}
+				start_a == 1 => caller()`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 1)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(expected))
+			},
+			Entry("as the argument", "amount", float32(11)),
+			Entry("in an expression argument", "amount * 2", float32(21)),
+		)
+
+		It("Should pass a variable argument to a function input", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, `
+			func add(offset f32) {value f32} f32 {
+			    return value + offset
+			}
+			sequence shift(offset f32, out chan f32) {
+			    stage run {
+			        tank -> add(offset=offset) -> out
+			    }
+			}
+			sequence caller() {
+			    amount f32 $= 1
+			    stage set {
+			        10 -> amount
+			        gate == 1 => shift(amount, out_a)
+			    }
+			}
+			start_a == 1 => caller()`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			level(h, ctx, 5)
+			out, _ := h.Flush()
+			Expect(lastF32(out, outA)).To(Equal(float32(15)))
+		})
+
+		// timed makes call on gate from a sequence that writes its variable t.
+		timed := func(call string) string {
+			return `
+			sequence timed() {
+			    t $= 2s
+			    stage wait {
+			        start_b == 1 => later
+			        gate == 1 => ` + call + `
+			    }
+			    stage later {
+			        3s -> t
+			    }
+			}
+			start_a == 1 => timed()`
+		}
+
+		DescribeTable("Should convert an argument to the unit of its parameter",
+			func(ctx SpecContext, source, expected string) {
+				h := open(ctx, `
+				sequence report(d i64 ms) {
+				    stage write {
+				        f"d {d}" -> log
+				    }
+				}`+source)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(drainStrings(out, log)).To(Equal([]string{expected}))
+			},
+			Entry("a literal", `
+			start_a == 1 => report(2s)`, "d 2000"),
+			Entry("a variable that does not change", `
+			t := 2s
+			start_a == 1 => report(t)`, "d 2000"),
+			Entry("a variable that changes", timed("report(t)"), "d 2000"),
+			Entry("an expression", timed("report(t * 2)"), "d 4000"),
+			Entry("a variable that changes, for an inline copy",
+				timed("inline report(t)"), "d 2000"),
+			Entry("an expression, for an inline copy",
+				timed("inline report(t * 2)"), "d 4000"),
 		)
 	})
 })

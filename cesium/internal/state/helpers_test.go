@@ -15,6 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/set"
@@ -23,16 +25,36 @@ import (
 )
 
 // appended holds the entries that a state appends to its log, and the snapshots that it
-// hands to its OnHead hook. Once s is set, it acts as the log for Reserves: it hands s
-// each one as durable at the next sequence, or as refused with refusal when that is
-// set.
+// hands to its OnHead hook. Once s is set, it acts as the log for Reserves and
+// Tombstones: it hands s each such entry as durable at the next sequence, or as refused
+// with refusal when that is set.
 type appended struct {
 	mu      sync.Mutex
 	entries [][]byte
 	heads   []*state.Snapshot
+	dead    []state.Dead
 	s       *state.State
 	seq     uint64
 	refusal error
+}
+
+// pushDead collects the Deads that the state pushes to its OnDead hook.
+func (a *appended) pushDead(dead []state.Dead) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dead = append(a.dead, dead...)
+}
+
+// takeDead returns the Deads that s pushed since the last call, once s ran every
+// request queued before the call.
+func (a *appended) takeDead(s *state.State) []state.Dead {
+	GinkgoHelper()
+	Expect(s.Settle()).To(Succeed())
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	dead := a.dead
+	a.dead = nil
+	return dead
 }
 
 // durable hands a.s records as durable at the next sequence.
@@ -50,7 +72,7 @@ func (a *appended) last() uint64 {
 	return a.seq
 }
 
-// refuse makes a refuse each later Reserve with err.
+// refuse makes a refuse each later Reserve and Tombstone entry with err.
 func (a *appended) refuse(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -68,6 +90,27 @@ func (a *appended) switched() []*state.Snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]*state.Snapshot(nil), a.heads...)
+}
+
+// tombstones returns the Tombstone records of each appended entry that holds one, in
+// order.
+func (a *appended) tombstones() [][]log.Tombstone {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out [][]log.Tombstone
+	for _, b := range a.entries {
+		var entry []log.Tombstone
+		for _, r := range decode(b) {
+			if t, ok := r.(*log.Tombstone); ok {
+				entry = append(entry, *t)
+			}
+		}
+		if len(entry) > 0 {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // seals returns the Seal records of the appended entries, in order.
@@ -103,7 +146,9 @@ func (a *appended) append(e *log.Entry) {
 		return
 	}
 	records := decode(b)
-	if _, ok := records[0].(*log.Reserve); !ok {
+	switch records[0].(type) {
+	case *log.Reserve, *log.Tombstone:
+	default:
 		return
 	}
 	if a.refusal != nil {
@@ -114,7 +159,7 @@ func (a *appended) append(e *log.Entry) {
 	Expect(a.s.Durable(a.seq, records)).To(Succeed())
 }
 
-// decode returns the records of the entry b.
+// decode returns a copy of each record of the entry b, since the decoder reuses them.
 func decode(b []byte) []log.Record {
 	GinkgoHelper()
 	var (
@@ -127,7 +172,7 @@ func decode(b []byte) []log.Record {
 		if !ok {
 			return out
 		}
-		out = append(out, r)
+		out = append(out, log.Clone(r))
 	}
 }
 
@@ -160,7 +205,19 @@ func config(a *appended) state.Config {
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,
+		OnDead:   a.pushDead,
+		Bounds:   state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day},
+		Now:      func() telem.TimeStamp { return 0 },
 	}
+}
+
+// pointerList returns the pointers of p in order, or nil when p holds none.
+func pointerList(p state.Pointers) []state.Pointer {
+	var out []state.Pointer
+	for _, ptr := range p.All() {
+		out = append(out, ptr)
+	}
+	return out
 }
 
 // segments returns the segments of ch, in rising order of identity.
@@ -172,6 +229,11 @@ func segments(ch *state.Channel) []state.Segment {
 	return out
 }
 
+// emptyChannel matches the Channel of a key that the state holds with no segment.
+func emptyChannel() types.GomegaMatcher {
+	return And(Not(BeNil()), WithTransform(segments, BeEmpty()))
+}
+
 // head returns an empty durable state with limits.
 func head(segments, alignments uint64) *state.Snapshot {
 	return &state.Snapshot{
@@ -179,22 +241,25 @@ func head(segments, alignments uint64) *state.Snapshot {
 	}
 }
 
-// run runs s until the spec ends.
-func run(s *state.State) {
+// run runs s until the spec ends, and returns a function that stops it first. Run
+// returns the error that failed s, or nil.
+func run(s *state.State) (stop func()) {
 	GinkgoHelper()
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
-	DeferCleanup(func() {
-		if err := s.Err(); err != nil {
-			Expect(s.Close()).To(MatchError(err))
-			Eventually(ran).Should(Receive(MatchError(err)))
-		} else {
-			Expect(s.Close()).To(Succeed())
-			Eventually(ran).Should(Receive(BeNil()))
-		}
+	stop = sync.OnceFunc(func() {
 		cancel()
+		var err error
+		Eventually(ran).Should(Receive(&err))
+		if failed := s.Err(); failed != nil {
+			Expect(err).To(MatchError(failed))
+		} else {
+			Expect(err).ToNot(HaveOccurred())
+		}
 	})
+	DeferCleanup(stop)
+	return stop
 }
 
 func create(id uint64, key, clock uint32) *log.Create {
@@ -233,4 +298,14 @@ func pointer(
 		Length:    length,
 		Samples:   samples,
 	}
+}
+
+// deadSegment matches the Dead of segment of key that the entry of sequence took out,
+// at any publish count.
+func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatcher {
+	return MatchFields(IgnoreExtras, Fields{
+		"Segment":  Equal(segment),
+		"Key":      Equal(key),
+		"Sequence": Equal(sequence),
+	})
 }

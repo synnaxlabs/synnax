@@ -14,6 +14,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/ascii.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 
@@ -28,15 +29,6 @@ const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
     "not sent, an earlier request to the device was unreachable"
 );
-struct CurlGlobal {
-    CurlGlobal() { curl_global_init(CURL_GLOBAL_DEFAULT); }
-    ~CurlGlobal() { curl_global_cleanup(); }
-};
-
-void ensure_curl_initialized() {
-    static CurlGlobal instance;
-}
-
 size_t write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
     auto *response = static_cast<std::string *>(userdata);
     response->append(ptr, size * nmemb);
@@ -70,7 +62,7 @@ x::errors::Error parse_curl_error(CURLcode code) {
     switch (code) {
         case CURLE_FILESIZE_EXCEEDED:
             return x::errors::Error(
-                http::errors::CRITICAL_ERROR.sub(code_str),
+                http::errors::TOO_LARGE_ERROR,
                 "response body is larger than the max_response_size of the device"
             );
         case CURLE_COULDNT_CONNECT:
@@ -108,6 +100,8 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
+    long request_size = 0;
+    curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
     if (!has_response_body(t.method)) t.response_body.clear();
 
     x::errors::Error err = x::errors::NIL;
@@ -124,6 +118,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
             .time_range = {t.start, t.start + elapsed},
+            .sent = request_size > 0,
         },
         err,
     };
@@ -155,10 +150,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     t.handle = handle;
     t.origin = origin(req.url);
 
-    if (!req.verify_ssl) {
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
-    }
+    curl::set_tls(handle, req.tls);
 
     t.method = req.method;
     if (req.method == Method::HEAD)
@@ -192,7 +184,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
 Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
     active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())) {
-    ensure_curl_initialized();
+    curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
     this->multi = curl_multi_init();
     this->io_thread = std::thread([this] { run(); });
@@ -209,7 +201,7 @@ Processor::~Processor() {
 
 bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     ActiveTransfer t;
-    t.start = x::telem::TimeStamp::now();
+    t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
     CURL *handle = create_handle(*p.request, t);
@@ -241,7 +233,11 @@ void Processor::finish(CURL *handle, const ActiveTransfer &t) {
 
 void Processor::fail_all(const x::errors::Error &err) {
     for (auto &[handle, transfer]: this->active) {
-        transfer.promise.set_value({Response{}, err});
+        Response resp{};
+        long request_size = 0;
+        curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+        resp.sent = request_size > 0;
+        transfer.promise.set_value({std::move(resp), err});
         this->finish(handle, transfer);
     }
     this->active.clear();
@@ -314,7 +310,7 @@ void Processor::run() {
             if (unreachable)
                 gate.unreachable_start = std::max(gate.unreachable_start, start);
             else
-                gate.last_reached = x::telem::TimeStamp::now();
+                gate.last_reached = x::telem::Timestamp::now();
             if (!gate.touched) this->touched.push_back(gate_it);
             gate.touched = true;
         }
@@ -329,7 +325,7 @@ void Processor::run() {
                     p.promise.set_value({Response{}, SKIPPED});
                 gate.waiting.clear();
             }
-            gate.unreachable_start = x::telem::TimeStamp(0);
+            gate.unreachable_start = x::telem::Timestamp(0);
             while (gate.in_flight < gate.cap && !gate.waiting.empty()) {
                 auto next = std::move(gate.waiting.front());
                 gate.waiting.pop_front();

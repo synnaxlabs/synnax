@@ -7,14 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/schematic/node/common/custom/builtIn";
+export * from "@/schematic/node/common/custom/builtin";
 export * from "@/schematic/node/common/custom/Drawing";
 export type { Reading } from "@/schematic/node/common/custom/motion";
-export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
+export {
+  MotionProvider,
+  useMotionContext,
+} from "@/schematic/node/common/custom/MotionProvider";
 export {
   applies,
+  drawn,
+  GRAY_ROLE_NAMES,
+  grayOf,
+  isStateless,
   matched,
   type Paint,
+  type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
   usePaints,

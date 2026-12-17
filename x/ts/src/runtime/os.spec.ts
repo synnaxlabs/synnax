@@ -23,6 +23,11 @@ describe("getOS", () => {
     expect(runtime.getOS()).toBeUndefined();
   });
 
+  it("should return undefined in React Native, which has no user agent", () => {
+    vi.stubGlobal("window", { navigator: { product: "ReactNative" } });
+    expect(runtime.getOS()).toBeUndefined();
+  });
+
   it("should read the OS from the user agent", () => {
     stubUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     expect(runtime.getOS()).toEqual("macOS");

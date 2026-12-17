@@ -12,6 +12,7 @@
 import struct
 from abc import abstractmethod
 from collections.abc import Callable
+from typing import override
 
 from examples.modbus import ModbusSim
 from examples.modbus.server import SLAVE_ID
@@ -30,10 +31,13 @@ def float32_words(value: float) -> list[int]:
 
 
 def _wait_for_sim[T](
-    read: Callable[[ModbusTcpClient], list[T]], expected: list[T], what: str
+    read: Callable[[ModbusTcpClient], list[T]],
+    expected: list[T],
+    what: str,
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
 ) -> None:
-    """Assert that ``read`` returns ``expected`` within two seconds. The Synnax echo
-    of a command can arrive before the Driver writes it to the device."""
+    """Assert that ``read`` returns ``expected`` within timeout. The Synnax echo of a
+    command can arrive before the Driver writes it to the device."""
     with ModbusTcpClient(ModbusSim.host, port=ModbusSim.port) as sim:
         got: list[T] = []
 
@@ -42,12 +46,17 @@ def _wait_for_sim[T](
             got = read(sim)
             return True if got == expected else None
 
-        if sy.poll(written, timeout=2, interval=0.05) is None:
+        if sy.poll(written, timeout=timeout, interval=0.05) is None:
             raise AssertionError(f"{what} should be {expected}, got {got}")
 
 
-def assert_sim_registers(address: int, expected: list[int]) -> None:
-    """Assert the simulator's holding registers from ``address`` become ``expected``."""
+def assert_sim_registers(
+    address: int,
+    expected: list[int],
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
+) -> None:
+    """Assert the simulator's holding registers from ``address`` become ``expected``
+    within timeout."""
 
     def read(sim: ModbusTcpClient) -> list[int]:
         res = sim.read_holding_registers(
@@ -56,7 +65,7 @@ def assert_sim_registers(address: int, expected: list[int]) -> None:
         assert not res.isError(), res
         return list(res.registers)
 
-    _wait_for_sim(read, expected, f"Holding registers from {address}")
+    _wait_for_sim(read, expected, f"Holding registers from {address}", timeout)
 
 
 def set_sim_register(address: int, value: int) -> None:
@@ -73,15 +82,20 @@ def set_sim_coil(address: int, value: bool) -> None:
     assert not res.isError(), res
 
 
-def assert_sim_coils(address: int, expected: list[bool]) -> None:
-    """Assert the simulator's coils from ``address`` become ``expected``."""
+def assert_sim_coils(
+    address: int,
+    expected: list[bool],
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
+) -> None:
+    """Assert the simulator's coils from ``address`` become ``expected`` within
+    timeout."""
 
     def read(sim: ModbusTcpClient) -> list[bool]:
         res = sim.read_coils(address, count=len(expected), device_id=SLAVE_ID)
         assert not res.isError(), res
         return list(res.bits[: len(expected)])
 
-    _wait_for_sim(read, expected, f"Coils from {address}")
+    _wait_for_sim(read, expected, f"Coils from {address}", timeout)
 
 
 class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
@@ -97,23 +111,18 @@ class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
     def _channel_keys(self, task: sy.modbus.ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.ReadTask:
-        """Create a Modbus read task."""
-        channels = self.create_channels(self.client)
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
 
+    @override
+    def create_task(self) -> sy.modbus.ReadTask:
         return sy.modbus.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
-            channels=channels,
+            name=self.task_name,
+            device=self.client.modbus.servers.retrieve(name=self.device_name).key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+            channels=self.create_channels(self.client),
         )
 
 
@@ -129,20 +138,16 @@ class ModbusWriteTaskCase(SimulatorCase, WriteTaskCase[sy.modbus.WriteTask]):
     def _channel_keys(self, task: sy.modbus.WriteTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.WriteTask:
-        """Create a Modbus write task."""
-        channels = self.create_channels(self.client)
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
+    @override
+    def create_task(self) -> sy.modbus.WriteTask:
         return sy.modbus.WriteTask(
-            name=task_name,
-            device=device.key,
-            channels=channels,
+            name=self.task_name,
+            device=self.client.modbus.servers.retrieve(name=self.device_name).key,
+            channels=self.create_channels(self.client),
         )
 
     def send_commands(self, values: list[list[float]]) -> None:

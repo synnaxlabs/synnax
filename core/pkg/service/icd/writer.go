@@ -16,14 +16,13 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, updates, and deletes ICDs within a transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, ICD]
+	table      *gorp.Table[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -44,7 +43,7 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 		ic.Key = uuid.New()
 	}
 	assignKeys(ic)
-	if err := validateWrite(*ic); err != nil {
+	if err := ic.Validate(); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(ic).Exec(ctx, w.tx); err != nil {
@@ -85,14 +84,14 @@ func (w Writer) Import(
 	var ic ICD
 	if err = w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, ICD](key)).
-		ChangeErr(func(_ gorp.Context, existing ICD) (ICD, error) {
-			ic = merge(existing, messages)
+		Where(gorp.MatchKeys[Key, *ICD](key)).
+		ChangeErr(func(_ gorp.Context, existing *ICD) (*ICD, error) {
+			ic = merge(*existing, messages)
 			assignKeys(&ic)
-			if err := validateWrite(ic); err != nil {
-				return ICD{}, err
+			if err := ic.Validate(); err != nil {
+				return nil, err
 			}
-			return ic, nil
+			return &ic, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return ICD{}, err
@@ -126,7 +125,7 @@ func (w Writer) ImportNew(
 // Delete deletes the ICDs with the given keys. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, ICD](keys...)).
+		Where(gorp.MatchKeys[Key, *ICD](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -139,16 +138,16 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, ICD](key)).
-		ChangeErr(func(_ gorp.Context, ic ICD) (ICD, error) {
-			next, err := Reduce(ic, acts...)
+		Where(gorp.MatchKeys[Key, *ICD](key)).
+		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
+			next, err := Reduce(*ic, acts...)
 			if err != nil {
-				return ICD{}, err
+				return nil, err
 			}
-			if err = validateWrite(next); err != nil {
-				return ICD{}, err
+			if err = next.Validate(); err != nil {
+				return nil, err
 			}
-			return next, requireKeys(next)
+			return &next, requireKeys(next)
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -157,17 +156,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	return nil
 }
 
-// validateWrite returns a path-scoped validation error for each rule of a stored ICD
-// that ic breaks: the rules of its schema and the rule of validateStates.
-func validateWrite(ic ICD) error {
-	return errors.Join(ic.Validate(), validateStates(ic))
-}
-
 // requireKeys returns a path-scoped validation error for each message and field of ic
 // with no key. Apply cannot assign keys, as the actions it broadcasts would not carry
 // them.
 func requireKeys(ic ICD) error {
-	v := validate.New("icd")
+	v := validate.New()
 	for i, m := range ic.Messages {
 		path := "messages." + strconv.Itoa(i)
 		v.Ternary(path+".key", m.Key == uuid.Nil(), "required")

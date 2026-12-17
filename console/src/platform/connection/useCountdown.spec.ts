@@ -36,6 +36,12 @@ describe("useCountdown", () => {
     expect(result.current).toBe(5);
   });
 
+  it("should accept the instant as a Date", () => {
+    const at = TimeStamp.now().add(TimeSpan.seconds(3)).date();
+    const { result } = renderHook(() => Connection.useCountdown(at));
+    expect(result.current).toBe(3);
+  });
+
   it("should stop at zero", () => {
     const at = TimeStamp.now().add(TimeSpan.seconds(2));
     const { result } = renderHook(() => Connection.useCountdown(at));

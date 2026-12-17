@@ -84,10 +84,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(600);
   await session.zoom(modal);
 
-  await session.click(modal.getByPlaceholder("Synnax Core").first());
+  await session.click(modal.getByPlaceholder("Core name").first());
   await session.type(CORE_NAME);
   await session.hold(300);
-  await session.click(modal.getByPlaceholder("localhost").first());
+  await session.click(modal.getByLabel(/^Host/).first());
   await session.type("localhost");
   // The port field defaults to 9090, the port this shot's Core runs on.
   await session.hold(800);
@@ -111,7 +111,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.type("synnax");
   await session.hold(300);
   await session.click(page.locator(".lyra-field__password input").first());
-  await session.type("seldon");
+  await session.type("synnax-test-password");
   await session.hold(500);
   await session.click(page.getByRole("button", { name: "Log in" }).first(), {
     zoom: false,

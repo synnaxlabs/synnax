@@ -20,6 +20,7 @@ import {
   createTestClientWithPolicy,
   expectDeleted,
   expectLive,
+  waitForStreamLive,
 } from "@/testutil";
 import { user } from "@/user";
 
@@ -33,7 +34,7 @@ beforeAll(async () => {
 
 describe("policy", () => {
   describe("retrieve", () => {
-    it("should retrieve the policies of a subject's roles", async () => {
+    it("should retrieve the policies of a subject's role", async () => {
       const r = await client.access.roles.create({ name: "holder", description: "" });
       const [held, other] = await client.access.policies.create([
         { role: r.key, name: "held", objects: [], actions: ["retrieve"] },
@@ -104,19 +105,21 @@ describe("policy", () => {
   });
 
   describe("access control", () => {
-    it("should deny access when no matching policy exists", async () => {
-      // Create a user with no policy for retrieving policies
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [],
-        actions: [],
-      });
-      const randomPolicy = await client.access.policies.create({
+    const createOwnerPolicy = async () =>
+      await client.access.policies.create({
         role: owner.key,
         name: "test",
         objects: [],
         actions: ["retrieve"],
       });
+
+    it("should deny access when no matching policy exists", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [],
+        actions: [],
+      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -128,12 +131,7 @@ describe("policy", () => {
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       const retrieved = await userClient.access.policies.retrieve(randomPolicy.key);
       expect(retrieved.key).toBe(randomPolicy.key);
       expect(retrieved.name).toBe(randomPolicy.name);
@@ -155,7 +153,6 @@ describe("policy", () => {
     });
 
     it("should deny access when no create policy exists", async () => {
-      // Create a user with no create policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
@@ -180,12 +177,7 @@ describe("policy", () => {
         },
         { name: "role", objects: [role.resourceID(owner.key)], actions: ["update"] },
       ]);
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await userClient.access.policies.delete(randomPolicy.key);
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
@@ -193,18 +185,12 @@ describe("policy", () => {
     });
 
     it("should deny access when no delete policy exists", async () => {
-      // Create a user with no delete policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.delete(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -261,6 +247,7 @@ describe("cached reads", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
+        await waitForStreamLive(client.connection);
         await remote.users.setRole(u.key, owner.key);
         await expect
           .poll(() => list.getCached()?.records.some(({ key }) => key === p.key))
@@ -276,6 +263,7 @@ describe("cached reads", () => {
       const off = client.access.policies.watch(p.key).onChange((r) => results.push(r));
       try {
         await client.access.policies.retrieve(p.key);
+        await waitForStreamLive(client.connection);
         await remote.access.policies.delete(p.key);
         await expect
           .poll(() =>

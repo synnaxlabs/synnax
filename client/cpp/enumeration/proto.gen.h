@@ -49,7 +49,13 @@ order_field_from_pb(::api::enumeration::pb::OrderField pb) {
         case ::api::enumeration::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -331,6 +337,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_enumerations() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -342,6 +349,7 @@ RetrieveResponse::from_proto(const ::api::enumeration::pb::RetrieveResponse &pb)
             pb.enumerations()
         ))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

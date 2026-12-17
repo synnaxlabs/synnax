@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource identifies each Core record by type and key. Its Service searches
+// and retrieves records of every type.
 package resource
 
 import (
@@ -22,8 +24,8 @@ import (
 
 // ParseID parses the given key into an ID.
 func ParseID(key string) (ID, error) {
-	// We explicitly allow IDs that have multiple colons, i.e. "foo:bar:baz" will be
-	// parsed as ID{Type: "foo", Key: "bar:baz"}.
+	// The key keeps any later colons: "foo:bar:baz" parses as
+	// ID{Type: "foo", Key: "bar:baz"}.
 	split := strings.SplitN(key, ":", 2)
 	if len(split) != 2 {
 		return ID{}, errors.Wrapf(

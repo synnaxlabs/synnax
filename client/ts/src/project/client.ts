@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, record, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type destructor, record, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
@@ -41,36 +42,51 @@ import {
   serverComputed,
 } from "@/project/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_project_action_set";
 export const DELETE_CHANNEL_NAME = "sy_project_delete";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
-const importParamsZ = z.object({ fileName: z.string().min(1) });
+/** The import request params. */
+const importParamsZ = z
+  .object({
+    filename: z.string().min(1).optional(),
+    fileName: z.string().min(1).optional(),
+  })
+  .refine(({ filename, fileName }) => filename != null || fileName != null, {
+    message: "required",
+    path: ["filename"],
+  })
+  .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
 
 const createResZ = z.object({ projects: projectZ.array() });
 const importResZ = z.object({ project: projectZ });
 const emptyResZ = z.object({});
 
 /** Options for a project import call. */
-export interface ImportOptions {
-  /**
-   * The name of the uploaded archive or picked directory. Its extension-stripped form
-   * names the project when the bundle carries no name.
-   */
-  fileName: string;
-}
+export type ImportOptions =
+  | {
+      /**
+       * The name of the uploaded archive or picked directory. Its extension-stripped
+       * form names the project when the bundle carries no name.
+       */
+      filename: string;
+      fileName?: never;
+    }
+  | {
+      /** @deprecated Use `filename`. The next minor release removes it. */
+      fileName: string;
+      filename?: never;
+    };
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -84,6 +100,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   private readonly dispatcher: actions.Controller<Key, Project, Action>;
   /** Builds requests that move projects between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -96,9 +114,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const dispatcher = new actions.Controller<Key, Project, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/project/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -121,6 +137,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/project/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;
@@ -175,26 +192,19 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/project/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/project/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /**
    * Exports the project and its contents as a bundle: a zip archive holding one JSON
    * file per document and panel, group children as directories, and a manifest.json
-   * naming the project. Two members of one directory that take the same file name keep
+   * naming the project. Two members of one directory that take the same filename keep
    * distinct names through a numeric suffix. The caller pipes the stream wherever it
    * likes without the client buffering the whole archive.
    * @param options - the export options, including the serialization member files are
@@ -220,15 +230,21 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * @param data - the bundle as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member cannot be imported.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
-    const res = await this.cfg.file.upload(
-      "/project/import",
-      data,
-      { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
-      importResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/project/import",
+          data,
+          { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
+          importResZ,
+        ),
+      "file",
     );
     this.store.set(res.project);
     return res.project;
@@ -236,9 +252,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /** Subscribes to every project delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   // Undefined fields are dropped: the server keeps prior values for them.
@@ -248,13 +262,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
       this.store.set(key, { ...prev, ...record.purgeUndefined(changes) });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Project[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Project>> {
     const res = await this.cfg.unary.send(
       "/project/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.projects;
+    return { records: res.projects, seq: res.seq };
   }
 }

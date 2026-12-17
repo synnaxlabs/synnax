@@ -134,6 +134,26 @@ describe("TauriRuntime", () => {
       expect(action?.payload).toMatchObject({ label: "main", fullscreen: true });
     });
 
+    it("should wait 200 ms after the last move to report it", async () => {
+      vi.useFakeTimers();
+      try {
+        const runtime = new TauriRuntime();
+        const listener = vi.fn<(event: Event) => void>();
+        await runtime.subscribe(listener);
+        await emit(TauriEvent.WINDOW_MOVED);
+        await vi.advanceTimersByTimeAsync(150);
+        expect(listener).not.toHaveBeenCalled();
+        await emit(TauriEvent.WINDOW_MOVED);
+        await vi.advanceTimersByTimeAsync(150);
+        expect(listener).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(listener).toHaveBeenCalledOnce();
+        runtime.release();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should report resizes again after the window becomes resizable", async () => {
       // The Tauri event mock keeps a handler after unlisten and warns when it fires.
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -145,6 +165,9 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
+      const { action } = listener.mock.calls[0][0];
+      expect(action?.type).toEqual("drift/runtimeSetWindowProps");
+      expect(action?.payload).toMatchObject({ label: "main" });
     });
   });
 });

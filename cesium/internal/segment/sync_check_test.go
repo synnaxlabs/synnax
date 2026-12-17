@@ -77,8 +77,11 @@ var _ = Describe("Sync check", func() {
 	It(
 		"Should fail a later Sync of a handle whose sync by another caller failed",
 		func() {
-			var tried, lost []uint64
-			for runKey := range uint64(128) {
+			var (
+				mu          sync.Mutex
+				tried, lost []uint64
+			)
+			eachRunKey(128, func(runKey uint64) {
 				ffs := MustSucceed(fault.New(fault.Config{
 					RunKey:        runKey,
 					SyncErrorRate: 0.5,
@@ -88,7 +91,7 @@ var _ = Describe("Sync check", func() {
 				h := MustSucceed(b.Create(g, "1.seg"))
 				if b.Sync([]*segment.Handle{h}) != nil {
 					Expect(h.Close()).To(Succeed())
-					continue
+					return
 				}
 				var (
 					data []byte
@@ -113,8 +116,7 @@ var _ = Describe("Sync check", func() {
 					break
 				}
 				// Caller B's sync failed and has not returned. Caller A syncs now. A
-				// sync
-				// that does not wait for B returns inside the window.
+				// sync that does not wait for B returns inside the window.
 				aDone := callWithin(
 					func() error { return b.Sync([]*segment.Handle{h}) },
 				)
@@ -122,14 +124,16 @@ var _ = Describe("Sync check", func() {
 				Eventually(bErr).Should(Receive(MatchError(syscall.EIO)))
 				var aErr error
 				Eventually(aDone).Should(Receive(&aErr))
-				tried = append(tried, runKey)
-				if aErr == nil {
-					if string(durableBytes(ffs, "1.seg", runKey)) != string(data) {
-						lost = append(lost, runKey)
-					}
-				}
+				kept := aErr != nil ||
+					string(durableBytes(ffs, "1.seg", runKey)) == string(data)
 				Expect(h.Close()).To(Succeed())
-			}
+				mu.Lock()
+				defer mu.Unlock()
+				tried = append(tried, runKey)
+				if !kept {
+					lost = append(lost, runKey)
+				}
+			})
 			Expect(len(tried)).To(BeNumerically(">=", 32))
 			Expect(lost).To(BeEmpty(), fmt.Sprintf(
 				"of %d run keys, Sync returned nil after a failed sync and the bytes "+
@@ -242,6 +246,20 @@ var _ = Describe("Sync check", func() {
 		})
 	}
 })
+
+// eachRunKey calls f with each run key below n, each on its own goroutine, and returns
+// once every call returns.
+func eachRunKey(n uint64, f func(runKey uint64)) {
+	GinkgoHelper()
+	var wg sync.WaitGroup
+	for runKey := range n {
+		wg.Go(func() {
+			defer GinkgoRecover()
+			f(runKey)
+		})
+	}
+	wg.Wait()
+}
 
 // callWithin runs f on its own goroutine, and returns once f returns or 100 ms pass,
 // with the channel that gets the error of f.

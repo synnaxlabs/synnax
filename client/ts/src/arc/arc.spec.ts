@@ -124,6 +124,43 @@ describe("arc", () => {
         .toEqual("hello");
     });
 
+    it("replaces the text of a text-mode Arc", async () => {
+      const created = await client.arcs.create({
+        ...newTextArc(`set-text-${id.create()}`),
+        source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+      });
+      const next = "export func g() i64 { return 2 }";
+      await client.arcs.setText(created.key, next);
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual(next);
+      await client.arcs.setText(created.key, "");
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual("");
+    });
+
+    it("throws NotFoundError when setting the text of a missing Arc", async () => {
+      await expect(client.arcs.setText(uuid.create(), "x")).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("refuses to set the text of a graph-mode Arc", async () => {
+      const created = await client.arcs.create({
+        name: `set-text-graph-${id.create()}`,
+        type: "automation",
+        source: { mode: "graph" },
+      });
+      await expect(client.arcs.setText(created.key, "x")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
     it("drops deleted characters from the materialized raw text", async () => {
       const created = await client.arcs.create(newTextArc(`dispatch-${id.create()}`));
       const gen = new crdt.Text(2);
@@ -201,6 +238,7 @@ describe("arc", () => {
       const off = client.arcs.task.watch(created.key).onChange(vi.fn());
       try {
         expect(await client.arcs.task.retrieve(created.key)).toBeNull();
+        await waitForStreamLive(client.connection);
         const tsk = await attachTask(created.key);
         await expect
           .poll(() => {
@@ -222,6 +260,7 @@ describe("arc", () => {
       try {
         const res = await client.arcs.task.retrieve(created.key);
         expect(res?.key).toEqual(tsk.key);
+        await waitForStreamLive(client.connection);
         await client.statuses.set(
           status.create<ReturnType<typeof task.statusDetailsZ>>({
             owner: task.resourceID(tsk.key),
@@ -342,12 +381,12 @@ describe("arc", () => {
       expect(second?.config.hash).not.toEqual(first?.config.hash);
     });
 
-    it("clears the rack by deleting the task", async () => {
+    it("unbinds the Arc by deleting its task", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`clear-rack-${id.create()}`));
       const tsk = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (tsk == null) throw new Error("expected a deployment task");
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       // The task cache may briefly serve the deleted task until the delete signal
       // lands, so poll for the rejection.
       await expect
@@ -371,7 +410,7 @@ describe("arc", () => {
       // Caching both the task and its status arms the cached fast-path, so a
       // retrieve after the rack is cleared answers locally instead of asking the Core.
       await client.tasks.retrieve(tsk.key);
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow();
     });
 
@@ -399,7 +438,89 @@ describe("arc", () => {
       const created = await client.arcs.create(newTextArc(`no-rack-${id.create()}`));
       await expect(
         client.arcs.updateTask(created.key, { performance: "low" }),
-      ).rejects.toThrow("cannot set the performance of an arc with no rack");
+      ).rejects.toThrow("cannot set the task settings of an arc with no rack");
+    });
+
+    it("rejects a rack of 0", async () => {
+      const created = await client.arcs.create(newTextArc(`rack-0-${id.create()}`));
+      await expect(client.arcs.updateTask(created.key, { rack: 0 })).rejects.toThrow();
+    });
+
+    it("rejects an unbind with a rack", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(
+        newTextArc(`unbind-rack-${id.create()}`),
+      );
+      await expect(
+        client.arcs.updateTask(created.key, { unbind: true, rack: rack.key }),
+      ).rejects.toThrow("must be empty when unbinding");
+    });
+
+    it("sets auto start and keeps the performance", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`auto-${id.create()}`));
+      const first = await client.arcs.updateTask(created.key, {
+        rack: rack.key,
+        performance: "high",
+      });
+      expect(first?.config.autoStart).toBe(false);
+      const set = await client.arcs.updateTask(created.key, { autoStart: true });
+      expect(set?.key).toEqual(first?.key);
+      expect(set?.config.autoStart).toBe(true);
+      expect(set?.config.performance).toEqual("high");
+    });
+
+    it("caches new task settings before the Core answers", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`early-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      await client.arcs.task.retrieve(created.key);
+      const pending = client.arcs.updateTask(created.key, {
+        autoStart: true,
+        performance: "high",
+      });
+      const cached = expectLive(client.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(true);
+      expect(cached?.config.performance).toEqual("high");
+      await pending;
+    });
+
+    it("restores the cached task settings when the Core rejects them", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`undo-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [arc.resourceID(""), task.resourceID("")],
+        actions: ["retrieve"],
+      });
+      await userClient.arcs.task.retrieve(created.key);
+      await expect(
+        userClient.arcs.updateTask(created.key, { autoStart: true }),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+      const cached = expectLive(userClient.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(false);
+    });
+
+    it("restores each setting of two rejected updates that overlap", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`overlap-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [arc.resourceID(""), task.resourceID("")],
+        actions: ["retrieve"],
+      });
+      const before = await userClient.arcs.task.retrieve(created.key);
+      const first = userClient.arcs.updateTask(created.key, { autoStart: true });
+      const second = userClient.arcs.updateTask(created.key, { performance: "high" });
+      await Promise.all([
+        expect(first).rejects.toSatisfy(AccessDeniedError.matches),
+        expect(second).rejects.toSatisfy(AccessDeniedError.matches),
+      ]);
+      const cached = expectLive(userClient.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(false);
+      expect(cached?.config.performance).toBe(before?.config.performance);
     });
 
     it("leaves the task untouched when the subject may not set the rack", async () => {
@@ -469,6 +590,18 @@ describe("arc", () => {
       await expect(created).rejects.toThrow(rejection);
     });
 
+    it("should drop the channel lists that a record holds, as the Core sets them", async () => {
+      const name = `listed-arc-${id.create()}`;
+      const created = await client.arcs.create({
+        ...newTextArc(name),
+        reads: [1],
+        writes: [2],
+      });
+      expect(created.name).toEqual(name);
+      expect(created.reads).toEqual([]);
+      expect(created.writes).toEqual([]);
+    });
+
     it("should create an automation whose name is not an identifier", async () => {
       const name = `bad name ${id.create()}`;
       expect((await client.arcs.create(newTextArc(name))).name).toEqual(name);
@@ -522,6 +655,22 @@ describe("arc", () => {
       await expect
         .poll(async () => (await fresh.tasks.retrieve(deployed.key)).configHash)
         .toEqual(deployed.configHash);
+    });
+  });
+
+  describe("cache", () => {
+    it("should report a Arc that another client deletes", async () => {
+      const created = await client.arcs.create(
+        newTextArc(`deleted-arc-${id.create()}`),
+      );
+      const other = createTestClient();
+      await other.arcs.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.arcs.onDelete((key) => deleted.push(key));
+      await client.arcs.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

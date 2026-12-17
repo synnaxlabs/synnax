@@ -9,7 +9,6 @@
 
 import { color as clientColor, log } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color, id } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -18,26 +17,11 @@ import { Log } from "@/log";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-// Partial Aether mock: only intercepts type "log" for controlling worker-computed
-// state (empty, scrolling, selectionStart, etc.). All other Aether consumers
-// (Status, Flux, etc.) get the real implementation via the test providers.
-// Type assertions below follow existing vi.mock patterns (vitest doesn't expose
-// module types from importOriginal without import() annotations, which lint forbids).
+// Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
 vi.mock("@/aether", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const realAether = actual.Aether as Record<string, unknown>;
-  return {
-    ...actual,
-    Aether: {
-      ...realAether,
-      use: (...args: unknown[]) => {
-        const opts = args[0] as { type?: string } | undefined;
-        if (opts?.type === "log") return mockAetherUse(...args);
-        return (realAether.use as (...a: unknown[]) => unknown)(...args);
-      },
-    },
-  };
+  const { mockLogAether } = await import("@/log/testutil");
+  return await mockLogAether(importOriginal, mockAetherUse);
 });
 
 const setupAether = createAetherSetup(mockAetherUse);
@@ -56,16 +40,14 @@ describe("log/Base", () => {
       });
       const { setState } = setupAether();
       render(
-        <Triggers.Provider>
-          <Log.Base
-            channels={[
-              log.channelEntryZ.parse({
-                channel: 1,
-                color: { type: "named", key: created.key },
-              }),
-            ]}
-          />
-        </Triggers.Provider>,
+        <Log.Base
+          channels={[
+            log.channelEntryZ.parse({
+              channel: 1,
+              color: { type: "named", key: created.key },
+            }),
+          ]}
+        />,
         { wrapper: SynnaxWrapper },
       );
       const sent = (): unknown => {

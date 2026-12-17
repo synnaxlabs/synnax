@@ -108,16 +108,18 @@ func structDefaultFills(
 	if !ok {
 		return nil
 	}
-	form, ok := resolved.Form.(resolution.StructForm)
-	if !ok {
+	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
+	fields := resolution.UnifiedFields(resolved, data.table)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
 	var fills []defaultFillData
 	for _, comp := range val.Fields {
-		f, ok := form.Field(comp.Name)
+		f, ok := lo.Find(fields, func(f resolution.Field) bool {
+			return f.Name == comp.Name
+		})
 		if !ok {
 			continue
 		}
@@ -222,6 +224,8 @@ func zeroFill(goName string, v resolution.ExpressionValue) (defaultFillData, boo
 		lit = "nil"
 	case resolution.ValueKindIdent, resolution.ValueKindStruct:
 		return defaultFillData{}, false
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return defaultFillData{GoName: goName, Expr: lit}, true
 }
@@ -398,6 +402,8 @@ func literalAssignments(
 		resolution.ValueKindInt,
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	lit, ok := goLiteral(typeRef, &v, data)
 	if !ok {
@@ -422,9 +428,12 @@ func structLiteralAssignments(
 	next *int,
 ) ([]string, bool) {
 	var lines []string
+	groups := false
 	if optional {
+		defaulted = typeSetsDefaults(typeRef, data, set.New[string]())
+		groups = typeHasGroups(typeRef, data, set.New[string]())
 		lines = append(lines, selector+" = &"+goType+"{}")
-		defaulted = false
+		lines = append(lines, literalDefaultsSetup(selector, defaulted, groups)...)
 	}
 	if setup, variable, ok := unionLiteral(typeRef, v, data, next); ok {
 		lines = append(lines, setup...)
@@ -445,7 +454,11 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	return append(lines, sub...), true
+	lines = append(lines, sub...)
+	if groups {
+		lines = append(lines, selector+".DefaultGroups()")
+	}
+	return lines, true
 }
 
 // emptyVariantAssignments renders the statements that assign the empty variant that
@@ -521,10 +534,10 @@ func arrayLiteral(
 	data *templateData,
 	next *int,
 ) ([]string, string, bool) {
-	if typeRef.Name != "Array" || len(typeRef.TypeArgs) != 1 {
+	elemRef, ok := resolution.ArrayElement(typeRef, data.table)
+	if !ok {
 		return nil, "", false
 	}
-	elemRef := typeRef.TypeArgs[0]
 	elemType := stripPointer(data.resolver.ResolveTypeRef(elemRef, data.ctx))
 	var setup []string
 	elems := make([]string, 0, len(v.Elements))
@@ -539,11 +552,13 @@ func arrayLiteral(
 		}
 		variable := fmt.Sprintf("v%d", *next)
 		*next++
+		defaulted := typeSetsDefaults(elemRef, data, set.New[string]())
+		groups := typeHasGroups(elemRef, data, set.New[string]())
 		lines, ok := literalAssignments(
 			variable,
 			elemRef,
 			false,
-			false,
+			defaulted,
 			elem,
 			data,
 			next,
@@ -552,7 +567,11 @@ func arrayLiteral(
 			return nil, "", false
 		}
 		setup = append(setup, variable+" := "+elemType+"{}")
+		setup = append(setup, literalDefaultsSetup(variable, defaulted, groups)...)
 		setup = append(setup, lines...)
+		if groups {
+			setup = append(setup, variable+".DefaultGroups()")
+		}
 		elems = append(elems, variable)
 	}
 	return setup, fmt.Sprintf(
@@ -611,6 +630,8 @@ func goLiteral(
 		}
 		return enumConstRef(typeRef, ev, data), true
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return "", false
 }
@@ -667,7 +688,7 @@ func scalarFill(
 		if !ok {
 			return defaultFillData{}, false
 		}
-		form, _ := ev.Type.Form.(resolution.EnumForm)
+		form := resolution.MustForm[resolution.EnumForm](ev.Type)
 		if form.IsIntEnum && ev.Variant.IntValue() == 0 {
 			return defaultFillData{}, false
 		}
@@ -678,6 +699,8 @@ func scalarFill(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", d.Kind))
 	}
 	return defaultFillData{}, false
 }
@@ -841,13 +864,13 @@ func itemType(
 }
 
 // itemRules returns the type rules of the items of field, or nil when field is not a
-// collection.
+// collection. A Go pattern of the item type stands in for its portable one.
 func itemRules(field resolution.Field, table *resolution.Table) *validation.Rules {
 	item, _, ok := itemType(field, table)
 	if !ok {
 		return nil
 	}
-	return validation.TypeRules(validation.TypeChain(item, table))
+	return validation.LangTypeRules(validation.TypeChain(item, table), "go")
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -911,7 +934,7 @@ func scalarChecks(
 	var checks []constraintCheckData
 	switch {
 	case base == "uuid":
-		if required {
+		if required || rules.NonNil {
 			checks = append(checks, check("non_zero", ""))
 		}
 	case resolution.IsStringPrimitive(base):
@@ -1045,13 +1068,10 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
-// or else the @validate pattern of the field and its type chain.
+// goPattern returns the pattern rule that field sets for Go: the @go validate pattern
+// of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.Matches(field.Domains, "go"); m != nil {
-		return m
-	}
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "go")
 	if rules.Pattern == nil {
 		return nil
 	}
@@ -1187,7 +1207,6 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}, true
 }
 
-// stripPointer removes a leading pointer marker from a resolved Go type.
 func stripPointer(goType string) string { return strings.TrimPrefix(goType, "*") }
 
 // recurseKind describes how a generated Validate method reaches into a field whose type
@@ -1262,6 +1281,9 @@ type methodRule struct {
 	skip fieldHasOwn
 	// everyUnion reports that every union emits the method.
 	everyUnion bool
+	// typeHasOwn reports that a struct is itself a reason to emit the method, or is
+	// nil when no struct is.
+	typeHasOwn func(resolution.Type) bool
 }
 
 // validateRule makes every union emit Validate, which rejects a union with no
@@ -1270,6 +1292,9 @@ var validateRule = methodRule{
 	hasOwn:     validateHasOwn,
 	skip:       validateSkip,
 	everyUnion: true,
+	typeHasOwn: func(t resolution.Type) bool {
+		return validation.SamplesPerReadOf(t) != nil
+	},
 }
 
 // validateSkip reports whether a field carries `@validate skip`, excluding it from
@@ -1372,6 +1397,9 @@ func structNeedsMethod(
 	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
 		return false
 	}
+	if rule.typeHasOwn != nil && rule.typeHasOwn(resolved) {
+		return true
+	}
 	probe := probeData(data)
 	fields, _ := resolution.RecordFields(resolved, data.table)
 	for _, field := range fields {
@@ -1419,12 +1447,22 @@ func hasSliceRecurse(steps []recurseStepData) bool {
 	return false
 }
 
-// hasLoops reports whether a Validate method loops over a slice with an index i.
-func hasLoops(steps []recurseStepData, checks []constraintCheckData) bool {
-	return hasSliceRecurse(steps) ||
-		lo.SomeBy(checks, func(c constraintCheckData) bool {
-			return c.Each == "slice"
-		})
+// loopIndexes returns the index names a Validate method declares: i for a loop over a
+// slice or the index callback of a unique or increasing check, and j for the inner
+// loop over a slice of slices.
+func loopIndexes(steps []recurseStepData, checks []constraintCheckData) []string {
+	var indexes []string
+	if hasSliceRecurse(steps) || lo.SomeBy(checks, func(c constraintCheckData) bool {
+		return c.Each == "slice" || c.Kind == "unique" || c.Kind == "increasing"
+	}) {
+		indexes = append(indexes, "i")
+	}
+	if lo.SomeBy(steps, func(s recurseStepData) bool {
+		return s.Kind == recurseNestedSlice
+	}) {
+		indexes = append(indexes, "j")
+	}
+	return indexes
 }
 
 // addRecurseImports adds the imports that the path segments of steps need: strconv for
@@ -1646,6 +1684,8 @@ func groupMember(f resolution.Field, data *templateData) (groupMemberData, bool)
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return groupMemberData{}, false
 }
@@ -1676,10 +1716,13 @@ func variantSetsDefaults(
 			return true
 		}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	fields := declared
+	if pform, ok := payload.Form.(resolution.StructForm); ok {
+		fields = slices.Concat(declared, pform.Fields)
+	}
 	probe := probeData(data)
 	return lo.SomeBy(
-		slices.Concat(declared, pform.Fields),
+		fields,
 		func(f resolution.Field) bool {
 			return defaultsHasOwn(f, probe) ||
 				(!f.Optional && typeSetsDefaults(f.Type, data, set.New[string]()))
@@ -1770,10 +1813,13 @@ func variantHasGroups(
 	if lo.SomeBy(inherited, hasGroups) {
 		return true
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	fields := declared
+	if pform, ok := payload.Form.(resolution.StructForm); ok {
+		fields = slices.Concat(declared, pform.Fields)
+	}
 	probe := probeData(data)
 	return lo.SomeBy(
-		slices.Concat(declared, pform.Fields),
+		fields,
 		func(f resolution.Field) bool {
 			return (defaultGroupName(f) != "" && defaultsHasOwn(f, probe)) ||
 				(!f.Optional && hasGroups(f.Type))

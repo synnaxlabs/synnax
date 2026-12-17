@@ -9,7 +9,7 @@
 
 import "@/platform/task/ChannelName.css";
 
-import { type channel, channel as clientChannel } from "@synnaxlabs/client";
+import { type channel, channel as clientChannel, impact } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -18,6 +18,7 @@ import { type deep, type optional, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import {
   type Anchor,
   type Deploy,
@@ -53,6 +54,12 @@ export interface ChannelNameProps extends optional.Optional<
   icon?: ReactElement;
   /** Deploying the task does not create the channel, because it is disabled. */
   skipped?: boolean;
+  /**
+   * Deploying the task binds an existing channel with the default name in place of
+   * creating one. The channel 0 shows the name with no new mark, and a rename writes
+   * the form. A skipped channel shows as skipped.
+   */
+  reused?: boolean;
 }
 
 const NO_CHANNEL = "No channel";
@@ -66,8 +73,11 @@ interface NameProps extends Omit<
   "channel" | "defaultName" | "suffix" | "namePath" | "icon" | "skipped"
 > {
   name: string;
-  /** Takes a rename. Without it, the name is read only. */
-  onRename?: (name: string) => void;
+  /**
+   * Takes a rename. Without it, the name is read only. A promise that resolves false
+   * shows the old name again.
+   */
+  onRename?: (name: string) => void | Promise<boolean>;
 }
 
 const Name = ({ name, onRename, className, ...rest }: NameProps) => {
@@ -154,11 +164,13 @@ const Resolved = ({
   ...rest
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
-  const { update } = Channel.useRename();
+  const plan = Impact.useDialog();
   const result = Channel.useResultName({ key: channel });
   if (result.variant === "success") {
+    const names = [result.data];
     const handleRename = canRename
-      ? (name: string) => update({ key: channel, name })
+      ? async (name: string) =>
+          (await plan({ change: impact.renameChannel(channel, name), names })) != null
       : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }
@@ -237,9 +249,20 @@ export const ChannelName = ({
   suffix,
   icon,
   skipped = false,
+  reused = false,
   ...rest
 }: ChannelNameProps): ReactElement => {
   const named = { ...rest, namePath, defaultName, suffix, icon };
+  if (channel === 0 && reused && !skipped && namePath != null)
+    return lead(
+      icon,
+      <Stored
+        {...rest}
+        namePath={namePath}
+        defaultName={defaultName}
+        suffix={suffix}
+      />,
+    );
   if (channel !== 0)
     return (
       <Resolved {...named} channel={channel} deploy={skipped ? "skips" : "creates"} />

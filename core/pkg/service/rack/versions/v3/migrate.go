@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a stored rack, which is the current format.
+// It migrates version 2 racks to it.
 package v3
 
 import (
@@ -21,7 +23,7 @@ var Migration = migrate.NewEntry("v61_add_driver_version", autoMigrateRack)
 
 // MembersMigration sets the group of each stored rack from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Rack]{
+var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Rack]{
 	Name:         "v61_rack_group_membership",
 	Type:         resource.TypeRack,
 	SetGroup:     func(e *Rack, g groupv1.Key) { e.Group = &g },

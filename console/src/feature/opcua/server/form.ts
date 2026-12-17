@@ -9,14 +9,24 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, patch } from "@synnaxlabs/x";
+import { deep, patch, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 /** The fields of a server that the connect form edits. The key is absent until the
  * form creates the server. */
-export const formSchema = opcua.server.serverZ
-  .pick({ rack: true, name: true, connection: true })
-  .extend({ key: opcua.server.keyZ.optional() });
+export const formSchema = opcua.server.serverZ.pick({ rack: true, name: true }).extend({
+  key: opcua.server.keyZ.optional(),
+  connection: opcua.server.connectionZ.extend({
+    endpoint: opcua.server.connectionZ.shape.endpoint.refine(
+      (endpoint) => /^opc\.tcp:\/\/[^/\s]+/.test(endpoint),
+      {
+        error:
+          "Endpoint must be opc.tcp://host:port, for example opc.tcp://localhost:4840",
+        when: zod.filled,
+      },
+    ),
+  }),
+});
 
 export interface FormValues extends z.infer<typeof formSchema> {}
 
@@ -26,7 +36,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "OPC UA server",
   connection: {
-    endpoint: "",
+    endpoint: "opc.tcp://",
     auth: { type: "anonymous" },
     security: { mode: "none" },
     clientTimeout: 5_000_000_000,
@@ -37,12 +47,39 @@ export const ZERO_FORM_VALUES: FormValues = {
 
 export type FormQuery = { key: opcua.server.Key };
 
-// The key is not a field that a save edits.
 const editedZ = formSchema.omit({ key: true });
+
+type Edited = z.infer<typeof editedZ>;
+
+const diff = (base: Edited, next: Edited): opcua.server.Action[] =>
+  patch
+    .diff(editedZ, base, next)
+    .map((action) => patch.camelToSnake(action, { schema: editedZ, data: base }));
+
+/** @returns the trust actions that change a server trust of from into to. */
+const trustActions = (
+  from: opcua.server.Trust,
+  to: opcua.server.Trust,
+  { endpoint, policy }: Omit<opcua.server.PinPayload, "certificate">,
+): opcua.server.Action[] => {
+  if (deep.equal(from, to)) return [];
+  switch (to.type) {
+    case "first_use":
+      return [opcua.server.resetTrust({})];
+    case "validation_disabled":
+      return [opcua.server.disableValidation({})];
+    case "pinned": {
+      // A pin changes only a connection that trusts the first certificate.
+      const pin = opcua.server.pin({ endpoint, policy, certificate: to.certificate });
+      return from.type === "first_use" ? [pin] : [opcua.server.resetTrust({}), pin];
+    }
+  }
+};
 
 /**
  * A form over the rack, name, and connection of an OPC UA server. The first save of a
- * new server creates it. A save of a stored server dispatches the fields that changed.
+ * new server creates it. A save of a stored server dispatches the fields that changed,
+ * and trust actions for a changed server trust.
  */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: "OPC UA server",
@@ -60,12 +97,26 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
       return;
     }
     const { key: _, ...base } = stored;
-    const actions = patch.diff(editedZ, base, next);
-    await client.opcua.servers.dispatch(
-      key,
-      actions.map((action) =>
-        patch.camelToSnake(action, { schema: editedZ, data: base }),
-      ),
-    );
+    const { security } = next.connection;
+    if (security.mode === "none") {
+      await client.opcua.servers.dispatch(key, diff(base, next));
+      return;
+    }
+    // The Core changes a stored trust only through a trust action, and starts a newly
+    // secured connection at first use.
+    const prev = base.connection.security;
+    const from: opcua.server.Trust =
+      prev.mode === "none" ? { type: "first_use" } : prev.serverTrust;
+    const kept = {
+      ...next,
+      connection: { ...next.connection, security: { ...security, serverTrust: from } },
+    };
+    await client.opcua.servers.dispatch(key, [
+      ...diff(base, kept),
+      ...trustActions(from, security.serverTrust, {
+        endpoint: next.connection.endpoint,
+        policy: security.policy,
+      }),
+    ]);
   },
 });

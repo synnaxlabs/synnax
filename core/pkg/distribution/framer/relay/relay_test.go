@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 )
@@ -50,11 +51,10 @@ var _ = Describe("Relay", func() {
 			freeScenario,
 		}
 		for i, sF := range scenarios {
-			_sF := sF
 			var s scenario
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
-				s = DeferClose(_sF(ctx))
+				s = DeferClose(sF(ctx))
 			})
 			Specify(fmt.Sprintf("Scenario: %v - Happy Path", i), func(ctx SpecContext) {
 				keys := channel.KeysFromChannels(s.channels)
@@ -101,10 +101,10 @@ var _ = Describe("Relay", func() {
 				Expect(set.New(resKeys...)).To(HaveLen(len(keys)))
 				got := make(map[channel.Key]telem.Series, len(keys))
 				for i, k := range resKeys {
-					got[k] = res.Frame.SeriesAt(i)
+					got[k] = SeriesAt(res.Frame, i)
 				}
 				for i, k := range keys {
-					series, ws := got[k], writeF.SeriesAt(i)
+					series, ws := got[k], SeriesAt(writeF, i)
 					Expect(series.Data).To(Equal(ws.Data))
 					Expect(series.DataType).To(Equal(ws.DataType))
 					if !s.channels[i].Key().Free() {
@@ -371,7 +371,7 @@ var _ = Describe("Relay", func() {
 				Expect(res.Frame.Count()).To(Equal(2))
 				expected := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				for i := range res.Frame.Count() {
-					Expect(res.Frame.SeriesAt(i).TimeRange).To(Equal(expected))
+					Expect(SeriesAt(res.Frame, i).TimeRange).To(Equal(expected))
 				}
 				Expect(w.Close()).To(Succeed())
 				streamerReq.Close()
@@ -553,7 +553,10 @@ var _ = Describe("Relay", func() {
 						writes.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				warnings := func() int {
@@ -617,7 +620,10 @@ var _ = Describe("Relay", func() {
 						freeWrites.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				// drain reads the outlet until it stays empty. It returns the frames
@@ -659,7 +665,9 @@ var _ = Describe("Relay", func() {
 				_, markers = drain(stalled)
 				Expect(markers).To(Equal([]int{5}))
 				// Reading two frames between two runs of drops puts frames between the
-				// runs, so each run gets its own marker.
+				// runs, so each run gets its own marker. The streamer can take its next
+				// frame from the buffer during the second run, which splits that run in
+				// two, so the runs get two or three markers at distinct positions.
 				for range 10 {
 					send(8)
 					for range 2 {
@@ -667,7 +675,12 @@ var _ = Describe("Relay", func() {
 					}
 					send(8)
 					frames, markers = drain(stalled)
-					Expect(markers).To(Equal([]int{3, frames}))
+					Expect(markers).To(Or(HaveLen(2), HaveLen(3)))
+					Expect(markers[0]).To(Equal(3))
+					Expect(markers[len(markers)-1]).To(Equal(frames))
+					for i := 1; i < len(markers); i++ {
+						Expect(markers[i]).To(BeNumerically(">", markers[i-1]))
+					}
 				}
 				// The relay gets two frames for each frame the test reads, so the
 				// buffer never empties while the drops go on. The marker must still
@@ -746,7 +759,10 @@ var _ = Describe("Relay", func() {
 							},
 						)
 						freeWrites.Inlet() <- relay.Response{Frame: fr}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				marker := func() relay.Response {
@@ -836,7 +852,7 @@ var _ = Describe("Relay", func() {
 						}
 						continue
 					}
-					start := got.Frame.SeriesAt(0).TimeRange.Start
+					start := SeriesAt(got.Frame, 0).TimeRange.Start
 					Expect(start).To(BeNumerically(">=", missedEnd))
 					if start == count-1 {
 						break
@@ -900,7 +916,10 @@ var _ = Describe("Relay", func() {
 					freeWrites.Inlet() <- relay.Response{
 						Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 					}
-					Eventually(live.Outlet()).Should(Receive())
+					Eventually(
+						live.Outlet(),
+					).WithPolling(time.Millisecond).
+						Should(Receive())
 				}
 				stop()
 				var received []relay.Response
@@ -1479,8 +1498,8 @@ var _ = Describe("Relay", func() {
 
 	Describe("Applied", func() {
 		It(
-			"Should count each request that lists keys on the next response, and no "+
-				"request with none",
+			"Should count each request since the open on every response, "+
+				"one with no keys too",
 			func(ctx SpecContext) {
 				svc := testutil.NewNode(ctx)
 				chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
@@ -1519,11 +1538,11 @@ var _ = Describe("Relay", func() {
 				Expect(w.Close()).To(Succeed())
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Frame.Count()).To(Equal(1))
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(2))
 				req.Inlet() <- relay.Request{AckRequested: true}
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Ack).To(BeTrue())
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(3))
 				req.Close()
 				confluence.Drain(res)
 			},

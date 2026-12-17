@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranger exposes ranges to clients of the Core API. Clients create, change,
+// retrieve, and delete ranges through it.
 package ranger
 
 import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -20,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -46,7 +50,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ranger")
+	v := validate.New()
 	v.NotNil("ranger", c.Ranger)
 	return v.Error()
 }
@@ -77,6 +81,51 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Ranges, func(e ranger.Range, _ int) resource.ID {
+		return ranger.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the ranges of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, ranger.Key] {
+	return bind.Replay[CreateResponse, ranger.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []ranger.Key {
+			return lo.Map(
+				res.Ranges,
+				func(e ranger.Range, _ int) ranger.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[ranger.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(ranger.MatchKeys(rec.Keys...)).
+				Entries(&res.Ranges).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			made := set.New(rec.Keys...)
+			if err := s.internal.Derive(
+				ctx,
+				tx,
+				res.Ranges,
+				made.Contains,
+			); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the ranges. It returns a validation error when a range with one of
 // their keys exists.
 func (s *Service) Create(
@@ -92,9 +141,7 @@ func (s *Service) Create(
 	return CreateResponse{Ranges: req.Ranges}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single range. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single range.
 type DispatchRequest = actions.DispatchRequest[ranger.Key, ranger.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -135,7 +182,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Ranges))
 	if err != nil {
 		return RetrieveResponse{}, err

@@ -77,7 +77,7 @@ export const pickComponent = async (
 export const createComponentScript =
   (title: string, ready: string) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await session.moveTo({ x: 800, y: 450 });
 

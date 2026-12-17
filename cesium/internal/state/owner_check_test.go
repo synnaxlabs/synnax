@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -24,12 +25,17 @@ var _ = Describe("State owner check", func() {
 	create := func(id uint64) *log.Create {
 		return &log.Create{Segment: id, Key: 5, Clock: 9, Version: 1, DataType: 4}
 	}
+	// now is the time of the clock of the state that start opens.
+	var now telem.TimeStamp
+	BeforeEach(func() { now = 0 })
 	// start opens and runs a state on h whose Reserves become durable as it appends
 	// them.
 	start := func(h *state.Snapshot) (*state.State, *appended) {
 		GinkgoHelper()
 		a := &appended{}
-		s := MustSucceed(state.Open(config(a), h))
+		cfg := config(a)
+		cfg.Now = func() telem.TimeStamp { return now }
+		s := MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
 		return s, a
@@ -64,10 +70,13 @@ var _ = Describe("State owner check", func() {
 		}
 		MustSucceed(s.Snapshot())
 		Expect(s.Err()).To(Succeed())
-		Expect(MustSucceed(s.TakeDead())).To(ContainElement(id))
+		Expect(a.takeDead(s)).To(ContainElement(deadSegment(id, 5, 0)))
 	})
 
 	It("Should seal every open segment of a key after a takeover and a close", func() {
+		// The clock is more than 7 days past each segment, so a switch seals each one
+		// that no writer holds.
+		now = 100 + telem.TimeStamp(7*telem.Day) + 1
 		s, a := start(head(1, 1))
 		first := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys: keys, Clock: 9, Start: 100,
@@ -75,8 +84,30 @@ var _ = Describe("State owner check", func() {
 		second := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys: keys, Clock: 9, Start: 10, Bounded: true,
 		}))
+		// The clock stores the stamps at 10 and 100 that the commits of both writers
+		// use.
+		clock := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys: []state.WriterKey{{Key: 9, DataType: 4}}, Clock: 9, Start: 10,
+		}))
+		ic := MustSucceed(clock.NewSegment(9))
+		n := MustSucceed(clock.NewAlignment())
+		cc := commit(2, n, 0, 10, 100, slot(ic, 16))
+		Expect(clock.Commit(nil, cc)).Error().To(Succeed())
 		ia, ib := MustSucceed(first.NewSegment(5)), MustSucceed(second.NewSegment(5))
-		Expect(a.durable([]log.Record{create(ia), create(ib)})).To(Succeed())
+		ca := commit(1, n, 1, 100, 100, slot(ia, 8))
+		cb := commit(1, n, 0, 10, 10, slot(ib, 8))
+		Expect(first.Commit(nil, ca)).Error().To(Succeed())
+		Expect(MustSucceed(second.Commit(nil, cb))).
+			To(Equal([]state.Backfill{{Key: 5}}))
+		Expect(a.durable([]log.Record{
+			&log.Create{Segment: ic, Key: 9, Clock: 9, Version: 1, DataType: 4},
+			cc,
+			create(ia),
+			create(ib),
+			ca,
+			cb,
+		})).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
 		Expect(first.Close()).To(Succeed())
 		Expect(second.Close()).To(Succeed())
 		later := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
@@ -88,7 +119,7 @@ var _ = Describe("State owner check", func() {
 		for i, seal := range seals {
 			ids[i] = seal.Segment
 		}
-		Expect(ids).To(ConsistOf(ia, ib))
+		Expect(ids).To(ConsistOf(ia, ib, ic))
 	})
 
 	It("Should never give out segment 0", func() {

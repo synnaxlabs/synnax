@@ -28,7 +28,7 @@ import (
 // Writer creates, changes, and deletes certificates.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Certificate]
+	table      *gorp.Table[Key, *Certificate]
 	now        func() telem.TimeStamp
 	secrets    secret.Writer
 	statuses   status.Writer
@@ -50,31 +50,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // it in a new secret that the certificate uses. A file certificate takes no privateKey.
 // The commit carries a create action that holds the certificate.
 func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) error {
-	return w.write(ctx, c, privateKey, true)
-}
-
-// Set creates the certificate, or replaces the one with the same key, and writes its
-// expiry status. It takes the same arguments as Create. It returns a validation error
-// for a replace of a certificate of another source. It returns a gorp.RestrictError
-// for a replace that moves a file certificate that anything uses to another rack, or
-// that removes its private key file.
-//
-// A PEM privateKey replaces the value of the certificate's key secret. A replace cannot
-// add a key to a certificate saved without one. Without privateKey, a replacement keeps
-// the old key only when the public key is unchanged, and renames its secret after a new
-// name.
-func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) error {
-	return w.write(ctx, c, privateKey, false)
-}
-
-func (w Writer) write(
-	ctx context.Context,
-	c *Certificate,
-	privateKey []byte,
-	exclusive bool,
-) error {
 	if c.Variant == nil {
-		v := validate.New("certificate")
+		v := validate.New()
 		v.Ternary("source", true, "required")
 		return v.Error()
 	}
@@ -86,130 +63,63 @@ func (w Writer) write(
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	var (
-		prev Certificate
-		err  error
-	)
-	if !exclusive {
-		if prev, err = w.retrieveReplaced(ctx, *c); err != nil {
-			return err
-		}
-	}
 	switch variant := c.Variant.(type) {
 	case StoredCertificate:
-		prevStored, _ := prev.Variant.(StoredCertificate)
-		if err = checkKeyAdded(prev, privateKey); err != nil {
-			return err
-		}
-		if variant, err = w.prepareStored(
-			ctx,
-			variant,
-			privateKey,
-			prevStored,
-		); err != nil {
+		variant, err := w.prepareStored(ctx, variant, privateKey)
+		if err != nil {
 			return err
 		}
 		c.Variant = variant
 	case FileCertificate:
-		if err = w.checkFile(ctx, base.Key, variant, prev, privateKey); err != nil {
+		if err := checkFile(variant, privateKey); err != nil {
 			return err
 		}
 	}
-	q := w.table.NewCreate().Entry(c)
-	if exclusive {
-		q = q.Exclusive()
-	}
-	if err = q.Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(c).Exclusive().Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
-	return w.writeStatus(ctx, prev, *c)
+	return w.writeStatus(ctx, Certificate{}, *c)
 }
 
-// retrieveReplaced returns the certificate that c replaces, or a zero certificate when
-// none has its key. It returns a validation error when the source changes.
-func (w Writer) retrieveReplaced(
-	ctx context.Context,
-	c Certificate,
-) (Certificate, error) {
-	var prev Certificate
-	err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Certificate](c.Base().Key)).
-		Entry(&prev).
-		Exec(ctx, w.tx)
-	if errors.Skip(err, query.ErrNotFound) != nil {
-		return Certificate{}, err
+// Refresh saves the details that a rack read from the file of the file certificate
+// with the given key, and rewrites its expiry status. It returns a validation error
+// for a stored certificate, whose details the Core reads, and an error wrapping
+// query.ErrNotFound when no certificate has the key.
+func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
+	var prev, next Certificate
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, c *Certificate) (*Certificate, error) {
+			file, ok := c.Variant.(FileCertificate)
+			if !ok {
+				v := validate.New()
+				v.Ternaryf(
+					"key",
+					true,
+					"certificate %q is stored, so the Core reads its details",
+					c.Base().Name,
+				)
+				return nil, v.Error()
+			}
+			prev = *c
+			file.Details = &details
+			next = Certificate{Variant: file}
+			return &next, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
 	}
-	if err = checkSource(prev, c); err != nil {
-		return Certificate{}, err
-	}
-	return prev, nil
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Certificate: next}))
+	return w.writeStatus(ctx, prev, next)
 }
 
-// checkKeyAdded returns a validation error when privateKey adds a key to a stored
-// certificate saved without one. A rack may use a certificate that has no key, so a
-// key added later would reach the rack through a use that no user vouched for.
-func checkKeyAdded(prev Certificate, privateKey []byte) error {
-	prevStored, replaced := prev.Variant.(StoredCertificate)
-	if !replaced || prevStored.PrivateKey != nil || len(privateKey) == 0 {
-		return nil
-	}
-	v := validate.New("certificate")
-	v.Ternary(
-		"private_key_pem",
-		true,
-		"must be empty for a certificate saved without a private key",
-	)
-	return v.Error()
-}
-
-// checkSource returns a validation error when c replaces a certificate of another
-// source.
-func checkSource(prev, c Certificate) error {
-	if prev.Variant == nil || prev.Source() == c.Source() {
-		return nil
-	}
-	v := validate.New("certificate")
-	v.Ternaryf("source", true, "cannot change from %s to %s", prev.Source(), c.Source())
-	return v.Error()
-}
-
-// checkFile validates the file certificate f that replaces prev, if any, under key. It
-// returns a gorp.RestrictError when the replace moves f to another rack or removes its
-// private key file while anything uses it, since a use may sign with the key.
-func (w Writer) checkFile(
-	ctx context.Context,
-	key Key,
-	f FileCertificate,
-	prev Certificate,
-	privateKey []byte,
-) error {
-	prevFile, replaced := prev.Variant.(FileCertificate)
-	if replaced && prevFile.Rack != f.Rack {
-		if err := w.table.RestrictChange(ctx, w.tx, key, "rack"); err != nil {
-			return err
-		}
-	}
-	if replaced && prevFile.PrivateKeyFile != nil && f.PrivateKeyFile == nil {
-		if err := w.table.RestrictChange(
-			ctx,
-			w.tx,
-			key,
-			"private_key_file",
-		); err != nil {
-			return err
-		}
-	}
-	v := validate.New("certificate")
-	v.NotEmptyString("certificate_path", f.CertificatePath)
+func checkFile(f FileCertificate, privateKey []byte) error {
+	v := validate.New()
+	v.NotEmptyString("path", f.Path)
 	if f.PrivateKeyFile != nil {
-		secret.ValidateFileName(v, "private_key_file", *f.PrivateKeyFile)
+		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
 	}
-	v.Ternary(
-		"private_key_file",
-		replaced && prevFile.PrivateKeyFile == nil && f.PrivateKeyFile != nil,
-		"must be empty for a certificate saved without a private key file",
-	)
 	v.Ternary(
 		"private_key_pem",
 		len(privateKey) != 0,
@@ -243,7 +153,6 @@ func (w Writer) prepareStored(
 	ctx context.Context,
 	c StoredCertificate,
 	privateKey []byte,
-	prev StoredCertificate,
 ) (StoredCertificate, error) {
 	chain, leaf, err := parseChain(c.Pem)
 	if err != nil {
@@ -251,40 +160,21 @@ func (w Writer) prepareStored(
 	}
 	c.Pem = chain
 	c.Details = newDetails(leaf)
-	c.PrivateKey = prev.PrivateKey
-	if len(privateKey) != 0 {
-		if err = checkPrivateKey(leaf, privateKey); err != nil {
-			return StoredCertificate{}, err
-		}
-		key := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{
-			Key:  lo.FromPtr(c.PrivateKey),
-			Name: keyName(c.Name),
-		}}}
-		if err = w.secrets.Set(ctx, &key, privateKey); err != nil {
-			return StoredCertificate{}, err
-		}
-		c.PrivateKey = new(key.Base().Key)
+	c.PrivateKey = nil
+	if len(privateKey) == 0 {
 		return c, nil
 	}
-	if c.PrivateKey == nil {
-		return c, nil
-	}
-	_, prevLeaf, err := parseChain(prev.Pem)
-	if err != nil {
+	privateKey = trimBOM(privateKey)
+	if err = checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
-	if !samePublicKey(prevLeaf.PublicKey, leaf.PublicKey) {
-		v := validate.New("certificate")
-		v.Ternary(
-			"private_key_pem",
-			true,
-			"required, because the new certificate does not match the saved key",
-		)
-		return StoredCertificate{}, v.Error()
-	}
-	if err = w.renameKey(ctx, c, prev.Name); err != nil {
+	key := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: keyName(c.Name)},
+	}}
+	if err = w.secrets.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
+	c.PrivateKey = new(key.Base().Key)
 	return c, nil
 }
 
@@ -314,16 +204,22 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	)
 	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Certificate](key)).
-		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, c *Certificate) (*Certificate, error) {
 			var err error
-			prev, next, added = c, c, nil
+			prev, next, added = *c, *c, nil
 			for i, a := range acts {
 				if next, err = Reduce(next, a); err != nil {
-					return Certificate{}, err
+					return nil, err
 				}
 				if a.Type == ActionTypeReplacePem {
-					s, _ := next.Variant.(StoredCertificate)
+					s, ok := next.Variant.(StoredCertificate)
+					if !ok {
+						return nil, errors.Newf(
+							"cannot replace the PEM of a %T certificate",
+							next.Variant,
+						)
+					}
 					broadcast[i] = NewPemChangedAction(
 						PemChangedPayload{Pem: s.Pem, Details: s.Details},
 					)
@@ -331,9 +227,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				}
 			}
 			if err = next.Validate(); err != nil {
-				return Certificate{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
@@ -365,14 +261,13 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // private keys, and their expiry statuses. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var certs []Certificate
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Certificate](keys...)).
-		Entries(&certs).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
 		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Certificate](keys...)).
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

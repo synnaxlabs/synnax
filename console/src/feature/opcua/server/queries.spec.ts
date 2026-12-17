@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { opcua } from "@synnaxlabs/client";
+import { opcua } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -55,7 +55,24 @@ describe("OPC UA server queries", async () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.data?.name).toBe(server.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status?.owner).toEqual(
+        opcua.server.resourceID(server.key),
+      );
+    });
+  });
+
+  describe("useRename", () => {
+    it("should rename the server", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => OPCUA.Server.useRename(), { wrapper });
+      const name = uniqueName("renamed");
+      await act(async () => {
+        await result.current.updateAsync({ key: server.key, name });
+      });
+      expect((await client.opcua.servers.retrieve({ key: server.key })).name).toBe(
+        name,
+      );
     });
   });
 

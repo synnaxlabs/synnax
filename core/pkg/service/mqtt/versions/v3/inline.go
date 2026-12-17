@@ -25,20 +25,22 @@ import (
 // ResolveReadConfig moves the fields of the inline entries of cfg into a new ICD named
 // name, with one JSON message for each entry, named after its topic, and adds each
 // entry back to the entries of cfg, read from its message. It returns the ICD, which
-// the caller must lift and create, and false when cfg holds no inline entries. A field
-// takes the kind of its channel, read through snap with channels, and binds no channel
-// when that channel does not exist. A disabled field gets no binding. note receives the
-// path and each change of a field.
+// the caller must create, and false when cfg holds no inline entries. A field takes the
+// kind of its channel, read through snap with channels, and binds no channel when that
+// channel does not exist. A number or boolean field with enum values gets states
+// through intern, as icd.InternStates gives them. A disabled field gets no binding.
+// note receives the path and each change of a field.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels icdv0.Channels,
 	name string,
 	cfg *ReadConfig,
+	intern icd.Intern,
 	note func(path, change string),
-) (icdv0.ICD, bool, error) {
+) (icd.ICD, bool, error) {
 	if cfg.Inline == nil {
-		return icdv0.ICD{}, false, nil
+		return icd.ICD{}, false, nil
 	}
 	staged := cfg.Inline.Entries
 	found, err := channels.Of(
@@ -49,27 +51,31 @@ func ResolveReadConfig(
 		}),
 	)
 	if err != nil {
-		return icdv0.ICD{}, false, err
+		return icd.ICD{}, false, err
 	}
-	ic := icdv0.ICD{
+	old := icdv0.ICD{
 		Key:      uuid.New(),
 		Name:     name,
 		Messages: make([]icdv0.Message, len(staged)),
 	}
-	names := make(set.Set[string])
+	var (
+		names = make(set.Set[string])
+		paths = make([]string, len(staged))
+	)
 	for i, e := range staged {
+		paths[i] = "entries." + strconv.Itoa(int(e.At))
 		msg, read := icdv0.LiftMessage(
 			lo.Map(e.Fields, toInline),
 			e.Index,
 			found,
-			"entries."+strconv.Itoa(int(e.At)),
+			paths[i],
 			note,
 		)
 		msg.Name = icdv0.UniqueName(names, lo.CoalesceOrEmpty(e.Topic, "Untitled"))
-		ic.Messages[i] = msg
+		old.Messages[i] = msg
 		lifted, err := icd.MigrateReadMessage(ctx, read)
 		if err != nil {
-			return icdv0.ICD{}, false, err
+			return icd.ICD{}, false, err
 		}
 		cfg.Entries = slices.Insert(
 			cfg.Entries,
@@ -79,10 +85,17 @@ func ResolveReadConfig(
 				Topic:           e.Topic,
 				Qos:             e.Qos,
 				RetainedIgnored: e.RetainedIgnored,
-				ICD:             ic.Key,
+				ICD:             old.Key,
 				Messages:        []icd.ReadMessage{lifted},
 			}},
 		)
+	}
+	ic, err := icd.MigrateICD(ctx, old)
+	if err != nil {
+		return icd.ICD{}, false, err
+	}
+	if err = icd.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+		return icd.ICD{}, false, err
 	}
 	cfg.Inline = nil
 	return ic, true, nil

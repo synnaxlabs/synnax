@@ -7,27 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package compiler implements the Arc language compiler, translating Arc intermediate
-// representation (IR) into WebAssembly bytecode.
-//
-// The compiler follows a multi-stage pipeline:
-//  1. Expression compilation (recursive descent with operator precedence)
-//  2. Statement compilation (control flow, variables, assignments)
-//  3. WebAssembly module generation (types, imports, functions, exports)
-//  4. Bytecode emission (WASM instruction encoding)
-//
-// The compiler maintains type information through the compilation process and
-// generates calls to host functions for channel operations, series manipulation,
-// and state persistence.
-//
-// Example usage:
-//
-//	output, err := compiler.Compile(ctx, program)
-//	if err != nil {
-//	    return err
-//	}
-//	// output.WASM contains the compiled WebAssembly bytecode
-//	// output.OutputMemoryBases contains memory addresses for multi-output functions
+// Package compiler compiles the IR of an Arc program to a WebAssembly module that calls
+// host functions for channels, series, and state.
 package compiler
 
 import (
@@ -45,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // ScaleSyntheticPrefix marks a synthesized function that converts its input to the
@@ -59,25 +41,8 @@ type compiledFunction struct {
 }
 
 // Compile translates an Arc program from intermediate representation (IR) to
-// WebAssembly bytecode.
-//
-// The function processes each function and stage in the IR, allocating memory for
-// multi-output stages, compiling expressions and statements into WASM instructions, and
-// generating a complete WASM module with type signatures, imports, functions, and
-// exports.
-//
-// Parameters:
-//   - ctx_: Go context for cancellation
-//   - program: Arc IR containing functions, stages, symbol table, and type information
-//   - opts: Optional compiler configuration (e.g., DisableHostImport())
-//
-// Returns:
-//   - Output: Contains WASM bytecode and memory base addresses for multi-output stages
-//   - error: Compilation errors (type mismatches, undefined symbols,
-//     invalid operations)
-//
-// The compiler maintains type safety by propagating type hints through expression
-// compilation and emitting type conversions when necessary.
+// WebAssembly bytecode. It returns the WASM module and the memory base address of each
+// multi-output function.
 func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error) {
 	o := &options{}
 	for _, opt := range opts {
@@ -94,7 +59,11 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 		resolver.RegisterLocal(f.Key, uint32(i))
 	}
 
-	mem := &outputMemory{next: 0x1000, bases: make(map[string]uint32)}
+	mem, err := layOutOutputMemory(program.Functions)
+	if err != nil {
+		return Output{}, err
+	}
+	compCtx.Module.Reserve(mem.next)
 
 	var (
 		compiled     []compiledFunction
@@ -111,7 +80,7 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 			compiled = append(compiled, cf)
 			continue
 		}
-		cf, err := compileUserFunction(compCtx, i, mem)
+		cf, err := compileUserFunction(compCtx, i, mem.bases[i.Key])
 		if err != nil {
 			return Output{}, err
 		}
@@ -121,32 +90,42 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 	for _, t := range batchTargets {
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
 	}
-	indexFunctions := compileIndexFunctions(compCtx, len(compiled))
+	helpers := compileIndexFunctions(compCtx, len(compiled))
+	helpers = append(
+		helpers,
+		compileAbsFunctions(compCtx, len(compiled)+len(helpers))...,
+	)
 
 	resolver.FinalizeAndPatch(compCtx.Module)
 
 	return Output{
-		WASM:              generateModule(compCtx.Module, compiled, indexFunctions),
+		WASM:              generateModule(compCtx.Module, compiled, helpers),
 		OutputMemoryBases: mem.bases,
 	}, nil
 }
 
-// generateModule adds the compiled functions to m, exports each one but the index
-// functions, and returns the WASM bytes.
+// generateModule adds the compiled functions and the helpers to m, exports each
+// compiled function, and returns the WASM bytes.
 func generateModule(
 	m *wasm.Module,
-	compiled, indexFunctions []compiledFunction,
+	compiled, helpers []compiledFunction,
 ) []byte {
 	for _, cf := range compiled {
 		funcIdx := m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 		m.AddExport(cf.scopeName, wasm.ExportKindFunc, funcIdx)
 	}
-	for _, cf := range indexFunctions {
+	for _, cf := range helpers {
 		m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 	}
 	m.EnableMemory()
 	m.AddExport("memory", wasm.ExportKindMemory, 0)
 	return m.Generate()
+}
+
+// isSynthetic reports whether the analyzer synthesized fn.
+func isSynthetic(fn ir.Function) bool {
+	return strings.HasPrefix(fn.Key, ir.DispatcherSyntheticPrefix) ||
+		strings.HasPrefix(fn.Key, ScaleSyntheticPrefix)
 }
 
 // compileSynthetic compiles fn when the analyzer synthesized it. It returns false when
@@ -168,32 +147,47 @@ func compileSynthetic(
 	}
 }
 
-// outputMemory hands out the memory regions that hold the named outputs of each
-// function.
+// outputMemory holds the memory regions that hold the named outputs of each function.
+// The regions end at next.
 type outputMemory struct {
 	next  uint32
 	bases map[string]uint32
 }
 
+// hasNamedOutputs reports whether fn writes its outputs to memory, not to a return
+// value.
+func hasNamedOutputs(fn ir.Function) bool {
+	_, hasDefaultOutput := fn.Outputs.Get(ir.DefaultOutputParam)
+	return len(fn.Outputs) > 1 || (len(fn.Outputs) == 1 && !hasDefaultOutput)
+}
+
+// layOutOutputMemory gives a memory region to each user function with named outputs.
+func layOutOutputMemory(functions ir.Functions) (*outputMemory, error) {
+	mem := &outputMemory{next: 0x1000, bases: make(map[string]uint32)}
+	for _, fn := range functions {
+		if isSynthetic(fn) || !hasNamedOutputs(fn) {
+			continue
+		}
+		size, err := outputMemorySize(fn)
+		if err != nil {
+			return nil, err
+		}
+		mem.bases[fn.Key] = mem.next
+		mem.next += size
+	}
+	return mem, nil
+}
+
 func compileUserFunction(
 	rootCtx ccontext.Context[antlr.ParserRuleContext],
 	fn ir.Function,
-	mem *outputMemory,
+	outputMemoryBase uint32,
 ) (compiledFunction, error) {
-	defaultOutput, hasDefaultOutput := fn.Outputs.Get(ir.DefaultOutputParam)
-	hasNamedOutputs := len(fn.Outputs) > 1 ||
-		(len(fn.Outputs) == 1 && !hasDefaultOutput)
-	if !hasNamedOutputs {
+	if !hasNamedOutputs(fn) {
+		defaultOutput, _ := fn.Outputs.Get(ir.DefaultOutputParam)
 		return compileItem(rootCtx, fn, fn.Inputs, defaultOutput.Type, 0)
 	}
-	base := mem.next
-	mem.bases[fn.Key] = base
-	size, err := outputMemorySize(fn)
-	if err != nil {
-		return compiledFunction{}, err
-	}
-	mem.next += size
-	return compileItem(rootCtx, fn, fn.Inputs, types.Type{}, base)
+	return compileItem(rootCtx, fn, fn.Inputs, types.Type{}, outputMemoryBase)
 }
 
 // outputMemorySize returns the bytes that the named outputs of fn take in memory,
@@ -207,10 +201,18 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 				fn.Key, oParam.Name,
 			)
 		}
-		if oParam.Type.Kind == types.KindString {
+		switch {
+		case oParam.Type.Kind == types.KindString:
 			size += 4
-		} else {
-			size += uint32(oParam.Type.Density())
+		case oParam.Type.IsFixedWidth():
+			size += xmath.MustNarrow[uint32](oParam.Type.Density())
+		default:
+			return 0, errors.Newf(
+				"function %s has output %q of type %s, which a named output cannot hold",
+				fn.Key,
+				oParam.Name,
+				oParam.Type,
+			)
 		}
 	}
 	return size, nil
@@ -246,7 +248,7 @@ func compileItem(
 	ctx.Writer.WriteLoopBudget(ctx.LoopBudget)
 
 	if outputMemoryBase > 0 {
-		ctx.Writer.WriteI32Const(int32(outputMemoryBase))
+		ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](outputMemoryBase))
 		ctx.Writer.WriteI64Const(0)
 		ctx.Writer.WriteMemoryOp(wasm.OpI64Store, 3, 0)
 	}
@@ -465,6 +467,8 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,
 			symbol.KindSequence, symbol.KindStage, symbol.KindConstant,
 			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 	}
 	return locals

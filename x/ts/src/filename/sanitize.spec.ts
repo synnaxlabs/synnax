@@ -70,6 +70,45 @@ describe("sanitize", () => {
     expect(filename.sanitize("a///b")).toEqual("a___b");
   });
 
+  it("replaces a name of only unsafe characters", () => {
+    expect(filename.sanitize("/:*")).toEqual("___");
+  });
+
+  it("names a file of only dots or only spaces with an underscore", () => {
+    expect(filename.sanitize("...")).toEqual("_");
+    expect(filename.sanitize("   ")).toEqual("_");
+  });
+
+  it("keeps leading spaces and dots inside a name", () => {
+    expect(filename.sanitize(" report")).toEqual(" report");
+    expect(filename.sanitize(". report")).toEqual("_. report");
+    expect(filename.sanitize("a . b")).toEqual("a . b");
+  });
+
+  it("drops trailing dots and spaces after a replaced character", () => {
+    expect(filename.sanitize("a/ . ")).toEqual("a_");
+  });
+
+  it("drops trailing dots and spaces from a device name", () => {
+    expect(filename.sanitize("con. ")).toEqual("_con");
+  });
+
+  describe("adversarial input", () => {
+    const long = 100_000;
+
+    it("drops a long run of spaces before the end", () => {
+      expect(filename.sanitize(`a${" ".repeat(long)}`)).toEqual("a");
+    });
+
+    it("cuts a long run of spaces that does not reach the end", () => {
+      expect(filename.sanitize(`a${" ".repeat(long)}b`)).toEqual("a");
+    });
+
+    it("drops a long run of dots and spaces", () => {
+      expect(filename.sanitize(". ".repeat(long))).toEqual("_");
+    });
+  });
+
   describe("extension", () => {
     it("carries the extension", () => {
       expect(filename.sanitize("in/let", ".json")).toEqual("in_let.json");
@@ -79,15 +118,15 @@ describe("sanitize", () => {
       expect(filename.sanitize("...", ".json")).toEqual("_.json");
     });
 
-    it("throws when the extension fills a file name by itself", () => {
+    it("throws when the extension fills a filename by itself", () => {
       expect(() => filename.sanitize("report", "a".repeat(255))).toThrow(
-        "leaves no room for a file name",
+        "leaves no room for a filename",
       );
     });
   });
 
   describe("length", () => {
-    it("shortens a name too long for a file name", () => {
+    it("shortens a name too long for a filename", () => {
       expect(filename.sanitize("a".repeat(400))).toEqual("a".repeat(255));
     });
 

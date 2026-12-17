@@ -20,7 +20,7 @@ class Writer:
         self._writer: sy.Writer | None = None
         self._channels: set[str] = set()
         self._lock = threading.Lock()
-        self._commit_ts = sy.TimeStamp.now()
+        self._commit_ts = sy.Timestamp.now()
 
     def write(
         self,
@@ -52,7 +52,7 @@ class Writer:
                 self._channels = channels
             assert self._writer is not None
             self._writer.write(data)
-            self._commit_ts = sy.TimeStamp.now()
+            self._commit_ts = sy.Timestamp.now()
 
     def close(self) -> None:
         with self._lock:

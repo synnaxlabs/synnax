@@ -46,7 +46,7 @@ struct Recorder final : public node::Node {
     /// @brief the elapsed time and the stamp of each fire. Sized up front so the
     /// runtime thread never allocates. Read them only after the runtime stops.
     std::vector<x::telem::TimeSpan> elapsed;
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     /// @brief how many fires are recorded. Safe to read from any thread.
     std::atomic<size_t> count{0};
 

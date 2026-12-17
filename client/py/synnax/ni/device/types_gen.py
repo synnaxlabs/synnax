@@ -11,15 +11,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, status as status_
+from synnax import (
+    channel as channel_,
+    group as group_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.ni import chassis as chassis_
 from synnax.resource import ID
 from x import filter, spatial, telem
+from x.filter import shorthand
 
 TERMINAL_CONFIG_CFG_DEFAULT: Literal["Cfg_Default"] = "Cfg_Default"
 
@@ -208,18 +214,6 @@ OrderField = Literal["name"]
 Key: TypeAlias = UUID
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
-
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
-
-    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-
-
 class AnalogInputPorts(BaseModel):
     """Holds the channels that a device reads analog input into.
 
@@ -276,6 +270,20 @@ class DigitalInputChannels(BaseModel):
         Annotated[int, Field(ge=0, le=255)],
         Annotated[channel_.Key, Field(ge=0, le=4294967295)],
     ] = Field(default_factory=dict)
+
+
+class DigitalOutputChannels(BaseModel):
+    """Holds the channels of one digital output port.
+
+    Attributes:
+        state_index: Is the index channel of the state channels.
+        lines: Maps a line number to the channels that write to it.
+    """
+
+    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
+        default_factory=dict
+    )
 
 
 class AnalogInputPort(BaseModel):
@@ -344,7 +352,7 @@ class Order(BaseModel):
     """Is a sort of devices.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -366,6 +374,10 @@ class Where(BaseModel):
         alias: Selects by alias.
         model: Selects by model.
         rack: Selects by rack.
+        chassis: Selects by chassis.
+        nested: Matches the devices in a chassis, or standalone devices when false.
+        groups: Matches the devices in any of the given groups.
+        grouped: Matches the devices in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -380,6 +392,15 @@ class Where(BaseModel):
     alias: filter.String | None = None
     model: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    chassis: filter.Set[chassis_.Key] | None = None
+    nested: bool | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -397,6 +418,10 @@ WhereInput = TypedDict(
         "alias": filter.StringInput,
         "model": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "chassis": filter.SetInput[chassis_.Key],
+        "nested": bool,
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -428,18 +453,35 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class DigitalOutputChannels(BaseModel):
-    """Holds the channels of one digital output port.
+class Configuration(BaseModel):
+    """Holds the device fields that the user owns.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
-        lines: Maps a line number to the channels that write to it.
+        name: Is a human-readable name for the device.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
+        analog_input: Are the channels of the analog input ports.
+        analog_output: Maps an analog output port number to its channels.
+        counter_input: Maps a counter number to its channels.
+        digital_input: Maps a digital port number to its input channels.
+        digital_output: Maps a digital port number to its output channels.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    lines: dict[Annotated[int, Field(ge=0, le=255)], CommandStatePair] = Field(
-        default_factory=dict
+    name: str = Field(min_length=1)
+    identifier: str | None = None
+    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
+    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
+        Field(default_factory=dict)
     )
+    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_output: dict[
+        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
+    ] = Field(default_factory=dict)
 
 
 class Hardware(BaseModel):
@@ -498,7 +540,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the devices to retrieve. An absent where selects all of them.
         search_term: Keeps the devices that match the term, closest match first.
-        order: Sorts the devices. An absent order sorts them by key.
+        order: Sorts the devices. An absent order returns them in no set order.
         after: Starts the devices strictly past this position in their order.
         limit: Is the most devices to return.
         include_status: Includes the status of each record.
@@ -514,37 +556,6 @@ class RetrieveRequest(BaseModel):
     include_status: bool = False
 
 
-class Configuration(BaseModel):
-    """Holds the device fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the device.
-        identifier: Is the prefix of the device's channel names. Absent while the device
-            is unconfigured.
-        analog_input: Are the channels of the analog input ports.
-        analog_output: Maps an analog output port number to its channels.
-        counter_input: Maps a counter number to its channels.
-        digital_input: Maps a digital port number to its input channels.
-        digital_output: Maps a digital port number to its output channels.
-    """
-
-    name: str = Field(min_length=1)
-    identifier: str | None = None
-    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
-    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
-        Field(default_factory=dict)
-    )
-    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_output: dict[
-        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
-    ] = Field(default_factory=dict)
-
-
 class Identity(BaseModel):
     """Holds the device fields that the scanner owns.
 
@@ -556,8 +567,7 @@ class Identity(BaseModel):
         alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
-        hardware: Is what the Driver read from DAQmx about the device. An update without
-            it keeps the stored value.
+        hardware: Is what the Driver read from DAQmx about the device.
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
@@ -593,6 +603,7 @@ class Device(BaseModel):
         digital_input: Maps a digital port number to its input channels.
         digital_output: Maps a digital port number to its output channels.
         status: Is the current operational status of the device.
+        group: Is the group the device sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -619,31 +630,11 @@ class Device(BaseModel):
         Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
     ] = Field(default_factory=dict)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a device.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 
 class RetrieveResponse(BaseModel):
@@ -651,9 +642,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

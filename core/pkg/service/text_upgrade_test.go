@@ -23,9 +23,8 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,9 +37,8 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 		return d.Parent == nil, nil
 	}
 	var root directory.Directory
-	Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-		Where(gorp.Match(isRoot)).
-		Entry(&root).
+	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 		Key:       uuid.New(),
@@ -50,7 +48,7 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 			Functions: fns,
 		}}},
 	}}}
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).To(Succeed())
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
 }
 
@@ -58,9 +56,8 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
 	GinkgoHelper()
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
 	Expect(ok).To(BeTrue())
@@ -78,9 +75,8 @@ func keptStatuses(ctx context.Context, n testutil.Node) []status.Status[any] {
 		return s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Where(gorp.Match(isKept)).
-		Entries(&statuses).
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.Match(isKept)), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	return statuses
 }
@@ -93,9 +89,9 @@ var _ = Describe("Text upgrade", func() {
 		storeV062(
 			ctx,
 			n,
-			[]string{groupv1.MetricsFolder},
+			[]string{channelv1.MetricsFolder},
 			func([]channelv1.Channel) {},
-			folder(groupv1.MetricsFolder),
+			folder(channelv1.MetricsFolder),
 		)
 	}
 
@@ -107,8 +103,21 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "a", Body: ir.Body{Raw: "{ return Metrics * }"}},
 			{Key: "b", Body: ir.Body{Raw: "{ return Metrics * }"}},
 		})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
+	})
+
+	It("Should delete each staged text site once it reports them", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeMetrics(ctx, n)
+		storeGraph(ctx, n, ir.Functions{
+			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * }"}},
+		})
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
+		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 	})
 
 	It("Should keep a graph body when a sibling function holds the new name, as "+
@@ -121,7 +130,7 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "Metrics_2", Body: ir.Body{Raw: "{ return 1.0 }"}},
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
 		})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return Metrics * 2 }"))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
@@ -138,7 +147,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		storeArcs(ctx, n, []string{"Metrics_2 := 1.0\nx := Metrics"}, nil)
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
 			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
@@ -153,7 +162,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		key := storeGraph(ctx, n, fns)
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal(want))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	},
@@ -183,7 +192,7 @@ var _ = Describe("Text upgrade", func() {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			Body:    ir.Body{Raw: "{ return Metrics * scale }"},
 		}})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)).To(Equal([]string{"{ return Metrics * scale }"}))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
 	})

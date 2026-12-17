@@ -10,7 +10,7 @@
 import { capture, fixtures } from "@/index";
 
 import { CORE_RACK } from "./common/server";
-import { ASSET, CONNECTION, siftScript } from "./common/sift";
+import { ASSET, CONNECTION, SIFT, siftScript } from "./common/sift";
 import { choose, recordTask } from "./common/task";
 
 export const desktop = true;
@@ -30,6 +30,7 @@ export default siftScript(async (session) => {
   await recordTask(session, {
     device: CONNECTION,
     rack: CORE_RACK,
+    treePrefix: SIFT.treePrefix,
     item: "Create stream task",
     properties: async (session, form) => {
       await choose(session, form, "Asset", ASSET);

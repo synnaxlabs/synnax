@@ -19,8 +19,7 @@ import { telem } from "@/telem/aether";
 
 const { mockUse } = vi.hoisted(() => ({ mockUse: vi.fn() }));
 
-// Type assertions below follow existing vi.mock patterns (vitest doesn't expose module
-// types from importOriginal without import() annotations, which lint forbids).
+// importOriginal has no module types without import() annotations, which lint forbids.
 vi.mock("@/synnax/aether", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return { synnax: { ...(actual.synnax as object), use: mockUse } };

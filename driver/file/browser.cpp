@@ -40,7 +40,7 @@ std::filesystem::path to_path(const std::string &utf8) {
 }
 
 /// @returns the path as UTF-8, or nothing when it is not valid Unicode, such as a
-/// Linux file name in Latin-1.
+/// Linux filename in Latin-1.
 std::optional<std::string> to_utf8(const std::filesystem::path &path) {
     std::u8string s;
     try {

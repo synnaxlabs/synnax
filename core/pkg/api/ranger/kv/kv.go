@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package kv exposes the key-value pairs of ranges to clients of the Core API.
 package kv
 
 import (
@@ -43,7 +44,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ranger.kv")
+	v := validate.New()
 	v.NotNil("kv", c.KV)
 	return v.Error()
 }
@@ -136,15 +137,21 @@ func (s *Service) Create(
 // Key.
 type DispatchRequest = actions.DispatchRequest[string, kv.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
+type DispatchResponse = actions.DispatchResponse[kv.Action]
+
 // Dispatch applies the action sequence to the pair in tx.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.kv.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[kv.Action](
+		s.kv.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {

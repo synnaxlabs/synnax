@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Action, dispatchReqZ } from "@/auth/password/actions.gen";
 import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";
@@ -91,6 +91,11 @@ export interface Config {
   credential: () => string | undefined;
   onChange: ChangeHandler;
   onSession: SessionHandler;
+  /**
+   * Ends the session the Core opened for a change whose response came after the
+   * credentials changed, so nobody holds it and a cookie that names it is cleared.
+   */
+  endSession: (token: string, session: Session) => Promise<void>;
 }
 
 export class Client {
@@ -105,11 +110,12 @@ export class Client {
   /**
    * Gives the caller, or another user when the caller may create and update that user,
    * its first password.
-   * @throws {AuthError} when another user holds the username.
+   * @throws {RepeatedUsernameError} when another user or the Core's root user has the
+   * username.
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
-   * @throws {ValidationError} when the username or password is empty, or the user
-   * already has a password.
+   * @throws {PasswordExistsError} when the user already has a password.
+   * @throws {ValidationError} when the username or password is empty.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -132,7 +138,16 @@ export class Client {
       setReqZ,
       setResZ,
     );
-    if (generation !== this.config.generation()) return;
+    if (generation !== this.config.generation()) {
+      if (res.session == null) return;
+      // the Core already changed the password, so a failed cleanup must not fail set
+      try {
+        await this.config.endSession(res.token, res.session);
+      } catch (err) {
+        console.warn("failed to end the session of a late password change", err);
+      }
+      return;
+    }
     this.config.onChange(params.subject, { password: params.password });
     if (res.session != null) this.config.onSession(res.token, res.session);
   }

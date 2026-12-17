@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package schematic stores the schematics that the Console draws, and lets clients
+// create, retrieve, and change them in the Core.
 package schematic
 
 import (
@@ -30,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,12 +46,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Group is used to create and manage groups for symbols.
+	// Group creates and manages symbol groups.
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to schematics and symbols throughout the
-	// cluster.
+	// Signals propagates schematic and symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -78,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("schematic")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -91,15 +93,17 @@ type Service struct {
 	cfg      ServiceConfig
 	Symbol   *symbol.Service
 	builtins map[string]symbol.Builtin
+	lines    map[EdgeConfigType]symbol.Builtin
+	outlines set.Set[string]
 	closer   io.MultiCloser
-	table    *gorp.Table[Key, Schematic]
+	table    *gorp.Table[Key, *Schematic]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 }
 
 // OpenService instantiates a new schematic service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
-// list. See the Config struct for information on which fields should be set.
+// list. See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -113,6 +117,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			symbol.Builtins(),
 			func(b symbol.Builtin) string { return b.Name },
 		),
+		lines: lo.KeyBy(
+			Lines(),
+			func(b symbol.Builtin) EdgeConfigType { return EdgeConfigType(b.Name) },
+		),
+		outlines: set.New(symbol.Outlines()...),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -128,7 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Symbol) {
 		return nil, err
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Schematic]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Schematic]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -141,9 +150,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Instrumentation,
 		// An enumeration retarget or a named color delete rewrites the schematic
 		// outside any schematic write, so the service sends the schematic as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sch Schematic) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sch *Schematic) error {
 			s.state.Dispatcher().
-				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: sch}))
+				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: *sch}))
 			return nil
 		},
 	}); !ok(err, s.table) {
@@ -161,7 +170,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Schematic]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),
@@ -192,9 +201,14 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
+		lines:      s.lines,
+		outlines:   s.outlines,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of schematics.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving schematics from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

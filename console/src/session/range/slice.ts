@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { array, narrow, numericTimeRangeZ, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * A range the Core holds. Only the key is kept: the name and time range live on the
@@ -37,7 +37,7 @@ export type State = PersistedState | DynamicState;
  * stored state, so a release can revise them and no session can lose one. The list
  * always leads with the window new plots and channels open with.
  */
-export const BUILT_IN: DynamicState[] = [
+export const BUILTIN: DynamicState[] = [
   {
     variant: "dynamic",
     key: "recent",

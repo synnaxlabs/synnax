@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import { labjack, rack, type task } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "labjack";
+export const PREFIX = rack.integrationZ.enum.labjack;
 
 const NO_SCALE: task.Scale = { type: "none" };
 
@@ -42,11 +42,11 @@ export const createReadChannel = <T extends ReadChannelType>(
 
 export type WriteChannel = labjack.WriteChannel;
 export type WriteChannelType = labjack.WriteChannelType;
-const WRITE_CHANNEL_SCHEMAS = labjack.WRITE_CHANNEL_SCHEMAS;
 
 export const createWriteChannel = <T extends WriteChannelType>(
   type: T,
-): Extract<WriteChannel, { type: T }> => WRITE_CHANNEL_SCHEMAS[type].parse({ type });
+): Extract<WriteChannel, { type: T }> =>
+  labjack.WRITE_CHANNEL_SCHEMAS[type].parse({ type });
 
 export type Channel = ReadChannel | WriteChannel;
 
@@ -102,9 +102,11 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
     .check(validateNegativeChannel),
 ]);
 
+const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
+
 export const deployReadConfigZ = labjack.readConfigZ
-  .extend({
-    device: Task.deviceKeyZ,
+  .safeExtend({
+    device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
       .check(Task.validateReadChannels)
@@ -114,15 +116,10 @@ export const deployReadConfigZ = labjack.readConfigZ
   })
   .check(Task.validateStreamRate);
 
-const readStatusDataZ = z
-  .object({ errors: z.array(z.object({ message: z.string(), path: z.string() })) })
-  .nullish()
-  .optional();
-
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
   config: readConfigZ,
-  statusData: readStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type ReadSchemas = typeof READ_SCHEMAS;
@@ -137,7 +134,7 @@ const deployWriteChannelZ = z.union([
 ]);
 
 export const deployWriteConfigZ = labjack.writeConfigZ.extend({
-  device: Task.deviceKeyZ,
+  device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
     .check(Task.validateWriteChannels)

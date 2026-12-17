@@ -10,9 +10,17 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { labjack } from "@/labjack";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { ni } from "@/ni";
+import {
+  createTestClient,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
+  requestsTo,
+  spyOnSend,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -39,6 +47,98 @@ const createSchematic = async (ch: channel.Channel) => {
 };
 
 describe("Uses", () => {
+  it("should include each channel that reads an index", async () => {
+    const index = await client.channels.create({
+      name: id.create(),
+      isIndex: true,
+      dataType: "timestamp",
+    });
+    const channels = await client.channels.create(
+      [0, 1].map(() => ({
+        name: id.create(),
+        index: index.key,
+        dataType: "float32" as const,
+      })),
+    );
+    const [result] = await client.channels.retrieve({
+      where: { key: { eq: index.key }, used: { eq: true } },
+      includeUses: true,
+    });
+    const keys = channels.map(({ key }) => String(key)).sort();
+    expect(result.uses).toEqual(
+      keys.map((key) => ({ id: { type: "channel", key }, direction: "read" })),
+    );
+  });
+
+  it("should keep only used or only unused channels", async () => {
+    const used = await createChannel();
+    const unused = await createChannel();
+    await createSchematic(used);
+    const keys = [used.key, unused.key];
+    const retrieveKeys = async (isUsed: boolean) =>
+      (
+        await client.channels.retrieve({
+          where: { key: { in: keys }, used: { eq: isUsed } },
+        })
+      ).map((ch) => ch.key);
+    expect(await retrieveKeys(true)).toEqual([used.key]);
+    expect(await retrieveKeys(false)).toEqual([unused.key]);
+  });
+
+  it("should refresh an initially empty used query after a link and unlink", async () => {
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const ch = await createChannel();
+    const key = { eq: ch.key };
+    const watch = client.channels.watch({
+      where: { key, used: { eq: true } },
+      includeUses: true,
+    });
+    onTestFinished(watch.onChange(() => {}));
+    expect((await watch.retrieve()).records).toEqual([]);
+    const sch = await createSchematic(ch);
+    await expect
+      .poll(() => watch.getCached()?.records[0]?.uses)
+      .toEqual([{ id: { type: "schematic", key: sch.key }, direction: "read" }]);
+    await client.schematics.delete(sch.key);
+    await expect.poll(() => watch.getCached()?.records).toEqual([]);
+    const unused = await client.channels.retrieve({
+      where: { key, used: { eq: false } },
+    });
+    expect(unused.map(({ key }) => key)).toEqual([ch.key]);
+  });
+
+  it.each([false, true])(
+    "should fetch direct reads while a used watch holds a match of %s",
+    async (linked) => {
+      const ch = await createChannel();
+      if (linked) await createSchematic(ch);
+      const reader = createTestClient();
+      await reader.connect();
+      await waitForStreamLive(reader.connection);
+      const q = {
+        where: { key: { eq: ch.key }, used: { eq: true } },
+        includeUses: true,
+      };
+      const list = reader.channels.watch(q);
+      const stop = list.onChange(() => {});
+      onTestFinished(stop);
+      expect((await list.retrieve()).records).toHaveLength(linked ? 1 : 0);
+      const send = spyOnSend(reader);
+      const count = () =>
+        requestsTo(send, "/channel/retrieve").filter(
+          (r) => channel.retrieveRequestZ.parse(r).where?.key?.eq === ch.key,
+        ).length;
+      await list.retrieve();
+      expect(count()).toBe(0);
+      for (const n of [1, 2, 3]) {
+        if (n === 3) stop();
+        expect(await reader.channels.retrieve(q)).toHaveLength(linked ? 1 : 0);
+        expect(count()).toBe(n);
+      }
+    },
+  );
+
   it("should list a schematic that reads the channel", async () => {
     const ch = await createChannel();
     const sch = await createSchematic(ch);
@@ -58,6 +158,29 @@ describe("Uses", () => {
       includeUses: true,
     });
     expect(retrieved.uses).toEqual([]);
+  });
+
+  it("should list the uses and the path of a channel in one request", async () => {
+    const folder = await client.groups.create({ name: id.create(), scope: "channel" });
+    const ch = await client.channels.create({
+      name: `used_${id.create()}`,
+      dataType: "float32",
+      virtual: true,
+      group: folder.key,
+    });
+    const sch = await createSchematic(ch);
+    // A client that caches no folder reads the path only from the retrieve.
+    const later = createTestClient();
+    onTestFinished(async () => await later.close());
+    const [retrieved] = await later.channels.retrieve({
+      where: { key: { eq: ch.key } },
+      includeUses: true,
+      includePath: true,
+    });
+    expect(retrieved.uses).toEqual([
+      { id: { type: "schematic", key: sch.key }, direction: "read" },
+    ]);
+    expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
   });
 
   it("should leave uses out when the request does not ask for them", async () => {
@@ -98,15 +221,10 @@ describe("Uses", () => {
       resourceName: id.create(),
       model: "PXIe-4300",
     });
-    await client.ni.devices.update(dev.key, {
-      group: "configuration",
-      name: dev.name,
-      analogInput: { temperature: ch.key, channels: {} },
-      analogOutput: {},
-      counterInput: {},
-      digitalInput: {},
-      digitalOutput: {},
-    });
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["analog_input", "temperature"], value: ch.key }),
+    );
     await expect
       .poll(cachedUses)
       .toEqual([
@@ -144,6 +262,29 @@ describe("Uses", () => {
       .poll(cachedUses)
       .toEqual([{ id: { type: "labjack_device", key: dev.key }, direction: "write" }]);
   });
+
+  it(
+    "should fetch a list that reads uses again only for a foreign channel it matches",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const prefix = `uses_${id.create()}`;
+      const otherName = `other_${id.create()}`;
+      const create = async (name: string) =>
+        (await client.channels.create({ name, dataType: "float32", virtual: true }))
+          .key;
+      await expectUsesFetchOnlyOnMatch({
+        route: "/channel/retrieve",
+        watchMatched: (c) =>
+          c.channels.watch({
+            where: { name: { startsWith: prefix } },
+            includeUses: true,
+          }),
+        watchForeign: (c) => c.channels.watch({ where: { name: { eq: otherName } } }),
+        createMatched: async () => await create(`${prefix}_0`),
+        createForeign: async () => await create(otherName),
+      });
+    },
+  );
 });
 
 describe("Built-in channels", () => {
@@ -151,12 +292,12 @@ describe("Built-in channels", () => {
     const cmd = await client.channels.retrieve("sy_task_cmd");
     const user = await createChannel();
     const keys = [cmd.key, user.key];
-    const builtIn = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: true } },
+    const builtin = await client.channels.retrieve({
+      where: { key: { in: keys }, builtin: { eq: true } },
     });
-    expect(builtIn.map((ch) => ch.key)).toEqual([cmd.key]);
+    expect(builtin.map((ch) => ch.key)).toEqual([cmd.key]);
     const other = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: false } },
+      where: { key: { in: keys }, builtin: { eq: false } },
     });
     expect(other.map((ch) => ch.key)).toEqual([user.key]);
   });

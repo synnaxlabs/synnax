@@ -186,13 +186,10 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 	{{end}}
 	return count
 	{{else if eq .Name "Min"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -200,25 +197,16 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
 	{{else if eq .Name "Max"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -226,14 +214,8 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -241,6 +223,10 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 }
 {{end}}`
 
+// When both series have equal lengths, a binary template takes a fast path with none of
+// the per-iteration branches of the broadcast loop, so the compiler can keep the inner
+// loop tight. A comparison stores its result once, which compiles to a branchless
+// conditional set.
 const funcTemplate = `{{range $.Operations}}{{if .IsComp}}
 func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	lhsLen := lhs.Len()
@@ -255,9 +241,6 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -309,8 +292,6 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] {{.Op}} rhsData[i]
@@ -358,7 +339,6 @@ func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, out
 {{end}}`
 
 // Template for scalar comparison operations (series op scalar -> uint8)
-// The single-store result pattern compiles to a branchless conditional-set.
 const scalarCompFuncTemplate = `{{range $.Operations}}
 func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
@@ -439,8 +419,6 @@ func Modulo{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = {{$.Type.GoType}}(math.Mod(float64(lhsData[i]), float64(rhsData[i])))
@@ -534,7 +512,6 @@ func main() {
 	var buf strings.Builder
 	buf.WriteString(headerTemplate)
 
-	// Generate regular operations for all types
 	for _, typ := range types {
 		lo.Must0(tmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -545,12 +522,10 @@ func main() {
 	// Generate modulo operations - integer types use %, float types use math.Mod
 	for _, typ := range types {
 		if typ.IsFloat {
-			// Float types use math.Mod
 			lo.Must0(floatModuloTmpl.Execute(&buf, map[string]any{
 				"Type": typ,
 			}))
 		} else {
-			// Integer types use %
 			lo.Must0(tmpl.Execute(&buf, map[string]any{
 				"Type":       typ,
 				"Operations": []Operation{moduloIntOp},
@@ -585,7 +560,6 @@ func main() {
 		}
 	}
 
-	// Generate reduction operations for all types
 	for _, typ := range types {
 		lo.Must0(reductionTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -593,14 +567,12 @@ func main() {
 		}))
 	}
 
-	// Generate derivative operations for all types
 	for _, typ := range types {
 		lo.Must0(derivativeTmpl.Execute(&buf, map[string]any{
 			"Type": typ,
 		}))
 	}
 
-	// Generate scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -608,7 +580,6 @@ func main() {
 		}))
 	}
 
-	// Generate reverse scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(reverseScalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -643,7 +614,6 @@ func main() {
 		}
 	}
 
-	// Generate scalar comparison operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarCompTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,

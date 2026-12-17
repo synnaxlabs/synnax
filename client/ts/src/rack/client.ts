@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
@@ -24,6 +24,7 @@ import {
   set,
 } from "@/rack/actions.gen";
 import {
+  type Integration,
   type Key,
   keyZ,
   type New,
@@ -108,6 +109,14 @@ const singleQueryZ = z
 /** The table never holds statuses; the status table is their single home. */
 const stripStatus = ({ status: _, ...rack }: Payload): Omit<Payload, "status"> => rack;
 
+const stripAnswer = ({
+  records,
+  seq,
+}: query.Answer<Payload>): query.Answer<Omit<Payload, "status">> => ({
+  records: records.map(stripStatus),
+  seq,
+});
+
 export interface ClientConfig {
   unary: UnaryClient;
   tasks: task.Client;
@@ -129,6 +138,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -136,18 +147,16 @@ export class Client extends query.Retriever<
     const affectedRackKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "rack")?.map(Number) ?? null;
     const store = cache.createTable<Key, Omit<Payload, "status">>({
-      name: "racks",
+      name: "Drivers",
       fetch: async (keys) =>
-        (await this.fetchThrough(query.keysRequest(keys))).map(stripStatus),
+        stripAnswer(await this.fetchThrough(query.keysRequest(keys))),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     // Every write to a rack reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Omit<Payload, "status">, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/rack/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -155,7 +164,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Payload, "status">, Rack>({
-      name: "rack.composed",
+      name: "Drivers",
       source: store,
       compose: (record) => this.compose(record, true),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -180,7 +189,7 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
+        fetch: async (req) => stripAnswer(await this.fetchThrough(req)),
         matches: (r, req) => matches(LINES, r, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [
@@ -204,23 +213,17 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/rack/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/rack/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/rack/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -244,9 +247,9 @@ export class Client extends query.Retriever<
   async create(rack: New | New[]): Promise<Rack | Rack[]> {
     const isSingle = !Array.isArray(rack);
     const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
     const racks = array.toArray(rack);
     const keys = racks.flatMap(({ key }) => (key == null || key === 0 ? [] : [key]));
+    // A status streamed during the request is newer than the reply.
     const res = await statuses.track(async (since) => {
       const res = await this.dispatcher.create(
         keys,
@@ -303,27 +306,30 @@ export class Client extends query.Retriever<
     return parsed.success ? parsed.data : undefined;
   }
 
-  private async execRetrieve(params: RetrieveParams): Promise<Payload[]> {
+  private async execRetrieve(params: RetrieveParams): Promise<query.Answer<Payload>> {
     const res = await this.cfg.unary.send(
       "/rack/retrieve",
       params,
       retrieveParamsZ,
       retrieveResponseZ,
     );
-    return res.racks;
+    return { records: res.racks, seq: res.seq };
   }
 
-  private async fetchThrough(req: RetrieveParams): Promise<Payload[]> {
+  private async fetchThrough(req: RetrieveParams): Promise<query.Answer<Payload>> {
     const { store: statuses } = this.cfg.statuses;
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const racks = await this.execRetrieve(req);
-          this.store.ingest(racks.map(stripStatus), { since });
-          racks.forEach(({ status: st }) => {
+          const answer = await this.execRetrieve(req);
+          this.store.ingest(answer.records.map(stripStatus), {
+            since,
+            seq: answer.seq,
+          });
+          answer.records.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });
-          return racks;
+          return answer;
         }),
     );
   }
@@ -341,7 +347,7 @@ export class Client extends query.Retriever<
       );
       return this.sugar(racks[0]);
     }
-    const racks = await this.fetchThrough(q);
+    const { records: racks } = await this.fetchThrough(q);
     const where = "key" in q ? { key: { eq: q.key } } : { name: { eq: q.name } };
     util.checkForMultipleOrNoResults("rack", { where }, racks, true);
     return this.sugar(racks[0]);
@@ -352,7 +358,7 @@ export class Rack {
   key: Key;
   name: string;
   status?: Status;
-  integrations: string[];
+  integrations: Integration[];
   embedded: boolean;
   version?: string;
   group?: group.Key;
@@ -365,7 +371,7 @@ export class Rack {
     role: role.Key,
     taskClient: task.Client,
     status?: Status,
-    integrations: string[] = [],
+    integrations: Integration[] = [],
     embedded: boolean = false,
     version?: string,
     groupKey?: group.Key,

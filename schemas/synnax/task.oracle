@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/device"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -225,11 +224,11 @@ PersistConfig struct extends StartConfig {
 }
 
 ReadConfig struct extends PersistConfig {
-    sample_rate telem.Rate = 10 {
+    sample_rate telem.Rate = 10Hz {
         @doc value "is the per-channel hardware sample rate, in Hertz."
         @ts type   "number"
     }
-    stream_rate telem.Rate = 5 {
+    stream_rate telem.Rate = 5Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
         @ts type   "number"
     }
@@ -238,19 +237,8 @@ ReadConfig struct extends PersistConfig {
     @pb omit
 }
 
-WriteConfig struct extends PersistConfig {
-    device device.Key = "" {
-        @doc value     "is the key of the device the task writes to."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-
-    @doc value "carries the configuration fields shared by hardware control tasks."
-    @pb omit
-}
-
 ScanConfig struct extends KeyedConfig {
-    rate     telem.Rate = 0.2 {
+    rate     telem.Rate = 0.2Hz {
         @doc value "is the rate at which the scan runs, in Hertz."
         @ts type   "number"
     }

@@ -20,6 +20,9 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -53,6 +56,30 @@ const createSchematicUsing = async (
     ],
   });
 };
+
+const createICDUsing = async (
+  c: typeof client,
+  key: enumeration.Key,
+): Promise<icd.ICD> =>
+  await c.icds.create({
+    name: id.create(),
+    messages: [
+      {
+        name: "Status",
+        payload: {
+          format: "json",
+          fields: [
+            {
+              type: "integer",
+              name: "valve",
+              pointer: "/valve",
+              states: { enumeration: key, words: [] },
+            },
+          ],
+        },
+      },
+    ],
+  });
 
 describe("enumeration.Client", () => {
   describe("create", () => {
@@ -131,6 +158,26 @@ describe("enumeration.Client", () => {
       expect(retrieved.map((e) => e.key)).toEqual([kept.key]);
     });
 
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "should hold the seq of the read for a where query %s",
+      async (_, includeUses) => {
+        const created = await createEnumeration();
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.enumerations.retrieve({
+          where: { name: { eq: created.name } },
+          includeUses,
+        });
+        expect(found.map((e) => e.key)).toEqual([created.key]);
+        expect(reader.enumerations.store.seqOf(created.key)).toBeGreaterThan(0);
+      },
+    );
+
     it("should retrieve enumerations by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
@@ -205,12 +252,13 @@ describe("enumeration.Client", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.1: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.1: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()])
         await expect(c.enumerations.retrieve(key)).rejects.toThrow(
@@ -294,6 +342,7 @@ describe("enumeration.Client", () => {
         "Pump",
         "Switch",
         "Light",
+        "Line contents",
       ]);
       expect(builtins[0].entries.map((e) => [e.value, e.name])).toEqual([
         [0, "Closed"],
@@ -331,11 +380,33 @@ describe("enumeration.Client", () => {
       }
     });
 
+    it("should update the uses of an enumeration as an ICD links it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createEnumeration(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.enumerations.watch(q).onChange(() => {});
+      try {
+        expect((await c.enumerations.retrieve(q)).uses).toEqual([]);
+        const ic = await createICDUsing(c, created.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([icd.resourceID(ic.key)]);
+        await c.icds.delete(ic.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
     it("should list an enumeration that a slow create adds to a query for uses", async () => {
       const list = client.enumerations.watch({ includeUses: true });
       const off = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         const key = uuid.create();
         await client.enumerations.create(
           { key, name: id.create(), entries: [] },
@@ -349,6 +420,24 @@ describe("enumeration.Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign enumeration it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [prefix, otherName] = [id.create(), id.create()];
+        const create = async (name: string) =>
+          (await remote.enumerations.create({ name, entries: [] })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/enumeration/retrieve",
+          watchMatched: (c) =>
+            c.enumerations.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.enumerations.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
+        });
+      },
+    );
 
     it("should keep the uses of an enumeration when a create of its key fails", async () => {
       const created = await createEnumeration();
@@ -387,6 +476,7 @@ describe("enumeration.Client", () => {
 
     it("should hold the corpse of a remote delete", async () => {
       const created = await createEnumeration();
+      await waitForStreamLive(client.connection);
       await remote.enumerations.delete(created.key);
       await expect
         .poll(() =>
@@ -401,6 +491,7 @@ describe("enumeration.Client", () => {
       const created = await createEnumeration();
       await client.enumerations.retrieve(created.key);
       await remote.enumerations.retrieve(created.key);
+      await waitForStreamLive(client.connection);
       await remote.enumerations.dispatch(
         created.key,
         enumeration.set({ path: ["entries", "open", "name"], value: "Opened" }),
@@ -424,6 +515,7 @@ describe("enumeration.Client", () => {
           { key: "on", value: 1, name: "On", color: { type: "named", key: named.key } },
         ],
       });
+      await waitForStreamLive(client.connection);
       await remote.colors.delete(named.key);
       await expect
         .poll(() => {

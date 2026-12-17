@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, type observe, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type observe, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
@@ -48,13 +48,11 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/user/where.gen";
+import { util } from "@/util";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 const keyRetrieveRequestZ = z
@@ -123,9 +121,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, User, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/user/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -137,9 +133,9 @@ export class Client extends query.Retriever<
       // A user written after since keeps that write, since the fetch predates it.
       fetch: async (params) =>
         await store.track(async (since) => {
-          const users = await this.execRetrieve(params);
+          const { records: users, seq } = await this.execRetrieve(params);
           checkSingle(params, users);
-          store.ingest(users, { since });
+          store.ingest(users, { since, seq });
           return users.map((u) => u.key);
         }),
       compose: (records) => records[0],
@@ -243,30 +239,23 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/user/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          deleteResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/user/delete", { keys }, deleteReqZ, deleteResZ),
     });
-    drop();
   }
 
-  private async execRetrieve(params: RetrieveParams): Promise<User[]> {
+  private async execRetrieve(params: RetrieveParams): Promise<query.Answer<User>> {
     const res = await this.cfg.unary.send(
       "/user/retrieve",
       params,
       retrieveParamsZ,
       retrieveResponseZ,
     );
-    return res.users;
+    return { records: res.users, seq: res.seq };
   }
 }
 

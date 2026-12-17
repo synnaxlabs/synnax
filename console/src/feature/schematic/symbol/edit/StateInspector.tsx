@@ -30,7 +30,7 @@ const EnumerationFields = ({ state, update }: EnumerationFieldsProps): ReactElem
   return (
     <>
       <Input.Item label="Enumeration" padHelpText={false}>
-        <Schematic.Node.Form.EnumerationSelect
+        <PEnumeration.Picker
           value={state.enumeration}
           onChange={(next) => update({ enumeration: next })}
           draft={() => ({

@@ -11,13 +11,12 @@ import { color, deep } from "@synnaxlabs/x";
 import { fireEvent, render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Form } from "@/form";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const schema = z.object({ color: color.colorZ.optional() });
 
@@ -38,13 +37,11 @@ const Harness = ({ values, onChange }: HarnessProps): ReactElement => {
     onChange: ({ values }) => onChange(values),
   });
   return (
-    <Triggers.Provider>
-      <Theming.Provider>
-        <Form.Form<typeof schema> {...methods}>
-          <Color.Field path={path.color} fallback={RED} />
-        </Form.Form>
-      </Theming.Provider>
-    </Triggers.Provider>
+    <Theming.Provider>
+      <Form.Form<typeof schema> {...methods}>
+        <Color.Field path={path.color} fallback={RED} />
+      </Form.Form>
+    </Theming.Provider>
   );
 };
 

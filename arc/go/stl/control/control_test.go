@@ -100,6 +100,14 @@ var _ = Describe("Control", func() {
 				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
 			},
 		)
+		It(
+			"Should create node for the deprecated bare set_authority via CompoundFactory",
+			func(ctx SpecContext) {
+				compound := node.CompoundFactory{factory}
+				cfg := constConfig(ctx, 200, 42)
+				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
+			},
+		)
 		It("Should return NotFound for unknown type", func() {
 			cfg := node.Config{
 				Node:  ir.Node{Type: "unknown"},

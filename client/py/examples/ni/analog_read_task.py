@@ -28,9 +28,9 @@ You'll also need physical NI devices or simulated devices via NI MAX.
 client = sy.Synnax()
 
 # Retrieve devices — each module is a separate device in Synnax.
-v_dev = client.devices.retrieve(name="Mod1_Voltage")
-c_dev = client.devices.retrieve(name="Mod2_Current")
-tc_dev = client.devices.retrieve(name="Mod1_TC")
+v_dev = client.ni.devices.retrieve(name="Mod1_Voltage", one=True)
+c_dev = client.ni.devices.retrieve(name="Mod2_Current", one=True)
+tc_dev = client.ni.devices.retrieve(name="Mod1_TC", one=True)
 
 # Create an index channel for timestamps.
 ai_time = client.channels.create(
@@ -89,7 +89,7 @@ task = ni.AnalogReadTask(
             units="DegC",
             thermocouple_type="J",
             range=spatial.ClosedBounds(lower=-50.0, upper=500.0),
-            cjc=ni.BuiltInCJC(),
+            cjc=ni.BuiltinCJC(),
         ),
     ],
 )

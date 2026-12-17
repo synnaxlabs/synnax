@@ -19,6 +19,7 @@
 
 #include "benchmark/benchmark.h"
 
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/bench.h"
 #include "x/cpp/telem/series.h"
@@ -76,10 +77,23 @@ std::function<icd::JSONField(const std::string &)> bounded() {
     };
 }
 
+/// @brief ON_OFF is the enumeration that the words of a labeled field link.
+const synnax::enumeration::Enumeration ON_OFF{
+    .key = x::uuid::create(),
+    .name = "Switch",
+    .entries = {
+        {.key = "off", .value = 0, .name = "Off"},
+        {.key = "on", .value = 1, .name = "On"},
+    },
+};
+
 std::function<icd::JSONField(const std::string &)> labeled() {
     return [](const std::string &name) {
         auto f = base<icd::IntegerJSONField>(name);
-        f.enum_values = {{.label = "OFF", .value = 0}, {.label = "ON", .value = 1}};
+        f.states = icd::States{
+            .enumeration = ON_OFF.key,
+            .words = {{.text = "OFF", .entry = "off"}, {.text = "ON", .entry = "on"}},
+        };
         return f;
     };
 }
@@ -119,7 +133,7 @@ std::function<x::telem::Series()> bytes_sample() {
 
 const auto FLOAT_SAMPLE = sample_of(1234.5678, x::telem::FLOAT64_T);
 const std::function<x::telem::Series()> STAMP_SAMPLE = [] {
-    return x::telem::Series(x::telem::TimeStamp(1767323045123456789));
+    return x::telem::Series(x::telem::Timestamp(1767323045123456789));
 };
 const auto STRING_SAMPLE = sample_of(std::string("pump running"), x::telem::STRING_T);
 const auto JSON_SAMPLE = sample_of(
@@ -291,9 +305,10 @@ const std::vector<std::size_t> SIZES = {1, 10, 100, 1000};
 constexpr std::size_t KIND_FIELDS = 10;
 
 /// @brief returns a message of n fields of kind k at /f0 to /f(n-1), each bound to a
-/// channel of the data type of k, and a document that holds a value for each.
+/// channel of the data type of k, and a document that holds a value for each. The
+/// message holds ON_OFF.
 std::pair<JSONMessage, std::string> json_message(const Kind &k, const std::size_t n) {
-    JSONMessage m{.name = k.name};
+    JSONMessage m{.name = k.name, .enumerations = {{ON_OFF.key, ON_OFF}}};
     std::string doc = "{";
     for (std::size_t i = 0; i < n; i++) {
         const auto name = "f" + std::to_string(i);
@@ -384,6 +399,41 @@ void binary_decode(benchmark::State &state, const std::size_t n) {
         const auto [message, err] = dec.decode(frame);
         if (err || !message.has_value() || !dec.failures(0).empty())
             state.SkipWithError("decode failed");
+    };
+    decode();
+    if (!each_equal(dec.samples(0), x::telem::Series(1000.0, x::telem::FLOAT64_T)))
+        state.SkipWithError("wrong samples");
+    x::bench::run_with_alloc_tracking(state, [&] {
+        decode();
+        benchmark::DoNotOptimize(dec.samples(0).data());
+    });
+}
+
+/// @brief decodes CAN frames of m messages, each with its own identifier and four
+/// little-endian 16-bit integer fields bound to float64 channels, as a CAN read task
+/// does with the messages of a DBC. Each frame has the identifier after the last.
+void can_decode(benchmark::State &state, const std::size_t m) {
+    std::vector<BinaryMessage> messages;
+    for (std::size_t i = 0; i < m; i++) {
+        auto [message, frame] = binary_message(4);
+        message.name = "m" + std::to_string(i);
+        icd::CANIdentifier id;
+        id.id = static_cast<std::uint32_t>(0x100 + i);
+        message.payload.identifier = id;
+        messages.push_back(std::move(message));
+    }
+    const auto frame = binary_message(4).second;
+    auto [dec, err] = Binary::create(messages);
+    if (err) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    std::size_t next = 0;
+    const auto decode = [&] {
+        const auto id = static_cast<std::uint32_t>(0x100 + next);
+        const auto [message, err] = dec.decode(id, false, frame);
+        if (err || message != next) state.SkipWithError("decode failed");
+        next = (next + 1) % m;
     };
     decode();
     if (!each_equal(dec.samples(0), x::telem::Series(1000.0, x::telem::FLOAT64_T)))
@@ -510,6 +560,12 @@ void register_benchmarks() {
         benchmark::RegisterBenchmark("BinaryDecode/fields/" + fields, binary_decode, n);
         benchmark::RegisterBenchmark("BinaryEncode/fields/" + fields, binary_encode, n);
     }
+    for (const std::size_t m: {1, 64})
+        benchmark::RegisterBenchmark(
+            "CANDecode/messages/" + std::to_string(m),
+            can_decode,
+            m
+        );
     for (const std::size_t n: {1, 10, 100}) {
         const auto fields = std::to_string(n);
         benchmark::RegisterBenchmark("TextDecode/fields/" + fields, text_decode, n);

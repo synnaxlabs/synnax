@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 """Stops the agent on every running runner, or installs it and the GitHub runner's start
-script at a commit on every runner, over SSM.
+script at a commit on every runner, over SSM. The install also gives a host with the
+USAGE_TAG tag the agent alone.
 
     uv run agent_deploy.py stop
     uv run agent_deploy.py install --commit <sha> --username controller --secure \
@@ -16,11 +17,14 @@ script at a commit on every runner, over SSM.
 
 Run on Sandbox-Windows by the Deploy - Runners workflow. The install starts each stopped
 runner and leaves it up. It keeps the scaler off until it ends, so the scaler stops no
-runner before its install, and stops the idle ones after.
+runner before its install, and stops the idle ones after. A stopped runner that AWS has
+no capacity to start is skipped with a warning: agent_boot.py updates its agent when it
+starts, but only a later install updates its start scripts and services.
 """
 
 import argparse
 import base64
+import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,12 +32,13 @@ from typing import Protocol, TypedDict
 from urllib.request import Request, urlopen
 
 import synnax as sy
+from botocore.exceptions import ClientError
 from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
 from aws import AWS
 from common import Samples, Writes, add_connection_args, connect, parameter_store
-from scaler import SCALER_CMD, SCALER_ENABLED
+from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
 IMDS = "http://169.254.169.254/latest"
@@ -42,14 +47,17 @@ POLL = 5 * sy.TimeSpan.SECOND
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
 GONE = {"shutting-down", "terminated"}
-# The controller beats the scaler state every 5 s while it runs.
-BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
+NO_CAPACITY = "InsufficientInstanceCapacity"
+# Tags a host that has no GitHub runner with the name its agent reports under.
+USAGE_TAG = "RunnerAgent"
+NAME = re.compile(r"[A-Za-z0-9_]+")
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
 # tag of their instances.
 STARTS = {
     "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
+    "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
     "ubuntu": (
         "ubuntu-tester",
         "self-hosted,linux,x64,ubuntu-test-bot",
@@ -83,8 +91,8 @@ def metadata(request: Request) -> bytes:
         return bytes(response.read())
 
 
-def public_address(fetch: Callable[[Request], bytes]) -> str:
-    """The public IPv4 address of this instance, where the agents reach the Core."""
+def public_hostname(fetch: Callable[[Request], bytes]) -> str:
+    """The public DNS name of this instance, where the agents reach the Core."""
     token = fetch(
         Request(
             f"{IMDS}/api/token",
@@ -92,13 +100,13 @@ def public_address(fetch: Callable[[Request], bytes]) -> str:
             headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
         )
     ).decode()
-    address = fetch(
+    name = fetch(
         Request(
-            f"{IMDS}/meta-data/public-ipv4",
+            f"{IMDS}/meta-data/public-hostname",
             headers={"X-aws-ec2-metadata-token": token},
         )
     )
-    return address.decode().strip()
+    return name.decode().strip()
 
 
 def check_pools(found: dict[str, dict]) -> None:
@@ -118,19 +126,39 @@ def check_pools(found: dict[str, dict]) -> None:
         raise LookupError(f"no runner pool for {', '.join(unknown)}")
 
 
+def check_names(found: dict[str, dict]) -> None:
+    """Checks that the USAGE_TAG value of every host is a name the install can pass on.
+
+    :raises ValueError: naming each host whose tag value is not a name.
+    """
+    unnamed = sorted(
+        f"{iid} ({info['tags'][USAGE_TAG]!r})"
+        for iid, info in found.items()
+        if USAGE_TAG in info["tags"]
+        and info["state"] not in GONE
+        and not NAME.fullmatch(info["tags"][USAGE_TAG])
+    )
+    if unnamed:
+        raise ValueError(f"{USAGE_TAG} is not a name on {', '.join(unnamed)}")
+
+
 def install_commands(
     *, commit: str, host: str, ca: str, info: dict
 ) -> tuple[list[str], list[str]]:
     """The Linux and Windows commands that run the install script of the commit on the
     instance info describes, which check_pools accepted. ca is the certificate of the
     Core in base64."""
-    prefix, labels = STARTS[info["tags"]["Name"]]
-    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    tags = info["tags"]
     source = SOURCE.format(commit)
-    linux = [
-        f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh && "
-        f"bash /tmp/agent_install.sh {commit} {host} {ca} {prefix} {labels}"
-    ]
+    fetch = f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh"
+    install = f"bash /tmp/agent_install.sh {commit} {host} {ca}"
+    if USAGE_TAG in tags:
+        return [f"{fetch} && {install} --no-runner {tags[USAGE_TAG]}"], [
+            "Write-Output 'No agent install for a Windows host with no runner'; exit 1"
+        ]
+    prefix, labels = STARTS[tags["Name"]]
+    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    linux = [f"{fetch} && {install} {prefix} {labels}"]
     windows = [
         "[Net.ServicePointManager]::SecurityProtocol = "
         "[Net.SecurityProtocolType]::Tls12",
@@ -186,15 +214,25 @@ def invocation(aws: Fleet, *, region: str, command: str, iid: str) -> tuple[str,
     return found[0]["Status"], plugins[0]["Output"].strip() if plugins else ""
 
 
+def reason(e: Exception) -> str:
+    """The AWS error code of an error, or its type when AWS did not send it."""
+    if isinstance(e, ClientError):
+        return e.response["Error"]["Code"]
+    return type(e).__name__
+
+
 def run(
     aws: Fleet,
     *,
     commands: Callable[[dict], tuple[list[str], list[str]]],
     start_stopped: bool = False,
+    usage_hosts: bool = False,
 ) -> bool:
     """Runs the Linux and Windows commands that commands gives for each runner's
     instance info on every running runner, and prints a line for each runner. With
-    start_stopped, it first starts each stopped runner and leaves it up.
+    start_stopped, it first starts each stopped runner and leaves it up, and skips a
+    runner that AWS has no capacity for with a warning on the workflow run. With
+    usage_hosts, it also covers each host that has USAGE_TAG, and never starts one.
 
     :returns: whether the commands succeeded on every runner they were meant for.
     """
@@ -203,9 +241,14 @@ def run(
     sent: dict[str, str] = {}
     started: set[str] = set()
     skipped: set[str] = set()
+    no_capacity: list[str] = []
     timer = sy.Timer()
     while True:
-        runners = {i: r for i, r in aws.instances().items() if "RunnerOS" in r["tags"]}
+        runners = {
+            i: r
+            for i, r in aws.instances().items()
+            if "RunnerOS" in r["tags"] or (usage_hosts and USAGE_TAG in r["tags"])
+        }
         late = timer.elapsed() >= TIMEOUT
         for iid, info in runners.items():
             if iid in results:
@@ -223,16 +266,21 @@ def run(
                 # SSM rejects an instance until its SSM agent is up.
                 except Exception as e:
                     if late:
-                        results[iid] = f"not sent, {type(e).__name__}"
-            elif not start_stopped or info["state"] in GONE:
+                        results[iid] = f"not sent, {reason(e)}"
+            elif (
+                not start_stopped or info["state"] in GONE or USAGE_TAG in info["tags"]
+            ):
                 results[iid] = info["state"]
                 skipped.add(iid)
             elif info["state"] == "stopped" and iid not in started:
-                started.add(iid)
                 try:
                     aws.ec2[info["region"]].start_instances(InstanceIds=[iid])
+                    started.add(iid)
                 except Exception as e:
-                    results[iid] = f"not started, {type(e).__name__}"
+                    results[iid] = f"not started, {reason(e)}"
+                    if reason(e) == NO_CAPACITY:
+                        skipped.add(iid)
+                        no_capacity.append(iid)
             elif late:
                 results[iid] = info["state"]
         if all(iid in results for iid in runners):
@@ -244,6 +292,12 @@ def run(
             print(outputs[iid])
     if started:
         print(f"Started {len(started)} runners. The scaler stops the idle ones.")
+    if no_capacity:
+        print(
+            f"::warning::AWS has no capacity to start {', '.join(no_capacity)}. "
+            "Each one updates its agent when it starts, but keeps its old start "
+            "scripts and services. Deploy the agents again once they can start."
+        )
     return all(results[i] == "Success" for i in runners if i not in skipped)
 
 
@@ -275,7 +329,14 @@ def scaler_paused(client: Core) -> Iterator[None]:
 
     :raises TimeoutError: if the controller does not turn the scaler off.
     """
-    if not scaler_enabled(client):
+    enabled = scaler_enabled(client)
+    if enabled is False:
+        print(
+            "The scaler was off before the deploy and stays off after it. Turn it on "
+            f"with {SCALER_CMD}.",
+            flush=True,
+        )
+    if not enabled:
         yield
         return
     switch_scaler(client, enabled=False)
@@ -300,11 +361,13 @@ def main() -> int:
     args = p.parse_args()
     aws = AWS()
     # Before the stop too, which the workflow runs ahead of the install.
-    check_pools(aws.instances())
+    found = aws.instances()
+    check_pools(found)
+    check_names(found)
     if args.action == "stop":
         stop = (STOP_LINUX, STOP_WINDOWS)
         return 0 if run(aws, commands=lambda _: stop) else 1
-    host = public_address(metadata)
+    host = public_hostname(metadata)
     ca = base64.b64encode(Path(args.ca_cert).read_bytes()).decode()
 
     def install_on(info: dict) -> tuple[list[str], list[str]]:
@@ -313,7 +376,7 @@ def main() -> int:
     client = connect(args, store=parameter_store())
     try:
         with scaler_paused(client):
-            passed = run(aws, commands=install_on, start_stopped=True)
+            passed = run(aws, commands=install_on, start_stopped=True, usage_hosts=True)
     finally:
         client.close()
     return 0 if passed else 1

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the stored formats of a view and the ordered migrations that
+// upgrade stored views to the latest format.
 package versions
 
 import (
@@ -25,4 +27,5 @@ var Migrations = []gorp.Migration{
 	v1.Migration,
 	v2.Migration,
 	v3.Migration,
+	v3.RangeAliasMigration,
 }
