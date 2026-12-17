@@ -2,7 +2,5 @@
 section: minor
 ---
 
-- The TypeScript client moves records into a group with `setGroup(keys, group)`, such as
-  `client.schematics.setGroup(key, group)`, on each client whose records can sit in a
-  group. Pass no group to move the records out of their group. Before, a script built
-  the requests with `setGroupRequest` and sent them with `client.batch.send`.
+- The TypeScript client renames a channel with `channel.rename`, and replaces the text
+  of a text-mode Arc with `client.arcs.setText`, as the Python client does.

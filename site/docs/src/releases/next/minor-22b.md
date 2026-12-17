@@ -2,7 +2,7 @@
 section: minor
 ---
 
-- The TypeScript client sets the end, time range, color, and parent of a range with
-  `client.ranges.setEnd`, `setTimeRange`, `setColor`, and `setParent`, as the Python
-  client does. A range writes data at its start with `range.write`, and creates a nested
-  range with `range.createChildRange`.
+- The TypeScript client moves records into a group with `setGroup(keys, group)`, such as
+  `client.schematics.setGroup(key, group)`, on each client whose records can sit in a
+  group. Pass no group to move the records out of their group. Before, a script built
+  the requests with `setGroupRequest` and sent them with `client.batch.send`.

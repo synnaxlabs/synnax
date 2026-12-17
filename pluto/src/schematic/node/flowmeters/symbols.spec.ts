@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
+import { expectHandlesInBox, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
@@ -49,12 +50,6 @@ const SHARED = [
   "flowmeter_variable_area",
   "flowmeter_nozzle",
 ];
-
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
 
 const on = (tube: number): Node.Custom.Tubes => new Map([["1", tube]]);
 
@@ -263,12 +258,7 @@ describe("Flowmeters", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it("should draw for a pipe of the default width", () => {

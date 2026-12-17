@@ -9,7 +9,6 @@
 
 import { type secret, websocket } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { preloadMath } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
@@ -24,7 +23,6 @@ import { commitFieldInput } from "@/platform/task/testutil";
 const client = createTestClient();
 
 describe("WebSocket.Server.useConnectModal", () => {
-  preloadMath();
   const created: websocket.server.Key[] = [];
   const secrets: secret.Key[] = [];
   afterAll(async () => {
