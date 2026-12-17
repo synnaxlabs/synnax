@@ -52,6 +52,41 @@ func main() {
 
 // run checks the modules that the flags select and returns the exit status.
 func run() (int, error) {
+	cfg, err := parseConfig()
+	if err != nil {
+		return 0, err
+	}
+	findings, err := exports.Check(context.Background(), cfg)
+	if err != nil {
+		return 0, err
+	}
+	summary := "%d exported identifiers no other package uses\n"
+	if cfg.Base != "" {
+		summary = "%d new or gated exported identifiers no other package uses\n"
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return 0, err
+	}
+	for _, f := range findings {
+		if rel, err := filepath.Rel(wd, f.Position.Filename); err == nil {
+			f.Position.Filename = rel
+		}
+		if _, err := fmt.Fprintln(os.Stdout, f); err != nil {
+			return 0, err
+		}
+	}
+	if len(findings) == 0 {
+		return 0, nil
+	}
+	if _, err := fmt.Fprintf(os.Stderr, summary, len(findings)); err != nil {
+		return 0, err
+	}
+	return 1, nil
+}
+
+// parseConfig parses the flags into the configuration of the check.
+func parseConfig() (exports.Config, error) {
 	goos := flag.String(
 		"goos", "darwin,linux,windows", "comma-separated GOOS values to load",
 	)
@@ -77,42 +112,16 @@ func run() (int, error) {
 	if *gates != "" {
 		gated, err := exports.ReadGates(*gates)
 		if err != nil {
-			return 0, err
+			return exports.Config{}, err
 		}
 		cfg.Gated = gated
 	}
 	if *pending != "" {
 		entries, err := exports.ReadPending(*pending)
 		if err != nil {
-			return 0, err
+			return exports.Config{}, err
 		}
 		cfg.Pending = entries
 	}
-	findings, err := exports.Check(context.Background(), cfg)
-	if err != nil {
-		return 0, err
-	}
-	summary := "%d exported identifiers no other package uses\n"
-	if *base != "" {
-		summary = "%d new or gated exported identifiers no other package uses\n"
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return 0, err
-	}
-	for _, f := range findings {
-		if rel, err := filepath.Rel(wd, f.Position.Filename); err == nil {
-			f.Position.Filename = rel
-		}
-		if _, err := fmt.Fprintln(os.Stdout, f); err != nil {
-			return 0, err
-		}
-	}
-	if len(findings) == 0 {
-		return 0, nil
-	}
-	if _, err := fmt.Fprintf(os.Stderr, summary, len(findings)); err != nil {
-		return 0, err
-	}
-	return 1, nil
+	return cfg, nil
 }
