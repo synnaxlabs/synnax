@@ -193,7 +193,8 @@ instance's `Name` tag; a new pool needs an entry. The build bots also carry the
 on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
 build bot stays up while C++ jobs wait. Only the C++ bots carry `ubuntu-driver-bot`, so
 a job that asks for it never runs on a build bot. That pool has no instances, so its
-jobs start the stopped C++ bots.
+jobs start the stopped C++ bots. The Driver tests ask for it: a build bot runs half the
+compiles and cannot build the Driver cold within the time limit.
 
 `reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
 instance went down during its job without a stop from the scaler, such as by a spot
