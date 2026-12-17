@@ -627,6 +627,59 @@ TEST_F(RackTest, RunsWithoutDataDirectory) {
     expect_outbox_failure("Make sure that the Driver can write to");
 }
 
+/// @brief it should report the outbox calls of another cluster that it deleted in the
+/// rack status.
+TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
+    auto args = core_args();
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{
+            {"rack_key", rack.key},
+            {"cluster_key", client.connectivity->check().cluster_key}
+        }.dump()
+    ));
+    const auto dir = outbox_dir();
+    std::filesystem::remove_all(dir);
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    {
+        const auto outbox = ASSERT_NIL_P(
+            outbox::Outbox::open({
+                .dir = dir,
+                .cluster = x::uuid::create(),
+                .check_cluster = [] { return freighter::UNREACHABLE; },
+            })
+        );
+        ASSERT_NIL(
+            outbox->end_range(x::uuid::create(), x::telem::Timestamp::now(), nullptr)
+        );
+    }
+    Rack r;
+    r.start(args, [] {});
+    const auto reported = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->message == OUTBOX_LOST_MSG &&
+               remote.status->description.contains("deleted 1 Arc status sets");
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        reported(),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+}
+
 /// @brief it should drain its spool to the Core, and report the spooled frames that
 /// the Core refuses in the rack status.
 TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
@@ -694,10 +747,14 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
         ASSERT_NE(entry.path().extension(), ".seg");
 }
 
-/// @brief returns a config for the test Core whose state directory is new.
+/// @brief returns a config for the test Core and its cluster whose state directory is
+/// new.
 Config open_outbox_config() {
     Config cfg;
     cfg.connection = test_client_config();
+    cfg.remote_info.cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(new_test_client().connectivity->check().cluster_key)
+    );
     cfg.state_dir = std::filesystem::temp_directory_path() /
                     ("open_outbox_" + x::uuid::create().to_string());
     return cfg;

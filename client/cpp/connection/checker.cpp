@@ -141,7 +141,7 @@ State Checker::check() {
                 this->current_state.clock_skew = skew;
                 this->current_state.clock_skew_exceeded = exceeded;
             }
-            if (exceeded) {
+            if (exceeded && !prev_skew_exceeded) {
                 const auto *direction = skew > x::telem::TimeSpan::ZERO() ? "ahead of"
                                                                           : "behind";
                 LOG(WARNING) << "Measured excessive clock skew between this host and "
