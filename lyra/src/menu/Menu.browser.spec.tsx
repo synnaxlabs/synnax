@@ -16,6 +16,7 @@ import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
+import { clickInPage } from "@/testutil";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -394,7 +395,7 @@ describe("Menu", () => {
     it("should focus the right-clicked target before an item acts", async () => {
       const onChoose = vi.fn();
       const { target, getByText } = await rightClick(onChoose);
-      await userEvent.click(getByText("Edit"));
+      await clickInPage(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       expect(onChoose).toHaveBeenCalledExactlyOnceWith(target);
       expect(document.activeElement).toBe(target);
@@ -418,7 +419,7 @@ describe("Menu", () => {
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
-      await userEvent.click(getByText("Edit"));
+      await clickInPage(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       return { box, target, onChoose };
     };
@@ -464,13 +465,13 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        await userEvent.click(getByText(name));
+        await clickInPage(getByText(name));
         return { target, onChoose, onCreate, getByText };
       };
 
       it("should run an item of a submenu on a click", async () => {
         const { target, onChoose, getByText } = await openSub("Move");
-        await userEvent.click(getByText("Up"));
+        await clickInPage(getByText("Up"));
         await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
         expect(onChoose).toHaveBeenCalledExactlyOnceWith(target);
       });
@@ -485,7 +486,7 @@ describe("Menu", () => {
 
       it("should run a create option of a selection in a submenu", async () => {
         const { onCreate, getByText } = await openSub("Labels");
-        await userEvent.click(getByText("New label"));
+        await clickInPage(getByText("New label"));
         await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
         expect(onCreate).toHaveBeenCalledExactlyOnceWith("");
       });
@@ -495,7 +496,7 @@ describe("Menu", () => {
       const onChoose = vi.fn();
       const { getByText } = await renderThemed(<ChooseMenu onChoose={onChoose} />);
       const opener = openFromKeyboard(getByText("Opener").element());
-      await userEvent.click(getByText("Edit"));
+      await clickInPage(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       expect(onChoose).toHaveBeenCalledExactlyOnceWith(opener);
     });
