@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import {
+  type auth,
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
 
 const LIFETIMES = {
   "30d": TimeSpan.days(30),
@@ -24,11 +30,11 @@ const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
 const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
 
 /** The Core's limit on the lifetime of a new key, or null when it sets none. */
-type MaxLifetime = TimeSpan | null;
+type MaxLifetime = CrudeTimeSpan | null;
 
 const fits = (expiry: Expiry, max: MaxLifetime): boolean => {
   if (max == null || expiry === "custom" || expiry === "longest") return true;
-  return LIFETIMES[expiry].lessThanOrEqual(max);
+  return LIFETIMES[expiry].lessThanOrEqual(new TimeSpan(max));
 };
 
 const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "longest"];
@@ -51,17 +57,23 @@ export const preselect = (max: MaxLifetime): Expiry => {
  * shorter than the default, it stops an hour short of the limit, or half the limit when
  * that is under two hours, so a Core clock behind this one still accepts it.
  */
-export const preselectCustom = (now: TimeStamp, max: MaxLifetime): TimeStamp => {
+export const preselectCustom = (
+  crudeNow: CrudeTimeStamp,
+  crudeMax: MaxLifetime,
+): TimeStamp => {
+  const now = new TimeStamp(crudeNow);
   const preset = LIFETIMES[DEFAULT_LIFETIME];
-  if (max == null || !max.lessThan(preset)) return now.add(preset);
+  if (crudeMax == null) return now.add(preset);
+  const max = new TimeSpan(crudeMax);
+  if (!max.lessThan(preset)) return now.add(preset);
   const margin = max.lessThan(TimeSpan.hours(2)) ? max.div(2) : TimeSpan.HOUR;
   return now.add(max).sub(margin);
 };
 
 /** @returns the expiry to send to the Core for what the user picked. */
-export const resolve = (expiry: Expiry, custom: TimeStamp): auth.apiKey.Expiry => {
+export const resolve = (expiry: Expiry, custom: CrudeTimeStamp): auth.apiKey.Expiry => {
   if (expiry === "longest") return { type: "longest" };
-  if (expiry === "custom") return { type: "at", value: custom };
+  if (expiry === "custom") return { type: "at", value: new TimeStamp(custom) };
   return { type: "lifetime", value: LIFETIMES[expiry] };
 };
 
@@ -80,8 +92,8 @@ const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
 };
 
 /** @returns how long until expires, such as "in 12 days". */
-export const relative = (expires: TimeStamp, now: TimeStamp): string => {
-  const { unit, n } = count(now.span(expires));
+export const relative = (expires: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+  const { unit, n } = count(new TimeStamp(now).span(expires));
   return RELATIVE.format(n, unit.name);
 };
 
@@ -89,8 +101,12 @@ export const relative = (expires: TimeStamp, now: TimeStamp): string => {
  * @returns when the label of a key that expires at expires next changes, or null when
  * the key never expires or has expired.
  */
-export const nextChange = (expires: TimeStamp, now: TimeStamp): TimeStamp | null => {
+export const nextChange = (
+  crudeExpires: CrudeTimeStamp,
+  now: CrudeTimeStamp,
+): TimeStamp | null => {
+  const expires = new TimeStamp(crudeExpires);
   if (expires.equals(TimeStamp.MAX) || !expires.after(now)) return null;
-  const { unit, n } = count(now.span(expires));
+  const { unit, n } = count(new TimeStamp(now).span(expires));
   return expires.sub(unit.span.mult(n - 1));
 };
