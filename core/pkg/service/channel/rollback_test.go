@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -39,9 +40,9 @@ var _ = Describe("Create rollback", func() {
 			IsIndex:  true,
 		}
 	}
-	create := func(ctx context.Context, chs ...channel.Channel) error {
+	create := func(ctx context.Context, chs *[]channel.Channel) error {
 		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).CreateMany(ctx, &chs)
+			return svc.NewWriter(tx).CreateMany(ctx, chs)
 		})
 	}
 	stored := func(ctx context.Context, key channel.Key) error {
@@ -71,16 +72,17 @@ var _ = Describe("Create rollback", func() {
 
 	It("Should delete only the storage channels that a failed create made",
 		func(ctx SpecContext) {
-			first := newIndex()
-			Expect(create(ctx, first)).To(Succeed())
-			made := channel.NewKey(first.Leaseholder, first.LocalKey+1)
-			taken := channel.NewKey(first.Leaseholder, first.LocalKey+2)
+			created := []channel.Channel{newIndex()}
+			Expect(create(ctx, &created)).To(Succeed())
+			first := created[0]
+			made := distchannel.NewKey(first.Leaseholder, first.LocalKey+1)
+			taken := distchannel.NewKey(first.Leaseholder, first.LocalKey+2)
 			Expect(node.Storage.TS.CreateChannel(ctx, cesium.Channel{
 				Key:      cesium.ChannelKey(taken),
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(create(ctx, newIndex(), newIndex())).
+			Expect(create(ctx, &[]channel.Channel{newIndex(), newIndex()})).
 				To(MatchError(ContainSubstring("already exists")))
 			Expect(stored(ctx, made)).To(MatchError(cesium.ErrChannelNotFound))
 			Expect(stored(ctx, taken)).To(Succeed())
