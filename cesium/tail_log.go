@@ -23,12 +23,17 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// A failed read leaves the whole clock group intact. Cutting its clock alone
-// would leave a kept sample without a stamp.
+// tails holds what the check of the open segments found.
 type tails struct {
+	// damaged holds the stream offset where the proved loss of each short segment
+	// starts, by clock and segment ID.
 	damaged map[ChannelKey]map[uint64]int64
-	failed  set.Set[ChannelKey]
-	errs    []error
+	// failed holds the clocks with a segment that the check could not read or could not
+	// prove short. No segment on them is cut, since a cut of the clock alone leaves a
+	// sample with no stamp.
+	failed set.Set[ChannelKey]
+	// errs holds the causes and the dropped ranges, for the error handler.
+	errs []error
 }
 
 func (t *tails) fail(clock ChannelKey, err error) {
@@ -121,7 +126,7 @@ func (e *engine) scanTails() tails {
 		} else if err != nil {
 			t.fail(seg.Clock, errors.Wrapf(
 				err,
-				"the tail of segment %d of channel %d cannot be read after an unclean stop",
+				"the tail of segment %d of channel %d fails its check at Open",
 				seg.ID,
 				key,
 			))

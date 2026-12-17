@@ -52,7 +52,8 @@ type recovery struct {
 	pos   log.Position
 	// clean is true when the last valid frame is a clean mark.
 	clean bool
-	// A retry after a refused write keeps the completed steps of the switch.
+	// preparing is true while the file of the next log can be cut short, and switched
+	// once the next log is live, so that a retry of restart goes on from there.
 	preparing, switched bool
 	// last is the last valid frame of the newest log and its offset, which recovery
 	// writes again. It is empty when that log holds no frame.
