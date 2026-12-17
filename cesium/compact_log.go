@@ -91,9 +91,8 @@ func (c *compactor) signal() {
 
 // run rewrites the candidates at its start and each time it is signaled, until ctx is
 // done, then drops the rewrite in progress. It starts after the orphan pass, which
-// would
-// remove the file of a rewrite in progress. It returns before the state and the log
-// stop, so a Replace in the log always ends.
+// would remove the file of a rewrite in progress. It returns before the state and the
+// log stop, so a Replace in the log always ends.
 func (c *compactor) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		err := c.pass(ctx)
