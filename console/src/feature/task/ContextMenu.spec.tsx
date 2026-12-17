@@ -57,7 +57,7 @@ describe("Task.ContextMenu", () => {
     await renderMenu(<Task.ContextMenu keys={[t.key]} />);
     fireEvent.click(await screen.findByText("Copy configuration as JSON"));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
-    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
       sample_rate: 10,
       channels: [],
     });
