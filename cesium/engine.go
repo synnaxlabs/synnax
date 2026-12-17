@@ -20,7 +20,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -240,24 +239,37 @@ func (e *engine) recover(r *recovery) (err error) {
 	if r.fresh {
 		return e.resume(r)
 	}
-	var records []log.Record
+	var (
+		checks   tails
+		snapshot *state.Snapshot
+		records  []log.Record
+	)
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
-		e.checkTails()
+		checks = e.scanTails()
+		if len(checks.damaged) > 0 {
+			snapshot = e.state.Replayed()
+			records = e.repairTails(snapshot, &checks)
+		}
 		records = append(records, &log.Restart{})
 	}
 	if err = r.restart(records); err != nil {
+		checks.report(e, nil)
 		r.buf, r.last, r.following = nil, nil, nil
-		p := &pendingRestart{r: r, records: records}
+		p := &pendingRestart{r: r, records: records, causes: checks.errs}
 		e.deferRestart(p, err)
 		return nil
 	}
 	if r.switched {
-		e.switched, e.switchedHead = r.gen, e.state.Replayed()
+		if snapshot == nil {
+			snapshot = e.state.Replayed()
+		}
+		e.switched, e.switchedHead = r.gen, snapshot
 	}
 	if len(records) > 0 {
 		if err = e.state.Replay(r.pos.Sequence-1, records); err != nil {
 			return err
 		}
+		checks.report(e, records)
 	}
 	return e.resume(r)
 }
@@ -308,13 +320,14 @@ func (e *engine) resume(r *recovery) (err error) {
 type pendingRestart struct {
 	r       *recovery
 	records []log.Record
+	causes  []error
 	err     error
 }
 
 func (e *engine) deferRestart(p *pendingRestart, err error) {
 	p.err = errors.Wrap(err, "segment repair pending, writes disabled")
 	e.pending.Store(p)
-	e.errorHandler(p.err)
+	e.errorHandler(errors.Join(p.err, errors.Join(p.causes...)))
 }
 
 func (e *engine) restartError() error {
@@ -367,63 +380,13 @@ func (e *engine) retryRestart(
 			return err
 		}
 		e.pending.Store(nil)
+		if len(p.records) > 1 {
+			checks := tails{errs: p.causes}
+			checks.report(e, p.records)
+		}
 		break
 	}
 	return nil
-}
-
-// checkTails checks the tail of each open segment of the replayed state, and hands the
-// error handler one error that names each segment whose tail fails its check, which
-// wraps place.ErrCorrupt, or cannot be read, which wraps the error of the read.
-func (e *engine) checkTails() {
-	var (
-		damaged []string
-		errs    []error
-	)
-	for key, seg := range e.state.Unsealed() {
-		if seg.Length == 0 {
-			continue
-		}
-		bad, err := e.tailDamaged(key, seg)
-		switch {
-		case err != nil:
-			errs = append(errs, errors.Wrapf(
-				err,
-				"the tail of segment %d of channel %d cannot be read after an "+
-					"unclean stop",
-				seg.ID,
-				key,
-			))
-		case bad:
-			damaged = append(
-				damaged,
-				fmt.Sprintf("segment %d of channel %d", seg.ID, key),
-			)
-		}
-	}
-	if len(damaged) > 0 {
-		errs = append(errs, errors.Wrapf(
-			place.ErrCorrupt,
-			"the tails of open segments fail their check after an unclean stop: %s",
-			strings.Join(damaged, ", "),
-		))
-	}
-	if len(errs) > 0 {
-		e.errorHandler(errors.Join(errs...))
-	}
-}
-
-// tailDamaged reports whether the tail of the open segment seg of key fails its check
-// against its durable length and tail checksum. It returns the errors of the read and
-// of the close of the segment file.
-func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
-	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
-	c := e.committed(key, seg)
-	_, damaged, _, err := c.Damage(h)
-	if err = errors.Join(err, h.Close()); err != nil {
-		return false, err
-	}
-	return damaged, nil
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }

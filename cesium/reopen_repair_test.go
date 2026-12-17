@@ -1,0 +1,229 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+)
+
+var _ = Describe("Repair of a short data segment", func() {
+	const kept = 8192
+	var (
+		root, dir xfs.FS
+		opts      []cesium.Option
+		name      string
+		unclean   []byte
+		keys      = []cesium.ChannelKey{1, 2}
+		tr        = telem.TimeRange{Start: 1, End: 10000}
+		notices   chan error
+	)
+	run := func(ctx context.Context, db *cesium.DB) func() {
+		GinkgoHelper()
+		work, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- db.Run(work) }()
+		return func() {
+			GinkgoHelper()
+			stop()
+			Eventually(done).Should(Receive(BeNil()))
+			Expect(db.Close(ctx)).To(Succeed())
+		}
+	}
+	write := func(ctx context.Context, w *cesium.Writer, stamps []telem.TimeStamp) {
+		GinkgoHelper()
+		frame := telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps), telem.NewSeries(make([]int64, len(stamps))),
+		})
+		_, skipped := MustSucceed2(w.Write(ctx, frame, nil))
+		Expect(skipped).To(BeFalse())
+		_, skipped = MustSucceed2(w.Commit(ctx, nil))
+		Expect(skipped).To(BeFalse())
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	shorten := func(size int64) {
+		GinkgoHelper()
+		file := MustSucceed(dir.Open(name, os.O_RDWR))
+		Expect(file.Truncate(size)).To(Succeed())
+		Expect(file.Sync()).To(Succeed())
+		Expect(file.Close()).To(Succeed())
+	}
+	read := func(ctx context.Context, db *cesium.DB, n int64) {
+		GinkgoHelper()
+		frame := MustSucceed(db.Read(ctx, tr, keys...))
+		Expect(frame.Get(1).Len()).To(Equal(n))
+		Expect(frame.Get(2).Len()).To(Equal(n))
+	}
+	BeforeEach(func(ctx SpecContext) {
+		root = xfs.NewMem()
+		notices = make(chan error, 12)
+		opts = []cesium.Option{
+			cesium.WithFS(root),
+			cesium.WithPointerLog(),
+			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
+			cesium.WithErrorHandler(func(err error) { notices <- err }),
+		}
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		closeDB := run(ctx, db)
+		Expect(db.CreateChannel(ctx,
+			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start: 1, Clock: 1, Channels: keys,
+		}))
+		stamps := make([]telem.TimeStamp, kept+1)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i + 1)
+		}
+		write(ctx, w, stamps)
+		read(ctx, db, kept+1)
+		dir = MustSucceed(root.Sub("db"))
+		unclean = MustSucceed(xfs.ReadFile(dir, log.Name(1)))
+		closeDB()
+		name = ""
+		for _, info := range MustSucceed(dir.List("2")) {
+			if strings.HasSuffix(info.Name(), ".seg") {
+				Expect(name).To(BeEmpty())
+				name = "2/" + info.Name()
+			}
+		}
+		Expect(name).NotTo(BeEmpty())
+		Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(int64(65548)))
+		Expect(notices).To(BeEmpty())
+	})
+
+	DescribeTable("keeps the first full block and removes only the absent sample",
+		func(ctx SpecContext, size int64) {
+			file := MustSucceed(dir.Open(log.Name(1), os.O_RDWR))
+			Expect(MustSucceed(file.WriteAt(unclean, 0))).To(Equal(len(unclean)))
+			Expect(file.Sync()).To(Succeed())
+			Expect(file.Close()).To(Succeed())
+			shorten(size)
+			id := MustBeOk(log.HeaderDB(unclean))
+			at := int64(log.FramesStart)
+			var last log.Frame
+			for {
+				off := log.NextMagic(unclean, 0, at)
+				if off < 0 {
+					break
+				}
+				last = MustSucceed(log.DecodeFrame(unclean[off:], id, 1, uint64(off)))
+				at = off + int64(last.Size())
+			}
+			Expect(last.Clean).To(BeFalse())
+			start := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
+			fault := &reopenFault{offset: start, refusals: 1}
+			timers := make(chan *time.Timer, 8)
+			config := append(opts,
+				cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
+				cesium.WithFS(reopenFS{FS: root, fault: fault}),
+			)
+			db := MustSucceed(cesium.Open(ctx, "db", config...))
+			var cause, pending error
+			Eventually(notices).Should(Receive(&cause))
+			Expect(cause).To(MatchError(place.ErrCorrupt))
+			Eventually(notices).Should(Receive(&pending))
+			Expect(pending).To(MatchError(syscall.ENOSPC))
+			Expect(pending).To(MatchError(place.ErrCorrupt))
+			Expect(pending.Error()).To(ContainSubstring("short segment"))
+			Expect(pending.Error()).NotTo(ContainSubstring("dropped"))
+			if size < 65540 {
+				Expect(pending.Error()).To(ContainSubstring("lost trailer"))
+			} else {
+				Expect(pending.Error()).NotTo(ContainSubstring("lost trailer"))
+			}
+			err := db.Delete(keys)
+			Expect(err).To(MatchError(syscall.ENOSPC))
+			Expect(err).NotTo(MatchError(place.ErrCorrupt))
+			Expect(
+				MustSucceed(db.Read(ctx, tr, 1)).Get(1).Len(),
+			).To(Equal(int64(kept + 1)))
+			closeDB := run(ctx, db)
+			var timer *time.Timer
+			Eventually(timers).Should(Receive(&timer))
+			Expect(timer.Reset(0)).To(BeTrue())
+			var report error
+			Eventually(notices).Should(Receive(&report))
+			Expect(report).To(MatchError(place.ErrCorrupt))
+			Expect(report.Error()).To(ContainSubstring("dropped the samples of key 2"))
+			Expect(report.Error()).To(ContainSubstring("dropped the samples of key 1"))
+			read(ctx, db, kept)
+			closeDB()
+			Expect(fault.writes.Load()).To(Equal(int32(2)))
+			b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
+			frame := MustSucceed(log.DecodeFrame(b[start:], id, 1, uint64(start)))
+			Expect(frame.PrevCRC).To(Equal(last.CRC))
+			Expect(frame.Sequence).To(Equal(last.Sequence + uint64(last.Count)))
+			Expect(frame.Count).To(Equal(uint32(1)))
+			var dec log.Decoder
+			Expect(MustSucceed(dec.Reset(frame.Entries))).To(Equal(len(frame.Entries)))
+			for _, key := range []uint32{2, 1} {
+				record, ok := MustSucceed2(dec.Next())
+				Expect(ok).To(BeTrue())
+				Expect(record).To(BeAssignableToTypeOf(&log.Tombstone{}))
+				cut := record.(*log.Tombstone)
+				Expect(cut.Key).To(Equal(key))
+				Expect(cut.Start).To(Equal(int64(kept + 1)))
+				Expect(cut.End).To(Equal(int64(kept + 2)))
+				Expect(cut.Left.Stamp).To(Equal(int64(kept)))
+			}
+			record, ok := MustSucceed2(dec.Next())
+			Expect(ok).To(BeTrue())
+			Expect(record).To(Equal(&log.Restart{}))
+			_, more := MustSucceed2(dec.Next())
+			Expect(more).To(BeFalse())
+			next := MustOpenContext(cesium.Open(ctx, "db", opts...))
+			read(ctx, next, kept)
+			Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(size))
+			Expect(notices).To(BeEmpty())
+		},
+		Entry("without the trailer", int64(65536)),
+		Entry("with one trailer byte", int64(65537)),
+		Entry("with two trailer bytes", int64(65538)),
+		Entry("with three trailer bytes", int64(65539)),
+		Entry("with an intact trailer", int64(65540)),
+	)
+
+	It("repairs before takeover and continues in a new segment", func(ctx SpecContext) {
+		shorten(65540)
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		closeDB := run(ctx, db)
+		writer := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start: 9000, Clock: 1, Channels: keys,
+		}))
+		var report error
+		Eventually(notices).Should(Receive(&report))
+		Expect(report).To(MatchError(place.ErrCorrupt))
+		Expect(report.Error()).To(ContainSubstring("dropped the samples of key 2"))
+		read(ctx, db, kept)
+		write(ctx, writer, []telem.TimeStamp{9000})
+		closeDB()
+		Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(int64(65540)))
+		next := MustOpenContext(cesium.Open(ctx, "db", opts...))
+		read(ctx, next, kept+1)
+		later := MustSucceed(next.Read(ctx, telem.TimeRange{Start: 9000, End: 9001}, 2))
+		Expect(later.Get(2).Len()).To(Equal(int64(1)))
+	})
+})

@@ -162,9 +162,10 @@ const diskBlock = 4096
 // It returns the start of the first failed block, true and whether that block was full.
 // It retries failed reads and checksum errors once. A missing file returns an error.
 func (s *Committed) Damage(
+	rd *Reader,
 	r io.ReaderAt,
 ) (from int64, damaged, fullFailed bool, err error) {
-	rd := NewReader(nil)
+	rd.Reset()
 	tail := s.Length - s.Length%BlockSize
 	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
 	if tail > 0 && disk < s.FileOffset(tail) {
@@ -191,27 +192,6 @@ func (s *Committed) Damage(
 
 func failedCheck(err error) bool {
 	return errors.Is(err, place.ErrCorrupt) && !errors.Is(err, os.ErrNotExist)
-}
-
-// checkFull reports whether the full block of s in r at stream offset start passes its
-// trailer. It reads the block into data, which holds BlockSize bytes.
-func (s *Committed) checkFull(r io.ReaderAt, start int64, data []byte) (bool, error) {
-	if err := s.ReadStored(r, data, start); err != nil {
-		return false, err
-	}
-	end := s.FileOffset(start + BlockSize)
-	t := make([]byte, s.trailer())
-	if _, err := r.ReadAt(t, end-s.trailer()); err != nil {
-		return false, s.ReadError(err, start)
-	}
-	crc := place.Update(s.place(s.FileOffset(start)).Start(), data)
-	if !s.Variable {
-		return binary.LittleEndian.Uint32(t) == crc, nil
-	}
-	body := variableTrailer - 4
-	tcrc := s.place(end - variableTrailer).Sum(t[:body])
-	return binary.LittleEndian.Uint32(t[8:]) == crc &&
-		binary.LittleEndian.Uint32(t[body:]) == tcrc, nil
 }
 
 // Cut returns the count and end offset of the first k of n samples at off, stopping
@@ -260,60 +240,40 @@ func (s *Committed) Cut(
 // against its trailer, and returns an error that wraps place.ErrCorrupt when that check
 // fails. It returns an error that wraps validate.ErrValidation when s.MaxLength is
 // negative or past 4 GiB less one byte.
-func Resume(h *Handle, s Committed) (*Writer, error) {
+func Resume(rd *Reader, h *Handle, s Committed) (*Writer, error) {
 	var err error
 	if s.Config, err = s.limited(); err != nil {
 		return nil, err
 	}
 	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: noStart}
 	if s.Variable {
-		buf := make([]byte, max(min(BlockSize, s.Length), lengthSize))
-		if err := resumeStarts(h, &s, &at, buf); err != nil {
+		if err := resumeStarts(rd, h, &s, &at); err != nil {
 			return nil, err
 		}
 	}
 	return &Writer{cfg: s.Config, handle: h, at: at, committed: at}, nil
 }
 
-// resumeStarts sets the sample counts of at, whose length lies on a sample boundary. It
-// walks the samples from the first start in the last full block that has one, or from
-// the stream start when none has one. It reads into buf, which is as long as the stream
-// but no shorter than lengthSize and no longer than BlockSize.
-func resumeStarts(h *Handle, s *Committed, at *cursor, buf []byte) error {
+// resumeStarts counts samples from the last full block that holds a start.
+func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 	tail := at.length - at.length%BlockSize
-	var base uint32
-	next := int64(0)
+	var (
+		trailer [variableTrailer]byte
+		base    uint32
+		next    int64
+	)
 	for k := tail/BlockSize - 1; k >= 0; k-- {
-		start := k * BlockSize
-		trailer := make([]byte, variableTrailer)
-		end := s.FileOffset(start + BlockSize)
-		if _, err := h.ReadAt(trailer, end-variableTrailer); err != nil {
-			return s.ReadError(err, start)
-		}
-		off := binary.LittleEndian.Uint32(trailer[4:])
-		if off == noStart {
-			continue
-		}
-		ok, err := s.checkFull(h, start, buf)
+		pos, off, err := s.trailerAt(rd, h, trailer[:], k)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			return errors.Wrapf(
-				place.ErrCorrupt,
-				"block of segment %d of key %d at stream offset %d fails its trailer",
-				s.ID,
-				s.Key,
-				start,
-			)
+		if off != noStart {
+			base, next = pos, k*BlockSize+int64(off)
+			break
 		}
-		base, next = binary.LittleEndian.Uint32(trailer), start+int64(off)
-		break
 	}
 	var before, total uint32
-	// buf holds the stream bytes [from, to), read a block at a time, so that the length
-	// prefixes of short samples cost one read per block.
-	var from, to int64
+	var length [lengthSize]byte
 	for next < at.length {
 		if next >= tail && at.blockOff == noStart {
 			at.blockOff = uint32(next - tail)
@@ -322,14 +282,10 @@ func resumeStarts(h *Handle, s *Committed, at *cursor, buf []byte) error {
 			before++
 		}
 		total++
-		if next+lengthSize > to {
-			n := max(min(int64(len(buf)), at.length-next), lengthSize)
-			if err := s.ReadStored(h, buf[:n], next); err != nil {
-				return err
-			}
-			from, to = next, next+n
+		if err := rd.Read(h, *s, length[:], next); err != nil {
+			return err
 		}
-		next += lengthSize + int64(binary.LittleEndian.Uint32(buf[next-from:]))
+		next += lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
 	}
 	at.blockPos, at.samples = base+before, base+total
 	return nil
@@ -503,8 +459,8 @@ func (w *Writer) PointAt(length int64) (Point, error) {
 		s.TailCRC = place.Update(w.cfg.place(w.cfg.FileOffset(tail)).Start(), buf)
 		at = cursor{length: length, crc: s.TailCRC, blockOff: noStart}
 		if w.cfg.Variable {
-			buf = w.scratch(max(min(BlockSize, length), lengthSize))
-			if err := resumeStarts(w.handle, &s, &at, buf); err != nil {
+			rd := Reader{buf: w.scratch(min(BlockSize, length) + variableTrailer)}
+			if err := resumeStarts(&rd, w.handle, &s, &at); err != nil {
 				return Point{}, err
 			}
 		}

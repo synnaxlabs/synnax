@@ -73,7 +73,7 @@ var _ = Describe("Checking committed tail damage", func() {
 		func(dt telem.DataType, size int, offset int64) {
 			s, data := createTail(dt, size)
 			r := &firstTailFault{ReaderAt: bytes.NewReader(data), offset: offset}
-			from, damaged, fullFailed, err := s.Damage(r)
+			from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), r)
 			Expect(err).To(Succeed())
 			Expect(damaged).To(BeFalse())
 			Expect(fullFailed).To(BeFalse())
@@ -93,7 +93,10 @@ var _ = Describe("Checking committed tail damage", func() {
 			} else {
 				data[flip] ^= 1
 			}
-			start, damaged, fullFailed, err := s.Damage(bytes.NewReader(data))
+			start, damaged, fullFailed, err := s.Damage(
+				segment.NewReader(nil),
+				bytes.NewReader(data),
+			)
 			Expect(err).To(Succeed())
 			Expect(damaged).To(BeTrue())
 			Expect(start).To(Equal(int64(from)))
@@ -109,7 +112,10 @@ var _ = Describe("Checking committed tail damage", func() {
 	It("checks the variable trailer even when the data checksum passes", func() {
 		s, data := createTail(telem.StringT, block)
 		data[block] ^= 1
-		from, damaged, fullFailed, err := s.Damage(bytes.NewReader(data))
+		from, damaged, fullFailed, err := s.Damage(
+			segment.NewReader(nil),
+			bytes.NewReader(data),
+		)
 		Expect(err).To(Succeed())
 		Expect(damaged).To(BeTrue())
 		Expect(fullFailed).To(BeTrue())
@@ -119,7 +125,10 @@ var _ = Describe("Checking committed tail damage", func() {
 	It("skips a preceding block outside the last disk block", func() {
 		s, data := createTail(telem.Int64T, block+4096)
 		data[block] ^= 1
-		_, damaged, fullFailed, err := s.Damage(bytes.NewReader(data))
+		_, damaged, fullFailed, err := s.Damage(
+			segment.NewReader(nil),
+			bytes.NewReader(data),
+		)
 		Expect(err).To(Succeed())
 		Expect(damaged).To(BeFalse())
 		Expect(fullFailed).To(BeFalse())
@@ -129,7 +138,7 @@ var _ = Describe("Checking committed tail damage", func() {
 		s, _ := createTail(telem.Int64T, 8)
 		b := MustSucceed(segment.NewBudget(1, 1, func(f func()) { f() }))
 		h := DeferClose(b.Open(xfs.NewMem(), "missing.seg"))
-		from, damaged, fullFailed, err := s.Damage(h)
+		from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), h)
 		Expect(errors.Is(err, os.ErrNotExist)).To(BeTrue())
 		Expect(errors.Is(err, place.ErrCorrupt)).To(BeTrue())
 		Expect(from).To(BeZero())
