@@ -100,6 +100,8 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
+    long request_size = 0;
+    curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
     if (!has_response_body(t.method)) t.response_body.clear();
 
     x::errors::Error err = x::errors::NIL;
@@ -116,6 +118,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
             .time_range = {t.start, t.start + elapsed},
+            .sent = request_size > 0,
         },
         err,
     };
