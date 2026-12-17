@@ -221,7 +221,17 @@ export const widest = (tubes?: Tubes): number | undefined =>
 
 /** Dimension describes one adjustable length in the unturned frame at unit scale. */
 export interface Dimension {
-  key: "shaftLength" | "impellerDiameter" | "impellerSpacing" | "probeDepth";
+  key:
+    | "shaftLength"
+    | "impellerDiameter"
+    | "impellerSpacing"
+    | "impellerHeight"
+    | "probeDepth"
+    | "stackHeight"
+    | "portSpacing"
+    | "mountingHeight"
+    | "coilDepth"
+    | "coilSpan";
   label: string;
   value: number;
   min: number;
@@ -248,7 +258,7 @@ export interface Sized {
     scale?: number,
     config?: schematic.SymbolNodeConfig,
   ) => schematic.symbol.Spec;
-  dimensions?: (config: schematic.SymbolNodeConfig) => Dimension[];
+  dimensions?: (config: schematic.SymbolNodeConfig, tubes?: Tubes) => Dimension[];
 }
 
 // Selection padding belongs to the built-in. Keep it non-enumerable so copying the

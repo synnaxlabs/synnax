@@ -19,9 +19,11 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/bit"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
@@ -272,6 +274,13 @@ func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var frame serializableFrame[K]
 	if err := json.UnmarshalDecode(dec, &frame); err != nil {
 		return err
+	}
+	if len(frame.Keys) != len(frame.Series) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"frame has %d keys but %d series",
+			len(frame.Keys), len(frame.Series),
+		)
 	}
 	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
 	return nil

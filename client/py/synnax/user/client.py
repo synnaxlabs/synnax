@@ -115,12 +115,23 @@ class Client:
         )
 
     def change_name(self, key: Key, *, name: str) -> None:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        self.client.send(
-            "/user/dispatch",
-            DispatchRequest[Key, actions_gen.Action](key=key, actions=[action]),
-            Empty,
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a user, in order, in one transaction.
+
+        :param key: The key of the user.
+        :param actions: The actions to apply, such as ``user.set``.
+        :raises NotFoundError: If no user has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
         )
+        self.client.send("/user/dispatch", req, Empty)
 
     def set_role(self, keys: Key | list[Key], role: role_.Key) -> None:
         """Gives a role to the users with the given keys. The role replaces the role

@@ -53,6 +53,9 @@ inline const x::errors::Error ERR_EXPIRED_TOKEN = ERR.sub("expired_token");
 inline const x::errors::Error ERR_SESSION_ENDED = ERR.sub("session_ended");
 inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credentials");
 inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
+/// @brief the Core runs too many password checks at once to check another. The
+/// credentials are not rejected, so the caller can try again later.
+inline const x::errors::Error ERR_BUSY = ERR.sub("busy");
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
 /// @brief the most times a request logs in again after a token error.
@@ -193,7 +196,8 @@ class Middleware final : public freighter::PassthroughMiddleware {
     }
 
     /// Logs in. When only_if_needed is set, it first waits for a login in flight and
-    /// does not log in again if that login opened a session.
+    /// does not log in again if that login opened a session. The wait ends at the
+    /// deadline with freighter::TIMEOUT.
     x::errors::Error log_in(
         const std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler,
@@ -212,7 +216,11 @@ class Middleware final : public freighter::PassthroughMiddleware {
             if (!held.has_value()) return x::errors::CANCELLED;
         }
         std::unique_lock lock(this->login_mu);
-        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
+        const auto idle = [&] { return !this->logging_in || cancelled; };
+        if (!deadline.has_value())
+            this->login_cv.wait(lock, idle);
+        else if (!this->login_cv.wait_until(lock, *deadline, idle))
+            return freighter::TIMEOUT;
         const auto was_cancelled = cancelled;
         const auto skip = !was_cancelled && only_if_needed && this->authenticated;
         if (!was_cancelled && !skip) this->logging_in = true;
@@ -250,7 +258,9 @@ public:
 
     /// @brief opens a session with the proof provided when constructing the Synnax
     /// client, or the token of the last rotation.
-    /// @param deadline the time at which the login gives up. Unset means no limit.
+    /// @param deadline the time at which the login gives up with freighter::TIMEOUT,
+    /// also while it waits for the login of another thread. Unset means the
+    /// transport's own timeout.
     /// @param canceler ends the login from another thread, which then returns
     /// x::errors::CANCELLED. Null leaves the login to synnax::Config::canceler.
     x::errors::Error authenticate(

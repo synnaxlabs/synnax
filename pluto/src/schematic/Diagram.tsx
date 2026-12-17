@@ -127,27 +127,7 @@ const NodeRenderer = ({
   const highlighted = useHighlighted(nodeKey);
   const lock = useLock();
   const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
-  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
-  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
-  // to the old handles. This measures before paint.
-  const { optionsStore } = useReactFlowStoreApi();
-  const handlesKey = handlesKeyOf(config);
-  const prevHandlesKey = useRef(handlesKey);
-  useLayoutEffect(() => {
-    if (prevHandlesKey.current === handlesKey) return;
-    prevHandlesKey.current = handlesKey;
-    const { domNode, updateNodeInternals } = optionsStore.getState();
-    const nodeElement = domNode?.querySelector<HTMLDivElement>(
-      `.react-flow__node[data-id="${nodeKey}"]`,
-    );
-    if (nodeElement == null) return;
-    updateNodeInternals(
-      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
-      {
-        triggerFitView: false,
-      },
-    );
-  }, [handlesKey, nodeKey, optionsStore]);
+  Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   let content: ReactElement;
@@ -331,12 +311,19 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const reported = keepouts.get();
     const traced = traces.get();
     const started = starts.get();
+    const draft = lines.draft();
     const bodies = new Map<string, Edge.Lines.Body>();
     for (const node of nodeLookup.values()) {
       const config = nodeConfigs.get(node.id) as Node.Config | undefined;
       if (config == null) continue;
       const at = node.internals.positionAbsolute;
       const nodeBox = Base.internalNodeBox(node);
+      const junction = Node.isJunction(config);
+      // Automatic tees and line ends are crosses with unused ports.
+      const cross =
+        junction &&
+        config.spec.type === "builtin" &&
+        config.spec.name === "cross_junction";
       bodies.set(node.id, {
         key: node.id,
         box: nodeBox,
@@ -345,7 +332,13 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           box: box.translate(k.box, at),
           drawing: k.drawing,
         })),
-        fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
+        fitting: junction ? Node.teeLookOf(config, ends) : undefined,
+        arms:
+          junction &&
+          draft?.heals !== node.id &&
+          (occupied.get(node.id)?.size ?? 0) < (cross ? 1 : 3)
+            ? Base.portsOf(node.internals).map((p) => p.orientation)
+            : undefined,
         wall: wallOf(config, nodeBox, traced.get(node.id)),
       });
     }
@@ -387,13 +380,12 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       }
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return {};
-      if (!Node.takesEnds(config)) return {};
+      if (!Node.takesEnds(config, port)) return {};
       const look = config.ends ?? ends;
       const { spec } = config;
       const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
       return { fitting: look === "flanged" && faced ? "mate" : look };
     };
-    const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
       const { config } = edge;
