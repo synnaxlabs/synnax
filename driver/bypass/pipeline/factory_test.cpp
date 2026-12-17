@@ -319,6 +319,8 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     gate->restore();
     gate->allow(1'000'000);
     ASSERT_TRUE(forwarder.retry());
+    // A close in the backoff would stop the forwarder, so it waits for the reopen.
+    ASSERT_EVENTUALLY_GE(gate->started.load(), 6);
     ASSERT_GE(written->load(), spilled);
     std::vector<float> want(static_cast<size_t>(written->load()));
     for (size_t i = 0; i < want.size(); i++)
