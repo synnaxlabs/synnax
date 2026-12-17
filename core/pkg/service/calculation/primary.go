@@ -312,11 +312,12 @@ func (w Writer) inputs(
 	}), nil
 }
 
-// setPrimary keeps the primary of c, which result analyzes, or picks one. A primary
-// that named marks as the user's must be a read of c, and it must have a clock when
-// another read has one. A primary that c no longer reads, or a kept one with no clock
-// beside a read with one, gives way to a pick, as does none. unclocked holds the
-// calculations among the reads of c that have no clock.
+// setPrimary keeps the named primary of c, which result analyzes, or picks one. A
+// primary that named marks as one that the request names must be a read of c, and it
+// must have a clock when another read has one. A named primary that c no longer reads,
+// or one with no clock beside a read with one, gives way to a pick, as does an
+// automatic one. A pick makes the primary automatic. unclocked holds the calculations
+// among the reads of c that have no clock.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
@@ -336,12 +337,13 @@ func (w Writer) setPrimary(
 	if err != nil {
 		return err
 	}
-	if read {
+	if c.PrimaryNamed && read {
 		if err = checkClock(*c.Primary, inputs, unclocked); named || err == nil {
 			return err
 		}
 	}
 	c.Primary, err = w.svc.pick(ctx, inputs, unclocked)
+	c.PrimaryNamed = false
 	return err
 }
 
@@ -381,10 +383,8 @@ func samePrimary(a, b *channel.Key) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// Repick is a save that replaced the primary input of a calculation with one it picked,
-// because the expression no longer reads the old primary, or the old primary has no
-// clock while another input has one. A save that names a primary, a heal, and an
-// upgrade make none.
+// Repick is a save that replaced the primary input of a calculation with one it picked.
+// A save that names a primary, a heal, and an upgrade make none.
 type Repick struct {
 	// Output is the key of the output of the calculation.
 	Output channel.Key
