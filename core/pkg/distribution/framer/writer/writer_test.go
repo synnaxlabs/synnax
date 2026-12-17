@@ -331,7 +331,7 @@ var _ = Describe("Writer", func() {
 	Describe("Requests", func() {
 		It("Should reject an unknown command", func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
-			keys := channel.KeysFromChannels(
+			keys := testutil.ChannelKeys(
 				MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "unknown_time",
 					IsIndex:  true,
@@ -537,7 +537,7 @@ var _ = Describe("Writer", func() {
 			"Should return false when another writer holds control",
 			func(ctx SpecContext) {
 				host := testutil.NewNode(ctx)
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 						Name:     "host_time",
 						IsIndex:  true,
@@ -581,7 +581,7 @@ var _ = Describe("Writer", func() {
 				}
 				series[i] = telem.NewSeriesSecondsTSV(1, 30)
 			}
-			keys := channel.KeysFromChannels(
+			keys := testutil.ChannelKeys(
 				MustSucceed(gw.CreateChannels(ctx, channels)),
 			)
 			live := MustSucceed(gw.Framer.OpenWriter(ctx, writer.Config{
@@ -611,7 +611,7 @@ var _ = Describe("Writer", func() {
 			"Should report a commit without control",
 			func(ctx SpecContext) {
 				host := testutil.NewNode(ctx)
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(host.CreateChannels(ctx, []channel.Channel{
 						{Name: "held_time", IsIndex: true, DataType: telem.TimestampT},
 						{Name: "free_time", IsIndex: true, DataType: telem.TimestampT},
@@ -834,7 +834,7 @@ var _ = Describe("Writer", func() {
 			"Should report a refused write once and keep the end of a commit with control",
 			func(ctx SpecContext, sync bool) {
 				host := testutil.NewNode(ctx)
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 						Name:     "refused_time",
 						IsIndex:  true,
@@ -2970,7 +2970,7 @@ func storageScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	node := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(node.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		name:   "Storage",
 		keys:   keys,
@@ -2989,7 +2989,7 @@ func freeWriterScenario(ctx context.Context) scenario {
 		channels[i] = ch
 	}
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{name: "Free Writes", keys: keys, dist: dist, closer: dist}
 }
 

@@ -263,30 +263,3 @@ func sameID(a, b *resource.ID) bool {
 	}
 	return *a == *b
 }
-
-// CreateObjects returns the groups that a create of records needs update access on.
-// stored holds the records that exist before the create. A new record joins the group
-// it carries, and a nil group adds nothing. A create keeps an existing record in its
-// stored group, so it adds nothing.
-func CreateObjects[K comparable, E interface{ GorpKey() K }](
-	records []E,
-	stored []E,
-	groupOf func(E) *Key,
-) []resource.ID {
-	exists := make(set.Set[K], len(stored))
-	for _, e := range stored {
-		exists.Add(e.GorpKey())
-	}
-	var objects []resource.ID
-	joined := set.New[Key]()
-	for _, e := range records {
-		if exists.Contains(e.GorpKey()) {
-			continue
-		}
-		if k := groupOf(e); k != nil && !joined.Contains(*k) {
-			joined.Add(*k)
-			objects = append(objects, ResourceID(*k))
-		}
-	}
-	return objects
-}

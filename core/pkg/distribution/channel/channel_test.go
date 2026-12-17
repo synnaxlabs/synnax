@@ -68,19 +68,6 @@ var _ = Describe("Key", func() {
 })
 
 var _ = Describe("Keys", func() {
-	Describe("KeysFromChannels", func() {
-		It("Should return a list of keys from a list of channels", func() {
-			channels := []channel.Channel{
-				{Leaseholder: 1, LocalKey: 1},
-				{Leaseholder: 1, LocalKey: 2},
-			}
-			keys := channel.KeysFromChannels(channels)
-			Expect(keys).To(Equal(channel.Keys{
-				channel.NewKey(node.Key(1), 1),
-				channel.NewKey(node.Key(1), 2),
-			}))
-		})
-	})
 	Describe("KeysFromUint32", func() {
 		It(
 			"Should correctly --reinterpret-- a slice of uint32 into a slice of keys",

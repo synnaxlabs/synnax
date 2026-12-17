@@ -39,11 +39,6 @@ func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
 }
 
-// ResourceIDsFromGroups returns the resource ID of each group.
-func ResourceIDsFromGroups(groups []Group) []resource.ID {
-	return lo.Map(groups, func(g Group, _ int) resource.ID { return g.ResourceID() })
-}
-
 // KeysFromGroups returns the key of each group.
 func KeysFromGroups(groups []Group) []Key {
 	return lo.Map(groups, func(g Group, _ int) Key { return g.Key })
