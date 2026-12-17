@@ -786,8 +786,7 @@ func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 
 // cutRepeats logs the cut of the first n samples of d from stream offset off, which lie
 // on the last stamp of the pointer before d, since two pointers of a key share no
-// stamp.
-// It returns the offset after them.
+// stamp. It returns the offset after them.
 func (s *splitter) cutRepeats(d pointer, off, n uint32) (uint32, error) {
 	_, size, err := s.span(d.file, off, d.offset+d.size, n)
 	if err != nil {
@@ -901,8 +900,7 @@ func (s *splitter) samples(d pointer) (uint32, error) {
 }
 
 // counted returns the number of samples of d when it takes no read: for a fixed
-// density,
-// or when the last walk counted the bytes of d.
+// density, or when the last walk counted the bytes of d.
 func (s *splitter) counted(d pointer) (uint32, bool) {
 	if s.density != 0 {
 		return d.size / uint32(s.density), true
