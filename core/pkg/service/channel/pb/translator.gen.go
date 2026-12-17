@@ -487,6 +487,13 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Calculated != nil {
 		pb.Calculated = r.Calculated
 	}
+	if r.Used != nil {
+		var err error
+		pb.Used, err = filterpb.BoolToPB(*r.Used)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return pb, nil
 }
 
@@ -608,6 +615,13 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 	}
 	if pb.Calculated != nil {
 		r.Calculated = pb.Calculated
+	}
+	if pb.Used != nil {
+		val, err := filterpb.BoolFromPB(pb.Used)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Used = &val
 	}
 	return r, nil
 }

@@ -32,6 +32,13 @@ import { project } from "@/project";
 import { resource } from "@/resource";
 import { symbol } from "@/schematic/symbol";
 
+export const GLOWS = ["off", "flowing", "changing"] as const;
+const glowZSchema = z.enum(GLOWS);
+type GlowZSchema = typeof glowZSchema;
+export interface GlowZ extends GlowZSchema {}
+export const glowZ: GlowZ = glowZSchema;
+export type Glow = z.infer<typeof glowZ>;
+
 export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
 const flexAlignmentZSchema = z.enum(FLEX_ALIGNMENTS);
 type FlexAlignmentZSchema = typeof flexAlignmentZSchema;
@@ -463,30 +470,6 @@ type StateBindingZSchema = typeof stateBindingZSchema;
 export interface StateBindingZ extends StateBindingZSchema {}
 export const stateBindingZ: StateBindingZ = stateBindingZSchema;
 export interface StateBinding extends z.infer<typeof stateBindingZ> {}
-const segmentedEdgeConfigZSchema = z.object({
-  /** strokeColor is the stroke color of the edge, a named color or a fixed color. */
-  strokeColor: zod.nullToUndefined(color.refZ),
-  /**
-   * segments is a path dragged before bends existed, as orthogonal runs from the source
-   * handle to the target handle. It draws only when bends is empty.
-   */
-  segments: segmentZ.array().default(() => []),
-  /** strokeWidth is the stroke width of the edge in pixels. */
-  strokeWidth: zod.uint8.min(1).max(20).default(2),
-  /**
-   * bends are the corners of a path a person drew, in order, in schematic space. The
-   * legs from each handle to its nearest corner are routed. Empty means the edge
-   * follows segments, or the router draws the whole edge when segments is empty too.
-   */
-  bends: spatial.xyZ.array().default(() => []),
-  /** label is the text written along the edge. */
-  label: edgeLabelZ.prefault({}),
-});
-type SegmentedEdgeConfigZSchema = typeof segmentedEdgeConfigZSchema;
-export interface SegmentedEdgeConfigZ extends SegmentedEdgeConfigZSchema {}
-/** SegmentedEdgeConfig is the configuration shared by every segmented edge variant. */
-export const segmentedEdgeConfigZ: SegmentedEdgeConfigZ = segmentedEdgeConfigZSchema;
-export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -500,6 +483,20 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve schematics. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+
+const segmentedEdgeConfigZSchema = stalenessConfigZ.extend({
+  strokeColor: zod.nullToUndefined(color.refZ),
+  segments: segmentZ.array().default(() => []),
+  strokeWidth: zod.uint8.min(1).max(20).default(2),
+  bends: spatial.xyZ.array().default(() => []),
+  label: edgeLabelZ.prefault({}),
+  states: stateBindingZ.array().default(() => []),
+  glow: glowZ.default("changing"),
+});
+type SegmentedEdgeConfigZSchema = typeof segmentedEdgeConfigZSchema;
+export interface SegmentedEdgeConfigZ extends SegmentedEdgeConfigZSchema {}
+export const segmentedEdgeConfigZ: SegmentedEdgeConfigZ = segmentedEdgeConfigZSchema;
+export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 
 const boxNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("box"),
@@ -1269,6 +1266,24 @@ export interface CapillaryEdgeConfigZ extends CapillaryEdgeConfigZSchema {}
 export const capillaryEdgeConfigZ: CapillaryEdgeConfigZ = capillaryEdgeConfigZSchema;
 export interface CapillaryEdgeConfig extends z.infer<typeof capillaryEdgeConfigZ> {}
 
+const vacuumEdgeConfigZSchema = segmentedEdgeConfigZ.extend({
+  variant: z.literal("vacuum"),
+});
+type VacuumEdgeConfigZSchema = typeof vacuumEdgeConfigZSchema;
+export interface VacuumEdgeConfigZ extends VacuumEdgeConfigZSchema {}
+/** VacuumEdgeConfig is the configuration for vacuum lines. */
+export const vacuumEdgeConfigZ: VacuumEdgeConfigZ = vacuumEdgeConfigZSchema;
+export interface VacuumEdgeConfig extends z.infer<typeof vacuumEdgeConfigZ> {}
+
+const powerEdgeConfigZSchema = segmentedEdgeConfigZ.extend({
+  variant: z.literal("power"),
+});
+type PowerEdgeConfigZSchema = typeof powerEdgeConfigZSchema;
+export interface PowerEdgeConfigZ extends PowerEdgeConfigZSchema {}
+/** PowerEdgeConfig is the configuration for power lines. */
+export const powerEdgeConfigZ: PowerEdgeConfigZ = powerEdgeConfigZSchema;
+export interface PowerEdgeConfig extends z.infer<typeof powerEdgeConfigZ> {}
+
 export const EDGE_CONFIG_TYPES = [
   "pipe",
   "electric",
@@ -1279,6 +1294,8 @@ export const EDGE_CONFIG_TYPES = [
   "connection",
   "hose",
   "capillary",
+  "vacuum",
+  "power",
 ] as const;
 const edgeConfigTypeZSchema = z.enum(EDGE_CONFIG_TYPES);
 type EdgeConfigTypeZSchema = typeof edgeConfigTypeZSchema;
@@ -1296,6 +1313,8 @@ const edgeConfigZSchema = z.discriminatedUnion("variant", [
   connectionEdgeConfigZ,
   hoseEdgeConfigZ,
   capillaryEdgeConfigZ,
+  vacuumEdgeConfigZ,
+  powerEdgeConfigZ,
 ]);
 type EdgeConfigZSchema = typeof edgeConfigZSchema;
 export interface EdgeConfigZ extends EdgeConfigZSchema {}
@@ -1313,7 +1332,9 @@ export type EdgeConfig =
   | DataEdgeConfig
   | ConnectionEdgeConfig
   | HoseEdgeConfig
-  | CapillaryEdgeConfig;
+  | CapillaryEdgeConfig
+  | VacuumEdgeConfig
+  | PowerEdgeConfig;
 
 export const EDGE_CONFIG_SCHEMAS: {
   [K in EdgeConfigType]: z.ZodType<Extract<EdgeConfig, { variant: K }>>;
@@ -1327,6 +1348,8 @@ export const EDGE_CONFIG_SCHEMAS: {
   connection: connectionEdgeConfigZ,
   hose: hoseEdgeConfigZ,
   capillary: capillaryEdgeConfigZ,
+  vacuum: vacuumEdgeConfigZ,
+  power: powerEdgeConfigZ,
 };
 const nodeZSchema = z.object({
   /** key is the key of the node, unique among the nodes and edges of the schematic. */

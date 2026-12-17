@@ -10,7 +10,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"runtime/pprof"
@@ -611,21 +610,11 @@ func (s *Service) rehash(
 	checked, secret []byte,
 ) ([]byte, error) {
 	hash := HashSecret(secret)
-	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		err := s.table.NewUpdate().
-			Where(gorp.MatchKeys[SessionKey, *Session](key)).
-			Change(func(_ gorp.Context, session *Session) *Session {
-				if bytes.Equal(session.Hash, checked) {
-					session.Hash = hash
-				}
-				return session
-			}).
-			Exec(ctx, tx)
-		if errors.Is(err, query.ErrNotFound) {
-			return ErrInvalidToken
-		}
-		return err
-	})
+	return hash, Rehasher[SessionKey, *Session]{
+		Table: s.table,
+		Hash:  func(session *Session) *[]byte { return &session.Hash },
+		Gone:  ErrInvalidToken,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
 func (s *Service) touch(

@@ -568,7 +568,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           <Node.Handle.OccupiedProvider value={occupied}>
             <Node.Handle.EndsProvider value={ends}>
               <Node.Handle.StartsProvider value={starts}>
-                <Edge.Lines.Layer drawOf={drawOf} />
+                <Edge.Lines.Layer drawOf={drawOf} edges={full} />
                 <FormingTees />
                 {children}
               </Node.Handle.StartsProvider>

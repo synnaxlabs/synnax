@@ -144,6 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v4.ReadMigration,
 				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 				readModelRangeMigration(s.Devices),
+				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -159,15 +160,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 					return nil, err
 				}
 				v := validate.New()
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
+				v.MaxSamplesPerRead(
+					"sample_rate",
+					float64(c.SampleRate),
+					float64(c.StreamRate),
 					readRegisters(*c, model),
+					nil,
+					config.SamplesPerReadLimit,
+					"must be at most 100,000,000 times the stream rate, divided by "+
+						"the number of registers that the enabled channels read, or "+
+						"by 1 when there are none",
 				)
 				v.Exec(func() error { return validateRanges(model, *c) })
 				return nil, v.Error()
 			},
+			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
 				_, err := reconcileRanges(ctx, tx, s.Devices, c)

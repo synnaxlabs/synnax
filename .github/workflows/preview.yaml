@@ -370,7 +370,7 @@ jobs:
 
             Open it in a browser and sign in with a GitHub account in the
             `synnaxlabs` organization. Then log in with username `synnax` and password
-            `seldon`. Synnax Desktop cannot connect, because it cannot pass the GitHub
+            `synnax-test-password`. Synnax Desktop cannot connect, because it cannot pass the GitHub
             login. The preview is a throwaway Core with in-memory storage, and a push
             rebuilds it from empty. ${{ steps.hardware.outputs.text }}
 

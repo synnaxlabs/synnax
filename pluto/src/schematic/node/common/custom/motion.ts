@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { deep, type dimensions, type location, TimeSpan, xy } from "@synnaxlabs/x";
 
+import type { Cycle } from "@/schematic/node/common/custom/builtin";
 import type { Loop, Mover } from "@/schematic/node/common/custom/loop";
 import { drawn, matched } from "@/schematic/node/common/custom/paint";
 
@@ -31,6 +32,61 @@ export interface MotionParams {
    */
   readings: Record<string, Reading>;
   disabled: boolean;
+}
+
+/** Moves a built-in cycle on the same clock as the stored motions. */
+export class CycleMotion implements Mover {
+  private turns = 0;
+  private last?: number;
+  private velocity?: number;
+  private target = 0;
+  private readonly part: ReturnType<Cycle["mount"]>;
+
+  constructor(
+    readonly loop: Loop,
+    drawing: SVGGElement,
+    readonly cycle: Cycle,
+  ) {
+    this.part = cycle.mount(drawing);
+  }
+
+  update(
+    spec: schematic.symbol.Spec,
+    { readings, reduced, disabled }: MotionParams,
+  ): void {
+    const next = this.cycle.speed(spec, readings);
+    if (next == null || reduced || disabled) {
+      this.last = undefined;
+      this.velocity = undefined;
+      this.loop.delete(this);
+      return;
+    }
+    this.target = next;
+    this.velocity ??= next;
+    if (next !== 0 || this.velocity !== 0) this.loop.add(this);
+  }
+
+  step(now: number): boolean {
+    // Ignore long pauses while the window was hidden.
+    const dt = Math.min(0.1, (now - (this.last ?? now)) / 1000);
+    this.last = now;
+    const k = 1 - Math.exp(-dt / this.cycle.ease);
+    const v = this.velocity ?? 0;
+    this.velocity = v + (this.target - v) * k;
+    if (Math.abs(this.velocity - this.target) < 0.001) this.velocity = this.target;
+    if (this.velocity === 0 && this.target === 0) {
+      this.last = undefined;
+      return false;
+    }
+    this.turns = (((this.turns + dt * this.velocity) % 1) + 1) % 1;
+    this.part.draw(this.turns);
+    return true;
+  }
+
+  stop(): void {
+    this.loop.delete(this);
+    this.part.restore();
+  }
 }
 
 /** @returns whether a look moves its part. */

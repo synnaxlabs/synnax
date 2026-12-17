@@ -70,7 +70,7 @@ runs:
         EXE: ${{ steps.name.outputs.exe }}
         FREIGHTER: ${{ inputs.freighter }}
       run: |
-        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$CORE" = true ]; then (cd core && ./go.sh build -o "$DIR/synnax$EXE" .); fi
         if [ "$FREIGHTER" = true ]; then
           go -C freighter/integration build -o "$DIR/freighter$EXE" .
         fi
@@ -87,7 +87,8 @@ runs:
         chmod +x "$DIR"/*
         if [ "$CORE" = true ]; then
           nohup "$DIR/synnax" start --mem --insecure --no-driver --verbose \
-            --listen localhost:9090 > "$RUNNER_TEMP/core.log" 2>&1 &
+            --listen localhost:9090 --password synnax-test-password \
+            > "$RUNNER_TEMP/core.log" 2>&1 &
         fi
         if [ "$FREIGHTER" = true ]; then
           nohup "$DIR/freighter" > "$RUNNER_TEMP/freighter.log" 2>&1 &
@@ -105,7 +106,8 @@ runs:
         $services = @{}
         if ($env:CORE -eq "true") {
           $services["core"] = "`"$env:DIR\synnax.exe`" start --mem --insecure " +
-            "--no-driver --verbose --listen localhost:9090"
+            "--no-driver --verbose --listen localhost:9090 " +
+            "--password synnax-test-password"
         }
         if ($env:FREIGHTER -eq "true") {
           $services["freighter"] = "`"$env:DIR\freighter.exe`""

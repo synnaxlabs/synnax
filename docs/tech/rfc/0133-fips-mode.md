@@ -123,15 +123,16 @@ CNSA 2.0 (golang/go#79406).
 ### 2.4 Passwords
 
 Both modes store PBKDF2 with HMAC-SHA-512, 220,000 iterations, a 16-byte salt, and a
-64-byte output. That count is OWASP's minimum now; the code has the earlier 210,000. A
-password converts at the user's next login, as today.
+64-byte output. That count is OWASP's minimum now; the code uses 220,000, and a hash
+with the earlier 210,000 converts too. A password converts at the user's next login, as
+today.
 
 Argon2id resists graphics cards better, so each stored hash is also encrypted with
 AES-256-GCM, as NIST SP 800-63B-4 recommends. Argon2id inside PBKDF2 would run an
 algorithm that is not approved on a real password.
 
 - **Key**: A random data key of its own, stored encrypted under the secrets key, as
-  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:138`). The
+  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:152`). The
   password's key is the associated data.
 - **Limit**: The secrets key is in the data folder by default, so a copy of the whole
   folder has only PBKDF2. The docs tell customers to move it with `--secrets-key-file`.
@@ -177,7 +178,7 @@ OpenSSL. Linux and Windows are not proven yet.
 
 OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver reports that
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
-holds X25519 (`freighter/cpp/grpc/grpc.h:45`).
+holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
 | Computer                           | Module in FIPS mode                      |
 | ---------------------------------- | ---------------------------------------- |

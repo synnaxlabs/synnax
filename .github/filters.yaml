@@ -50,6 +50,7 @@ go: &go
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
   - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
   - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
@@ -540,6 +541,10 @@ ci_scripts:
   - scripts/agent/**
   - scripts/common/**
 
+release_notes:
+  - scripts/release_notes.py
+  - site/docs/src/releases/**
+
 scripts:
   - *py
   - .github/workflows/ci.yaml
@@ -575,7 +580,9 @@ tls:
   - core/cmd/cert/**
   - core/cmd/listener/**
   - core/cmd/start/**
+  - core/fips140.version
   - core/go.mod
+  - core/go.sh
   - core/go.sum
   - core/pkg/security/**
   - core/pkg/server/**

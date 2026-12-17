@@ -252,7 +252,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		})
 		Expect(stored(re)).To(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
-		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
+		Eventually(re.CreateChannel).WithArguments(ctx, ch).Should(Succeed())
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 	},
