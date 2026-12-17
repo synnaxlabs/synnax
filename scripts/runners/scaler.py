@@ -45,9 +45,10 @@ class Scaler:
     still booting, runners just commanded to start, and busy runners whose job no
     delivery reported yet count toward a pool's demand. An instance stops only after its
     runner is drained and offline: the agent holds a drain while a job runs, so a runner
-    that takes a job after the decision keeps its instance. The runner's GitHub registration is deleted before
-    each drain and before the stop, so GitHub cannot assign a job to a runner that is
-    going down: a drain that stops the runner between two jobs drops the second one. A
+    that takes a job after the decision keeps its instance. The runner's GitHub
+    registration is deleted before each drain and before the stop, so GitHub cannot
+    assign a job to a runner that is going down: a drain that stops the runner between
+    two jobs drops the second one. A
     runner GitHub still has a job for is not drained, keeps its instance, and is enabled
     again to take the job. The caller reports a runner GitHub does not list as offline,
     and its start registers it again. A drain is sent again each RECOMMAND_DELAY while
