@@ -336,25 +336,22 @@ TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
 }
 
 namespace {
-/// @returns the Content-Type headers that a mock server got from the health check
-/// of a POST with body and headers.
-std::vector<std::string> health_check_content_types(
+/// @returns the request that a mock server got from a health check of method with
+/// body and headers.
+testutil::ReceivedRequest receive_health_check(
+    const Method method,
     const std::string &body,
-    const std::vector<::x::http::Header> &headers
+    const std::vector<::x::http::Header> &headers = {}
 ) {
     testutil::Server mock(
         testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/ping",
-                .response_body = "{}",
-            }},
+            .routes = {{.method = method, .path = "/ping", .response_body = "{}"}},
         }
     );
     EXPECT_NIL(mock.start());
     auto server = make_server(mock.base_url());
     server.health_check = {
-        .method = "POST",
+        .method = to_string(method),
         .path = "/ping",
         .headers = headers,
         .body = body,
@@ -362,10 +359,18 @@ std::vector<std::string> health_check_content_types(
     EXPECT_EQ(check(server).variant, synnax::status::VARIANT_SUCCESS);
     const auto received = mock.received_requests();
     mock.stop();
-    std::vector<std::string> types;
-    if (received.size() != 1) return types;
+    if (received.size() != 1) {
+        ADD_FAILURE() << "the server got " << received.size() << " requests";
+        return {};
+    }
+    return received[0];
+}
+
+/// @returns the values of the Content-Type headers of req, in any letter case.
+std::vector<std::string> content_types(const testutil::ReceivedRequest &req) {
     constexpr std::string_view CONTENT_TYPE = "content-type";
-    for (const auto &[k, v]: received[0].headers)
+    std::vector<std::string> types;
+    for (const auto &[k, v]: req.headers)
         if (std::ranges::equal(k, CONTENT_TYPE, [](const char a, const char b) {
                 return std::tolower(static_cast<unsigned char>(a)) == b;
             }))
@@ -376,22 +381,27 @@ std::vector<std::string> health_check_content_types(
 
 /// @brief it should send a health check body as JSON.
 TEST(HTTPScanTask, CheckSendsBodyAsJSON) {
-    EXPECT_EQ(
-        health_check_content_types(R"({"check": "heartbeat"})", {}),
-        std::vector<std::string>{"application/json"}
-    );
+    const auto req = receive_health_check(Method::POST, R"({"check": "heartbeat"})");
+    EXPECT_EQ(content_types(req), std::vector<std::string>{"application/json"});
 }
 
 /// @brief it should keep a Content-Type header of the health check, in any letter
 /// case.
 TEST(HTTPScanTask, CheckKeepsHeaderContentType) {
-    EXPECT_EQ(
-        health_check_content_types(
-            "check=heartbeat",
-            {{.name = "content-type", .value = "text/plain"}}
-        ),
-        std::vector<std::string>{"text/plain"}
+    const auto req = receive_health_check(
+        Method::POST,
+        "check=heartbeat",
+        {{.name = "content-type", .value = "text/plain"}}
     );
+    EXPECT_EQ(content_types(req), std::vector<std::string>{"text/plain"});
+}
+
+/// @brief it should send no body and no Content-Type for a GET health check with a
+/// body.
+TEST(HTTPScanTask, CheckDropsBodyOfBodilessMethod) {
+    const auto req = receive_health_check(Method::GET, R"({"check": "heartbeat"})");
+    EXPECT_TRUE(req.body.empty());
+    EXPECT_TRUE(content_types(req).empty());
 }
 
 /// @brief it should warn about a health check that it cannot build, and check the
