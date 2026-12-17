@@ -175,6 +175,16 @@ TEST(testGRPC, testMultipleTargets) {
     ASSERT_EQ(res_two.payload(), "Read request: Sending to Server Two");
 }
 
+/// @brief it should return an error, not throw, when a target is not a valid address.
+TEST(testGRPC, testInvalidTarget) {
+    auto pool = std::make_shared<Pool>();
+    auto unary = UnaryClient<RQ, RS, UNARY_RPC>(pool);
+    auto mes = test::Message();
+    ASSERT_OCCURRED_AS_P(unary.send("localhost:0", mes), x::url::INVALID);
+    auto stream = StreamClient<RQ, RS, STREAM_RPC>(pool);
+    ASSERT_OCCURRED_AS_P(stream.stream("[::1"), x::url::INVALID);
+}
+
 /// @brief it should send and receive a message over a stream.
 TEST(testGRPC, testBasicStream) {
     const testutil::Server server;
