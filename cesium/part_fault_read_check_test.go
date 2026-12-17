@@ -91,6 +91,15 @@ func (f *partProbeFS) Open(name string, flag int) (fs.File, error) {
 	return &partProbeFile{File: file, name: name, probe: f.probe}, nil
 }
 
+// Sub keeps the probe on the directory that Cesium opens, which is the root of f.
+func (f *partProbeFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &partProbeFS{FS: sub, probe: f.probe}, nil
+}
+
 type partProbeFile struct {
 	fs.File
 	name  string
@@ -131,8 +140,7 @@ var _ = Describe("Check: the physical reads of a damaged part", func() {
 		tr    = slot(damagedSlot).Range(slot(damagedSlot + 1))
 	)
 	// Each slot of data1 goes to its own part, and so does the one range of data2,
-	// which
-	// has its own clock and the time of the damaged slot.
+	// which has its own clock and the time of the damaged slot.
 	BeforeEach(func(ctx SpecContext) {
 		db, probe = openPartedDB(ctx, true), newPartProbe()
 		Expect(db.CreateChannel(
