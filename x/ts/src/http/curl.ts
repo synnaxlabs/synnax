@@ -53,14 +53,14 @@ const readANSI = (command: string, start: number): [number, string] => {
   let text = "";
   let i = start;
   while (i < command.length) {
-    const c = command[i];
+    const c = command.charAt(i);
     if (c === "'") return [i + 1, text];
     if (c !== "\\" || i + 1 >= command.length) {
       text += c;
       i++;
       continue;
     }
-    const e = command[i + 1];
+    const e = command.charAt(i + 1);
     const digits = HEX_ESCAPES[e];
     if (digits != null) {
       const hex = /^[0-9a-fA-F]+/.exec(command.slice(i + 2, i + 2 + digits))?.[0];
@@ -81,11 +81,11 @@ const readDouble = (command: string, start: number): [number, string] => {
   let text = "";
   let i = start;
   while (i < command.length) {
-    const c = command[i];
+    const c = command.charAt(i);
     if (c === '"') return [i + 1, text];
-    const e = command[i + 1];
+    const e = command.charAt(i + 1);
     if (c === "\\" && e === "\n") i += 2;
-    else if (c === "\\" && e != null && '"\\$`'.includes(e)) {
+    else if (c === "\\" && e !== "" && '"\\$`'.includes(e)) {
       text += e;
       i += 2;
     } else {
@@ -102,13 +102,13 @@ const tokenize = (command: string): string[] => {
   let word: string | null = null;
   let i = 0;
   while (i < command.length) {
-    const c = command[i];
-    const next = command[i + 1];
+    const c = command.charAt(i);
+    const next = command.charAt(i + 1);
     if (c === "\\") {
       if (next === "\n") i += 2;
-      else if (next === "\r" && command[i + 2] === "\n") i += 3;
+      else if (next === "\r" && command.charAt(i + 2) === "\n") i += 3;
       else {
-        word = (word ?? "") + (next ?? "");
+        word = (word ?? "") + next;
         i += 2;
       }
     } else if (c === "'") {
@@ -331,21 +331,22 @@ export const parseCurl = (command: string): CurlRequest => {
     return value;
   };
   for (let i = 0; i < words.length; i++) {
-    const word = words[i];
+    const word = words[i] ?? "";
     if (word.startsWith("--") && word.length > 2) {
       const name = word.slice(2);
       const valueOption = LONG_VALUES[name];
+      const flagOption = LONG_FLAGS[name];
       if (valueOption != null) {
         apply(valueOption, valueAfter(i, word));
         i++;
-      } else if (LONG_FLAGS[name] != null) flag(LONG_FLAGS[name]);
+      } else if (flagOption != null) flag(flagOption);
       else
         throw new Error(`The command has the option ${word}, which is not supported`);
       continue;
     }
     if (word.startsWith("-") && word.length > 1) {
       for (let j = 1; j < word.length; j++) {
-        const c = word[j];
+        const c = word.charAt(j);
         const valueOption = SHORT_VALUES[c];
         if (valueOption != null) {
           const rest = word.slice(j + 1);
@@ -356,19 +357,19 @@ export const parseCurl = (command: string): CurlRequest => {
           }
           break;
         }
-        if (SHORT_FLAGS[c] == null)
+        const flagOption = SHORT_FLAGS[c];
+        if (flagOption == null)
           throw new Error(`The command has the option -${c}, which is not supported`);
-        flag(SHORT_FLAGS[c]);
+        flag(flagOption);
       }
       continue;
     }
     urls.push(word);
   }
-  if (urls.length === 0) throw new Error("The command has no URL");
+  const [target] = urls;
+  if (target == null) throw new Error("The command has no URL");
   if (urls.length > 1) throw new Error("The command has more than one URL");
-  let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(urls[0])
-    ? urls[0]
-    : `http://${urls[0]}`;
+  let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(target) ? target : `http://${target}`;
   let body = data.join("&");
   if (get && body !== "") {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
