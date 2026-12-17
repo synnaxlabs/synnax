@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -88,7 +89,11 @@ var _ = Describe("Clock users in parts", func() {
 		loads, after, stamps = 0, nil, nil
 		load = func(needs state.Needs) []state.Preload {
 			loads++
-			Expect(needs.Users).To(Equal(needs.Keys))
+			// Key 6 is timed by clock 5, so only the clock loads users.
+			Expect(needs.Users).To(ConsistOf(slices.DeleteFunc(
+				slices.Clone(needs.Keys),
+				func(k uint32) bool { return k == 6 },
+			)))
 			pre := make([]state.Preload, len(needs.Keys))
 			for i, key := range needs.Keys {
 				ch := s.Channel(key)
@@ -173,6 +178,12 @@ var _ = Describe("Clock users in parts", func() {
 	It("Should delete the stamps with the samples of the record on them", func() {
 		d := MustSucceed(begin(5, 6))
 		Expect(d.Log([]*log.Tombstone{dataCut(), clockCut()})).To(Succeed())
+	})
+
+	It("Should load no users for a delete of only a key on another clock", func() {
+		Expect(MustSucceed(begin(6)).Log([]*log.Tombstone{dataCut()})).
+			To(Succeed())
+		Expect(loads).To(BeNumerically(">", 0))
 	})
 
 	It("Should delete stamps that a record used before a cut of it", func() {

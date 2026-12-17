@@ -134,7 +134,7 @@ func (c *core) addUsers(
 	first, last telem.TimeStamp,
 ) {
 	parts := c.headParts()
-	if len(parts) == 0 || ch.last() < first {
+	if len(parts) == 0 || ch.last() < first || !ch.mayTime() {
 		return
 	}
 	if ch.oldest == 0 &&
@@ -154,6 +154,12 @@ func (c *core) addUsers(
 			users[u.Key] = append(users[u.Key], u.Segment)
 		}
 	}
+}
+
+// mayTime reports whether a record can use the stamps of c. A clock times its own
+// segments, so a key with a visible segment on another clock is not one.
+func (c *keyEntry) mayTime() bool {
+	return len(c.clocks) == 0 || slices.Contains(c.clocks, c.key)
 }
 
 // inParts reports whether record, which its part does not mark dead, is live in c: the
