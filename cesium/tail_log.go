@@ -181,8 +181,9 @@ func clockGroup(
 // keys, which the clock idx times, with idx last. A torn clock cuts every key that it
 // times. A torn key that is not a clock is cut alone, except over the replayed Commits
 // that held a slot of the clock and a slot in the damage: those cut every key, so that
-// a commit stays whole. Where no such Commit is left, a gap in one key is the worst
-// result, and the other keys keep their samples.
+// a commit that wrote stamps stays whole. A Commit with no slot of the clock wrote
+// against stored stamps, so its other keys keep their samples. Where no such Commit is
+// left, a gap in one key is the worst result.
 func (e *engine) damagedRanges(
 	idx *state.Channel, keys []*state.Channel, damaged map[uint64]int64,
 ) ([]repair, error) {
@@ -337,9 +338,8 @@ func (l *commitLinks) replay(rec log.Record) {
 }
 
 // link adds the Commit c, which held the slot s and a slot of the clock, to the links
-// of
-// the segment of s. It joins c to the last run when c follows it in the alignments and
-// no other Commit wrote to the segment since.
+// of the segment of s. It joins c to the last run when c follows it in the alignments
+// and no other Commit wrote to the segment since.
 func (l *commitLinks) link(s log.Slot, c *log.Commit) {
 	lo := telem.Alignment(c.Alignment)
 	next := commitLink{
