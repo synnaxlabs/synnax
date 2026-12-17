@@ -75,6 +75,24 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
 	})
 
+	It("Should keep a graph that reads a channel that does not exist as a comment",
+		func(ctx SpecContext) {
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+				Edges: graph.Edges{{Edge: ir.Edge{
+					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+					Kind:   ir.EdgeKindContinuous,
+				}}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"a": {"type": "on", "channel": float64(1 << 30)},
+					"b": {"type": "write", "channel": float64(1<<30 + 1)},
+				},
+			})
+			Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
+			Expect(rawOf(a)).To(HavePrefix("// This Arc was a graph"))
+		})
+
 	It("Should keep a graph with no text form as a comment", func(ctx SpecContext) {
 		g := graph.Graph{
 			Functions: ir.Functions{{
