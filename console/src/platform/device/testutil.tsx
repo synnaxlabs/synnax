@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, type resource, status, type Synnax, task } from "@synnaxlabs/client";
+import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
@@ -150,33 +150,46 @@ export interface CreateTestDeviceOptions extends Partial<
   location?: string;
 }
 
-const createRunningStatus = (name: string): rack.Status =>
-  status.create<typeof rack.statusDetailsZ>({
-    name,
-    variant: "success",
-    message: "Driver is running",
-    details: { running: true },
-  });
-
 const reportRackRunning = async (client: Synnax, r: rack.Rack): Promise<void> => {
-  await client.statuses.set({
-    ...createRunningStatus(r.name),
-    owner: rack.resourceID(r.key),
-  });
+  await client.statuses.set(
+    status.create<typeof rack.statusDetailsZ>({
+      owner: rack.resourceID(r.key),
+      name: r.name,
+      variant: "success",
+      message: "Driver is running",
+      details: { running: true },
+    }),
+  );
 };
 
 const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
 
 /**
  * Reports the rack as running at the rate of a Driver until the returned stop runs.
- * Stop ends the reports, waits for the one in flight, and rejects with the error of the
+ * Resolves once the change stream of the client delivers a status of the rack. Stop
+ * ends the reports, waits for the one in flight, and rejects with the error of the
  * first report that failed.
  */
 export const startRackHeartbeat = async (
   client: Synnax,
   r: rack.Rack,
 ): Promise<() => Promise<void>> => {
-  await reportRackRunning(client, r);
+  // The Core gives a new rack an unknown status, and a command wait that sees it fails.
+  // The stream delivers statuses in order, so the wait ends once that status or the
+  // report after it arrives.
+  await waitForStreamLive(client.connection);
+  const owner = resource.idToString(rack.resourceID(r.key));
+  const { promise: delivered, resolve } = Promise.withResolvers<void>();
+  const stopWrites = client.statuses.onWrite((stat, { local }) => {
+    if (!local && stat.owner != null && resource.idToString(stat.owner) === owner)
+      resolve();
+  });
+  try {
+    await reportRackRunning(client, r);
+    await delivered;
+  } finally {
+    stopWrites();
+  }
   let tick: Promise<void> | null = null;
   let failure: Error | null = null;
   const interval = setInterval(() => {
@@ -205,13 +218,9 @@ export const createRunningRack = async (
   client: Synnax,
   integration: rack.Integration,
 ): Promise<rack.Rack> => {
-  const name = uniqueName("rack");
-  // A rack created with no status gets an unknown one. A command to the rack fails
-  // when the change stream delivers that status after the command is sent.
   const r = await client.racks.create({
-    name,
+    name: uniqueName("rack"),
     integrations: [integration],
-    status: createRunningStatus(name),
   });
   onTestFinished(await startRackHeartbeat(client, r));
   return r;
