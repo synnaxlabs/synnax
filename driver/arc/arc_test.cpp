@@ -5350,7 +5350,6 @@ TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
-    wait_out_open_reload();
     // The Arc names the deleted channel, so it no longer compiles. A rename would not
     // do, as the Core edits the Arc text to the new name.
     ASSERT_NIL_P(
@@ -5456,15 +5455,14 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
         nullptr,
         control
     );
-    task->start("test_start");
-    x::defer::defer stop([&] { task->stop("test_stop", true); });
-    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    // A reload of the open after the delete would warn a second time.
-    wait_out_open_reload();
-    // The Arc names the deleted channel, so it no longer compiles.
+    // The Arc names the deleted channel, so it no longer compiles. The delete comes
+    // before the watch opens, so only the reload of the open fails.
     ASSERT_NIL_P(
         post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
     );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
