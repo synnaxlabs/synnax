@@ -388,8 +388,8 @@ NO_CREDENTIALS_MSG = (
     "username and password."
 )
 
-LEGACY_LOGIN_MSG = (
-    "The login saved for {} is a password from a version before 0.61, which no longer "
+NO_SAVED_KEY_MSG = (
+    "No API key is saved for {}. A login that a version before 0.61 saved no longer "
     "logs in. Log in again with `sy login`."
 )
 
@@ -489,7 +489,7 @@ def load_options(
     if not opts.api_key and not opts.username:
         if cluster is not None:
             address = host_port(cluster.options.host, cluster.options.port)
-            raise ValidationError(LEGACY_LOGIN_MSG.format(address))
+            raise ValidationError(NO_SAVED_KEY_MSG.format(address))
         raise ValidationError(NO_CREDENTIALS_MSG)
     # A saved login at the address of Synnax Desktop is still a login.
     return opts, cluster is None and _saved_by_desktop(opts, desktop_file)
