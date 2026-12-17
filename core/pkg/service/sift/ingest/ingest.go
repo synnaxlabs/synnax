@@ -918,9 +918,9 @@ type opening struct {
 	err      error
 }
 
-// ready asks run for a streamer and waits until it opens or ctx ends. It returns the
-// error of the streamer that it replaces, or of the open. It must not be called after
-// stop.
+// ready asks run for a streamer and waits until it opens or closes, or ctx ends. It
+// returns the error of the streamer that it replaces, or of the open. It must not be
+// called after stop.
 func (l *live) ready(ctx context.Context) error {
 	opened := make(chan opening)
 	l.opens <- opened
