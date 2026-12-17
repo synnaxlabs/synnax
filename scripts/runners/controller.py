@@ -29,7 +29,7 @@ Per-runner channels, written on change:
     <runner>_gh_state      bool on gh_state_time: the last gh_cmd sent
 
 Pool channels (pools.py), int32, written on change. <pool> is one of ubuntu_build,
-ubuntu_cpp, ubuntu_test, win_build, win_test, macos_build, and total. On
+ubuntu_cpp, ubuntu_driver, ubuntu_test, win_build, win_test, macos_build, and total. On
 runner_pool_time:
 
     runner_<pool>_queued      jobs waiting
