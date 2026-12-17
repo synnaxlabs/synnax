@@ -123,14 +123,13 @@ export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
 
 /** @returns the units of a counter input channel's range. */
-export const ciRangeUnits = (channel: CIChannel): RangeUnits => {
+export const ciRangeUnits = (
+  channel: Extract<CIChannel, { range: unknown }>,
+): RangeUnits => {
   // The range of a duty cycle channel is the frequency of the signal, which a custom
   // scale does not change.
   if (channel.type === "ci_duty_cycle") return CI_UNITS.Hz;
-  const scaled = scaledUnits(channel);
-  if (scaled != null) return scaled;
-  if ("units" in channel) return CI_UNITS[channel.units];
-  return {};
+  return scaledUnits(channel) ?? CI_UNITS[channel.units];
 };
 
 type RangesField =

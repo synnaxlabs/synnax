@@ -480,7 +480,7 @@ describe("CounterRead disabled channels", () => {
 });
 
 describe("CounterRead range units", () => {
-  const expectRangeUnits = async (units: string) =>
+  const expectRangeUnits = (units: string) =>
     waitFor(() => {
       for (const label of ["Minimum value", "Maximum value"]) {
         const input = screen.getByLabelText(label);
