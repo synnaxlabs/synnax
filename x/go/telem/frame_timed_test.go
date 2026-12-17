@@ -105,8 +105,8 @@ var _ = Describe("KeepTimed", func() {
 		// time series, with a second data series on each of the first two clocks.
 		clocked := func(n uint32) telem.Frame[uint32] {
 			var (
-				keys   []uint32
-				series []telem.Series
+				keys   = make([]uint32, 0, 2*n+2)
+				series = make([]telem.Series, 0, 2*n+2)
 			)
 			for i := range n {
 				clock := 1000 + i

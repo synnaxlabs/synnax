@@ -511,7 +511,8 @@ var _ = Describe("Frame", func() {
 				keys[i] = i % 50
 				series[i] = telem.NewSeriesV(i)
 			}
-			excluded := []int32{2, 1000}
+			excluded := make([]int32, 0, 50)
+			excluded = append(excluded, 2, 1000)
 			for i := range int32(48) {
 				excluded = append(excluded, i)
 			}
