@@ -92,6 +92,8 @@ health_check_request(const srv::Server &server, const secret::Reader &reader) {
         cfg.query_params[q.parameter] = q.value;
     auto request = device::build_request(conn, cfg);
     request.body = hc.body;
+    // Every scan sends the same health check.
+    request.idempotent = true;
     return {std::move(request), x::errors::NIL};
 }
 
