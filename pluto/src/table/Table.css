@@ -75,6 +75,12 @@
             var(--pluto-shadow-overlay);
     }
 
+    & .pluto-table-frame__drop-row {
+        position: absolute;
+        z-index: 1;
+        pointer-events: none;
+    }
+
     & .pluto-table-frame__add-col {
         grid-column: 2 / 2;
         grid-row: 1 / 1;

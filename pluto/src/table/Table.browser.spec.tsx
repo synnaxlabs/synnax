@@ -147,7 +147,15 @@ describe("Table", () => {
         );
       const first = rows[0]?.cells[0]?.key;
       if (first != null) await waitFor(() => cell(first));
-      return { key: created.key, channels, surface, cell, configs, onSelectionChange };
+      return {
+        key: created.key,
+        channels,
+        surface,
+        container,
+        cell,
+        configs,
+        onSelectionChange,
+      };
     };
 
     const BLANK = table.textCellConfigZ.parse({ variant: "text" });
@@ -164,11 +172,17 @@ describe("Table", () => {
       expect(dropHighlight(cell("label"))).toBe("none");
     });
 
-    it("should highlight the table only under a channel drag outside the cells", async () => {
-      const { surface } = await renderTable();
-      expect(dropHighlight(surface)).toBe("none");
+    it("should show a placeholder row under the table during a channel drag outside the cells", async () => {
+      const { surface, container } = await renderTable();
+      const placeholder = () => container.querySelector(".pluto-table-frame__drop-row");
+      expect(placeholder()).toBeNull();
       fireEvent.dragEnter(surface, DRAG);
-      await waitFor(() => expect(dropHighlight(surface)).toBe("strong"));
+      await waitFor(() => expect(placeholder()).not.toBeNull());
+      const row = placeholder() as HTMLElement;
+      expect(dropHighlight(row)).toBe("strong");
+      expect(dropHighlight(surface)).toBe("none");
+      expect(row.style.width).toBe("200px");
+      expect(row.style.height).toBe("40px");
     });
 
     it("should not highlight a table that is not editable", async () => {

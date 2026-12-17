@@ -297,6 +297,7 @@ export const Table = ({
   const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
   const [enteredCell, setEnteredCell] = useState<string | null>(null);
   const {
+    "data-droppable": _,
     "data-drag-over": dragOver,
     onDragEnter,
     ...dropProps
@@ -317,10 +318,10 @@ export const Table = ({
     setEnteredCell(cellKeyOf(e.target) ?? null);
     onDragEnter(e);
   };
-  // Only the cell under the drag shows the drop highlight. The surface shows it over
-  // the area outside the cells, where a drop adds rows.
+  // Only the cell under the drag shows the drop highlight. Outside the cells, a
+  // placeholder row shows where the drop adds rows.
   const dragOverCell = dragOver === true ? enteredCell : null;
-  const dragOverSurface = dragOver === true && enteredCell == null ? true : undefined;
+  const dragOverSurface = dragOver === true && enteredCell == null;
 
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
@@ -561,8 +562,6 @@ export const Table = ({
       onContextMenu={menuProps.open}
       {...dropProps}
       onDragEnter={handleDragEnter}
-      data-droppable={dragOverSurface}
-      data-drag-over={dragOverSurface}
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
@@ -665,6 +664,19 @@ export const Table = ({
               sizes={colSizes}
               shifts={colShifts}
               span={totalRow}
+            />
+          )}
+          {dragOverSurface && (
+            <div
+              className={CSS.BE("table-frame", "drop-row")}
+              data-droppable
+              data-drag-over
+              style={{
+                top: indicatorSize + totalRow,
+                left: indicatorSize,
+                width: totalCol > 0 ? totalCol : BASE_COL_SIZE,
+                height: rows.at(-1)?.size ?? BASE_ROW_SIZE,
+              }}
             />
           )}
           {editable && (
