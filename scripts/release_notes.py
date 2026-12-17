@@ -125,13 +125,15 @@ def _note(path: Path) -> Note:
 
 def load(directory: Path) -> Release:
     """Reads the notes in directory, sorted by file name. A missing directory holds no
-    notes. Raises InvalidNotes with every error it finds.
+    notes, and hidden files are skipped. Raises InvalidNotes with every error it finds.
     """
     release = Release()
     if not directory.exists():
         return release
     errors: list[str] = []
     for path in sorted(directory.iterdir()):
+        if path.name.startswith("."):
+            continue
         try:
             if not path.is_file() or path.suffix != ".md":
                 raise ValueError("is not a .md note file")
@@ -241,6 +243,9 @@ def join(directory: Path, version: str) -> Path:
     page.write_text(render(release, version), encoding="utf-8")
     for path in release.files:
         path.unlink()
+    for path in directory.iterdir():
+        if path.name.startswith(".") and path.is_file():
+            path.unlink()
     directory.rmdir()
     return page
 

@@ -226,6 +226,15 @@ class TestJoin:
         assert page.read_text() == expected
         assert not notes.exists()
 
+    def test_should_delete_hidden_files_with_the_notes(self, tmp_path: Path) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"a.md": minor("A fix."), ".DS_Store": "x", ".gitkeep": ""},
+        )
+        join(notes, "0.63.0")
+        assert (tmp_path / "0-63-0.mdx").exists()
+        assert not notes.exists()
+
     def test_should_refuse_to_replace_a_page(self, tmp_path: Path) -> None:
         notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
         (tmp_path / "0-63-0.mdx").write_text("old")
@@ -259,6 +268,16 @@ class TestMain:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = write(tmp_path / "next", {"a.md": minor("Fine.")})
+        assert main(["--dir", str(notes), "check"]) == 0
+        assert "1 release notes are valid" in capsys.readouterr().out
+
+    def test_check_should_skip_hidden_files(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"a.md": minor("Fine."), ".DS_Store": "x", ".gitkeep": ""},
+        )
         assert main(["--dir", str(notes), "check"]) == 0
         assert "1 release notes are valid" in capsys.readouterr().out
 
