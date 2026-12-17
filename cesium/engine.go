@@ -488,11 +488,13 @@ func (e *engine) askDelete() {
 // segmentHandles holds the read handles of one segment file. A read takes one that no
 // other read holds, so parallel reads never share a file.
 type segmentHandles struct {
-	name                string
-	mu                  sync.Mutex
-	idle                []*segment.Handle
-	all                 []*segment.Handle
-	firstIdle, firstAll [1]*segment.Handle
+	name string
+	mu   sync.Mutex
+	idle []*segment.Handle
+	all  []*segment.Handle
+	// The arrays back idle and all for one handle, so a file with one reader at a time
+	// allocates no slice. A segmentHandles must not be copied.
+	idleArr, allArr [1]*segment.Handle
 }
 
 // take returns a handle of s that no read holds, and opens a new one through b when
@@ -547,7 +549,7 @@ func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
 	}
 	if hs = segs[id]; hs == nil {
 		hs = &segmentHandles{name: segmentName(key, id)}
-		hs.idle, hs.all = hs.firstIdle[:0], hs.firstAll[:0]
+		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
 		segs[id] = hs
 	}
 	return hs

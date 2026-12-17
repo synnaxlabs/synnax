@@ -147,8 +147,8 @@ func (i *Domain) searchEnd(
 }
 
 // seekDistanceStart moves iter to the first domain in tr and returns the effective
-// domain that holds it. It returns false if tr is empty or iter cannot move back to
-// that domain.
+// domain that holds it. It returns false if tr is empty, or if a move of iter failed,
+// which the Close of iter reports.
 func (i *Domain) seekDistanceStart(
 	ctx context.Context,
 	iter *domain.Cursor,
@@ -156,10 +156,11 @@ func (i *Domain) seekDistanceStart(
 	continuous continuousPolicy,
 ) (telem.TimeRange, bool, error) {
 	if !iter.SeekFirst(ctx) {
-		if iter.Error() == nil {
-			return telem.TimeRange{}, false, newDiscontinuousTRError(tr)
+		// The Close of iter reports a failed move.
+		if iter.Error() != nil {
+			return telem.TimeRange{}, false, nil
 		}
-		return telem.TimeRange{}, false, nil
+		return telem.TimeRange{}, false, newDiscontinuousTRError(tr)
 	}
 
 	effectiveDomainTR, _ := resolveForwardEffectiveDomainTR(iter)
@@ -177,8 +178,9 @@ func (i *Domain) seekDistanceStart(
 	return effectiveDomainTR, !tr.Span().IsZero(), nil
 }
 
-// rewind returns to the start of a walk. Close reports a failed move. A cursor that
-// loses the start without an error has broken the snapshot of the walk.
+// rewind moves iter back to the start of a walk with seek. It returns false and no
+// error after a failed move, which the Close of iter reports. On the old layout, a
+// delete can take the start between the two seeks, which is an error.
 func rewind(
 	ctx context.Context,
 	iter *domain.Cursor,
@@ -287,6 +289,7 @@ func (i *Domain) AppendSegments(
 	iter := i.DB.OpenCursor(domain.IterRange(ts.SpanRange(telem.TimeSpanMax)))
 	defer func() { err = errors.Combine(err, iter.Close()) }()
 	if !iter.SeekFirst(ctx) {
+		// The Close of iter reports a failed move.
 		if iter.Error() != nil {
 			return nil, nil
 		}
@@ -314,6 +317,7 @@ func (i *Domain) AppendSegments(
 		}
 		prevEnd := iter.TimeRange().End
 		if !iter.Next() || iter.TimeRange().Start != prevEnd {
+			// The Close of iter reports a failed move.
 			if iter.Error() != nil {
 				return nil, nil
 			}
@@ -517,7 +521,10 @@ func (i *Domain) Stamp(
 	continuous bool,
 ) (TimeStampApproximation, error) {
 	approx, m, err := i.lookupStamp(ctx, ref, offset, continuous)
-	if err = errors.Combine(m.err(), err); err != nil {
+	if err == nil {
+		err = m.err()
+	}
+	if err != nil {
 		return TimeStampApproximation{}, err
 	}
 	return approx, nil
@@ -564,15 +571,6 @@ type miss struct {
 	stamp  telem.TimeStamp
 	offset int64
 	length int64
-}
-
-// A failed cursor move can also look like a miss. Only a successful walk can prove
-// that the index has no stamp.
-func (m *miss) close(iter *domain.Cursor, err *error) {
-	if m.reason != missNone && iter.Error() != nil {
-		*m = miss{}
-	}
-	*err = errors.Combine(*err, iter.Close())
 }
 
 // missReason selects the error that Stamp returns for a miss.
@@ -664,7 +662,7 @@ func (i *Domain) zeroStamp(
 	ref telem.TimeStamp,
 ) (approx TimeStampApproximation, m miss, err error) {
 	iter := i.DB.OpenCursor(domain.IterRange(ref.Range(ref + 1)))
-	defer m.close(&iter, &err)
+	defer func() { err = errors.Combine(err, iter.Close()) }()
 	if !iter.SeekFirst(ctx) {
 		return approx, miss{reason: missRange, stamp: ref}, nil
 	}
@@ -695,7 +693,7 @@ func (i *Domain) forwardStamp(
 	continuous bool,
 ) (approx TimeStampApproximation, m miss, err error) {
 	iter := i.DB.OpenCursor(domain.IterRange(ref.SpanRange(telem.TimeSpanMax)))
-	defer m.close(&iter, &err)
+	defer func() { err = errors.Combine(err, iter.Close()) }()
 
 	effectiveDomainLen, m := i.seekFirstDomain(ctx, &iter, ref, offset, continuous)
 	if m.reason != missNone {
@@ -881,7 +879,7 @@ func (i *Domain) backwardStamp(
 	defer func() { err = span.EndWith(err) }()
 
 	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeStamp(0).Range(ref + 1)))
-	defer m.close(&iter, &err)
+	defer func() { err = errors.Combine(err, iter.Close()) }()
 
 	ref, effectiveDomainLen, m := i.seekLastDomain(
 		ctx,
@@ -962,7 +960,9 @@ func (i *Domain) backwardStamp(
 }
 
 // seekLastDomain measures the effective domain back from the last domain at or before
-// ref. It moves ref off the end of it onto its last possible sample.
+// ref. It moves ref from the end of that domain onto its last possible sample. It
+// returns a miss when the domain lacks ref or, with continuous, holds no more than
+// -offset samples.
 func (i *Domain) seekLastDomain(
 	ctx context.Context,
 	iter *domain.Cursor,

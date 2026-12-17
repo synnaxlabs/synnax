@@ -337,8 +337,7 @@ type logCursor struct {
 	seeked bool
 	// err stops moves after a failed part read until SetBounds clears it.
 	err error
-	// part is the part whose records of the key the cursor read last, and records those
-	// records.
+	// records are the records of the key in part, the part that the cursor read last.
 	part    uint64
 	records []state.Segment
 }
@@ -355,6 +354,8 @@ func (c *logCursor) live() {
 // load loads the visible Channel of the key from the view. A data cursor moves its use
 // to the load that the Channel came from.
 func (c *logCursor) load() {
+	// An empty read returns no samples, so it must not fail on a damaged part. An index
+	// lookup of an empty range still needs its domain.
 	if !c.src.clock && c.bounds.Start == c.bounds.End {
 		c.ch = nil
 		return
@@ -397,7 +398,7 @@ func (c *logCursor) at(pos int) bool {
 // through the part cache.
 func (c *logCursor) partPointer(r *state.Range) (state.Pointer, error) {
 	key := c.src.view.keys[c.src.nth]
-	if c.records == nil || c.part != r.Segment.Part {
+	if c.part != r.Segment.Part {
 		segs, err := c.src.view.e.ckpt.Cache().Records(r.Segment.Part, key)
 		if err != nil {
 			return state.Pointer{}, err
@@ -405,13 +406,10 @@ func (c *logCursor) partPointer(r *state.Range) (state.Pointer, error) {
 		c.part, c.records = r.Segment.Part, segs
 	}
 	segs := c.records
-	i := 0
-	if len(segs) > 1 {
-		i = sort.Search(
-			len(segs),
-			func(i int) bool { return segs[i].ID >= r.Segment.ID },
-		)
-	}
+	i := sort.Search(
+		len(segs),
+		func(i int) bool { return segs[i].ID >= r.Segment.ID },
+	)
 	if i == len(segs) || segs[i].ID != r.Segment.ID ||
 		r.Index >= segs[i].Pointers.Len() {
 		return state.Pointer{}, errors.Wrapf(
