@@ -367,6 +367,34 @@ describe("store", () => {
   });
 });
 
+describe("rename", () => {
+  const createLabel = async () =>
+    await client.labels.create({
+      name: `rename-${id.create()}`,
+      color: { type: "fixed", value: "#00ff00" },
+    });
+
+  it("should rename a label and keep its color", async () => {
+    const lbl = await createLabel();
+    await client.labels.rename(lbl.key, "Anomaly");
+    const stored = await createTestClient().labels.retrieve(lbl.key);
+    expect(stored).toEqual({ ...lbl, name: "Anomaly" });
+  });
+
+  it("should rename a label that is not cached", async () => {
+    const lbl = await createLabel();
+    await createTestClient().labels.rename(lbl.key, "Anomaly");
+    const stored = await createTestClient().labels.retrieve(lbl.key);
+    expect(stored.name).toBe("Anomaly");
+  });
+
+  it("should refuse an empty name and keep the cached label", async () => {
+    const lbl = await createLabel();
+    await expect(client.labels.rename(lbl.key, "")).rejects.toThrow("name: required");
+    expect(expectLive(client.labels.watch(lbl.key).getCached()).name).toBe(lbl.name);
+  });
+});
+
 describe("dispatch", () => {
   beforeAll(async () => {
     await client.connect();

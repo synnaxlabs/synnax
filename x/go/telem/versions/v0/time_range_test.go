@@ -103,6 +103,20 @@ var _ = Describe("TimeRange", func() {
 		})
 	})
 
+	Describe("IsOpenEnded", func() {
+		It("Should return true if the end is TimeStampMax", func() {
+			Expect(v0.TimeRangeMax.IsOpenEnded()).To(BeTrue())
+			planned := v0.TimeRange{Start: v0.TimeStampMax, End: v0.TimeStampMax}
+			Expect(planned.IsOpenEnded()).To(BeTrue())
+		})
+		It("Should return false if the end is before TimeStampMax", func() {
+			Expect(v0.TimeRangeZero.IsOpenEnded()).To(BeFalse())
+			Expect(v0.TimeRangeMin.IsOpenEnded()).To(BeFalse())
+			closed := v0.TimeRange{Start: 0, End: v0.TimeStampMax - 1}
+			Expect(closed.IsOpenEnded()).To(BeFalse())
+		})
+	})
+
 	Describe("BoundBy", func() {
 		It("Should bound the time range to the provided constraints", func() {
 			tr := v0.TimeRange{

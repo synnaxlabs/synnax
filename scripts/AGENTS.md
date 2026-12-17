@@ -79,6 +79,10 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   environment per Python. In each, it imports every module, checks that `Synnax()` with
   no Core raises `Unreachable`, runs `sy --help`, and runs strict mypy on a script that
   uses the installed `synnax`. It runs on Linux, macOS, and Windows.
+- `check_frozen_py.sh <dir> <python>` — run after `check_wheels_py.sh` with the same
+  `<dir>`. It builds a PyInstaller app that uses the wheels, with no flags. The app
+  checks the client version, the keyring backends, and that `Synnax()` with no Core
+  raises `Unreachable`. It runs on Linux, macOS, and Windows.
 
 ## Copyright headers
 
@@ -228,9 +232,9 @@ the box.
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 
-The agent deploy skips a stopped spot runner that AWS has no capacity to start, and puts
-a warning on the run. That runner updates its agent when it starts, but it keeps its old
-start scripts and services until a later agent deploy reaches it.
+The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
+on-demand, and puts a warning on the run. That runner updates its agent when it starts,
+but it keeps its old start scripts and services until a later agent deploy reaches it.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

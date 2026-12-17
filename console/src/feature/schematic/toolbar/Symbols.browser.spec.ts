@@ -558,6 +558,23 @@ describe("Schematic toolbar Symbols drag preview", () => {
     expect(layer()?.querySelector(".pluto-custom-drawing")).toBeNull();
   });
 
+  it.each([
+    ["T junction", 3],
+    ["Cross junction", 4],
+    ["Olet tee", 3],
+    ["Block tee", 4],
+  ])("should keep the open arms of a %s when a drag starts", async (name, arms) => {
+    await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
+    fireEvent.click(await screen.findByText("Vessels"));
+    const label = await screen.findByText(name);
+    const icon = label.closest('[draggable="true"]')?.querySelector("svg");
+    expect(icon?.querySelectorAll(".pluto-lines__core")).toHaveLength(arms);
+    fireEvent.dragStart(label, { dataTransfer: new DataTransfer() });
+    const drag = layer()?.querySelector("svg");
+    expect(drag?.getAttribute("width")).toBe(String(Schematic.Node.JUNCTION_SIZE));
+    expect(drag?.innerHTML).toBe(icon?.innerHTML);
+  });
+
   it("should picture a valve inside the box that its node keeps", async () => {
     await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
     fireEvent.click(await screen.findByText("Valves"));
