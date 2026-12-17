@@ -8,17 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   DataType,
   lineplot,
   panel,
+  project,
   type Synnax as Client,
+  user,
 } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
   createTestClient,
+  createTestClientWithPolicy,
   RoleClients,
+  type TestPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -782,35 +786,84 @@ describe("Panel.Mosaic channel drop", () => {
     expect(channels.y1).toEqual([ch.key]);
   });
 
-  const expectRefused = async (
-    store: TestStore,
-    drop: (target: Element) => void,
-  ): Promise<void> => {
-    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
-    expect(dropHighlight(empty)).toBe("none");
-    drop(empty);
+  // A refusal shows no highlight. The grants load after the drag renders, so the
+  // highlight must stay off for a while, not only at first.
+  const expectNoHighlight = async (target: Element): Promise<void> => {
+    expect(dropHighlight(target)).toBe("none");
+    await expect(
+      waitFor(() => expect(dropHighlight(target)).not.toBe("none"), { timeout: 500 }),
+    ).rejects.toThrow();
+  };
+
+  const expectNoPanel = async (store: TestStore): Promise<void> =>
     await expect(
       waitFor(
         () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
         { timeout: 300 },
       ),
     ).rejects.toThrow();
+
+  const READ: TestPolicy = {
+    name: "read",
+    objects: [
+      channel.TYPE_RESOURCE_ID,
+      panel.TYPE_RESOURCE_ID,
+      lineplot.TYPE_RESOURCE_ID,
+      project.TYPE_RESOURCE_ID,
+      user.TYPE_RESOURCE_ID,
+    ],
+    actions: ["retrieve"],
   };
+
+  const clientWith = async (pol: TestPolicy): Promise<Client> =>
+    await createTestClientWithPolicy(client, [READ, pol]);
 
   it("should refuse a channel that a plot cannot draw", async () => {
     const ch = await createChannel(DataType.STRING);
     const { store, drop } = await renderWithSource([ch.key]);
-    await expectRefused(store, drop);
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await expectNoHighlight(empty);
+    drop(empty);
+    await expectNoPanel(store);
   });
 
-  it("should refuse a channel from a viewer who cannot create a plot", async () => {
+  it("should refuse a channel from a user who cannot create a plot", async () => {
     const ch = await createChannel(DataType.FLOAT32);
-    const { store, drop } = await renderWithSource(
-      [ch.key],
-      undefined,
-      await roles.get("Viewer"),
-    );
-    await screen.findByText("No panels open");
-    await expectRefused(store, drop);
+    const as = await clientWith({
+      name: "panels",
+      objects: [panel.TYPE_RESOURCE_ID],
+      actions: ["create", "update"],
+    });
+    const { store, drop } = await renderWithSource([ch.key], undefined, as);
+    // The panel grant has loaded once the create action shows.
+    await screen.findByText("Create panel");
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await expectNoHighlight(empty);
+    drop(empty);
+    await expectNoPanel(store);
+  });
+
+  it("should refuse a channel on a pane the user cannot edit", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+    const as = await clientWith({
+      name: "plots",
+      objects: [lineplot.TYPE_RESOURCE_ID],
+      actions: ["create"],
+    });
+    const { drop } = await renderWithSource([ch.key], hydrated(pan.key), as);
+    await screen.findByText("No components open");
+    const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
+    await expectNoHighlight(pane);
+    drop(pane);
+    await expect(
+      waitFor(
+        async () =>
+          expect(panel.tabs((await client.panels.retrieve(pan.key)).root)).not.toEqual(
+            [],
+          ),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
   });
 });
