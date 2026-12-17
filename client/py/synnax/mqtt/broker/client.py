@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.mqtt.broker import actions_gen
 from synnax.mqtt.broker.types_gen import (
     Broker,
@@ -181,3 +183,12 @@ class Client:
         """
         req = _DeleteRequest(keys=normalize(keys))
         self._client.send("/mqtt/broker/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves MQTT brokers into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the MQTT brokers into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/mqtt/broker/dispatch", keys, group)

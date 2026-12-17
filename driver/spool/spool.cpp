@@ -1031,7 +1031,21 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     for (const auto key: keys)
         spool->next_key = std::max(spool->next_key, key + 1);
     if (const auto err = spool->remove_orphan_offsets()) return {nullptr, err};
+    for (const auto key: keys)
+        spool->mark(key);
     return {std::move(spool), x::errors::NIL};
+}
+
+void Spool::mark(const std::uint64_t key) {
+    // The drainer sets aside a segment that it cannot read.
+    auto [reader, err] = this->open_peek_reader(key);
+    if (err) return;
+    const auto [fr, r_err] = reader->read();
+    if (r_err || !fr) return;
+    const auto time = first_timestamp(reader->header, *fr);
+    if (!time) return;
+    for (const auto ch: reader->header.channels)
+        this->segment_order.mark_segment(key, Order::DRAINER, ch, *time);
 }
 
 x::errors::Error Spool::recover(const std::filesystem::path &path) {
@@ -1147,7 +1161,8 @@ x::errors::Error Spool::remove_files(const std::uint64_t key) {
 
 x::errors::Error Spool::set_aside_files(
     const std::filesystem::path &segment,
-    const x::errors::Error &cause
+    const x::errors::Error &cause,
+    const std::optional<std::uint64_t> key
 ) {
     auto [bad_path, err] = rename_aside(segment);
     if (err) return err;
@@ -1160,7 +1175,9 @@ x::errors::Error Spool::set_aside_files(
     else if (found)
         err = rename_aside(offset).second;
     if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
+    if (key) this->segment_order.remove_segment(*key);
     std::lock_guard lock(this->mu);
+    if (key) this->forget_locked(*key);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
     return err;
 }
@@ -1354,6 +1371,10 @@ bool Spool::has_file(const std::uint64_t key) const {
 void Spool::forget(const std::uint64_t key) {
     this->segment_order.remove_segment(key);
     std::lock_guard lock(this->mu);
+    this->forget_locked(key);
+}
+
+void Spool::forget_locked(const std::uint64_t key) {
     const auto it = this->closed.find(key);
     if (it == this->closed.end()) return;
     this->used -= it->second;
@@ -1372,7 +1393,7 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    const auto err = this->set_aside_files(this->segment_path(key), cause);
+    const auto err = this->set_aside_files(this->segment_path(key), cause, key);
     if (err && this->has_file(key)) return err;
     this->forget(key);
     return err;

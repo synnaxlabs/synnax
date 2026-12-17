@@ -64,7 +64,10 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/opcua",

@@ -18,16 +18,18 @@ import warnings
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import override
 
 import pytest
 from urllib3 import Retry
 from urllib3.exceptions import ProtocolError
+from urllib3.response import BaseHTTPResponse
 
 import freighter
 from freighter import URL
 from freighter.context import Context
 from freighter.http import HTTPClient
-from freighter.transport import Next
+from freighter.transport import Middleware, Next
 from x.codec import JSONCodec
 
 from .interface import Error, Message, create_http_client
@@ -52,12 +54,17 @@ class TestConstruction:
 
 
 @pytest.fixture
-def unreachable_client(host: str) -> HTTPClient:
-    """A client whose endpoint is a closed local port."""
+def closed_url(host: str) -> URL:
+    """The URL of a closed local port."""
     with socket.socket() as sock:
         sock.bind((host, 0))
-        port = sock.getsockname()[1]
-    return create_http_client(URL(host=host, port=port))
+        return URL(host=host, port=sock.getsockname()[1])
+
+
+@pytest.fixture
+def unreachable_client(closed_url: URL) -> HTTPClient:
+    """A client whose endpoint is a closed local port."""
+    return create_http_client(closed_url)
 
 
 class TestUnreachable:
@@ -73,6 +80,51 @@ class TestUnreachable:
         path.write_bytes(JSONCodec().encode(Message(id=1, message="hello")))
         with pytest.raises(freighter.Unreachable):
             unreachable_client.upload("/echo", path, Message)
+
+
+class TestNoRetry:
+    def test_sends_once(self, closed_url: URL) -> None:
+        """Should send a refused request once, and leave the retries of the parent."""
+        retries = 0
+
+        class CountingRetry(Retry):
+            @override
+            def sleep(self, response: BaseHTTPResponse | None = None) -> None:
+                nonlocal retries
+                retries += 1
+
+        parent = create_http_client(closed_url, retries=CountingRetry(total=2))
+        with pytest.raises(freighter.Unreachable):
+            parent.no_retry().send("/echo", Message(id=1, message="hello"), Message)
+        assert retries == 0
+        with pytest.raises(freighter.Unreachable):
+            parent.send("/echo", Message(id=1, message="hello"), Message)
+        assert retries == 2
+
+    def test_middleware(self, unreachable_client: HTTPClient) -> None:
+        """Should start with the middleware of the parent, then keep the middleware of
+        each client apart."""
+        calls: list[str] = []
+
+        def record(name: str) -> Middleware:
+            def mw(ctx: Context, next_: Next) -> Context:
+                calls.append(name)
+                return next_(ctx)
+
+            return mw
+
+        def send(client: HTTPClient) -> list[str]:
+            calls.clear()
+            with pytest.raises(freighter.Unreachable):
+                client.send("/echo", Message(id=1, message="hello"), Message)
+            return calls.copy()
+
+        unreachable_client.use(record("before"))
+        once = unreachable_client.no_retry()
+        once.use(record("copy"))
+        unreachable_client.use(record("parent"))
+        assert send(once) == ["before", "copy"]
+        assert send(unreachable_client) == ["before", "parent"]
 
 
 def _reset(conn: socket.socket) -> None:

@@ -17,7 +17,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { caseconv, type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import { binary, caseconv, type record, sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
@@ -529,7 +529,8 @@ export const simulatedDriver = async ({
   const streamer = await client.openStreamer([task.COMMAND_CHANNEL_NAME]);
   const answer = (async () => {
     for await (const frame of streamer)
-      for (const cmd of frame.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ)) {
+      for (const s of frame.get(task.COMMAND_CHANNEL_NAME).toStrings()) {
+        const cmd = binary.JSON_CODEC.decodeString(s, task.commandZ);
         if (cmd.type !== "start" && cmd.type !== "stop") continue;
         const t = await client.tasks.retrieve({ key: cmd.task });
         await client.statuses.set(

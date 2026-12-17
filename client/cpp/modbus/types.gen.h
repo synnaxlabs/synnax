@@ -249,7 +249,7 @@ ReadChannel parse_read_channel(x::json::Parser parser);
 }
 
 /// @brief WriteConfig configures a Modbus write task.
-struct WriteConfig : public ::synnax::task::PersistConfig {
+struct WriteConfig : public ::synnax::task::StartConfig {
     /// @brief device is the key of the Modbus server the task writes to, if any.
     std::optional<::synnax::modbus::server::Key> device;
     /// @brief channels are the channels the task drives.

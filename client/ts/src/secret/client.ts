@@ -263,8 +263,8 @@ export class Client extends query.Retriever<
    * to test a connection before the device that uses them is saved. Only racks can be
    * subjects.
    * @returns the key of the grant to send to the task of the command.
-   * @throws {AccessDeniedError} if the caller cannot create devices or cannot retrieve
-   * one of the secrets or certificates.
+   * @throws {AccessDeniedError} if the caller cannot create devices, or cannot retrieve
+   * the task of the command or one of the secrets or certificates.
    * @throws {NotFoundError} if a secret, a certificate, or the task of the command does
    * not exist.
    * @throws {PathError} if the task of the command is not on the subject rack.

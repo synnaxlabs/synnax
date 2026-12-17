@@ -38,6 +38,28 @@ export interface Codec {
   ) => z.infer<P>;
 }
 
+/**
+ * Stringifies a value as JSON with its keys unchanged. Where JSON has no form for a
+ * value, it writes bytes as base64, other typed arrays as arrays, and bigints and
+ * non-finite numbers as text. An undefined value is null.
+ */
+export const stringifyJSON = (value: unknown): string =>
+  JSON.stringify(
+    value ?? null,
+    function (this: Record<string, unknown>, key: string, v) {
+      // A Node Buffer's toJSON runs before the replacer, so read the raw value.
+      const raw = this[key];
+      if (raw instanceof Uint8Array) return encodeBase64(raw);
+      if (raw instanceof DataView)
+        return encodeBase64(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+      if (ArrayBuffer.isView(v)) return Array.from(v as Uint8Array);
+      if (typeof v === "bigint") return v.toString();
+      // JSON has no non-finite number, so send the text that a float decodes.
+      if (typeof v === "number" && !Number.isFinite(v)) return String(v);
+      return v;
+    },
+  );
+
 /** JSONCodec is a JSON implementation of Codec. */
 export class JSONCodec implements Codec {
   contentType = "application/json";
@@ -75,30 +97,14 @@ export class JSONCodec implements Codec {
 
   encodeString(payload: unknown, schema?: z.ZodType): string {
     const parsed = schema != null ? zod.parse(schema, payload) : payload;
-    const caseConverted = caseconv.camelToSnake(parsed ?? {}, { schema });
-    return JSON.stringify(
-      caseConverted,
-      function (this: Record<string, unknown>, key: string, v) {
-        // A Node Buffer's toJSON runs before the replacer, so read the raw value.
-        const raw = this[key];
-        if (raw instanceof Uint8Array) return encodeBase64(raw);
-        if (raw instanceof DataView)
-          return encodeBase64(
-            new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
-          );
-        if (ArrayBuffer.isView(v)) return Array.from(v as Uint8Array);
-        if (typeof v === "bigint") return v.toString();
-        // JSON has no non-finite number, so send the text that a float decodes.
-        if (typeof v === "number" && !Number.isFinite(v)) return String(v);
-        return v;
-      },
-    );
+    return stringifyJSON(caseconv.camelToSnake(parsed ?? {}, { schema }));
   }
 }
 
 // An empty cell decodes to null so that every column keeps one entry per row.
 const parseCSVField = (field: string | undefined): unknown => {
   if (field == null || field.length === 0) return null;
+  field = csv.removeFormulaGuard(field);
   const num = Number(field);
   return isNaN(num) || field.trim().length === 0 ? field : num;
 };
@@ -135,7 +141,7 @@ export class CSVCodec implements Codec {
     const [headers = [], ...rows] = csv.parseBlock(data, ",");
     const result: Record<string, unknown[]> = {};
     headers.forEach((header, i) => {
-      result[header] = rows.map((row) => parseCSVField(row[i]));
+      result[csv.removeFormulaGuard(header)] = rows.map((row) => parseCSVField(row[i]));
     });
     return schema != null
       ? zod.parse(schema, result, { label: opts?.label ?? "CSV data" })

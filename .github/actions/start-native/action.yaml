@@ -34,11 +34,13 @@ runs:
       id: name
       shell: bash
       run: |
-        goos=linux exe=""
+        goos=linux goarch=amd64 exe=""
+        if [ "$RUNNER_ARCH" = ARM64 ]; then goarch=arm64; fi
         if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-        if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
+        # Windows on ARM64 runs the x64 build.
+        if [ "$RUNNER_OS" = Windows ]; then goos=windows goarch=amd64 exe=.exe; fi
         {
-          echo "goos=$goos"
+          echo "platform=$goos-$goarch"
           echo "exe=$exe"
           echo "dir=$RUNNER_TEMP/native"
         } >> "$GITHUB_OUTPUT"
@@ -49,7 +51,7 @@ runs:
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
-        name: ${{ inputs.artifact }}${{ steps.name.outputs.goos }}
+        name: ${{ inputs.artifact }}${{ steps.name.outputs.platform }}
         path: ${{ steps.name.outputs.dir }}
 
     - name: Set up Go
@@ -68,7 +70,7 @@ runs:
         EXE: ${{ steps.name.outputs.exe }}
         FREIGHTER: ${{ inputs.freighter }}
       run: |
-        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$CORE" = true ]; then (cd core && ./go.sh build -o "$DIR/synnax$EXE" .); fi
         if [ "$FREIGHTER" = true ]; then
           go -C freighter/integration build -o "$DIR/freighter$EXE" .
         fi
@@ -85,7 +87,8 @@ runs:
         chmod +x "$DIR"/*
         if [ "$CORE" = true ]; then
           nohup "$DIR/synnax" start --mem --insecure --no-driver --verbose \
-            --listen localhost:9090 > "$RUNNER_TEMP/core.log" 2>&1 &
+            --listen localhost:9090 --password synnax-test-password \
+            > "$RUNNER_TEMP/core.log" 2>&1 &
         fi
         if [ "$FREIGHTER" = true ]; then
           nohup "$DIR/freighter" > "$RUNNER_TEMP/freighter.log" 2>&1 &
@@ -103,7 +106,8 @@ runs:
         $services = @{}
         if ($env:CORE -eq "true") {
           $services["core"] = "`"$env:DIR\synnax.exe`" start --mem --insecure " +
-            "--no-driver --verbose --listen localhost:9090"
+            "--no-driver --verbose --listen localhost:9090 " +
+            "--password synnax-test-password"
         }
         if ($env:FREIGHTER -eq "true") {
           $services["freighter"] = "`"$env:DIR\freighter.exe`""

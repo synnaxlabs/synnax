@@ -115,10 +115,16 @@ const isProxyTunnelFailure = (err: unknown): boolean =>
   (PROXY_TUNNEL_FAILURE.test(err.message) || isProxyTunnelFailure(err.cause));
 
 // Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
-const BROWSER_FETCH_FAILURE = /load failed|failed to fetch|networkerror|network error/i;
+// The last text is from React Native.
+const BROWSER_FETCH_FAILURE =
+  /load failed|failed to fetch|networkerror|network error|network request failed/i;
+
+// The fetch of Expo adds this prefix to the error text of the phone.
+const EXPO_FETCH_FAILURE = /^fetch failed: /;
 
 const isBrowserFetchFailure = (err: Error): boolean =>
-  err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message);
+  (err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message)) ||
+  EXPO_FETCH_FAILURE.test(err.message);
 
 // A server that closes an HTTP/2 connection with GOAWAY does not process the streams
 // after its last stream ID. Undici sends such a request again only if it can replay
@@ -180,7 +186,7 @@ export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 const sizeOf = (body: FetchInit["body"]): number | null => {
   if (body == null) return 0;
   if (body instanceof Blob) return body.size;
-  if (body instanceof ReadableStream) return null;
+  if (isStream(body)) return null;
   return body.byteLength;
 };
 
@@ -242,10 +248,45 @@ const detectRequestStreams = (): boolean => {
 // else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
 const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
+// React Native can have no ReadableStream.
+const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
+  typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
+
+// The Response of React Native has no body stream.
+const responseStreams = (): boolean => "body" in Response.prototype;
+
+const readAll = async (
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array<ArrayBuffer>> => {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+};
+
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
-  if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
+  if (STREAMS_REQUEST_BODIES || !isStream(body)) return body;
+  // A Response that cannot hold a stream sends its name as text instead.
+  if (!responseStreams()) return await readAll(body);
   return await new Response(body).blob();
 };
+
+const NO_RESPONSE_STREAM =
+  "[freighter] the fetch of this runtime cannot stream a response, so it cannot " +
+  "download. In an Expo app, do not set EXPO_PUBLIC_USE_RN_FETCH, so the app keeps " +
+  "the fetch of Expo";
 
 /** Configures an {@link HTTPClient}. */
 export interface HTTPClientConfig {
@@ -324,6 +365,7 @@ export class HTTPClient
     reqSchema: RQ,
     resSchema: RS,
     params: Record<string, string> = {},
+    onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
     let res: z.infer<RS> | null = null;
     const url = this.endpoint.child(target);
@@ -360,7 +402,7 @@ export class HTTPClient
             });
           return outCtx;
         }
-        throw this.decodeError(data, httpRes, ctx.target);
+        throw this.decodeError(data, httpRes, ctx.target, onResponseError);
       },
     );
     if (res == null) throw new Error("Response must be defined");
@@ -432,7 +474,11 @@ export class HTTPClient
         });
         if (httpRes.ok) {
           if (httpRes.body == null)
-            throw new Error("[freighter] response body is empty");
+            throw new Error(
+              responseStreams()
+                ? "[freighter] response body is empty"
+                : NO_RESPONSE_STREAM,
+            );
           stream = httpRes.body;
           return outCtx;
         }
@@ -459,6 +505,7 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
+      if (request.signal?.aborted === true) return err;
       const tls = asTLSFailure(
         err,
         url,
@@ -490,7 +537,7 @@ export class HTTPClient
           `client sends at most ${REQUEST_SIZE_LIMIT}`,
         { size, limit: REQUEST_SIZE_LIMIT },
       );
-    const res = await send(!(request.body instanceof ReadableStream));
+    const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
@@ -573,6 +620,7 @@ export class HTTPClient
     data: ArrayBuffer,
     httpRes: FetchResponse,
     target: string,
+    onResponseError?: (error: Error) => void,
   ): Error {
     const statusError = (): HTTPStatusError =>
       new HTTPStatusError(
@@ -595,6 +643,7 @@ export class HTTPClient
         { cause: e },
       );
     }
+    if (decoded != null) onResponseError?.(decoded);
     return decoded ?? statusError();
   }
 }

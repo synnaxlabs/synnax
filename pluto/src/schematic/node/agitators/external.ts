@@ -8,4 +8,10 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/agitators/group";
-export { BUILTINS, MOUNTED, NAMES, SIZED } from "@/schematic/node/agitators/symbols";
+export {
+  BUILTINS,
+  HAS_BLADE_HEIGHT,
+  MOUNTED,
+  NAMES,
+  SIZED,
+} from "@/schematic/node/agitators/symbols";

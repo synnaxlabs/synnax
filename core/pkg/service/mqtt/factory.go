@@ -42,6 +42,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// errFactoryStopped is the error of an edge task that starts after Run returns or after
+// Close.
+var errFactoryStopped = errors.New("the MQTT factory has stopped")
+
 // FactoryConfig is the configuration for the MQTT task factory.
 type FactoryConfig struct {
 	// DB holds the records that the factory reads, and stores task statuses.
@@ -262,10 +266,13 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 }
 
 // Run runs the connections of the tasks to their brokers, and points each one at the
-// new settings of its broker after an edit, until ctx ends or Close is called. A task
-// that starts before Run waits for it to connect, and an edit before Run applies when
-// Run starts. Run waits for every connection to stop before it returns. A second Run,
-// or a Run after Close, returns an error.
+// new settings of its broker after an edit, until ctx ends or Close is called. Run also
+// runs the edge sessions and the writes of historical values. A task that starts before
+// Run waits for it to connect, and an edit before Run applies when Run starts. When ctx
+// ends, edge sessions disconnect and historical values not yet written are dropped, so
+// the caller must stop its tasks before ctx ends. Run waits for every connection,
+// session, and write to stop before it returns. A second Run, or a Run after Close,
+// returns an error.
 func (f *Factory) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -765,6 +772,7 @@ func (f *Factory) configureEdge(
 		broker:            b.Key,
 		brokers:           f.brokers,
 		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
 		operationTimeout:  f.cfg.OperationTimeout,
 		reconnectInterval: f.cfg.ReconnectInterval,
 		command:           sparkplug.CommandTopic(node, "").String(),
@@ -806,8 +814,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 			continue
 		}
 		keys = append(keys, tg.Channel)
-		if tg.CommandChannel != 0 {
-			keys = append(keys, tg.CommandChannel)
+		if c, ok := tg.Command.Variant.(ChannelEdgeCommand); ok {
+			keys = append(keys, c.Channel)
 		}
 	}
 	if len(keys) == 0 {
@@ -849,7 +857,7 @@ func (n *edgeNode) addTags(
 						"tag %s and tag %s write to the same command channel %d",
 						other, et.name, et.command.channel,
 					),
-					"tags", strconv.Itoa(i), "command_channel",
+					"tags", strconv.Itoa(i), "command", "channel",
 				)
 			}
 			commanded[et.command.channel] = et.name

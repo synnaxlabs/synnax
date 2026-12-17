@@ -1022,6 +1022,27 @@ TEST(StateTest, ResetClearsBufferedAuthorityChanges) {
     EXPECT_TRUE(s->flush_authority_changes().empty());
 }
 
+/// @brief it should keep the literal strings that node arguments hold across a reset,
+/// since a runtime resets its state on a stop and keeps its nodes for the next start.
+TEST(StateTest, ResetKeepsLiteralStrings) {
+    auto strings = std::make_shared<stl::strings::State>();
+    const auto s = ASSERT_NIL_P(
+        State::open(
+            Config{.ir = {}, .channels = {}},
+            std::make_shared<stl::channels::State>(),
+            strings,
+            std::make_shared<stl::series::State>(),
+            std::make_shared<stl::stateful::Variables>(),
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto literal = strings->create_literal("hello");
+    const auto transient = strings->create("world");
+    s->reset();
+    EXPECT_EQ(strings->get(literal), "hello");
+    EXPECT_FALSE(strings->exists(transient));
+}
+
 /// @brief resolve_input maps an input name to its declaration-order index and
 /// returns NOT_FOUND for an unknown name (so a stdlib input-name typo fails at
 /// node construction, not mid-execution).

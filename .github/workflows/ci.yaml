@@ -178,6 +178,7 @@ jobs:
       portal: ${{ steps.filter.outputs.portal }}
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
+      release_notes: ${{ steps.filter.outputs.release_notes }}
       scripts: ${{ steps.filter.outputs.scripts }}
       spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
@@ -518,8 +519,8 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # Runs when core-cross is skipped or fails, as only the full run's macOS and Windows
-  # rows need it. They then skip the tests that need a Core.
+  # Runs when core-cross is skipped or fails, as only the rows of a full run other
+  # than Linux x64 need it. They then skip the tests that need a Core.
   client-py:
     name: Python client
     needs: [changes, core-cross, core-image]
@@ -645,9 +646,10 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-  # Builds the Core for each test OS once, for the TLS tests and, in a full run, for the
-  # macOS and Windows client tests, with the Freighter test server. A fork's run gets
-  # no license for the Core, so the merge queue runs the jobs that need it.
+  # Builds the Core once for each test platform, for the TLS tests and, in a full run,
+  # for the client tests on each platform but Linux x64, with the Freighter test server.
+  # A fork's run gets no license for the Core, so the merge queue runs the jobs that
+  # need it.
   core-cross:
     name: Core cross
     needs: changes
@@ -658,6 +660,7 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'core-cross'))
     uses: ./.github/workflows/build.core.cross.yaml
     with:
+      all_arches: *full
       freighter: *full
       linux_only: ${{ !inputs.full }}
 
@@ -1192,6 +1195,24 @@ jobs:
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
+
+  # Fails on a release note in site/docs/src/releases/next with bad front matter.
+  release-notes:
+    name: Release notes
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.release_notes == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the release notes
+        run: python3 scripts/release_notes.py check
 
   format:
     name: Format
@@ -1753,6 +1774,7 @@ jobs:
       artifact: ${{ needs.core-cross.outputs.artifact }}
       full: *full
     secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
@@ -2040,6 +2062,7 @@ jobs:
       - portal-site
       - protobuf
       - py-packages
+      - release-notes
       - scripts
       - runners
       - site-common
@@ -2126,4 +2149,39 @@ jobs:
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # A bot's pull request gets its review request only once CI passes, so a pass starts
+  # Check - Review again. Dependabot gets a token that cannot dispatch, so Relay - Sweep
+  # starts it for Dependabot. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of OK.
+  review:
+    name: Relay the pass
+    needs: ok
+    if:
+      ${{ !cancelled() && needs.ok.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

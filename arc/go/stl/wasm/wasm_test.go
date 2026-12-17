@@ -1279,12 +1279,12 @@ trigger_ch -> emit_period(period=1s)
 				ID:   100,
 			}}
 			source := `
-sequence main {
+sequence main() {
 	r := count_ch + 1
 	r = count_ch + 2
 }
 inline stage {
-    inline main
+    inline main()
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},

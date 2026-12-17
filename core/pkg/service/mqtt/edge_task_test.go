@@ -264,6 +264,55 @@ var _ = Describe("Edge task", func() {
 		SpecTimeout(30*time.Second),
 	)
 
+	It("Should stop its session when the context of Factory.Run ends",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			stopRun := StartRun(f.Run)
+			factory = f
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			connected := broker.clientCount()
+			stopRun()
+			Eventually(broker.clientCount).Should(Equal(connected - 1))
+		},
+	)
+
+	It("Should connect a task that starts before Factory.Run once Run starts",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+				dev,
+				edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+			))
+			configured := configure(ctx, f, t)
+			started := make(chan error, 1)
+			go func() {
+				started <- configured.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(host.births()).To(BeEmpty())
+			StartRun(f.Run)
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(host.births).Should(HaveLen(1))
+		},
+	)
+
+	It("Should fail to start after Factory.Run returns", func(ctx SpecContext) {
+		f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+		StartRun(f.Run)()
+		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+			dev,
+			edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+		))
+		configured := configure(ctx, f, t)
+		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+			To(Succeed())
+		stat := taskStatus(ctx, t)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Failed to start task"))
+		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+	})
+
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
 			func(ctx SpecContext) {
@@ -548,7 +597,7 @@ var _ = Describe("Edge task", func() {
 		// commandTag returns the config of a setpoint tag that takes commands on cmd.
 		commandTag := func(ch, cmd channel.Channel) map[string]any {
 			tag := edgeTag("setpoint", ch, "double")
-			tag["command_channel"] = cmd.Key()
+			tag["command"] = map[string]any{"type": "channel", "channel": cmd.Key()}
 			return tag
 		}
 
@@ -1269,9 +1318,15 @@ var _ = Describe("Edge task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					cmd := createVirtual(ctx, telem.Float64T)
 					temp := edgeTag("temp", ch, "double")
-					temp["command_channel"] = cmd.Key()
+					temp["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					flow := edgeTag("flow", ch, "double")
-					flow["command_channel"] = cmd.Key()
+					flow["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
 						"tag temp and tag flow write to the same command "+
 							"channel %d",
@@ -1282,16 +1337,34 @@ var _ = Describe("Edge task", func() {
 			Entry("a command channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = 999999
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": 999999,
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel 999999 does not exist"
+				},
+			),
+			Entry("a command channel that is named but not created",
+				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
+					tag["command"] = map[string]any{
+						"type": "create",
+						"name": "temp_cmd",
+					}
+					return edgeConfig(dev, tag),
+						"tag temp: command channel temp_cmd does not exist. " +
+							"Create it, then set its key"
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cmd := createVirtual(ctx, telem.StringT)
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = cmd.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + cmd.Name +
 							" of type string cannot take values of Double"
@@ -1313,7 +1386,10 @@ var _ = Describe("Edge task", func() {
 						createVirtual(ctx, telem.TimestampT),
 						"date_time",
 					)
-					tag["command_channel"] = idx.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": idx.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + idx.Name + " is an index channel"
 				},

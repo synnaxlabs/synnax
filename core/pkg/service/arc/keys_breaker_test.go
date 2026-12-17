@@ -312,7 +312,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		seq := newChannel(ctx, "kb_mseq")
 		m := newModule(textBase("kb_mod_seq", `
 export func f() {t u8} f64 { return kb_in }
-export sequence s { stage a { 1.0 -> kb_mseq } }
+export sequence s() { stage a { 1.0 -> kb_mseq } }
 `))
 		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &m) })).
 			To(Succeed())
@@ -338,8 +338,8 @@ export sequence s { stage a { 1.0 -> kb_mseq } }
 import kb_mod_f
 
 kb_trig -> kb_mod_f.f() -> kb_fn
-kb_trig == 1 => s
-sequence s { stage a { 2.0 -> kb_seq_out } }
+kb_trig == 1 => s()
+sequence s() { stage a { 2.0 -> kb_seq_out } }
 `)).Base().Key
 		sorted := func(chs ...channel.Channel) []channel.Key {
 			keys := make([]channel.Key, len(chs))

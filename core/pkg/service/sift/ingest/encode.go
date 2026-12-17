@@ -35,6 +35,17 @@ func newColumn(series []telem.Series) *column {
 	return &column{series: series, cur: -1}
 }
 
+// keyed holds the series of a frame by channel key.
+type keyed map[channel.Key][]telem.Series
+
+func newKeyed(fr framer.Frame) keyed {
+	k := make(keyed, fr.Count())
+	for key, s := range fr.Entries() {
+		k[key] = append(k[key], s)
+	}
+	return k
+}
+
 // batchSize is the most requests that one batch holds.
 const batchSize = 256
 
@@ -76,7 +87,7 @@ func (b batch) advance(values map[channel.Key]telem.TimeStamp) {
 func encode(
 	configID string,
 	f flow,
-	fr framer.Frame,
+	fr keyed,
 	from telem.TimeStamp,
 	emit func(batch) error,
 ) error {
@@ -102,9 +113,9 @@ func encode(
 	}
 	begin()
 	for i, ch := range f.channels {
-		columns[i] = newColumn(fr.Get(ch.Key()).Series)
+		columns[i] = newColumn(fr[ch.Key()])
 	}
-	for _, idx := range fr.Get(f.index.Key()).Series {
+	for _, idx := range fr[f.index.Key()] {
 		for j := range int(idx.Len()) {
 			ts := idx.ValueAt[telem.TimeStamp](j)
 			if ts < from {

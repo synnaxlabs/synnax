@@ -17,12 +17,12 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
@@ -46,38 +46,25 @@ const timeColumn = "time"
 // Data records hold the requested channels and the time of each timed one, encoded by
 // the frame codec. The last record is a terminator: empty when the read completed, a
 // JSON error payload when it did not. A body that ends without a terminator was cut
-// short in transit. ctx bounds the iterators the encoder opens, and errs encodes the
-// error payload.
-func NewFrameEncoder(ctx context.Context, errs *errors.Codec) xhttp.Encoder {
-	return frameEncoder{ctx: ctx, errs: errs}
+// short in transit. errs encodes the error payload.
+func NewFrameEncoder(errs *errors.Codec) http.Encoder {
+	return frameEncoder{errs: errs}
 }
 
-type frameEncoder struct {
-	ctx  context.Context
-	errs *errors.Codec
-}
+type frameEncoder struct{ errs *errors.Codec }
 
 // ContentType implements http.Encoder.
 func (frameEncoder) ContentType() string { return frameContentType }
 
-// Encode implements encoding.Encoder. It holds the whole read in memory, so prefer
-// EncodeStream.
-func (e frameEncoder) Encode(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, value); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// EncodeStream implements encoding.Encoder. value must be a ReadResponse.
-func (e frameEncoder) EncodeStream(w io.Writer, value any) error {
+// EncodeStream implements http.Encoder. value must be a ReadResponse. ctx bounds the
+// iterators that the encoder opens.
+func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
 	res, err := readResponse(value)
 	if err != nil {
 		return err
 	}
 	keys, dataTypes := keysAndDataTypes(res.Channels)
-	iter, err := openRanges(e.ctx, res, keys, res.TimeRanges, nil)
+	iter, err := openRanges(ctx, res, keys, res.TimeRanges, nil)
 	if err != nil {
 		return err
 	}
@@ -85,7 +72,7 @@ func (e frameEncoder) EncodeStream(w io.Writer, value any) error {
 	var buf bytes.Buffer
 	write := func(fr Frame) error {
 		buf.Reset()
-		if err := c.EncodeStream(e.ctx, &buf, fr); err != nil {
+		if err := c.EncodeStream(ctx, &buf, fr); err != nil {
 			return err
 		}
 		return writeRecord(w, recordData, buf.Bytes())
