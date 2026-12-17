@@ -55,6 +55,8 @@ import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
+import { inspector } from "@/inspector";
+import { binding } from "@/inspector/binding";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
@@ -406,6 +408,7 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
+  readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
@@ -686,6 +689,14 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+    });
+    this.forPluto = inspector.createTools({
+      cache,
+      cacheEnabled: parsedParams.cache,
+      closing: this.closing.signal,
+      bind: (key, changed) => this.channels[binding.selection](key, changed),
+      resources: this.resources[binding.resources],
+      ...inspector.lookups(unary),
     });
     this.calculations = new calculation.Client({
       unary,
