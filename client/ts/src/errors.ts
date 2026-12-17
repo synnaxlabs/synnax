@@ -151,6 +151,12 @@ export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_to
 /** SessionEndedError is raised when the session a stream or request used has ended. */
 export class SessionEndedError extends /* @__PURE__ */ AuthError.sub("session_ended") {}
 
+/**
+ * Raised when the Core runs too many password checks at once to check another. The
+ * credentials are not rejected, so the caller can try again later.
+ */
+export class BusyError extends /* @__PURE__ */ AuthError.sub("busy") {}
+
 /** Raised when the caller's policies do not permit the action. */
 export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_denied") {
   toStatus() {
@@ -399,6 +405,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new SessionEndedError(payload.data);
     if (payload.type.startsWith(AccessDeniedError.TYPE))
       return new AccessDeniedError(payload.data);
+    if (payload.type.startsWith(BusyError.TYPE)) return new BusyError(payload.data);
     return new AuthError(payload.data);
   }
 
