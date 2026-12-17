@@ -37,17 +37,4 @@
     &.pluto-dimension-grip--highlighted {
         pointer-events: none;
     }
-
-    & > span {
-        pointer-events: none;
-        position: absolute;
-        bottom: 100%;
-        left: 100%;
-        white-space: nowrap;
-        background: var(--pluto-gray-l2);
-        border: var(--pluto-border);
-        padding: 0.5rem 1rem;
-        border-radius: var(--pluto-border-radius);
-        font-size: var(--pluto-small-size);
-    }
 }

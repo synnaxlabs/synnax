@@ -11,6 +11,7 @@ package scheduler_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -1905,7 +1906,7 @@ var _ = Describe("Scheduler", func() {
 
 	Describe("Complex graph and sequence interactions", func() {
 		It(
-			"Should restart an active gated scope each time its handle fires",
+			"Should not re-activate an already-active gated scope on a subsequent cycle",
 			func(ctx SpecContext) {
 				trigger := mock("trigger", true)
 				trigger.OnNext = func(c node.Context) { c.MarkSelfChanged() }
@@ -1949,7 +1950,7 @@ var _ = Describe("Scheduler", func() {
 						Reason:  node.ReasonTimerTick,
 					},
 				)
-				Expect(stageNode.ResetCalled).To(Equal(3))
+				Expect(stageNode.ResetCalled).To(Equal(1))
 			},
 		)
 
@@ -2471,6 +2472,45 @@ var _ = Describe("Scheduler", func() {
 	})
 
 	Describe("Settle passes", func() {
+		DescribeTable(
+			"Should run a scope in the cycle of a start from a node after it",
+			func(ctx SpecContext, path ...string) {
+				late := mock("late", true)
+				late.SuppressAutoMark = true
+				late.OnNext = func(c node.Context) {
+					if late.NextCalled == 1 {
+						c.MarkChanged(0)
+					}
+				}
+				inner := mock("inner")
+				child := alwaysScope("child", stratum(ir.Member{NodeKey: new("inner")}))
+				gated := parallelScope("gated", stratum(ir.Member{Scope: &child}))
+				gated.Activations = []ir.Activation{{
+					On:   ir.Handle{Node: "late", Param: "output"},
+					Kind: ir.EdgeKindConditional,
+					Path: path,
+				}}
+				s := build(programOf(
+					[]ir.Node{irNode("late", "output"), irNode("inner")},
+					nil,
+					rootScope(
+						ir.Member{Scope: &gated},
+						ir.Member{NodeKey: new("late")},
+					),
+				))
+				s.Next(
+					ctx,
+					node.Cycle{
+						Elapsed: telem.Microsecond,
+						Reason:  node.ReasonTimerTick,
+					},
+				)
+				Expect(inner.NextCalled).To(Equal(1))
+			},
+			Entry("at the top"),
+			Entry("at a member", "child"),
+		)
+
 		It(
 			"Should re-run an already-visited node when a later node writes back to it",
 			func(ctx SpecContext) {
@@ -3797,6 +3837,437 @@ var _ = Describe("Scheduler", func() {
 			),
 		)
 	})
+	Describe("Activation at a member", func() {
+		var elapsed telem.TimeSpan
+		BeforeEach(func() { elapsed = 0 })
+
+		tick := func(ctx SpecContext, s *scheduler.Scheduler) {
+			elapsed += telem.Microsecond
+			s.Next(ctx, node.Cycle{Elapsed: elapsed, Reason: node.ReasonTimerTick})
+		}
+		fireOn := func(key string, calls ...int) ir.Handle {
+			m := mock(key, true)
+			m.SuppressAutoMark = true
+			m.OnNext = func(c node.Context) {
+				c.MarkSelfChanged()
+				if slices.Contains(calls, m.NextCalled) {
+					c.MarkChanged(0)
+				}
+			}
+			return ir.Handle{Node: key, Param: "output"}
+		}
+		activate := func(on ir.Handle, path ...string) ir.Activation {
+			return ir.Activation{On: on, Kind: ir.EdgeKindConditional, Path: path}
+		}
+		leaf := func(key string) ir.Member {
+			return ir.Member{Scope: new(parallelScope(
+				key,
+				stratum(ir.Member{NodeKey: new(key + "_node")}),
+			))}
+		}
+		live := func(key string) ir.Member {
+			return ir.Member{Scope: new(alwaysScope(
+				key,
+				stratum(ir.Member{NodeKey: new(key + "_node")}),
+			))}
+		}
+		monitor := func() ir.Scope {
+			return parallelScope("monitor", stratum(
+				ir.Member{NodeKey: new("V")},
+				live("flows"),
+				live("pressure"),
+				live("temp"),
+			))
+		}
+		program := func(top ir.Scope, triggers []string, inner ...string) ir.IR {
+			var (
+				irNodes = make([]ir.Node, 0, len(triggers)+len(inner))
+				members = make([]ir.Member, 0, len(triggers)+1)
+			)
+			for _, key := range triggers {
+				irNodes = append(irNodes, irNode(key, "output"))
+				members = append(members, ir.Member{NodeKey: new(key)})
+			}
+			for _, key := range inner {
+				irNodes = append(irNodes, irNode(key, "output"))
+			}
+			members = append(members, ir.Member{Scope: &top})
+			return programOf(irNodes, nil, rootScope(members...))
+		}
+
+		Context("In a sequence", func() {
+			var v, first, second, third *MockNode
+			BeforeEach(func() {
+				v = mock("V")
+				first = mock("first_node")
+				second = mock("second_node")
+				third = mock("third_node")
+			})
+			sequence := func(
+				triggers []string,
+				transitions []ir.Transition,
+				activations ...ir.Activation,
+			) *scheduler.Scheduler {
+				GinkgoHelper()
+				main := sequentialScope(
+					"main",
+					[]ir.Member{leaf("first"), leaf("second"), leaf("third")},
+					transitions...,
+				)
+				main.Strata = []ir.Members{stratum(ir.Member{NodeKey: new("V")})}
+				main.Activations = activations
+				return build(program(
+					main, triggers, "V", "first_node", "second_node", "third_node",
+				))
+			}
+
+			It("Should start a stopped sequence at the step", func(ctx SpecContext) {
+				s := sequence(
+					[]string{"at"},
+					nil,
+					activate(fireOn("at", 1), "second"),
+				)
+				resets := v.ResetCalled
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+				Expect(v.ResetCalled).To(Equal(resets + 1))
+			})
+
+			It(
+				"Should go to the step and keep the variable nodes",
+				func(ctx SpecContext) {
+					first.OnNext = func(c node.Context) { c.MarkSelfChanged() }
+					s := sequence(
+						[]string{"start", "at"},
+						nil,
+						activate(fireOn("start", 1)),
+						activate(fireOn("at", 2), "second"),
+					)
+					tick(ctx, s)
+					resets := v.ResetCalled
+					tick(ctx, s)
+					tick(ctx, s)
+					Expect(first.NextCalled).To(Equal(1))
+					Expect(second.NextCalled).To(Equal(1))
+					Expect(v.ResetCalled).To(Equal(resets))
+				},
+			)
+
+			It(
+				"Should not start the step again when it is the active one",
+				func(ctx SpecContext) {
+					s := sequence(
+						[]string{"at"},
+						nil,
+						activate(fireOn("at", 1, 2), "second"),
+					)
+					tick(ctx, s)
+					resets := second.ResetCalled
+					tick(ctx, s)
+					Expect(second.NextCalled).To(Equal(1))
+					Expect(second.ResetCalled).To(Equal(resets))
+				},
+			)
+
+			It(
+				"Should drop a transition that was marked before it",
+				func(ctx SpecContext) {
+					s := sequence(
+						[]string{"start", "other", "at"},
+						[]ir.Transition{{
+							On:     fireOn("other", 2),
+							Kind:   ir.EdgeKindConditional,
+							Target: stepKeyTarget("third"),
+						}},
+						activate(fireOn("start", 1)),
+						activate(fireOn("at", 2), "second"),
+					)
+					tick(ctx, s)
+					tick(ctx, s)
+					tick(ctx, s)
+					Expect(second.NextCalled).To(Equal(1))
+					Expect(third.NextCalled).To(Equal(0))
+				},
+			)
+		})
+
+		Context("In a stage", func() {
+			var v, flows, pressure, temp *MockNode
+			BeforeEach(func() {
+				v = mock("V")
+				flows = mock("flows_node")
+				pressure = mock("pressure_node")
+				temp = mock("temp_node")
+			})
+			stage := func(
+				triggers []string,
+				activations ...ir.Activation,
+			) *scheduler.Scheduler {
+				GinkgoHelper()
+				top := monitor()
+				top.Activations = activations
+				return build(program(
+					top, triggers, "V", "flows_node", "pressure_node", "temp_node",
+				))
+			}
+
+			It(
+				"Should start only the member of a stopped stage",
+				func(ctx SpecContext) {
+					s := stage([]string{"at"}, activate(fireOn("at", 1), "pressure"))
+					resets := v.ResetCalled
+					tick(ctx, s)
+					Expect(pressure.NextCalled).To(Equal(1))
+					Expect(temp.NextCalled).To(Equal(0))
+					Expect(flows.NextCalled).To(Equal(0))
+					Expect(v.NextCalled).To(Equal(1))
+					Expect(v.ResetCalled).To(Equal(resets + 1))
+				},
+			)
+
+			It(
+				"Should not start a member of a running stage again",
+				func(ctx SpecContext) {
+					s := stage(
+						[]string{"start", "at"},
+						activate(fireOn("start", 1)),
+						activate(fireOn("at", 2), "pressure"),
+					)
+					tick(ctx, s)
+					resets := v.ResetCalled
+					tick(ctx, s)
+					Expect(pressure.NextCalled).To(Equal(1))
+					Expect(temp.NextCalled).To(Equal(1))
+					Expect(flows.NextCalled).To(Equal(1))
+					Expect(v.ResetCalled).To(Equal(resets))
+				},
+			)
+
+			It("Should start a second member next to the first", func(ctx SpecContext) {
+				s := stage(
+					[]string{"at", "other"},
+					activate(fireOn("at", 1), "pressure"),
+					activate(fireOn("other", 2), "temp"),
+				)
+				tick(ctx, s)
+				tick(ctx, s)
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(temp.NextCalled).To(Equal(1))
+				Expect(flows.NextCalled).To(Equal(0))
+			})
+
+			It("Should start every member on a later start", func(ctx SpecContext) {
+				s := stage(
+					[]string{"at", "start"},
+					activate(fireOn("at", 1), "pressure"),
+					activate(fireOn("start", 2)),
+				)
+				tick(ctx, s)
+				tick(ctx, s)
+				Expect(pressure.NextCalled).To(Equal(2))
+				Expect(temp.NextCalled).To(Equal(1))
+				Expect(flows.NextCalled).To(Equal(1))
+			})
+		})
+
+		Context("With a path of two keys", func() {
+			var idle, pressure, temp *MockNode
+			BeforeEach(func() {
+				mock("V")
+				mock("flows_node")
+				idle = mock("idle_node")
+				pressure = mock("pressure_node")
+				temp = mock("temp_node")
+			})
+			nested := func(
+				triggers []string,
+				activations ...ir.Activation,
+			) *scheduler.Scheduler {
+				GinkgoHelper()
+				main := sequentialScope(
+					"main",
+					[]ir.Member{leaf("idle"), {Scope: new(monitor())}},
+				)
+				main.Activations = activations
+				return build(program(
+					main,
+					triggers,
+					"V", "flows_node", "idle_node", "pressure_node", "temp_node",
+				))
+			}
+
+			It("Should start only the member at the end", func(ctx SpecContext) {
+				s := nested(
+					[]string{"at"},
+					activate(fireOn("at", 1), "monitor", "pressure"),
+				)
+				tick(ctx, s)
+				Expect(idle.NextCalled).To(Equal(0))
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(temp.NextCalled).To(Equal(0))
+			})
+
+			It("Should keep an active step that the path goes through", func(
+				ctx SpecContext,
+			) {
+				s := nested(
+					[]string{"start", "at"},
+					activate(fireOn("start", 1), "monitor"),
+					activate(fireOn("at", 2), "monitor", "pressure"),
+				)
+				tick(ctx, s)
+				tick(ctx, s)
+				Expect(idle.NextCalled).To(Equal(0))
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(temp.NextCalled).To(Equal(1))
+			})
+		})
+
+		Context("With a start on the scope", func() {
+			var v, first, second, flows, pressure, temp *MockNode
+			BeforeEach(func() {
+				v = mock("V")
+				first = mock("first_node")
+				second = mock("second_node")
+				flows = mock("flows_node")
+				pressure = mock("pressure_node")
+				temp = mock("temp_node")
+			})
+			main := func(start ...string) ir.Scope {
+				sc := sequentialScope(
+					"main",
+					[]ir.Member{leaf("first"), leaf("second"), {Scope: new(monitor())}},
+				)
+				sc.Strata = []ir.Members{stratum(ir.Member{NodeKey: new("W")})}
+				sc.Start = start
+				return sc
+			}
+			run := func(top ir.Scope) *scheduler.Scheduler {
+				GinkgoHelper()
+				mock("W")
+				return build(program(
+					top,
+					[]string{"at"},
+					"V", "W", "first_node", "second_node", "flows_node",
+					"pressure_node", "temp_node",
+				))
+			}
+
+			It("Should start a sequence at the step when its activation fires", func(
+				ctx SpecContext,
+			) {
+				top := main("second")
+				top.Activations = []ir.Activation{activate(fireOn("at", 1, 2))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+			})
+
+			It("Should start an always-live sequence at the step with its holder", func(
+				ctx SpecContext,
+			) {
+				inner := main("second")
+				inner.Liveness = ir.LivenessAlways
+				top := parallelScope("holder", stratum(ir.Member{Scope: &inner}))
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+			})
+
+			It("Should start a step of a sequence at its own step", func(
+				ctx SpecContext,
+			) {
+				top := sequentialScope(
+					"holder",
+					[]ir.Member{{Scope: new(main("second"))}},
+				)
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+			})
+
+			It("Should start only the member of a stage", func(ctx SpecContext) {
+				top := monitor()
+				top.Start = []string{"pressure"}
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				resets := v.ResetCalled
+				tick(ctx, s)
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(flows.NextCalled).To(Equal(0))
+				Expect(temp.NextCalled).To(Equal(0))
+				Expect(v.ResetCalled).To(Equal(resets + 1))
+			})
+
+			It("Should start at the end of a start of two keys", func(ctx SpecContext) {
+				top := main("monitor", "pressure")
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(temp.NextCalled).To(Equal(0))
+			})
+
+			DescribeTable(
+				"Should return an error on a start that names no scope",
+				func(start ...string) {
+					mock("at", true)
+					mock("W")
+					top := main(start...)
+					prog := program(
+						top,
+						[]string{"at"},
+						"V", "W", "first_node", "second_node", "flows_node",
+						"pressure_node", "temp_node",
+					)
+					Expect(scheduler.New(prog, nodes)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"scope main has a start that names no scope: ",
+						)),
+					))
+				},
+				Entry("a missing member", "third"),
+				Entry("a missing member of a member", "first", "inner"),
+			)
+		})
+
+		DescribeTable(
+			"Should return an error on a path that names no scope",
+			func(path ...string) {
+				mock("at", true)
+				main := sequentialScope("main", []ir.Member{
+					leaf("first"),
+					{NodeKey: new("call")},
+				})
+				main.Activations = []ir.Activation{activate(
+					ir.Handle{Node: "at", Param: "output"},
+					path...,
+				)}
+				prog := program(main, []string{"at"}, "first_node", "call")
+				Expect(scheduler.New(prog, nodes)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"scope main has an activation with a path to no scope: ",
+					)),
+				))
+			},
+			Entry("a missing member", "second"),
+			Entry("a node", "call"),
+			Entry("a missing member of a member", "first", "inner"),
+		)
+	})
+
 	Describe("Scope paths", func() {
 		var reports [][][]string
 

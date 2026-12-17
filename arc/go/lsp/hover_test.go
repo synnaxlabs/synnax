@@ -82,7 +82,7 @@ var _ = Describe("Hover", func() {
 		),
 		Entry(
 			"stage",
-			"sequence main { stage first {} }",
+			"sequence main() { stage first {} }",
 			uint32(18),
 			"stage",
 			"within a sequence",
@@ -91,7 +91,7 @@ var _ = Describe("Hover", func() {
 		Entry("return", "return 42", uint32(3), "return", ""),
 		Entry(
 			"sequence",
-			"sequence main { stage first {} }",
+			"sequence main() { stage first {} }",
 			uint32(4),
 			"sequence",
 			"state machine",
@@ -105,7 +105,7 @@ var _ = Describe("Hover", func() {
 		),
 		Entry(
 			"inline",
-			"stage main { inline watch(500) }",
+			"stage main() { inline watch(500) }",
 			uint32(15),
 			"inline",
 			"Runs a copy of a stage or sequence in this place",
@@ -652,7 +652,7 @@ func main() {
 		})
 
 		It("should provide hover for sequence declarations", func(ctx SpecContext) {
-			content := `sequence main {
+			content := `sequence main() {
     stage first {}
     stage second {}
 }`
@@ -679,7 +679,7 @@ func main() {
 		It(
 			"should provide hover for stage declarations within sequence",
 			func(ctx SpecContext) {
-				content := `sequence main {
+				content := `sequence main() {
     stage first {}
 }`
 				OpenArcDocument(server, ctx, uri, content)
@@ -897,17 +897,25 @@ func add() {a i32, b i32} i32 {
 			uint32(3), uint32(5),
 			"time", "Module"),
 		Entry("sequence",
-			"sequence main {\n    stage first {}\n}\n",
+			"sequence main() {\n    stage first {}\n}\n",
 			uint32(0), uint32(10),
 			"main", "Sequence"),
 		Entry("stage",
-			"sequence main {\n    stage first {}\n}\n",
+			"sequence main() {\n    stage first {}\n}\n",
 			uint32(1), uint32(11),
 			"first", "Stage"),
 		Entry("top-level stage",
-			"stage hold {}\n",
+			"stage hold() {}\n",
 			uint32(0), uint32(7),
 			"hold", "Stage"),
+		Entry("sequence with no parameters",
+			"sequence main() {\n    stage first {}\n}\n",
+			uint32(0), uint32(10),
+			"main", "sequence main()"),
+		Entry("stage with no parameters",
+			"stage hold() {}\n",
+			uint32(0), uint32(7),
+			"hold", "stage hold()"),
 		Entry("sequence with parameters",
 			"sequence main(x f32, y chan f32) {\n    stage first {}\n}\n",
 			uint32(0), uint32(10),
@@ -918,7 +926,7 @@ func add() {a i32, b i32} i32 {
 			"hold", "stage hold(out chan f32, value f32)"),
 		Entry(
 			"call of a sequence with parameters",
-			"sequence main(x f32) {\n    stage first {}\n}\nsequence other {\n    stage a {\n        true => main(1)\n    }\n}\n",
+			"sequence main(x f32) {\n    stage first {}\n}\nsequence other() {\n    stage a {\n        true => main(1)\n    }\n}\n",
 			uint32(5),
 			uint32(17),
 			"main",
@@ -929,6 +937,12 @@ func add() {a i32, b i32} i32 {
 			uint32(2), uint32(8),
 			"x", "Input Parameter"),
 	)
+
+	It("Should show no parentheses for a stage in a sequence", func(ctx SpecContext) {
+		OpenArcDocument(server, ctx, uri, "sequence main() {\n    stage first {}\n}\n")
+		Expect(HoverContents(Hover(server, ctx, uri, 1, 11))).
+			ToNot(ContainSubstring("first("))
+	})
 
 	DescribeTable(
 		"operator hover",
@@ -1237,7 +1251,8 @@ func add() {a i32, b i32} i32 {
 	})
 
 	Describe("SemanticTokens", func() {
-		DescribeTable("Keywords",
+		DescribeTable(
+			"Keywords",
 			func(ctx SpecContext, content string, expectedType uint32) {
 				OpenArcDocument(server, ctx, uri, content)
 				tokens := SemanticTokens(server, ctx, uri)
@@ -1249,8 +1264,12 @@ func add() {a i32, b i32} i32 {
 			Entry("if", "if x {}", uint32(lsp.SemanticTokenTypeKeyword)),
 			Entry("else", "else {}", uint32(lsp.SemanticTokenTypeKeyword)),
 			Entry("return", "return 1", uint32(lsp.SemanticTokenTypeKeyword)),
-			Entry("sequence", "sequence main {}", uint32(lsp.SemanticTokenTypeKeyword)),
-			Entry("stage", "stage first {}", uint32(lsp.SemanticTokenTypeKeyword)),
+			Entry(
+				"sequence",
+				"sequence main() {}",
+				uint32(lsp.SemanticTokenTypeKeyword),
+			),
+			Entry("stage", "stage first() {}", uint32(lsp.SemanticTokenTypeKeyword)),
 			Entry("next", "next foo", uint32(lsp.SemanticTokenTypeKeyword)),
 			Entry("for", "for i {}", uint32(lsp.SemanticTokenTypeKeyword)),
 			Entry("break", "break", uint32(lsp.SemanticTokenTypeKeyword)),
@@ -1378,7 +1397,7 @@ func add() {a i32, b i32} i32 {
 		})
 
 		It("should tokenize sequence names as sequence type", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
+			OpenArcDocument(server, ctx, uri, "sequence main() { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
 			Expect(len(tokens.Data)).To(BeNumerically(">=", 10))
@@ -1387,7 +1406,7 @@ func add() {a i32, b i32} i32 {
 		})
 
 		It("should tokenize stage names as stage type", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
+			OpenArcDocument(server, ctx, uri, "sequence main() { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
 			stageKeywordIdx := -1

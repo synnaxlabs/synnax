@@ -1403,7 +1403,7 @@ time.interval(period=60ms) -> %b%
         ShortestCase{
             "two_intervals_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1411,14 +1411,14 @@ sequence main {
         time.interval(period=q) -> %b%
     }
 }
-true => main
+true => main()
 )",
             60
         },
         ShortestCase{
             "two_intervals_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1431,14 +1431,14 @@ sequence main {
         q = i64 ns(45ms)
     }
 }
-true => main
+true => main()
 )",
             10
         },
         ShortestCase{
             "two_intervals_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1451,7 +1451,7 @@ sequence main {
         q = i64 ns(3 * 20ms)
     }
 }
-true => main
+true => main()
 )",
             60
         },
@@ -1466,7 +1466,7 @@ time.wait(duration=50ms) -> %b%
         ShortestCase{
             "two_waits_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(80ms)
     e := i64 ns(50ms)
     stage run {
@@ -1479,14 +1479,14 @@ sequence main {
         e = i64 ns(35ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1494,14 +1494,14 @@ sequence main {
         time.wait(duration=d) -> %b%
     }
 }
-true => main
+true => main()
 )",
             75
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(80ms)
     stage run {
@@ -1514,14 +1514,14 @@ sequence main {
         d = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1534,14 +1534,14 @@ sequence main {
         d = i64 ns(3 * 15ms)
     }
 }
-true => main
+true => main()
 )",
             75
         },
         ShortestCase{
             "literal_interval_and_reassigned_var_wait",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(60ms)
     stage run {
         time.interval(period=100ms) -> %a%
@@ -1552,14 +1552,14 @@ sequence main {
         d = i64 ns(45ms)
     }
 }
-true => main
+true => main()
 )",
             45
         },
         ShortestCase{
             "var_interval_two_reassignment_sites",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1573,14 +1573,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "same_var_feeding_both_timer_kinds",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(40ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1591,14 +1591,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "reassignment_in_an_unreached_stage_still_counts",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1607,7 +1607,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         }
@@ -1652,7 +1652,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1661,7 +1661,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\ntrue => main\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -1785,7 +1785,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1793,7 +1793,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\ntrue => main\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));

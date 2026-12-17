@@ -183,3 +183,29 @@ class TestClient:
         retrieved = client.line_plots.retrieve(key=p.key)
         assert retrieved.channels.x1 == idx.key
         assert retrieved.axes.x1.kind == lineplot.TimeXAxisKind(mode="relative")
+
+    def test_dispatch(
+        self, client: sy.Synnax, project: sy.Project, virtual_channel: sy.Channel
+    ) -> None:
+        """Should apply several actions to a line plot."""
+        p = client.line_plots.create(name="Edit", project=project.key)
+        ch = virtual_channel.key
+        client.line_plots.dispatch(
+            p.key,
+            [
+                lineplot.add_channel(
+                    lineplot.AddChannelPayload(axis_key="y2", channel=ch)
+                ),
+                lineplot.set_axis_label(
+                    lineplot.SetAxisLabelPayload(key="y2", label="Pressure")
+                ),
+                lineplot.set_title_visible(
+                    lineplot.SetTitleVisiblePayload(visible=True)
+                ),
+            ],
+        )
+        got = client.line_plots.retrieve(key=p.key)
+        assert got.channels.y2 == [ch]
+        assert [line.y_channel for line in got.lines] == [ch]
+        assert got.axes.y2.label == "Pressure"
+        assert got.title.visible

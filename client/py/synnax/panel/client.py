@@ -38,7 +38,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting panels on a Synnax
+    """Client for creating, retrieving, editing, and deleting panels on a Synnax
     Core. A panel is a tree of visualization tabs owned by a project.
     """
 
@@ -96,8 +96,23 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a panel, in order, in one transaction.
+
+        :param key: The key of the panel.
+        :param actions: The actions to apply, such as ``panel.insert_tabs`` and
+            ``panel.split_tab``.
+        :raises NotFoundError: If no panel has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/panel/dispatch", req, Empty)
 
     @overload
