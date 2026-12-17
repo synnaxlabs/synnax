@@ -323,14 +323,12 @@ export const READ_TYPE = `${PREFIX}_read`;
 
 const readConfigZ = modbus.readConfigZ;
 
-export const deployReadConfigZ = modbus.readConfigZ
-  .safeExtend({
-    device: Task.deviceKeyZ,
-    channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
-    sampleRate: z.number().positive().max(50000),
-    streamRate: z.number().positive().max(50000),
-  })
-  .check(Task.validateStreamRate);
+export const deployReadConfigZ = modbus.readConfigZ.safeExtend({
+  device: Task.deviceKeyZ,
+  channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
+  sampleRate: z.number().positive().max(50000),
+  streamRate: z.number().positive().max(50000),
+});
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

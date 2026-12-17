@@ -205,14 +205,14 @@ describe("deploy configs", () => {
     expect(result.success).toBe(false);
   });
 
-  it("should reject a stream rate above the sample rate", () => {
+  it("should lower a stream rate above the sample rate to the sample rate", () => {
     const result = Modbus.Task.deployReadConfigZ.safeParse({
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
       device: "3e8b1c5a-6d2f-4a7e-9b0c-8f1d2e3a4b5c",
       sampleRate: 5,
       streamRate: 10,
     });
-    expect(result.success).toBe(false);
+    expect(result.data?.streamRate).toBe(5);
   });
 
   it("should reject a write config without a device", () => {

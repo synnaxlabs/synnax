@@ -116,15 +116,14 @@ export const deployReadConfigZ = opcua.readConfigZ
         });
       return;
     }
-    if (streamRate <= 0 || streamRate > 10000)
+    if (streamRate <= 0)
       issues.push({
         continue: true,
         code: "custom",
-        message: "Stream rate must be between 0 and 10000",
+        message: "Stream rate must be greater than 0",
         path: ["streamRate"],
         input: value,
       });
-    else Task.validateStreamRate(ctx);
   });
 
 export const READ_SCHEMAS = {

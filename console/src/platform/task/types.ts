@@ -278,24 +278,3 @@ export const validateWriteChannels = checkWriteChannels({
   cmd: "cmdChannel",
   state: "stateChannel",
 });
-
-interface ConfigWithSampleRateAndStreamRate {
-  sampleRate: number;
-  streamRate: number;
-}
-export const validateStreamRate = (
-  ctx: z.core.ParsePayload<ConfigWithSampleRateAndStreamRate>,
-) => {
-  const {
-    value: { sampleRate, streamRate },
-    issues,
-  } = ctx;
-  if (sampleRate < streamRate)
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Stream rate must be less than or equal to the sample rate",
-      path: ["streamRate"],
-      input: { sampleRate, streamRate },
-    });
-};
