@@ -123,11 +123,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.state = actions.NewState[Key, Action](s.cfg.DB)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.aead, err = OpenCipher(
+	if s.aead, err = openSecretCipher(
 		ctx,
 		s.cfg.DB,
 		s.cfg.EncryptionKey,
-		"sy_secret_data_key",
 	); !ok(err, nil) {
 		return nil, err
 	}

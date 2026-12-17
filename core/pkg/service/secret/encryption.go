@@ -130,6 +130,21 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
+// CheckEncryptionKey returns an error when k cannot decrypt the data key of the stored
+// secrets. On a DB with no such data key, it creates one under k.
+func CheckEncryptionKey(ctx context.Context, db *gorp.DB, k EncryptionKey) error {
+	_, err := openSecretCipher(ctx, db, k)
+	return err
+}
+
+func openSecretCipher(
+	ctx context.Context,
+	db *gorp.DB,
+	k EncryptionKey,
+) (cipher.AEAD, error) {
+	return OpenCipher(ctx, db, k, "sy_secret_data_key")
+}
+
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key. It returns an error
 // when k cannot decrypt the stored data key.

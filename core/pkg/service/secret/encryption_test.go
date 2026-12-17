@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -151,5 +152,21 @@ var _ = Describe("OpenCipher", func() {
 			To(MatchError(ContainSubstring(
 				"the secrets key does not match the key that encrypted",
 			)))
+	})
+	Describe("CheckEncryptionKey", func() {
+		It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
+			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		})
+		It("Should reject a key that did not encrypt the stored secrets", func(
+			ctx SpecContext,
+		) {
+			secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
+			Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+				To(MatchError(ContainSubstring(
+					"the secrets key does not match the key that encrypted",
+				)))
+			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		})
 	})
 })
