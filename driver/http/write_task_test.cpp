@@ -28,6 +28,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -215,6 +216,28 @@ testutil::ServerConfig control_server() {
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
 WriteTaskConfig single_endpoint_cfg() {
     return write_config({endpoint("POST", "/api/control", 1)});
+}
+
+/// @brief starts a write task on sink that gets one command of value on channel 1.
+std::unique_ptr<common::WriteTask> start_task(
+    std::unique_ptr<WriteTaskSink> sink,
+    const double value,
+    x::breaker::Breaker &cancel
+) {
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(synnax::channel::Key(1), x::telem::Series(value));
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto write_task = std::make_unique<common::WriteTask>(
+        task,
+        std::make_shared<task::MockContext>(nullptr),
+        x::breaker::Config{.name = "test"},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1}, reads)
+    );
+    EXPECT_TRUE(write_task->start("start", cancel));
+    return write_task;
 }
 }
 
@@ -440,6 +463,58 @@ TEST(HTTPWriteTask, Error4xxResponse) {
         "POST " + server.base_url() + "/api/control returned 400: bad\\nrequest" +
             std::string(MAX_BODY_EXCERPT_SIZE - 11, 'x') + "..."
     );
+}
+
+/// @brief it should log the status code and the body that the device answered to a
+/// command it accepted.
+TEST(HTTPWriteTask, LogsAnswerOfAcceptedCommand) {
+    testutil::Server server(control_server());
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+    common::InfoSink log;
+    x::breaker::Breaker cancel;
+    const auto write_task = start_task(std::move(sink), 42.5, cancel);
+    ASSERT_EVENTUALLY_EQ(
+        log.count(
+            "sent channel 1=42.5: ok; device answered: POST " + server.base_url() +
+            R"(/api/control 200 {"status":"ok"})"
+        ),
+        1
+    );
+    write_task->stop("stop", true);
+}
+
+/// @brief it should log the status code and the body that the device answered to a
+/// command it refused.
+TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 400,
+                .response_body = "bad request",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+    common::InfoSink log;
+    x::breaker::Breaker cancel;
+    const auto write_task = start_task(std::move(sink), 42.0, cancel);
+    ASSERT_EVENTUALLY_EQ(log.count("sent channel 1=42: failed: "), 1);
+    EXPECT_EQ(
+        log.count(
+            "; device answered: POST " + server.base_url() +
+            "/api/control 400 bad request"
+        ),
+        1
+    );
+    write_task->stop("stop", true);
 }
 
 /// @brief it should name a rejected request without the API key in its query.
@@ -1192,6 +1267,7 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
         std::make_shared<pipeline::testutil::WriterFactory>(),
         pipeline::testutil::simple_streamer_factory({1}, reads)
     );
+    common::InfoSink log;
     ASSERT_TRUE(write_task.start("start", cancel));
     x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
@@ -1209,6 +1285,10 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
             R"({"value":1})",
         })
     );
+    const auto answer = "retried a command; device answered: POST " +
+                        server.base_url() + "/api/control ";
+    ASSERT_EVENTUALLY_EQ(log.count(answer + "200"), 1);
+    EXPECT_EQ(log.count(answer + R"(503 {"error":"busy"})"), 1);
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return ctx->last_status().message; },
         std::string("Task running"),

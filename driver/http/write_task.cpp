@@ -80,6 +80,17 @@ bool resendable(const bool idempotent, const Response &resp) {
 
 /// @returns err with a note that the device may have run the command, which is not
 /// safe to send twice.
+/// @returns what the device answered to a sent request: the status code and the start
+/// of the body, or the error of a request that got no response.
+std::string
+answer_of(const Request &req, const Response &resp, const x::errors::Error &req_err) {
+    auto text = req.describe() + " ";
+    if (req_err) return text + "failed: " + req_err.data();
+    text += std::to_string(resp.status_code);
+    if (!resp.body.empty()) text += " " + resp.body_excerpt();
+    return text;
+}
+
 x::errors::Error not_resent(const x::errors::Error &err) {
     return {
         err,
@@ -218,6 +229,9 @@ void WriteTaskSink::run_retries() {
         auto err = send_error(req, resp, req_err);
         const bool resend = resendable(idempotent, resp);
         if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
+        this->log_command(
+            "retried a command; device answered: " + answer_of(req, resp, req_err)
+        );
         lock.lock();
         due->sending = false;
         this->cv.notify_all();
@@ -237,6 +251,7 @@ void WriteTaskSink::run_retries() {
             this->held_err = err;
         else
             due->dropped = err;
+        if (err) this->log_command("dropped a command: " + err.message());
         lock.unlock();
         this->warning_changed();
         lock.lock();
@@ -318,6 +333,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             const auto i = owners[j];
             auto &queue = queues[i];
             auto &[resp, req_err] = results[j];
+            if (this->logging_answers())
+                this->answer(answer_of(batch[j], resp, req_err));
             const auto err = send_error(batch[j], resp, req_err);
             if (!err) {
                 sent = true;
