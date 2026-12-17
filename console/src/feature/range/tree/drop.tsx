@@ -16,8 +16,8 @@ import type { DragEvent, PropsWithChildren, ReactElement, RefObject } from "reac
 
 interface DropState {
   /**
-   * The dragged ranges and the ranges nested in them, which cannot take the drag. Null
-   * while no range drags or the nested ranges load.
+   * The ranges that cannot take the drag: the dragged ranges, the ranges nested in
+   * them, and their shared parent. Null while no range drags or these ranges load.
    */
   refused: Set<ranger.Key> | null;
   /** Only a drag preview reads the colors, so a color change renders no item. */
@@ -33,14 +33,22 @@ const [Context, useContext] = context.create<DropState>({
 export const DropProvider = ({ children }: PropsWithChildren): ReactElement => {
   const { items } = Haul.useDraggingState();
   const dragged = Ranger.filterHaulItems(items).map(({ key }) => key);
-  const nested = Ranger.useResultList(
-    dragged.length === 0 ? null : { where: { ancestors: dragged } },
+  const related = Ranger.useResultList(
+    dragged.length === 0
+      ? null
+      : { where: { or: [{ ancestors: dragged }, { key: { in: dragged } }] } },
   );
   const resolveColorRef = useSyncedRef(Color.useResolve());
-  const refused =
-    nested.variant === "success"
-      ? new Set([...dragged, ...nested.data.map(({ key }) => key)])
-      : null;
+  let refused: Set<ranger.Key> | null = null;
+  if (related.variant === "success") {
+    refused = new Set([...dragged, ...related.data.map(({ key }) => key)]);
+    // A drop on the parent of every dragged range changes nothing.
+    const parents = new Set(
+      related.data.filter(({ key }) => dragged.includes(key)).map((r) => r.parent),
+    );
+    const [parent] = parents;
+    if (parents.size === 1 && parent != null) refused.add(parent);
+  }
   return <Context value={{ refused, resolveColorRef }}>{children}</Context>;
 };
 
@@ -52,7 +60,8 @@ export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
 
 /**
  * Makes a range a drag source and a drop target. A range dropped on it becomes its
- * child. It refuses itself, the ranges nested in it, and ranges the user cannot update.
+ * child. It refuses a drag of itself, of a range it is nested in, of its own children,
+ * and of a range the user cannot update.
  */
 export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
   const { refused, resolveColorRef } = useContext("Tree.useDragAndDrop");

@@ -130,6 +130,17 @@ describe("range tree drop", () => {
     expect((await client.ranges.retrieve(c.key)).parent).toBe(a.key);
   });
 
+  it("should refuse a drop on the parent of the dragged range", async () => {
+    const label = await createLabel();
+    const a = await createTestRange(client, { name: "a", labels: [label] });
+    await createTestRange(client, { name: "b", labels: [label] });
+    await createTestRange(client, { name: "c", labels: [label], parent: a.key });
+    await renderTree(label, ["a", "b", "c"]);
+    drag("c");
+    await waitFor(() => expect(row("b").hasAttribute("data-droppable")).toBe(true));
+    expect(row("a").hasAttribute("data-droppable")).toBe(false);
+  });
+
   it("should haul a color, not the range, from the swatch of a range", async () => {
     const label = await createLabel();
     await createTestRange(client, { name: "a", labels: [label] });
