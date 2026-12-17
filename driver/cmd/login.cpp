@@ -31,7 +31,7 @@ int log_in(x::args::Parser &args) {
     if (const auto ca = args.field("ca_cert", std::string()); !ca.empty())
         config.ca_cert = x::path::resolve_relative(ca);
     else
-        config.secure = x::cli::confirm("Secure", false);
+        config.insecure = x::cli::confirm("Connect without TLS?", false);
     {
         const synnax::Synnax probe(config);
         const auto state = probe.connectivity->check();
