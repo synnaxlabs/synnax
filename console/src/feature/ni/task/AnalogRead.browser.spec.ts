@@ -9,7 +9,7 @@
 
 import { type ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { preloadMath } from "@synnaxlabs/lyra/testutil";
+import { preloadMath, settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -282,7 +282,8 @@ describe("AnalogRead", () => {
     const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
     const before = min.value;
     commitFieldInput(min, "500 mV");
-    await waitFor(() => expect(min.value).toBe(before));
+    await settleMath();
+    expect(min.value).toBe(before);
   });
 
   it("should render the scale form matching each channel's custom scale", async () => {
