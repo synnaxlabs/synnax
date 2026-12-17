@@ -136,12 +136,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	It("Should sync a session that writes a clock of its own and data against the "+
 		"stamps of an idle session", func(ctx SpecContext) {
-		ownIdx, ownData := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: ownIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: ownData, Index: ownIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		ownIdx, ownData := db.createIndexed(ctx, telem.Int64T)
 		clock := idleClock(ctx)
 		both := open(
 			ctx,

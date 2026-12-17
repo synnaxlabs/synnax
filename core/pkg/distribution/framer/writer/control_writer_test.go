@@ -36,6 +36,21 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// pairFrame returns a frame of values at the second stamps of the same values, for keys
+// that hold two pairs of an index and an int64 data channel.
+func pairFrame(keys []cesium.ChannelKey, values ...int64) cesium.Frame {
+	stamps := make([]telem.TimeStamp, len(values))
+	for i, v := range values {
+		stamps[i] = telem.TimeStamp(v) * telem.SecondTS
+	}
+	return telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.NewSeries(values),
+		telem.NewSeries(stamps),
+		telem.NewSeries(values),
+	})
+}
+
 var _ = Describe("Writer control moved from Cesium", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, func() {
@@ -45,58 +60,23 @@ var _ = Describe("Writer control moved from Cesium", func() {
 			It(
 				"Should leave the samples of another writer uncommitted when a commit skips them",
 				func(ctx SpecContext) {
-					ix, x, iy, y := GenerateChannelKey(), GenerateChannelKey(),
-						GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      ix,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      x,
-							Index:    ix,
-							DataType: telem.Int64T,
-						},
-						cesium.Channel{
-							Key:      iy,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      y,
-							Index:    iy,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					ix, x := db.createIndexed(ctx, telem.Int64T)
+					iy, y := db.createIndexed(ctx, telem.Int64T)
 					keys := []cesium.ChannelKey{ix, x, iy, y}
-					fr := func(values ...int64) cesium.Frame {
-						stamps := make([]telem.TimeStamp, len(values))
-						for i, v := range values {
-							stamps[i] = telem.TimeStamp(v) * telem.SecondTS
-						}
-						return telem.MultiFrame(keys, []telem.Series{
-							telem.NewSeries(stamps),
-							telem.NewSeries(values),
-							telem.NewSeries(stamps),
-							telem.NewSeries(values),
-						})
-					}
 					a := MustSucceed(db.OpenWriter(ctx, storageConfig{
 						ControlSubject: control.Subject{Key: "a", Name: "a"},
 						Channels:       keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{100},
 					}))
-					MustSucceed(a.Write(ctx, fr(10, 11)))
+					MustSucceed(a.Write(ctx, pairFrame(keys, 10, 11)))
 					b := MustSucceed(db.OpenWriter(ctx, storageConfig{
 						ControlSubject: control.Subject{Key: "b", Name: "b"},
 						Channels:       keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{50, 50, 200, 200},
 					}))
-					expectUnauthorized(b.Write(ctx, fr(12)))
+					expectUnauthorized(b.Write(ctx, pairFrame(keys, 12)))
 					MustSucceed(b.Commit(ctx))
 					Expect(
 						MustSucceed(db.Read(ctx, telem.TimeRangeMax, x)).Get(x).Len(),
@@ -121,44 +101,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 				"Should refuse a commit while samples remain on a channel that "+
 					"another writer stored only in part",
 				func(ctx SpecContext) {
-					ix, x, iy, y := GenerateChannelKey(), GenerateChannelKey(),
-						GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      ix,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      x,
-							Index:    ix,
-							DataType: telem.Int64T,
-						},
-						cesium.Channel{
-							Key:      iy,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      y,
-							Index:    iy,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					ix, x := db.createIndexed(ctx, telem.Int64T)
+					iy, y := db.createIndexed(ctx, telem.Int64T)
 					keys := []cesium.ChannelKey{ix, x, iy, y}
-					fr := func(values ...int64) cesium.Frame {
-						stamps := make([]telem.TimeStamp, len(values))
-						for i, v := range values {
-							stamps[i] = telem.TimeStamp(v) * telem.SecondTS
-						}
-						return telem.MultiFrame(keys, []telem.Series{
-							telem.NewSeries(stamps),
-							telem.NewSeries(values),
-							telem.NewSeries(stamps),
-							telem.NewSeries(values),
-						})
-					}
 					takeY := func(key string) *storageWriter {
 						GinkgoHelper()
 						return MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -174,12 +119,12 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{100},
 					}))
-					MustSucceed(a.Write(ctx, fr(10, 11)))
+					MustSucceed(a.Write(ctx, pairFrame(keys, 10, 11)))
 					b := takeY("b")
-					expectUnauthorized(b.Write(ctx, fr(12)))
+					expectUnauthorized(b.Write(ctx, pairFrame(keys, 12)))
 					MustSucceed(b.Commit(ctx))
 					Expect(b.Close()).To(Succeed())
-					MustSucceed(a.Write(ctx, fr(13)))
+					MustSucceed(a.Write(ctx, pairFrame(keys, 13)))
 					c := takeY("c")
 					Expect(
 						a.Commit(ctx),
@@ -195,20 +140,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 			It(
 				"Should write nothing of a group whose index the writer does not control",
 				func(ctx SpecContext) {
-					idx, data := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					idx, data := db.createIndexed(ctx, telem.Int64T)
 					keys := []cesium.ChannelKey{idx, data}
 					holder := MustSucceed(db.OpenWriter(ctx, storageConfig{
 						ControlSubject: control.Subject{Key: "holder", Name: "holder"},
@@ -812,20 +744,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					dataType telem.DataType,
 				) (cesium.ChannelKey, cesium.ChannelKey) {
 					GinkgoHelper()
-					i, d := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      i,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      d,
-							Index:    i,
-							DataType: dataType,
-						},
-					)).To(Succeed())
+					i, d := db.createIndexed(ctx, dataType)
 					return i, d
 				}
 				BeforeEach(func(ctx SpecContext) {
@@ -1929,12 +1848,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 		"Should keep a writer open after another writer commits its samples",
 		func(ctx SpecContext, refused bool) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			idx, data := db.createIndexed(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{idx, data}
 			fr := func(s telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
 				return telem.MultiFrame(keys, []telem.Series{
@@ -1987,12 +1901,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 			"its data channel",
 		func(ctx SpecContext) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			idx, data := db.createIndexed(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{idx, data}
 			fr := func(seconds ...telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
 				values := make([]int64, len(seconds))
@@ -2184,12 +2093,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 			"stored while it skipped a data channel",
 		func(ctx SpecContext) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
-			clock, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-			)).To(Succeed())
+			clock, data := db.createIndexed(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{clock, data}
 			open := func(name string, auths ...control.Authority) *storageWriter {
 				GinkgoHelper()
@@ -2225,12 +2129,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 			"leader",
 		func(ctx SpecContext) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
-			clock, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-			)).To(Succeed())
+			clock, data := db.createIndexed(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{clock, data}
 			open := func(
 				name string,
