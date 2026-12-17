@@ -211,18 +211,21 @@ class Client:
         :param channel: The key of the x channel, or None to plot against time.
         :raises NotFoundError: If no channel has the key.
         """
-        current = self.retrieve(key=key).axes.x1.kind
-        kind: XAxisKind = (
-            TimeXAxisKind(mode=current.mode)
-            if isinstance(current, TimeXAxisKind)
-            else TimeXAxisKind()
-        )
+        kind: XAxisKind | None = None
         if channel is not None:
             found = self._channels.retrieve(channel)
             if len(found) == 0:
                 raise NotFoundError(f"Channel {channel} not found")
             if found[0].data_type != DataType.TIMESTAMP:
                 kind = ValueXAxisKind()
+        if kind is None:
+            # Only a time kind carries state of the plot: its time mode.
+            current = self.retrieve(key=key).axes.x1.kind
+            kind = (
+                TimeXAxisKind(mode=current.mode)
+                if isinstance(current, TimeXAxisKind)
+                else TimeXAxisKind()
+            )
         action = actions_gen.set_x_channel(
             actions_gen.SetXChannelPayload(channel=channel, kind=kind)
         )
