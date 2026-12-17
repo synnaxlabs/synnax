@@ -79,21 +79,35 @@ func openAuthBench(b *testing.B) (*auth.Service, string) {
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
+	return svc, createBenchCredentials(b, db, pw, keys, u.ResourceID())
+}
+
+// createBenchCredentials gives subject the password "secret" with the username "bench",
+// and returns a new API key of subject.
+func createBenchCredentials(
+	b *testing.B,
+	db *gorp.DB,
+	pw *password.Service,
+	keys *apikey.Service,
+	subject resource.ID,
+) string {
+	b.Helper()
+	ctx := b.Context()
 	h, err := pw.Hash("secret")
 	if err != nil {
 		b.Fatal(err)
 	}
 	var token string
 	if err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		if err = pw.NewWriter(tx).Set(ctx, u.ResourceID(), "bench", h); err != nil {
+		if err = pw.NewWriter(tx).Set(ctx, subject, "bench", h); err != nil {
 			return err
 		}
-		_, token, err = keys.NewWriter(tx).Create(ctx, u.ResourceID(), "bench", 0)
+		_, token, err = keys.NewWriter(tx).Create(ctx, subject, "bench", 0)
 		return err
 	}); err != nil {
 		b.Fatal(err)
 	}
-	return svc, token
+	return token
 }
 
 // BenchmarkAuthenticate measures the check of a session token that each request runs.
