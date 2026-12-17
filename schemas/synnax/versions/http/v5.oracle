@@ -97,8 +97,8 @@ WriteEndpoint struct extends v4.WriteEndpoint {
     idempotent   bool = false {
         @doc value """
             is true when a command sent twice has the same effect as one, so the task
-            may send it again after the device may have run it. A PUT or DELETE
-            endpoint is idempotent whatever this value is.
+            may send it again after the device may have run it. A PUT or DELETE endpoint
+            is idempotent whatever this value is.
         """
     }
     headers      http.Header[]     {

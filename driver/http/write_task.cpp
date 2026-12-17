@@ -186,8 +186,8 @@ common::Warning WriteTaskSink::held_warning() {
     if (!dropped.empty())
         description.push_back(
             x::strings::join(dropped, " ") +
-            " The task stopped sending the command. Check the device, then send the "
-            "command again."
+            " The task stopped sending the command. Check the device and whether it ran "
+            "the command, then send the command again if it did not."
         );
     if (!waiting.empty())
         description.push_back(

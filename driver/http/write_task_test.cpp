@@ -1678,8 +1678,8 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
     const auto prefix = "PUT " + server.base_url() + "/api/control: ";
     EXPECT_EQ(dropped.description.rfind(prefix, 0), 0) << dropped.description;
     EXPECT_TRUE(dropped.description.ends_with(
-        " The task stopped sending the command. Check the device, then send the "
-        "command again."
+        " The task stopped sending the command. Check the device and whether it ran "
+        "the command, then send the command again if it did not."
     )) << dropped.description;
     ASSERT_TRUE(write_task.stop("stop", true));
 }
@@ -1687,8 +1687,8 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
 /// @brief the note that a dropped command was not sent again because of its method.
 const std::string NOT_RESENT = "the endpoint is not idempotent.";
 
-/// @brief a POST command that times out after it reached the device should be dropped,
-/// not sent again, since the device may have run it.
+/// @brief it should drop a POST command that times out after it reached the device,
+/// not send it again, since the device may have run it.
 TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1718,7 +1718,7 @@ TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
 }
 
-/// @brief a POST command that gets a 500 should be dropped, not sent again.
+/// @brief it should drop a POST command that gets a 500, not send it again.
 TEST(HTTPWriteTask, POST500IsNotResent) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1743,7 +1743,7 @@ TEST(HTTPWriteTask, POST500IsNotResent) {
     EXPECT_EQ(server.received_requests().size(), 1);
 }
 
-/// @brief a PUT command that times out should be held for a retry, since PUT is
+/// @brief it should hold a PUT command that times out for a retry, since PUT is
 /// idempotent.
 TEST(HTTPWriteTask, PUTTimeoutIsResent) {
     testutil::Server server(
@@ -1772,8 +1772,8 @@ TEST(HTTPWriteTask, PUTTimeoutIsResent) {
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
-/// @brief a POST command of an idempotent endpoint that gets a 500 should be held for a
-/// retry.
+/// @brief it should hold a POST command of an idempotent endpoint that gets a 500 for
+/// a retry.
 TEST(HTTPWriteTask, IdempotentPOSTIsResent) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1815,7 +1815,32 @@ TEST(HTTPWriteTask, IdempotentEndpoints) {
     EXPECT_EQ(idempotent, (std::vector{false, false, true, true, true}));
 }
 
-/// @brief a POST command that never reached the device should be held for a retry.
+/// @brief it should hold a POST command that gets a 408 or a 429 for a retry, since
+/// the server did not act on it.
+TEST(HTTPWriteTask, POST408And429AreResent) {
+    for (const int code: {408, 429}) {
+        testutil::Server server(
+            testutil::ServerConfig{
+                .routes = {{
+                    .method = Method::POST,
+                    .path = "/api/control",
+                    .status_code = code,
+                }},
+            }
+        );
+        ASSERT_NIL(server.start());
+        x::defer::defer stop_server([&server] { server.stop(); });
+        auto cfg = single_endpoint_cfg();
+        auto [sink, processor] = make_sink(cfg, server.base_url());
+
+        x::telem::Frame frame;
+        frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+        ASSERT_NIL(sink->write(frame));
+        EXPECT_EQ(sink->held_warning().message, "Retrying command") << code;
+    }
+}
+
+/// @brief it should hold a POST command that never reached the device for a retry.
 TEST(HTTPWriteTask, UnsentPOSTIsResent) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(
@@ -1832,8 +1857,8 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
-/// @brief a retry of a POST command that gets a 500 should drop the command, not send
-/// it a third time.
+/// @brief it should drop a POST command whose retry gets a 500, not send it a third
+/// time.
 TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
     testutil::Server server(
         testutil::ServerConfig{
