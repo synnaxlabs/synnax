@@ -1999,6 +1999,14 @@ class TestWriteTime:
         frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
         assert _columns(frame) == {3: [1.0], 1: [5]}
 
+    @pytest.mark.parametrize("open_on", [[1, 3], [3]])
+    def test_time_of_text(self, open_on: list[int]) -> None:
+        """Should refuse a time of text, for an index in the writer and outside it."""
+        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
+        adapter = _writer(open_on, found, clocks=[1])
+        with pytest.raises(sy.ValidationError, match="cannot hold string samples"):
+            adapter.adapt(_data_of({"time": sy.Series(["a"]), 3: [1.0]}))
+
     @pytest.mark.parametrize(("open_on", "clock"), [([1, 3], 0), ([3], 1)])
     def test_time_from_a_read(self, open_on: list[int], clock: int) -> None:
         """Should drop the clock that a time from a read names."""

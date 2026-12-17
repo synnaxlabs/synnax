@@ -461,7 +461,8 @@ class WriteFrameAdapter:
         """Puts the time of frame under each clock of its channels, and returns frame. A
         channel whose index channel is in the frame has its time already.
 
-        :raises ValidationError: If the time is the time of no channel.
+        :raises ValidationError: If the time is the time of no channel, or holds
+            samples that are no numbers.
         """
         channels: list[channel.Key] = []
         series: list[Series] = []
@@ -471,6 +472,13 @@ class WriteFrameAdapter:
                 channels.append(col)
                 series.append(data)
             else:
+                if data.data_type.is_variable or data.data_type == DataType.UUID:
+                    raise PathError(
+                        TIME,
+                        ValidationError(
+                            f"the time of a write cannot hold {data.data_type} samples"
+                        ),
+                    )
                 times.append(data)
         held = set(channels)
         clocks = dict.fromkeys(
