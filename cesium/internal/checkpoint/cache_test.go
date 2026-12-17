@@ -501,20 +501,32 @@ var _ = Describe("Part cache", func() {
 		Describe("Reaching in a part that is "+budget.name, func() {
 			BeforeEach(func() { open(budget.size, noFailure) })
 
-			// reaching returns what Reaching returns for key 5 in part 1 of head 2.
+			// load returns the Preload that Reaching fills for key 5 in part 1 of head
+			// 2, and what Reaching returns.
+			load := func(
+				first, last telem.TimeStamp,
+				kills []state.Kill,
+				cachedOnly bool,
+			) (p state.Preload, ok bool, err error) {
+				mu.Lock()
+				ch := &state.Channel{
+					Key: 5, Parts: heads[2], Oldest: 1, Newest: 1, Kills: kills,
+				}
+				mu.Unlock()
+				ok, err = c.Cache().Reaching(&p, ch, first, last, cachedOnly)
+				return p, ok, err
+			}
+			// reaching returns the records of load.
 			reaching := func(
 				first, last telem.TimeStamp,
 				kills []state.Kill,
 				cachedOnly bool,
 			) ([]state.Segment, bool, error) {
-				mu.Lock()
-				parts := heads[2]
-				mu.Unlock()
-				return c.Cache().
-					Reaching(5, parts, 1, 1, kills, first, last, nil, cachedOnly)
+				p, ok, err := load(first, last, kills, cachedOnly)
+				return p.Segments, ok, err
 			}
 			It("Should find, in order of identity, each live record whose pointers "+
-				"reach a range", func() {
+				"reach a range, and the next stamp of the others", func() {
 				// Backfills leave stamps out of the order of identity, and segment 2
 				// has two pointers far apart.
 				stamps := []telem.TimeStamp{50, 10, 90, 30, 70, 20, 60}
@@ -535,23 +547,32 @@ var _ = Describe("Part cache", func() {
 				for first := telem.TimeStamp(0); first <= 220; first += 5 {
 					for _, last := range []telem.TimeStamp{first, first + 15, first + 100} {
 						var want []state.Segment
+						next := telem.TimeStampMax
 						for _, seg := range all {
+							if _, ok := seg.Pointers.Reaching(first, last); ok {
+								seg.Part = 1
+								want = append(want, seg)
+								continue
+							}
 							for _, p := range seg.Pointers.All() {
-								if p.First <= last && first <= p.Last {
-									seg.Part = 1
-									want = append(want, seg)
-									break
+								if p.First > last {
+									next = min(next, p.First)
 								}
 							}
 						}
-						got, ok := MustSucceed2(reaching(first, last, nil, false))
+						got, ok := MustSucceed2(load(first, last, nil, false))
 						Expect(ok).To(BeTrue())
-						Expect(got).To(Equal(want), "range %d to %d", first, last)
+						Expect(got.Segments).
+							To(Equal(want), "range %d to %d", first, last)
+						Expect(got.Next).To(Equal(next), "range %d to %d", first, last)
 					}
 				}
 				killed := []state.Kill{{Key: 5, Segment: 2, Generation: 2}}
 				got, _ := MustSucceed2(reaching(0, 220, killed, false))
 				Expect(ids(got)).To(Equal([]uint64{1, 3, 4, 5, 6, 7}))
+				// Only segment 2 has a stamp past 100.
+				p, _ := MustSucceed2(load(100, 110, killed, false))
+				Expect(p.Next).To(Equal(telem.TimeStampMax))
 			})
 
 			It("Should name the part of each record, which Range does not", func() {
@@ -587,6 +608,8 @@ var _ = Describe("Part cache", func() {
 					Expect(ok).To(BeTrue())
 					Expect(got).To(BeEmpty())
 				}
+				before, _ := MustSucceed2(load(0, 9, nil, true))
+				Expect(before.Next).To(Equal(telem.TimeStamp(10)))
 				Expect(reaching(30, 100, nil, false)).Error().
 					To(MatchError(os.ErrNotExist))
 			})

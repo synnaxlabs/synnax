@@ -1246,7 +1246,7 @@ var _ = Describe("A clock first found during a failed freeze", func() {
 
 var _ = Describe("Claims over parts", func() {
 	// partFile holds the records of keys 1 and 2, whose samples sit at seconds 1 to 3,
-	// and of key 4, whose sample sits at second 100.
+	// and of key 4, whose samples sit at seconds 5 and 100.
 	const partFile = "0000000000000001.part"
 	var (
 		mem   *gateFS
@@ -1317,10 +1317,12 @@ var _ = Describe("Claims over parts", func() {
 			ctx,
 			cesium.Channel{Key: 4, IsIndex: true, DataType: telem.TimestampT},
 		)).To(Succeed())
-		Expect(write(ctx, db, 100*telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(4),
-			telem.NewSeriesSecondsTSV(100),
-		))).To(Succeed())
+		for _, second := range []telem.TimeStamp{5, 100} {
+			Expect(write(ctx, db, second*telem.SecondTS, telem.UnaryFrame(
+				cesium.ChannelKey(4),
+				telem.NewSeriesSecondsTSV(second),
+			))).To(Succeed())
+		}
 		switchTwice(clock, mem)
 		// The state gives the keys their part ranges on a step after the head, so wait
 		// until the start of a writer needs part 1. The failed open leaves nothing in
@@ -1409,6 +1411,31 @@ var _ = Describe("Claims over parts", func() {
 				"overlaps its stored data from 1000000000 to 3000000000",
 			)),
 		))
+	})
+
+	It("Should check each commit into a gap between the records of a part", func(
+		ctx SpecContext,
+	) {
+		restore()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{4}, Clock: 4, Start: 10 * telem.SecondTS,
+		}))
+		commitAt := func(seconds ...telem.TimeStamp) error {
+			GinkgoHelper()
+			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+				cesium.ChannelKey(4),
+				telem.NewSeriesSecondsTSV(seconds...),
+			), nil))
+			_, _, err := w.Commit(ctx, nil)
+			return err
+		}
+		Expect(commitAt(10, 11)).To(Succeed())
+		Expect(commitAt(12, 99)).To(Succeed())
+		refusal := MatchError(ContainSubstring(
+			"overlaps its stored data from 100000000000 to 100000000000",
+		))
+		Expect(commitAt(100)).To(refusal)
+		Expect(w.Close(ctx)).To(refusal)
 	})
 
 	It("Should check the stamps of a writer of data against the records of its "+

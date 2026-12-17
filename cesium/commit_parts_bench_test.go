@@ -30,9 +30,19 @@ func BenchmarkCommitParts(b *testing.B) {
 				continue
 			}
 			b.Run(fmt.Sprintf("parts=%d/ahead=%t", parts, ahead), func(b *testing.B) {
-				benchmarkCommitParts(b, 32, parts, ahead)
+				benchmarkCommitParts(b, 32, parts, ahead, false)
 			})
 		}
+	}
+}
+
+// BenchmarkCommitGap commits one frame per iteration into the gap between the older and
+// the newer records that each part holds of its keys.
+func BenchmarkCommitGap(b *testing.B) {
+	for _, parts := range []int{1, 10, 100} {
+		b.Run(fmt.Sprintf("parts=%d", parts), func(b *testing.B) {
+			benchmarkCommitParts(b, 32, parts, false, true)
+		})
 	}
 }
 
@@ -58,7 +68,7 @@ func createPartsChannels(
 	return keys
 }
 
-func benchmarkCommitParts(b *testing.B, channels, parts int, ahead bool) {
+func benchmarkCommitParts(b *testing.B, channels, parts int, ahead, gap bool) {
 	b.Helper()
 	const samples = 10
 	ctx, fs := b.Context(), xfs.NewMem()
@@ -72,6 +82,9 @@ func benchmarkCommitParts(b *testing.B, channels, parts int, ahead bool) {
 		writePartsStretch(b, ctx, db, keys, i*samples, samples)
 		if ahead {
 			writePartsStretch(b, ctx, db, far, 1_000_000_000+i*samples, samples)
+		}
+		if gap {
+			writePartsStretch(b, ctx, db, keys, 1_000_000_000+i*samples, samples)
 		}
 		clock.Advance(25 * time.Hour)
 		waitFor(b, fs, fmt.Sprintf("%016x.head", i+2))

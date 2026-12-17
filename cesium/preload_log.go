@@ -59,7 +59,7 @@ func (e *engine) preloadKey(
 	cachedOnly bool,
 ) (bool, error) {
 	p.Key, p.Parts, p.Kills, p.Segments = key, nil, nil, p.Segments[:0]
-	p.UserParts, p.Users = nil, p.Users[:0]
+	p.Next, p.UserParts, p.Users = 0, nil, p.Users[:0]
 	if ch == nil {
 		return true, nil
 	}
@@ -84,16 +84,5 @@ func (e *engine) preloadKey(
 	if ch.Oldest == 0 {
 		return true, nil
 	}
-	p.Segments, ok, err = e.ckpt.Cache().Reaching(
-		key,
-		ch.Parts,
-		ch.Oldest,
-		ch.Newest,
-		ch.Kills,
-		needs.First,
-		needs.Last,
-		p.Segments,
-		cachedOnly,
-	)
-	return ok, err
+	return e.ckpt.Cache().Reaching(p, ch, needs.First, needs.Last, cachedOnly)
 }
