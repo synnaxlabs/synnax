@@ -522,7 +522,7 @@ func (s *Service) Decode(
 	if err != nil {
 		return Bundle{}, err
 	}
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
 		return Bundle{}, err

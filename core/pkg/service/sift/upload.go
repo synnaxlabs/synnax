@@ -464,7 +464,7 @@ func (u *uploader) sendRecovered(
 		}
 	}()
 	up.attach(e)
-	if err = e.Upload(
+	if err := e.Upload(
 		ctx,
 		s.Details.TimeRange,
 		fromPositions(s.Details.Positions),

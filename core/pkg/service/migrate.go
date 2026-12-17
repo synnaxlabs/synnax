@@ -216,7 +216,7 @@ func newModuleClashMigration(cfg parser.Config) gorp.Migration {
 				}
 				name := channelv1.FreeName(f.Name, top.names.Contains)
 				top.names.Add(name)
-				if err = channelv1.StageRename(
+				if err := channelv1.StageRename(
 					ctx,
 					tx,
 					f.ResourceID(),

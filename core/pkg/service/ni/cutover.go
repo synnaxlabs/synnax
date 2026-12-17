@@ -218,10 +218,10 @@ func (c cutover) moveChassis(
 		return err
 	}
 	next.Key, next.Group = legacy.TypedKey(d.Key), g
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
+	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key

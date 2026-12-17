@@ -90,7 +90,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := s.fitNodes(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
-		if err = s.fitLines(&sch); err != nil {
+		if err := s.fitLines(&sch); err != nil {
 			return resource.ID{}, err
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
@@ -204,7 +204,7 @@ func (s *Service) fitLines(sch *Schematic) error {
 		if err != nil {
 			return err
 		}
-		if err = sch.Edges[i].Config.Patch(c); err != nil {
+		if err := sch.Edges[i].Config.Patch(c); err != nil {
 			return err
 		}
 	}
