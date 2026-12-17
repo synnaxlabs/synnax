@@ -50,7 +50,7 @@ class TestChannelDispatch:
         )
         assert client.channels.retrieve(ch.key).group == g.key
         client.channels.dispatch(
-            ch.key, sy.channel.remove(sy.channel.RemovePayload(path=["group"]))
+            ch.key, sy.channel.remove(sy.channel.RemovePayload(key="group"))
         )
         assert client.channels.retrieve(ch.key).group is None
 
