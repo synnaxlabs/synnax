@@ -219,7 +219,7 @@ const renderToolbar = async ({
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
   // The Arc menu copies through the tree items, which the app provides at its root.
-  render(
+  const ui = (
     <Analytics.Provider sink={analytics}>
       <Tree.Provider items={{}}>
         <Task.RegistryProvider registry={Task.REGISTRY}>
@@ -231,9 +231,11 @@ const renderToolbar = async ({
           {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
         </Task.RegistryProvider>
       </Tree.Provider>
-    </Analytics.Provider>,
-    { wrapper },
+    </Analytics.Provider>
   );
+  // The layout suspends while it loads the selected panel.
+  if (layout) await act(async () => void render(ui, { wrapper }));
+  else render(ui, { wrapper });
   return { created, store };
 };
 
@@ -596,7 +598,11 @@ describe("task/Toolbar", () => {
     const { created } = await renderToolbar({ layout: true });
     await screen.findByText(t.name);
     const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
-    fireEvent.dragStart(screen.getByText(t.name), { dataTransfer: new DataTransfer() });
+    await act(async () => {
+      fireEvent.dragStart(screen.getByText(t.name), {
+        dataTransfer: new DataTransfer(),
+      });
+    });
     await act(async () => {
       fireEvent.drop(leaf, { dataTransfer: new DataTransfer() });
     });
