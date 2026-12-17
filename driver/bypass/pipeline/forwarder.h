@@ -1907,6 +1907,7 @@ class Forwarder {
                 };
                 // The frames after a refused one stay in memory, in order. Only the
                 // frames handed to the spill before the refusal come here.
+                if (!drops->empty()) run.dropped = true;
                 if (!run.unstored.empty()) {
                     unstore();
                     continue;
@@ -1914,7 +1915,6 @@ class Forwarder {
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
-                if (!drops->empty()) run.dropped = true;
                 if (!err) err = run.writer->write(*out, *drops);
                 if (!err) {
                     run.err = x::errors::NIL;
@@ -2597,12 +2597,65 @@ class Forwarder {
             run.keys.pop_front();
         }
         while (!run.unstored.empty()) {
-            if (const auto w_err = writer.write(run.unstored.front().frame))
-                return w_err;
+            const auto &kept = run.unstored.front();
+            if (kept.dropped.empty()) {
+                if (const auto w_err = writer.write(kept.frame)) return w_err;
+            } else {
+                if (const auto c_err = writer.commit();
+                    c_err && !c_err.matches(x::errors::UNAUTHORIZED))
+                    return c_err;
+                if (const auto k_err = this->send_kept(kept)) return k_err;
+            }
             run.unstored.pop_front();
         }
         this->spill_refused = false;
         return x::errors::NIL;
+    }
+
+    /// @brief sends kept, a frame that the spool refused and that lacks channels that
+    /// the authority filter dropped, through a writer on the channels it keeps. Drops
+    /// and counts the samples of the channels whose index the filter dropped.
+    x::errors::Error send_kept(const Kept &kept) {
+        auto dropped = kept.dropped;
+        std::ranges::sort(dropped);
+        spool::Header header;
+        if (this->header)
+            header = *this->header;
+        else {
+            auto [h, h_err] = this->segment_header();
+            if (h_err) return h_err;
+            header = std::move(h);
+        }
+        const auto orphaned = spool::orphans(header, dropped);
+        auto fr = kept.frame.shallow_copy();
+        if (const auto stripped = spool::strip(orphaned, fr); stripped > 0) {
+            std::lock_guard lock(this->mu);
+            this->drops.uncontrolled_samples += stripped;
+            this->dropped_total = this->drops.total();
+        }
+        if (fr.empty()) return x::errors::NIL;
+        auto config = this->config;
+        config.mode = synnax::framer::PersistOnly;
+        config.start = spool::first_timestamp(header, fr)
+                           .value_or(x::telem::Timestamp(0));
+        config.enable_auto_commit = false;
+        keep_present(config, dropped, orphaned);
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        x::defer::defer done([this] {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        });
+        auto [writer, err] = this->server->open_writer(config, canceler);
+        if (err) return err;
+        err = writer->write(fr);
+        if (!err) err = writer->commit();
+        if (const auto c_err = writer->close(); !err) err = c_err;
+        return err;
     }
 
     /// @brief drops backlog, which holds no frame to send, and the state of its hold.
@@ -2705,7 +2758,8 @@ class Forwarder {
         config.mode = synnax::framer::PersistOnly;
         config.start = *start;
         config.enable_auto_commit = false;
-        if (!this->backlog_dropped.empty()) this->keep_present(config);
+        if (!this->backlog_dropped.empty())
+            keep_present(config, this->backlog_dropped, this->backlog_orphans);
         auto canceler = std::make_shared<freighter::Canceler>();
         {
             std::lock_guard lock(this->mu);
@@ -2728,19 +2782,21 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief removes from config the channels that the authority filter dropped from
-    /// the next frames of backlog, and the channels whose index it dropped, with their
+    /// @brief removes from config the channels of dropped and of orphaned, with their
     /// authorities.
-    void keep_present(synnax::framer::WriterConfig &config) const {
-        const auto &dropped = this->backlog_dropped;
+    /// @param dropped sorted.
+    static void keep_present(
+        synnax::framer::WriterConfig &config,
+        const std::vector<std::uint32_t> &dropped,
+        const std::set<std::uint32_t> &orphaned
+    ) {
         const bool each = config.authorities.size() == config.channels.size() &&
                           config.authorities.size() > 1;
         std::vector<synnax::channel::Key> channels;
         std::vector<x::control::Authority> authorities;
         for (std::size_t i = 0; i < config.channels.size(); i++) {
             const auto key = config.channels[i];
-            if (std::ranges::binary_search(dropped, key) ||
-                this->backlog_orphans.contains(key))
+            if (std::ranges::binary_search(dropped, key) || orphaned.contains(key))
                 continue;
             channels.push_back(key);
             if (each) authorities.push_back(config.authorities[i]);

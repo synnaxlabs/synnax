@@ -5765,6 +5765,45 @@ TEST_F(ForwarderSpoolTest, SendsASpillWithDroppedChannelsThroughTheBacklogWriter
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+/// @brief it should send the frames of a spill that the spool refuses and that lack
+/// channels that the authority filter dropped through a writer on the channels they
+/// keep, and drop and count the samples of a channel whose index the filter dropped.
+TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklog) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .spool = this->spool,
+         .segment_header =
+             [calls, header = trio_header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0) return header();
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             },
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    server->await_started(1);
+    constexpr int frames = 20;
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&forwarder] {
+        for (int i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
+    server->allow(frames);
+    writes.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    const auto persisted = server->persisted_values().size();
+    ASSERT_GT(persisted, 0);
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
+    ASSERT_EQ(forwarder.dropped().total(), persisted);
+}
+
 /// @brief it should keep the spilled frames when only the disk sync of the spill
 /// segment fails, as they are in the file.
 TEST_F(ForwarderSpoolTest, KeepsSpilledFramesOfAFailedSync) {
