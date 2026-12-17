@@ -37,7 +37,10 @@ See each sub-command's help for details on how to use them.`,
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
+			ins, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
 			factory, err := cert.NewFactory(BuildCertFactoryConfig(ins))
 			if err != nil {
 				return err
@@ -55,7 +58,10 @@ See each sub-command's help for details on how to use them.`,
 		},
 		RunE: func(cmd *cobra.Command, hosts []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
+			ins, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
 			addresses := make([]address.Address, len(hosts))
 			for i, host := range hosts {
 				addresses[i] = address.Address(host)

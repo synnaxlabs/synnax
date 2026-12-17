@@ -13,7 +13,6 @@
 package instrumentation
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 
@@ -27,14 +26,14 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-// Configure configures the instrumentation for the application. Configure requires
-// access to Viper to parse flags.
-func Configure() alamos.Instrumentation {
+// Configure configures the instrumentation for the application from the flags in
+// Viper. It returns an error if it cannot create the folder of the log file.
+func Configure() (alamos.Instrumentation, error) {
 	logger, err := configureLogger()
 	if err != nil {
-		log.Fatal(err)
+		return alamos.Instrumentation{}, err
 	}
-	return alamos.New("sy", alamos.WithLogger(logger))
+	return alamos.New("sy", alamos.WithLogger(logger)), nil
 }
 
 func configureLogger() (*alamos.Logger, error) {

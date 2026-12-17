@@ -30,7 +30,7 @@ var _ = Describe("Configure", func() {
 		dir := filepath.Join(GinkgoT().TempDir(), "logs")
 		path := filepath.Join(dir, "synnax.log")
 		viper.Set(instrumentation.FlagLogFilePath, path)
-		instrumentation.Configure().L.Info("entry")
+		MustSucceed(instrumentation.Configure()).L.Info("entry")
 		Expect(
 			MustSucceed(os.ReadFile(filepath.Clean(path))),
 		).To(ContainSubstring(`"msg":"entry"`))
