@@ -11,6 +11,7 @@ package index_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -1700,6 +1702,158 @@ var _ = Describe("Domain lookup errors", func() {
 			Expect(idx.Stamp(ctx, 1*telem.SecondTS, 0, index.MustBeContinuous)).
 				Error().To(MatchError(ErrFault))
 		},
+	)
+})
+
+// failMoveSource opens cursors whose move number failAt, counted from 1 over all of
+// them, returns false. With err, that cursor then holds err as a failed part read does.
+type failMoveSource struct {
+	*domain.DB
+	err           error
+	moves, failAt int
+}
+
+func (s *failMoveSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+	return domain.NewCursor(
+		&failMoveRanges{Iterator: s.OpenIterator(cfg), src: s},
+		cfg.Bounds,
+	)
+}
+
+type failMoveRanges struct {
+	*domain.Iterator
+	src *failMoveSource
+	err error
+}
+
+func (r *failMoveRanges) move(ok func() bool) bool {
+	if r.err != nil {
+		return false
+	}
+	if r.src.moves++; r.src.moves == r.src.failAt {
+		r.err = r.src.err
+		return false
+	}
+	return ok()
+}
+
+func (r *failMoveRanges) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
+	return r.move(func() bool { return r.Iterator.SeekLE(ctx, ts) })
+}
+
+func (r *failMoveRanges) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
+	return r.move(func() bool { return r.Iterator.SeekGE(ctx, ts) })
+}
+
+func (r *failMoveRanges) Next() bool { return r.move(r.Iterator.Next) }
+
+func (r *failMoveRanges) Prev() bool { return r.move(r.Iterator.Prev) }
+
+func (r *failMoveRanges) Error() error { return r.err }
+
+func (r *failMoveRanges) Close() error {
+	return errors.Combine(r.err, r.Iterator.Close())
+}
+
+var _ = Describe("Domain lookups over a failed move", func() {
+	var (
+		src *failMoveSource
+		idx *index.Domain
+	)
+	// The index holds [1 2] and [3 4], which touch, so a walk crosses both domains.
+	BeforeEach(func(ctx SpecContext) {
+		db := MustOpen(domain.Open(domain.Config{
+			FS:              MustSucceed(xfs.NewMem().Sub("index")),
+			Instrumentation: PanicLogger(),
+		}))
+		for _, start := range []telem.TimeStamp{1, 3} {
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(start * telem.SecondTS).SpanRange(2*telem.Second),
+				telem.NewSeriesSecondsTSV(start, start+1).Data,
+			)).To(Succeed())
+		}
+		src = &failMoveSource{DB: db}
+		idx = &index.Domain{DB: src}
+	})
+	lookups := map[string]func(SpecContext) error{
+		"Distance": func(ctx SpecContext) error {
+			_, err := idx.Distance(
+				ctx,
+				(1 * telem.SecondTS).Range(4*telem.SecondTS),
+				index.MustBeContinuous,
+			)
+			return err
+		},
+		"a forward Stamp": func(ctx SpecContext) error {
+			_, err := idx.Stamp(ctx, 1*telem.SecondTS, 3, index.MustBeContinuous)
+			return err
+		},
+		"a backward Stamp": func(ctx SpecContext) error {
+			_, err := idx.Stamp(ctx, 4*telem.SecondTS, -3, index.MustBeContinuous)
+			return err
+		},
+		"a Stamp at no offset": func(ctx SpecContext) error {
+			_, err := idx.Stamp(ctx, 1*telem.SecondTS, 0, index.MustBeContinuous)
+			return err
+		},
+		"LookupStamp": func(ctx SpecContext) error {
+			_, _, err := idx.LookupStamp(
+				ctx,
+				1*telem.SecondTS,
+				3,
+				index.MustBeContinuous,
+			)
+			return err
+		},
+		"AppendSegments": func(ctx SpecContext) error {
+			_, err := idx.AppendSegments(ctx, nil, 1*telem.SecondTS, 0, 4)
+			return err
+		},
+	}
+	name := func(lookup string, move int) string {
+		return fmt.Sprintf("move %d of %s", move, lookup)
+	}
+
+	DescribeTable("Should return the error of the move and not a discontinuity",
+		func(ctx SpecContext, lookup string, move int) {
+			Expect(lookups[lookup](ctx)).To(Succeed())
+			Expect(src.moves).To(BeNumerically(">=", move))
+			src.moves, src.failAt, src.err = 0, move, ErrFault
+			Expect(lookups[lookup](ctx)).To(MatchError(ErrFault))
+		},
+		name,
+		Entry(nil, "Distance", 1),
+		Entry(nil, "Distance", 2),
+		Entry(nil, "Distance", 4),
+		Entry(nil, "Distance", 5),
+		Entry(nil, "a forward Stamp", 1),
+		Entry(nil, "a forward Stamp", 2),
+		Entry(nil, "a forward Stamp", 4),
+		Entry(nil, "a forward Stamp", 5),
+		Entry(nil, "a backward Stamp", 1),
+		Entry(nil, "a backward Stamp", 2),
+		Entry(nil, "a backward Stamp", 4),
+		Entry(nil, "a backward Stamp", 5),
+		Entry(nil, "a Stamp at no offset", 1),
+		Entry(nil, "LookupStamp", 1),
+		Entry(nil, "LookupStamp", 5),
+		Entry(nil, "AppendSegments", 1),
+		Entry(nil, "AppendSegments", 2),
+	)
+
+	DescribeTable("Should fail when the start of a walk is gone after the walk",
+		func(ctx SpecContext, lookup string) {
+			src.failAt = 4
+			Expect(lookups[lookup](ctx)).To(
+				MatchError("index cursor lost the start of its walk"),
+			)
+		},
+		func(lookup string) string { return lookup },
+		Entry(nil, "Distance"),
+		Entry(nil, "a forward Stamp"),
+		Entry(nil, "a backward Stamp"),
 	)
 })
 
