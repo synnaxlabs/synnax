@@ -123,11 +123,19 @@ export const Boolean = ({
             onAuxClick={preventDefault}
             onKeyDown={(e) => {
               onKeyDown?.(e);
-              if (inputType !== "switch" || e.key !== "Enter" || e.defaultPrevented)
+              if (
+                inputType !== "switch" ||
+                e.key !== "Enter" ||
+                e.defaultPrevented ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.altKey ||
+                e.shiftKey
+              )
                 return;
               e.preventDefault();
               e.stopPropagation();
-              onChange?.(!e.currentTarget.checked);
+              if (!e.repeat) onChange?.(!e.currentTarget.checked);
             }}
             {...rest}
             aria-invalid={itemStatus["aria-invalid"]}

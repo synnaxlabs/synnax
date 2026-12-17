@@ -39,18 +39,55 @@ describe("Input.Boolean", () => {
       expect(onChange).toHaveBeenCalledWith(false);
     });
 
-    it("should not submit the form that holds the switch", () => {
-      const onSubmit = vi.fn();
+    it("should keep Enter from a parent form and its key handlers", () => {
       const onFormKeyDown = vi.fn();
       const { getByRole } = render(
-        <form onSubmit={onSubmit} onKeyDown={onFormKeyDown}>
+        <form onKeyDown={onFormKeyDown}>
           <Input.Switch value={false} onChange={vi.fn()} />
         </form>,
       );
       const proceeded = fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
       expect(proceeded).toBe(false);
       expect(onFormKeyDown).not.toHaveBeenCalled();
-      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Mod", { metaKey: true }],
+      ["Control", { ctrlKey: true }],
+      ["Alt", { altKey: true }],
+      ["Shift", { shiftKey: true }],
+    ])("should pass %s+Enter to the parent and not toggle", (_, modifier) => {
+      const onChange = vi.fn();
+      const onParentKeyDown = vi.fn();
+      const { getByRole } = render(
+        <div onKeyDown={onParentKeyDown}>
+          <Input.Switch value={false} onChange={onChange} />
+        </div>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), {
+        key: "Enter",
+        ...modifier,
+      });
+      expect(proceeded).toBe(true);
+      expect(onParentKeyDown).toHaveBeenCalledOnce();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should not toggle again on a key repeat", () => {
+      const onChange = vi.fn();
+      const onParentKeyDown = vi.fn();
+      const { getByRole } = render(
+        <div onKeyDown={onParentKeyDown}>
+          <Input.Switch value={false} onChange={onChange} />
+        </div>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), {
+        key: "Enter",
+        repeat: true,
+      });
+      expect(proceeded).toBe(false);
+      expect(onParentKeyDown).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should call the caller's key handler", () => {

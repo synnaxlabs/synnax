@@ -799,6 +799,30 @@ describe("Input.Table", () => {
       fireEvent.keyDown(from, { key: "Enter" });
       expect(document.activeElement).toBe(from);
     });
+
+    it.each([
+      ["Enter", false, "1", "2"],
+      ["Shift+Enter", true, "2", "1"],
+    ])(
+      "should move %s from a switch cell without a toggle",
+      (_, shiftKey, from, to) => {
+        const onChange = vi.fn();
+        render(
+          <Input.Table value={[[true], [false]]} onChange={onChange}>
+            <Input.TableColumn name="Enabled" type="boolean">
+              {({ value, onChange, "aria-label": label }) => (
+                <Input.Switch value={value} onChange={onChange} aria-label={label} />
+              )}
+            </Input.TableColumn>
+          </Input.Table>,
+        );
+        const start = cell("Enabled", from);
+        start.focus();
+        fireEvent.keyDown(start, { key: "Enter", shiftKey });
+        expect(document.activeElement).toBe(cell("Enabled", to));
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("focus", () => {
