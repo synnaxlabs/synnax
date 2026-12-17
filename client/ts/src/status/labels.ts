@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { unique } from "@synnaxlabs/x";
+import { errors, unique } from "@synnaxlabs/x";
 
 import type { label } from "@/label";
 import type { query } from "@/query";
@@ -96,7 +96,7 @@ export class LabelEdits {
       await this.enqueue(key, async () => await this.send(key, edit));
     } catch (e) {
       if (h != null) h.edits.splice(h.edits.indexOf(edit), 1);
-      throw e;
+      throw errors.fromUnknown(e);
     } finally {
       if (h != null) this.settle(key, h);
     }
