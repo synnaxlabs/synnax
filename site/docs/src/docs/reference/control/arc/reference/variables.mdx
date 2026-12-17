@@ -26,11 +26,12 @@ variables, where they are visible, and how to change them.
 For types and inference, see [types](/reference/control/arc/reference/types). What the
 variable holds depends on its value:
 
-| Value                             | Example                  | The variable                                                          |
-| --------------------------------- | ------------------------ | --------------------------------------------------------------------- |
-| A literal or an expression        | `start := time.now()`    | Holds the value when run.                                             |
-| A channel name                    | `vlv := press_vlv_cmd`   | Is a second name for the channel. It reads and writes the channel.    |
-| An expression that reads channels | `kpa := tank_pt * 6.895` | Is read-only. It gets a new value each time one of the channels does. |
+| Value                             | Example                     | The variable                                                                                            |
+| --------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A literal or an expression        | `start := time.now()`       | Holds the value when run.                                                                               |
+| A channel name                    | `vlv := press_vlv_cmd`      | Is a second name for the channel. It reads and writes the channel.                                      |
+| An expression that reads channels | `kpa := tank_pt * 6.895`    | Is read-only. It gets a new value each time one of the channels does.                                   |
+| A stage or sequence               | `tank_a := pressurize(...)` | Names one instance of it. See [named instances](/reference/control/arc/reference/flow#named-instances). |
 
 A literal written to a channel alias, such as `1 -> vlv`, takes the type of the channel,
 as a write to the channel name, such as `1 -> press_vlv_cmd`, does. It needs no cast.

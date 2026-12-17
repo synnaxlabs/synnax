@@ -95,6 +95,7 @@ from synnax.control import Controller
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
+    Busy,
     ConfigurationError,
     ControlError,
     ExpiredLicense,
@@ -195,6 +196,7 @@ __all__ = [
     "AuthError",
     "Authority",
     "Bounds",
+    "Busy",
     "Channel",
     "Color",
     "CommitResult",
