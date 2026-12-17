@@ -85,19 +85,14 @@ of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed
 do not reach Core streamers. A Core error on either writer closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
-  so its claim covers the replay. The live writer opens just after the newest outage
-  frame, as the spool writer saw it, or at the open time when no frame has a time. When
-  the task has no outage, the live writer opens at the first queued frame, or at the
-  open time, which the clock of the Core gives. When another task also spooled frames of
-  its channels, the live writer opens at the first queued frame, or at the time of the
-  Driver, so its claim leaves the outage of the other task free also when the clock of
-  the Core is behind. After an open that overlaps stored data, the next one starts at
-  the time of the Driver when another task spooled frames of its channels, and at the
-  open time otherwise. A third starts at the open time. A writer stores frames from
-  before its start, and its claim moves back to them, so frames that the task read just
-  before the open, or queued during a backoff, reach the live writer. For each channel,
-  the live writer opens at the lower of the authority last sent and the newest authority
-  of the outage, so a reconnect never takes back a channel that the task let go.
+  so its claim covers the replay. The live writer opens with no start, so it claims no
+  time until its first frame, and its claim then starts at that frame (RFC 0095 §4.2).
+  The outage of this task, of other tasks on the same channels, and of the drainer stays
+  free for their writers, whatever the clocks of the Driver and the Core read. Frames
+  that the task read just before the open, or queued during a backoff, reach the live
+  writer. For each channel, the live writer opens at the lower of the authority last
+  sent and the newest authority of the outage, so a reconnect never takes back a channel
+  that the task let go.
 - **Held range**: When the claim of another writer holds the range of the outage, the
   Core refuses the backlog writer with `sy.control.unauthorized.held` at an open, or
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
@@ -111,17 +106,30 @@ do not reach Core streamers. A Core error on either writer closes both.
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
-  by default.
+  by default. The live writer commits once `commit_interval` (1 s) passes after a send,
+  or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
+  Driver keeps up to 1 MB of the confirmed frames for the task thread to reuse, which
+  holds a commit of frames of up to 64 KB, and frees the rest. Large frames, which a
+  commit stops for a round trip, commit at most once per 16 frames. The queue size does
+  not count the frames that wait for a commit, so a writer also commits its 512 KB once
+  the frames that all tasks hold this way reach a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
-  hold replayed frames. An overlap at the open makes the next open start later, as
-  above. An overlap at a commit marks the frames since the last commit, and the next
-  writer commits each one alone. It finds the first frame that the Core does not hold
-  with a binary search over writer opens at authority 0, which take no channel. A marked
-  frame that the Core refuses as an overlap counts as delivered.
+  hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
+  has no start, so the Core reports such a frame at a write, not at the open. The client
+  reports the error only at a later write or at the next commit, and the Core takes no
+  write after it. After a live overlap, the forwarder stores the frames sent since the
+  last commit in the spool before its queue, and the backlog writer sends them. When the
+  spool is full, those frames go back to the front of the queue. Overlaps that repeat
+  within a minute, as after the host clock steps back, back off and show on the task
+  status, and stop the forwarder once they last a minute. An overlap at a commit marks
+  the frames since the last commit, and the next writer commits each one alone. It finds
+  the first frame that the Core does not hold with a binary search over writer opens at
+  authority 0, which take no channel. A marked frame that the Core refuses as an overlap
+  counts as delivered.
 - **Hand-off**: The drainer gets the held segments that are left when the task stops or
   the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
-  by default. The next writer then starts after that segment, so the drainer can write
-  it into the gap.
+  by default. No writer of the task claims the time of that segment, so the drainer can
+  write it into the gap.
 
 gRPC finds a silent network loss only when a keepalive ping goes unanswered, so the
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
