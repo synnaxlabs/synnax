@@ -808,6 +808,7 @@ describe("store", () => {
       project: project.key,
       name: `schematic-${id.create()}`,
     });
+    await waitForStreamLive(client.connection);
     await client.schematics.delete(created.key);
     await expect
       .poll(() =>
