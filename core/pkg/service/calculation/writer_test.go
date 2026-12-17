@@ -1425,7 +1425,7 @@ var _ = Describe("Writer", func() {
 			It("Should pick again on each save of an automatic calculation", func(
 				ctx SpecContext,
 			) {
-				slow := stored(ctx, "slow", every(start, telem.Second, 17))
+				stored(ctx, "slow", every(start, telem.Second, 17))
 				out := createVirtual(ctx, "out")
 				c := calculation.Calculation{
 					Output:     out.Key(),
