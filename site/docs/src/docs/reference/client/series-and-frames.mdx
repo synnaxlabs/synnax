@@ -71,13 +71,15 @@ const float32s = new Series({ data: [20.0, 20.5, 21.0], dataType: "float32" });
 // A typed array keeps its type. This is the fastest way to build a large series.
 const int16s = new Series(new Int16Array([1, 2, 3]));
 
-// Strings make a string series, and objects make a json series.
+// Strings make a string series, objects make a json series, and byte arrays make a
+// bytes series.
 const states = new Series(["open", "closed"]);
 const events = new Series([{ valve: "open" }, { valve: "closed" }]);
+const packets = new Series([new Uint8Array([255, 0, 254])]);
 ```
 
-All values must have the same type. The constructor does not check: a string in a number
-series becomes `NaN`.
+All values must have the same type. Only a bytes series checks: a sample that is not a
+`Uint8Array` throws a `TypeError`. A string in a number series becomes `NaN`.
 
   </Fragment>
 
