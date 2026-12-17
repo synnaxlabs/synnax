@@ -357,8 +357,8 @@ describe("settle", () => {
   });
 });
 
-// The time to draw grows with the number of nodes, so a large family draws in parts, and
-// each part has its own test timeout.
+// The time to draw grows with the number of nodes, so a large family draws in parts,
+// and each part has its own test timeout.
 const PART_SIZE = 24;
 
 const partsOf = (variants: string[]): string[][] =>
