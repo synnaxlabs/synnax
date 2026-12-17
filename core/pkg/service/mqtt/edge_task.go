@@ -46,7 +46,8 @@ type publishedTag struct {
 	command *readTag
 }
 
-// newPublishedTag validates cfg against channels, which holds its channels.
+// newPublishedTag validates cfg against channels, which holds its channels. node must
+// be valid.
 func newPublishedTag(
 	node sparkplug.NodeID,
 	cfg EdgeTag,
@@ -103,14 +104,11 @@ func newPublishedTag(
 			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
 	}
-	command, err := newReadTag(SparkplugReadEntry{
-		Group:    node.Group,
-		EdgeNode: node.EdgeNode,
-		Tag:      cfg.Name,
-		Channel:  cmdKey,
-	}, cmd.Index(), cmd.DataType)
-	if err != nil {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	command := readTag{
+		tagID:    tagID{tagScope: tagScope{node: node}, name: cfg.Name},
+		channel:  cmdKey,
+		index:    cmd.Index(),
+		dataType: cmd.DataType,
 	}
 	if cmd.IsIndex {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
