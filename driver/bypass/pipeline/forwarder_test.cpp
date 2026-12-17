@@ -7844,4 +7844,152 @@ TEST_F(ForwarderHandOffTest, StoresTheOutageOfAnotherWhileItHasNone) {
     ASSERT_EQ(this->core->values(), (std::vector<float>{4, 5, 6}));
     this->expect_no_drops();
 }
+
+/// @brief a Core that stores the frames of each writer as one domain, from the start of
+/// the writer, or its first frame without a start, to its last committed frame. It
+/// refuses a commit whose domain overlaps the domain of another writer, as Cesium does.
+class DomainCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::map<std::int64_t, float> stored;
+    /// @brief the domain of each writer that committed, by writer.
+    std::map<const void *, x::telem::TimeRange> domains;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        DomainCore &core;
+        x::telem::Timestamp start;
+        std::map<std::int64_t, float> pending;
+
+    public:
+        Writer(DomainCore &core, const x::telem::Timestamp start):
+            core(core), start(start) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            std::lock_guard lock(this->core.mu);
+            const auto time = fr.series->at(0).time_range.start;
+            if (this->start == x::telem::Timestamp(0)) this->start = time;
+            this->pending[time.nanoseconds()] = fr.at<float>(1, 0);
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &) override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            std::lock_guard lock(this->core.mu);
+            if (this->pending.empty()) return x::errors::NIL;
+            const x::telem::TimeRange domain{
+                this->start,
+                x::telem::Timestamp(this->pending.rbegin()->first + 1)
+            };
+            for (const auto &[writer, other]: this->core.domains)
+                if (writer != this && domain.start < other.end &&
+                    other.start < domain.end) {
+                    ++this->core.refusals;
+                    this->pending.clear();
+                    return x::errors::Error(x::errors::OVERLAP, "overlap");
+                }
+            this->core.domains[this] = domain;
+            this->core.stored.merge(this->pending);
+            this->pending.clear();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    /// @brief true while each open and write fails as unreachable.
+    std::atomic<bool> down = true;
+    /// @brief the commits refused as an overlap.
+    std::atomic<int> refusals = 0;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this, config.start), x::errors::NIL};
+    }
+
+    /// @returns the stored values in time order.
+    std::vector<float> values() {
+        std::lock_guard lock(this->mu);
+        std::vector<float> values;
+        for (const auto &[_, value]: this->stored)
+            values.push_back(value);
+        return values;
+    }
+};
+
+/// @brief it should leave the gap in its outage free for the outage of a task that took
+/// its channel and stopped before the Core returned, while it still runs.
+TEST_F(ForwarderSpoolTest, LeavesTheGapOfAStoppedHandOffToTheDrainer) {
+    const auto core = std::make_shared<DomainCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto time = [&](const int i) { return base + x::telem::MILLISECOND * i; };
+    const auto sample = [&](const int i) { return at(static_cast<float>(i), time(i)); };
+    Forwarder giver(
+        core,
+        {.channels = {1}, .subject = {.key = "giver", .name = "giver"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(giver.write(sample(i)));
+    {
+        Forwarder taker(
+            core,
+            {.channels = {1}, .subject = {.key = "taker", .name = "taker"}},
+            {.breaker = {.base_interval = x::telem::HOUR},
+             .spool = this->spool,
+             .segment_header = header_of({1})}
+        );
+        for (int i = 4; i <= 6; i++)
+            ASSERT_NIL(taker.write(sample(i)));
+        ASSERT_NIL(taker.close());
+    }
+    for (int i = 7; i <= 9; i++)
+        ASSERT_NIL(giver.write(sample(i)));
+    ASSERT_EVENTUALLY_TRUE(this->spool->order().first_forwarder({1}) == time(1));
+    const auto keys = this->spool->segments();
+    ASSERT_EQ(keys.size(), 1);
+    core->down = false;
+    ASSERT_TRUE(giver.retry());
+    // The drainer sends the segment of the taker once no forwarder has an earlier
+    // mark on its channel.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto first = this->spool->order().first_forwarder({1});
+        return !first || time(4) < *first;
+    }());
+    {
+        auto reader = ASSERT_NIL_P(this->spool->open_shared_reader(keys[0]));
+        const auto drainer = ASSERT_NIL_P(core->open_writer(
+            {.channels = {1},
+             .start = time(4),
+             .subject = {.key = "drainer", .name = "drainer"},
+             .mode = synnax::framer::PersistOnly},
+            nullptr
+        ));
+        while (true) {
+            auto fr = ASSERT_NIL_P(reader->read());
+            if (!fr) break;
+            ASSERT_NIL(drainer->write(*fr));
+        }
+        EXPECT_NIL(drainer->commit());
+    }
+    ASSERT_NIL(this->spool->remove(keys[0]));
+    ASSERT_EVENTUALLY_EQ(core->values().size(), 9);
+    ASSERT_EQ(core->values(), (std::vector<float>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_EQ(core->refusals, 0);
+    ASSERT_NIL(giver.close());
+    ASSERT_EQ(giver.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->order().empty());
+}
 }

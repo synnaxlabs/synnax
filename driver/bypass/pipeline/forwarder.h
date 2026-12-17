@@ -2172,8 +2172,9 @@ class Forwarder {
 
     /// @brief gives the drainer a segment that the Core holds all of but that failed
     /// to remove, such as one that another process holds open on Windows. It stores
-    /// the read offset at end first, so the drainer reads no frame and removes it. Only
-    /// logs err when the remove already forgot the segment.
+    /// the read offset at end first, so the drainer reads no frame and removes it, and
+    /// no backlog writer waits for it. Only logs err when the remove already forgot the
+    /// segment.
     void hand_off_sent(
         const std::uint64_t key,
         const std::uint64_t end,
@@ -2196,6 +2197,7 @@ class Forwarder {
                          << " failed to store the read offset of spill segment " << key
                          << ": " << o_err;
         this->spool->share(key);
+        this->order->remove_segment(key);
     }
 
     /// @brief sends the frames of run to writer in order. Once commit_interval passes
@@ -2212,8 +2214,9 @@ class Forwarder {
     /// past it.
     /// @param alone commits each frame alone, so a refusal of a commit names one frame.
     /// @param ordered yields with SPILL_YIELD and sets turn_blocked at a frame that
-    /// another writer has earlier spooled frames for. Only the backlog writer waits, so
-    /// a replay on the live writer does not hold back newer frames.
+    /// another forwarder or the drainer has earlier spooled frames for. Only the
+    /// backlog writer waits, so a replay on the live writer does not hold back newer
+    /// frames.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
@@ -2302,9 +2305,8 @@ class Forwarder {
                 // The marks of the segment stay at its first frame that the Core has
                 // not confirmed, so a later replay of that frame keeps its place.
                 // Before the replay yields to an earlier writer, it confirms its
-                // frames, or that writer would wait for this mark. Only the drainer
-                // waits for this forwarder, as the live writer keeps the Core from
-                // taking the frames of the drainer.
+                // frames, or that writer would wait for this mark. The backlog writer
+                // then closes, so its claim leaves the gap free for that writer.
                 const auto time = fr && this->order != nullptr
                                     ? spool::first_timestamp(reader->header, *fr)
                                     : std::nullopt;
