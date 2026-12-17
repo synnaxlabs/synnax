@@ -252,20 +252,33 @@ var _ = Describe("FilterReferenced", func() {
 		},
 	)
 
-	It("Should see the links staged in the transaction", func(ctx SpecContext) {
-		hold(ctx, db, "symbol", "a", 1)
-		tx := DeferClose(db.OpenTx())
-		hold(ctx, tx, "symbol", "a", 2)
-		hold(ctx, tx, "task", "b", 3)
-		Expect(retrieve(ctx, tx, used(true))).To(Equal([]uint32{2, 3}))
-		Expect(retrieve(ctx, tx, used(false))).To(Equal([]uint32{1, 4}))
-		for _, k := range []uint32{1, 2, 3, 4} {
-			inUse := k == 2 || k == 3
-			Expect(
-				retrieve(ctx, tx, gorp.And(key(k), used(inUse))),
-			).To(Equal([]uint32{k}))
-			Expect(retrieve(ctx, tx, gorp.And(used(!inUse), key(k)))).To(BeEmpty())
-		}
+	Describe("Links staged in a transaction", func() {
+		var tx gorp.Tx
+
+		BeforeEach(func(ctx SpecContext) {
+			hold(ctx, db, "symbol", "a", 1)
+			tx = DeferClose(db.OpenTx())
+			hold(ctx, tx, "symbol", "a", 2)
+			hold(ctx, tx, "task", "b", 3)
+		})
+
+		It("Should see the links staged in the transaction", func(ctx SpecContext) {
+			Expect(retrieve(ctx, tx, used(true))).To(Equal([]uint32{2, 3}))
+			Expect(retrieve(ctx, tx, used(false))).To(Equal([]uint32{1, 4}))
+		})
+
+		DescribeTable("Should match a single key",
+			func(ctx SpecContext, k uint32, inUse bool) {
+				Expect(
+					retrieve(ctx, tx, gorp.And(key(k), used(inUse))),
+				).To(Equal([]uint32{k}))
+				Expect(retrieve(ctx, tx, gorp.And(used(!inUse), key(k)))).To(BeEmpty())
+			},
+			Entry("key 1 lost its link", uint32(1), false),
+			Entry("key 2 gained a read", uint32(2), true),
+			Entry("key 3 gained a write", uint32(3), true),
+			Entry("key 4 stayed unused", uint32(4), false),
+		)
 	})
 
 	It("Should count a link while its holder commits", func(ctx SpecContext) {
@@ -397,39 +410,54 @@ var _ = Describe("FilterReferenced", func() {
 		Expect(retrieve(ctx, db, gorp.Not(used(false)))).To(Equal([]uint32{1}))
 	})
 
-	It("Should fail when a reference index failed to populate", func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		StartRun(db.Run)
-		Expect(gorp.NewCreate[string, *usedSymbol]().
-			Entry(&usedSymbol{Key: "a", Channels: []uint32{1}}).
-			Exec(ctx, db)).To(Succeed())
-		corrupt[string, *usedSymbol](ctx, db, "a")
-		channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *usedChannel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
-		createChannels(ctx, 1, 2)
-		tasks = openUsedHolder(
-			ctx, db, "task", usedWriteTag, gorp.Restrict,
-			func(e *usedTask) *[]uint32 { return &e.Channels },
-		)
-		hold(ctx, db, "task", "b", 1)
-		openUsedHolder(
-			ctx, db, "symbol", usedReadTag, gorp.Weak,
-			func(e *usedSymbol) *[]uint32 { return &e.Channels },
-		)
-		Expect(channels.NewRetrieve().
-			Where(used(false)).
-			Entries(&[]*usedChannel{}).
-			Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
-		for _, k := range []uint32{1, 2} {
+	Describe("A reference index failed to populate", func() {
+		BeforeEach(func(ctx SpecContext) {
+			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			StartRun(db.Run)
+			Expect(gorp.NewCreate[string, *usedSymbol]().
+				Entry(&usedSymbol{Key: "a", Channels: []uint32{1}}).
+				Exec(ctx, db)).To(Succeed())
+			corrupt[string, *usedSymbol](ctx, db, "a")
+			channels = MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[uint32, *usedChannel]{
+					DB:     db,
+					Name:   "channel",
+					Issued: func(uint32) bool { return true },
+				}),
+			)
+			createChannels(ctx, 1, 2)
+			tasks = openUsedHolder(
+				ctx, db, "task", usedWriteTag, gorp.Restrict,
+				func(e *usedTask) *[]uint32 { return &e.Channels },
+			)
+			hold(ctx, db, "task", "b", 1)
+			openUsedHolder(
+				ctx, db, "symbol", usedReadTag, gorp.Weak,
+				func(e *usedSymbol) *[]uint32 { return &e.Channels },
+			)
+		})
+
+		It("Should fail a broad query that needs the index", func(ctx SpecContext) {
 			Expect(channels.NewRetrieve().
-				Where(gorp.And(key(k), used(true))).
+				Where(used(false)).
 				Entries(&[]*usedChannel{}).
 				Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
-		}
-		written := channels.FilterReferenced(true, usedWriteTag)
-		Expect(retrieve(ctx, db, gorp.And(written, key(1)))).To(Equal([]uint32{1}))
+		})
+
+		DescribeTable("Should fail a single key query that needs the index",
+			func(ctx SpecContext, k uint32) {
+				Expect(channels.NewRetrieve().
+					Where(gorp.And(key(k), used(true))).
+					Entries(&[]*usedChannel{}).
+					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+			},
+			Entry("key 1 has a write", uint32(1)),
+			Entry("key 2 has no write", uint32(2)),
+		)
+
+		It("Should use the write index alone", func(ctx SpecContext) {
+			written := channels.FilterReferenced(true, usedWriteTag)
+			Expect(retrieve(ctx, db, gorp.And(written, key(1)))).To(Equal([]uint32{1}))
+		})
 	})
 })

@@ -644,7 +644,10 @@ func (r *reference[K, E, T]) heldTarget(
 	}
 	committing := r.store.CommittingValue(t)
 	held, err := r.store.HeldValues(scopeOf(snap), []T{t}, func(K) bool { return true })
-	return committing || held.Contains(t), err
+	if err != nil {
+		return false, err
+	}
+	return committing || held.Contains(t), nil
 }
 
 func (r *reference[K, E, T]) heldTargets(
