@@ -14,6 +14,9 @@
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/icd/proto.gen.h"
 
+#include "core/pkg/api/icd/pb/icd.pb.h"
+#include "core/pkg/transport/grpc/icd/icd.pb.h"
+
 namespace synnax::icd {
 std::pair<ICD, x::errors::Error> Client::retrieve(const Key &key) const {
     const Where where{.key = key};

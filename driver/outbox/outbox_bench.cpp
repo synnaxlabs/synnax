@@ -24,6 +24,7 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::outbox { namespace {
