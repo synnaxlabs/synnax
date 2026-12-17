@@ -244,9 +244,14 @@ func dataFiles(ptrs []pointer) []uint16 {
 		seen set.Set[uint16]
 	)
 	for _, ptr := range ptrs {
-		known := seen.Contains(ptr.fileKey)
+		if len(keys) > 0 && keys[len(keys)-1] == ptr.fileKey {
+			continue
+		}
+		var known bool
 		if seen == nil {
 			known = slices.Contains(keys, ptr.fileKey)
+		} else {
+			known = seen.Contains(ptr.fileKey)
 		}
 		if known {
 			continue
