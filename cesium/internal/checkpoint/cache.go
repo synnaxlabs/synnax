@@ -167,9 +167,7 @@ func indexOf(records []state.Segment) []reachEntry {
 type stamps struct{ first, last telem.TimeStamp }
 
 // reach reports whether the stamps of p share one with s.
-func (s stamps) reach(
-	p *namedPart,
-) bool {
+func (s stamps) reach(p *namedPart) bool {
 	return s.first <= p.Last && p.First <= s.last
 }
 

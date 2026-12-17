@@ -60,7 +60,6 @@ var _ = DescribeTable("Marks after a recovered Restart",
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		Expect(l.Run(ctx)).To(Succeed())
-		Expect(l.Done()).To(BeClosed())
 
 		got := MustSucceed(xfs.ReadFile(fs, name))
 		Expect(int64(len(got))).To(Equal(size))

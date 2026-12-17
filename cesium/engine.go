@@ -126,9 +126,9 @@ type engine struct {
 	appends *appendGate
 	// drained closes once appends drained in the stop of run. The state stops after it.
 	drained chan struct{}
-	// logged closes once the log stopped in the stop of run. The checkpointer stops
+	// logStopped closes once the log stops in the stop of run. The checkpointer stops
 	// after it.
-	logged chan struct{}
+	logStopped chan struct{}
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -165,7 +165,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		cover:        newCover(),
 		appends:      newAppendGate(),
 		drained:      make(chan struct{}),
-		logged:       make(chan struct{}),
+		logStopped:   make(chan struct{}),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
@@ -273,7 +273,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		Parts:          r.parts,
 		PartSize:       e.partSize,
 		Live:           r.head.Generation,
-		After:          e.logged,
+		After:          e.logStopped,
 		OnParted:       e.parted,
 	}); err != nil {
 		return err
@@ -650,7 +650,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		return stateErr
 	})
 	g.Go(func() error {
-		defer close(e.logged)
+		defer close(e.logStopped)
 		logErr = e.log.Run(ctx)
 		return logErr
 	})
