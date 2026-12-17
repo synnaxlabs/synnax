@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
+import { expectHandlesInBox, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
@@ -131,12 +132,6 @@ const DISPLAYS = [
   "gas_detector",
 ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
 const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === key);
   if (look == null) throw new Error(`expected the look ${key}`);
@@ -161,12 +156,7 @@ describe("Sensors", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(specOf(name));
     });
 
     it("should take no command and no click", () => {

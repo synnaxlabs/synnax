@@ -12,7 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { binary } from "@/binary";
 import { math } from "@/math";
 import { primitive } from "@/primitive";
-import { Rate, TimeRange, TimeSpan, TimeStamp, type TimestampFormat } from "@/telem";
+import {
+  Rate,
+  stringTimeRangeZ,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  type TimestampFormat,
+} from "@/telem";
 
 describe("TimeStamp", () => {
   test("construct", () => {
@@ -177,6 +184,41 @@ describe("TimeStamp", () => {
         );
       }),
     );
+  });
+
+  describe("construct from a string of digits", () => {
+    it("should read the digits as nanoseconds", () => {
+      expect(new TimeStamp("1781000060000000003").valueOf()).toEqual(
+        1781000060000000003n,
+      );
+    });
+
+    it("should read a negative string of digits as nanoseconds", () => {
+      expect(new TimeStamp("-5").valueOf()).toEqual(-5n);
+    });
+
+    ["1781000060000000003", " 123 ", "123\n", "+5", "-5"].forEach((text) =>
+      it(`should read ${JSON.stringify(text)} the same as the schema`, () => {
+        expect(new TimeStamp(text)).toEqual(TimeStamp.z.parse(text));
+      }),
+    );
+
+    ["", "0x10", " "].forEach((text) =>
+      it(`should reject ${JSON.stringify(text)} in the constructor and schema`, () => {
+        expect(() => new TimeStamp(text)).toThrow();
+        expect(TimeStamp.z.safeParse(text).success).toBe(false);
+      }),
+    );
+
+    it("should still parse a date string as a date", () => {
+      expect(new TimeStamp("2021-01-01T12:30:00Z").valueOf()).toEqual(
+        1609504200000000000n,
+      );
+    });
+
+    it("should still throw for digits with a sign but no digits", () => {
+      expect(() => new TimeStamp("-")).toThrow('unable to parse "-" as a timestamp');
+    });
   });
 
   describe("datetime-local format parsing", () => {
@@ -2190,6 +2232,24 @@ describe("TimeRange", () => {
       const bounds = tr.numericBounds;
       expect(bounds.lower).toBe(tr.start.nanoseconds);
       expect(bounds.upper).toBe(tr.end.nanoseconds);
+    });
+  });
+
+  describe("string", () => {
+    it("should keep every nanosecond of each bound", () => {
+      const start = new TimeStamp(1_781_000_000_123_456_789n);
+      const tr = new TimeRange(start, TimeStamp.MAX);
+      expect(tr.string).toEqual({
+        start: "1781000000123456789",
+        end: "9223372036854775807",
+      });
+    });
+
+    it("should round-trip through stringTimeRangeZ and JSON", () => {
+      const tr = new TimeRange(1_781_000_000_000_000_001n, 1_781_000_000_000_000_003n);
+      const parsed = stringTimeRangeZ.parse(JSON.parse(JSON.stringify(tr.string)));
+      expect(BigInt(parsed.start)).toBe(tr.start.valueOf());
+      expect(BigInt(parsed.end)).toBe(tr.end.valueOf());
     });
   });
 

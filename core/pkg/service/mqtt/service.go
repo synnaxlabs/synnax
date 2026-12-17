@@ -35,6 +35,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -266,6 +267,7 @@ func scanServiceConfig(
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ScanTaskType,
+		Rates:           scanRates,
 		Ladder:          versions.ScanConfigLadder,
 		SetEntryKey:     (*ScanConfig).SetKey,
 		PatchEntry:      (*ScanConfig).Patch,
@@ -289,4 +291,8 @@ func edgeServiceConfig(
 		HashEntry:       (*EdgeConfig).HashContent,
 		ValidateEntry:   (*EdgeConfig).Validate,
 	}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

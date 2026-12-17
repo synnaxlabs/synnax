@@ -224,10 +224,13 @@ default keep it until they move to `X?`. A key where `0` asks the Core to assign
 such as a new channel's key, is not absence and keeps its zero. A `detach` reference
 needs `X?`, an array, or (on an old field only) a zero default. A required field in an
 array element or a map value also detaches: the detach drops the element or the entry.
-The same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one
-target per value, and its detach drops the entry. A walk also reaches through the values
-of a map of structs. A walk skips a `@go marshal omit` field, because no stored entry
-holds it. Drop the `@ref` of a field that only such a field reaches.
+When the field is in a union variant and the field that holds the union defaults to an
+empty variant (`command Command = none`), the detach resets the union to that default
+and keeps the element. An array or map between the union and the field still drops its
+own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
+holds one target per value, and its detach drops the entry. A walk also reaches through
+the values of a map of structs. A walk skips a `@go marshal omit` field, because no
+stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -329,21 +332,30 @@ breaks the rule. The analyzer rejects it on a type, in a struct with a type para
 that has no default, and on fields it cannot compare.
 
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
-optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
-refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
-group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
-`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
-is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
-`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
-`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
-lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
-whitespace sets. Use it for a format that every client must refuse, such as a host.
-`@go validate pattern` is the same rule for Go only, so clients still read a stored
-value that breaks it. Use it for a format that a portable regex cannot state, such as a
-JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
-applies to every field of that type. The analyzer rejects a field or type with both
-rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
-sets one.
+optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
+`u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust
+`regex` crate, and C++ ECMAScript read the same way: ASCII literals, classes, `(?:...)`
+and other groups, `|`, `^`, `$`, greedy or lazy `*`, `+`, `?`, `{n}`, `{n,}`, and
+`{n,m}` after an item, escapes of `\^$.|?*+()[]{}/` and `\t\n\r\f\v`, and `\-` in a
+class. It refuses `.`, a negated class, non-ASCII text, other escapes such as `\d`,
+`\s`, `\b`, `\x`, and `\-` outside a class, other `(?` groups, `[` in a class, `&&`,
+`--`, and `~~` in a class, a lone `]`, `{`, or `}`, and a repeat after an anchor. Write
+`[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit whitespace sets. Use it for a format that
+every client must refuse, such as a host.
+
+`@go validate pattern`, `@ts validate pattern`, and `@py validate pattern` are the same
+rule for one language, so other clients still read a stored value that breaks it. Use
+one for a format that a portable regex cannot state, such as a JSON Pointer or a
+username without invisible characters. A `@go` pattern is any regex Go compiles. A `@ts`
+or `@py` pattern also takes non-ASCII text, a negated class, and `\p{X}` or `\P{X}` for
+a general category other than `C`, `Cn`, and `Cs`. It refuses a `-` after `\p{X}` in a
+class unless the `-` ends the class. Write a code point as an Oracle string escape
+(`"\u200C"`), which gives the literal character. On an alias or a distinct string type,
+such as `payload.Pointer`, a pattern applies to every field of that type. One field can
+set a pattern for each language. The analyzer rejects a field or type with both a
+portable and a language pattern, and a language pattern on a field or type whose type
+already sets one for that language, or a `@ts` pattern on a value whose TypeScript
+schema is hand-written.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such

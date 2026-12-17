@@ -38,7 +38,7 @@ describe("range haul utilities", () => {
       expect(Ranger.createHaulItem(PAYLOAD).data).toEqual({
         key: PAYLOAD.key,
         name: PAYLOAD.name,
-        timeRange: PAYLOAD.timeRange.numeric,
+        timeRange: PAYLOAD.timeRange.string,
       });
     });
   });
