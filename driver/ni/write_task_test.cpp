@@ -976,6 +976,93 @@ TEST(WriteTaskSinkTest, testOutOfRangeCommandKeepsOtherOutputs) {
     EXPECT_EQ(written->at(2), (std::vector<double>{0, 2}));
 }
 
+/// @brief it should return an error other than out of range from the writes of each
+/// output alone, keep the state of the outputs that DAQmx took, and put back the
+/// others.
+TEST(WriteTaskSinkTest, testOutOfRangeRetryReturnsOtherError) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{
+            daqmx::ANALOG_WRITE_OUT_OF_BOUNDS,
+            x::errors::NIL,
+            daqmx::DEVICE_DISCONNECTED
+        }
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(3.0));
+    both.emplace(2, x::telem::Series(4.0));
+    ASSERT_OCCURRED_AS(s.write(both), daqmx::TEMPORARILY_UNREACHABLE);
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 3);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 0);
+    }
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(1), (std::vector<double>{3, 0}));
+    EXPECT_EQ(written->at(2), (std::vector<double>{3, 4}));
+}
+
+/// @brief it should keep the warning of a command that does not convert when DAQmx
+/// refuses another command of the same write as out of range.
+TEST(WriteTaskSinkTest, testOutOfRangeKeepsInvalidCommandWarning) {
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS}
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(std::string("open")));
+    mixed.emplace(2, x::telem::Series(99.0));
+    ASSERT_NIL(s.write(mixed));
+    const auto warning = s.take_warning();
+    EXPECT_EQ(warning.message, "Skipped invalid and out-of-range commands");
+    EXPECT_NE(warning.description.find("channel cmd_1"), std::string::npos);
+    EXPECT_NE(warning.description.find("99 for channel cmd_2"), std::string::npos);
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should give an output with no command the value in its range nearest to
+/// 0, so that DAQmx does not refuse a write to another output.
+TEST(WriteTaskSinkTest, testOutputWithNoCommandWritesValueInRange) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    ::synnax::ni::AOCurrentChannel current;
+    current.range = {.lower = 0.004, .upper = 0.02};
+    cfg.channels[2]->channel = ::synnax::ni::AOChannel(current);
+    const auto sink = create_sink(std::move(cfg), hw);
+    common::Sink &s = *sink;
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 0.004);
+    }
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame first(1, x::telem::Series(3.0));
+    ASSERT_NIL(s.write(first));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{3, 0.004}));
+}
+
 namespace {
 /// @brief returns the configuration of an analog write task with two outputs, on
 /// devices dev1 and dev2. The outputs take commands on channels 1 and 2, named cmd_1
@@ -1244,6 +1331,8 @@ TEST(WriteTaskSinkTest, testClockedRefusedValueIsNotWrittenAgain) {
     auto refused = command(1, 99);
     ASSERT_NIL(s.write(refused));
     ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 2);
+    // Joins the loop thread, which clears the warning after the wait returns.
+    ASSERT_NIL(s.flush());
     EXPECT_TRUE(s.held_warning().empty());
     EXPECT_EQ(state_of(s, 11), 1);
     EXPECT_EQ(state_of(s, 12), 5);
@@ -1276,10 +1365,10 @@ TEST(WriteTaskSinkTest, testClockedOutOfRangeCommandWarns) {
     EXPECT_EQ(state_of(s, 12), 0);
     auto accepted = command(2, 3);
     ASSERT_NIL(s.write(accepted));
-    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 1);
-    ASSERT_EVENTUALLY_TRUE(s.held_warning().empty());
     ASSERT_NIL(s.flush());
+    EXPECT_TRUE(s.held_warning().empty());
     ASSERT_NIL(s.stop());
+    EXPECT_EQ(mock->wait_call_count.load(), 1);
     EXPECT_EQ(state_of(s, 12), 3);
 }
 

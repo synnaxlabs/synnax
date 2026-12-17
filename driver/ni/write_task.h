@@ -296,7 +296,21 @@ public:
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
         active(this->buf.size()),
-        staged(this->buf.size()) {}
+        staged(this->buf.size()) {
+        // DAQmx takes a value for every output in each write, and refuses the write
+        // when one is out of range, so an output with no command needs a valid value.
+        for (const auto &[key, i]: this->cfg.buf_indexes) {
+            const auto &out = *this->cfg.channels.at(key);
+            const auto value = out.initial_value();
+            this->written[i] = static_cast<T>(value);
+            const auto state = this->chan_state.find(out.state_ch.key);
+            if (state != this->chan_state.end())
+                state->second = out.state_ch.data_type.cast(
+                    x::telem::SampleValue(value)
+                );
+        }
+        this->buf = this->written;
+    }
 
     ~WriteTaskSink() override { this->stop_loop(); }
 
@@ -464,7 +478,14 @@ private:
             this->roll_back_locked();
         }
         if (err) return translate_error(err);
-        this->warn(warning);
+        // Keep the warning of a command in the same write that did not convert.
+        if (const auto invalid = this->take_warning(); invalid.empty())
+            this->warn(warning);
+        else
+            this->warn({
+                .message = "Skipped invalid and out-of-range commands",
+                .description = invalid.description + " " + warning.description,
+            });
         return x::errors::NIL;
     }
 
