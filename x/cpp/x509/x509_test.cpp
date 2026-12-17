@@ -159,21 +159,22 @@ TEST(CertificateTest, NonTextValuesMatchCore) {
     );
 }
 
-/// @brief it should print a name value that Go refuses as its bytes when they are
-/// UTF-8, and leave it out when they are not.
+/// @brief it should print a name value that Go refuses as its bytes.
 TEST(CertificateTest, NamesGoRefuses) {
     const auto plc = ASSERT_NIL_P(Certificate::parse(CERT_PLC));
     ASSERT_EQ(plc.subject(), "CN=PLC_01");
     ASSERT_EQ(plc.issuer(), "CN=PLC_01");
-    ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_BMP)).subject(), "CN=badbmp");
 }
 
-/// @brief it should refuse a certificate whose name holds a UTF8String that is not
-/// valid UTF-8, and name the cause.
-TEST(CertificateTest, InvalidUtf8NameRefused) {
-    const auto [cert, err] = Certificate::parse(CERT_BAD_UTF8);
-    ASSERT_MATCHES(err, INVALID);
-    ASSERT_EQ(err.data(), "Failed to parse certificate: invalid utf8string");
+/// @brief it should refuse a certificate whose name does not decode to UTF-8, and name
+/// the cause.
+TEST(CertificateTest, NamesNotUtf8Refused) {
+    const auto [utf8, utf8_err] = Certificate::parse(CERT_BAD_UTF8);
+    ASSERT_MATCHES(utf8_err, INVALID);
+    ASSERT_EQ(utf8_err.data(), "Failed to parse certificate: invalid utf8string");
+    const auto [bmp, bmp_err] = Certificate::parse(CERT_BAD_BMP);
+    ASSERT_MATCHES(bmp_err, INVALID);
+    ASSERT_EQ(bmp_err.data(), "Failed to parse certificate: illegal characters");
 }
 
 /// @brief it should clamp the validity period to the range of a Timestamp, as the

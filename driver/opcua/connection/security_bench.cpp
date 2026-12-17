@@ -9,6 +9,7 @@
 
 #include <array>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "benchmark/benchmark.h"
@@ -43,7 +44,8 @@ struct Fixture {
         cfg.identity = this->server_id;
         this->server = std::make_unique<testutil::Server>(cfg);
         this->server->start();
-        this->server->wait_until_ready();
+        if (!this->server->wait_until_ready())
+            throw std::runtime_error("the OPC UA server did not start");
     }
 
     ~Fixture() { this->server->stop(); }
