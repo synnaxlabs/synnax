@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <tuple>
 
 #include "absl/log/log.h"
 
@@ -353,18 +354,15 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
 std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg) {
     const auto data = cfg.state_dir / DATA_DIR;
     const auto path = data / bypass::CLOCKS_FILE;
-    auto [hook, hook_err] = state::owner_hook(data);
-    if (hook_err) {
-        LOG(WARNING) << "[rack] failed to open the channel clocks in " << path << ": "
-                     << hook_err;
-        return nullptr;
-    }
-    auto [clocks, err] = bypass::Clocks::open(
-        path,
-        cfg.remote_info.cluster_key.to_string(),
-        bypass::DEFAULT_MAX_CLOCKS,
-        std::move(hook)
-    );
+    auto [hook, err] = state::owner_hook(data);
+    std::shared_ptr<bypass::Clocks> clocks;
+    if (!err)
+        std::tie(clocks, err) = bypass::Clocks::open(
+            path,
+            cfg.remote_info.cluster_key.to_string(),
+            bypass::DEFAULT_MAX_CLOCKS,
+            std::move(hook)
+        );
     if (clocks == nullptr) {
         LOG(WARNING) << "[rack] failed to open the channel clocks in " << path << ": "
                      << err;
