@@ -1031,7 +1031,21 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     for (const auto key: keys)
         spool->next_key = std::max(spool->next_key, key + 1);
     if (const auto err = spool->remove_orphan_offsets()) return {nullptr, err};
+    for (const auto key: keys)
+        spool->mark(key);
     return {std::move(spool), x::errors::NIL};
+}
+
+void Spool::mark(const std::uint64_t key) {
+    // The drainer sets aside a segment that it cannot read.
+    auto [reader, err] = this->open_peek_reader(key);
+    if (err) return;
+    const auto [fr, r_err] = reader->read();
+    if (r_err || !fr) return;
+    const auto time = first_timestamp(reader->header, *fr);
+    if (!time) return;
+    for (const auto ch: reader->header.channels)
+        this->segment_order.mark_segment(key, Order::DRAINER, ch, *time);
 }
 
 x::errors::Error Spool::recover(const std::filesystem::path &path) {

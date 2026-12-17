@@ -703,6 +703,16 @@ describe("Haul", () => {
       expect(onResolve.mock.calls).toEqual([[false]]);
     });
 
+    it("should keep the drag through a mouse move with the button held", () => {
+      const onResolve = vi.fn<Haul.OnResolve>();
+      renderSourceAndWatcher(onResolve);
+      beginDrag();
+      fireEvent.mouseMove(document, { screenX: 5, screenY: 7, buttons: 1 });
+      expect(onResolve).not.toHaveBeenCalled();
+      fireEvent.mouseMove(document, { screenX: 5, screenY: 7 });
+      expect(onResolve.mock.calls).toEqual([[false]]);
+    });
+
     it("should pass the cursor of the terminating mouse move to an interceptor", () => {
       const intercept = vi.fn<DragEndInterceptor>(() => null);
       const { rerender } = render(

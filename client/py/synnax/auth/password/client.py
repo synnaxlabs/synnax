@@ -14,7 +14,11 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.password.actions_gen import Action
+from synnax.auth.password.actions_gen import (
+    Action,
+    SetUsernamePayload,
+    set_username,
+)
 from synnax.auth.password.types_gen import Key, Password
 from synnax.auth.types_gen import Session
 from synnax.exceptions import AuthError, NotFoundError, ValidationError
@@ -175,6 +179,21 @@ class Client:
             _RetrieveResponse,
         )
         return res.passwords
+
+    def change_username(self, subject: resource.ID, username: str) -> None:
+        """Changes the username of the subject's password, as dispatch does.
+
+        :raises NotFoundError: if the subject has no password.
+        :raises AuthError: if another user holds the username.
+        :raises AccessDenied: if the caller may not retrieve or update the subject.
+        :raises ValidationError: if the username is empty.
+        """
+        passwords = self.retrieve(subjects=[subject])
+        if len(passwords) == 0:
+            raise NotFoundError(f"{subject} has no password")
+        self.dispatch(
+            passwords[0].key, set_username(SetUsernamePayload(username=username))
+        )
 
     def dispatch(self, key: Key, *actions: Action) -> None:
         """Applies the actions in order to the password with the given key. Sessions

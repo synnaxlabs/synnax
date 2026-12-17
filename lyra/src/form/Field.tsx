@@ -13,6 +13,7 @@ import {
   primitive,
   type record,
   strings,
+  type StringTimeStamp,
   type TimeSpan,
 } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
@@ -205,10 +206,16 @@ export const CheckboxField = ({
   </Field>
 );
 
-export type DateTimeFieldProps = BuiltFieldProps<number, number, Input.DateTimeProps>;
-export const buildDateTimeField = fieldBuilder<number, number, Input.DateTimeProps>(
-  Input.DateTime,
-);
+export type DateTimeFieldProps = BuiltFieldProps<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>;
+export const buildDateTimeField = fieldBuilder<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>(Input.DateTime);
 export const DateTimeField = buildDateTimeField({ inputProps: {} });
 
 export interface TimeSpanFieldProps extends BuiltFieldProps<

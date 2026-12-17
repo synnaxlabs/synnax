@@ -31,6 +31,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -133,6 +134,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_read",
+			Rates:           readRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
@@ -142,6 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v4.ReadMigration,
 				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 				readModelRangeMigration(s.Devices),
+				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -157,15 +160,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 					return nil, err
 				}
 				v := validate.New()
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
+				v.MaxSamplesPerRead(
+					"sample_rate",
+					float64(c.SampleRate),
+					float64(c.StreamRate),
 					readRegisters(*c, model),
+					nil,
+					config.SamplesPerReadLimit,
+					"must be at most 100,000,000 times the stream rate, divided by "+
+						"the number of registers that the enabled channels read, or "+
+						"by 1 when there are none",
 				)
 				v.Exec(func() error { return validateRanges(model, *c) })
 				return nil, v.Error()
 			},
+			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
 				_, err := reconcileRanges(ctx, tx, s.Devices, c)
@@ -174,7 +183,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 				for i, ch := range c.Channels {
 					v.Exec(func() error {
 						return validate.PathedError(
@@ -195,6 +204,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_write",
+			Rates:           writeRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
@@ -215,6 +225,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_scan",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -263,4 +274,16 @@ func validateNegChan(ch ReadChannel) error {
 		return validate.Errorf("%s pairs only with AIN%d", port, pair)
 	}
 	return nil
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func writeRates(c *WriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

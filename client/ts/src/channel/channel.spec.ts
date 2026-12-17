@@ -545,6 +545,27 @@ describe("Channel", () => {
       const renamed = await client.channels.retrieve(channel.key);
       expect(renamed.name).toEqual(newName);
     });
+    test("rename through the channel", async () => {
+      const channel = await client.channels.create({
+        name: id.create(),
+        leaseholder: 1,
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      const newName = id.create();
+      await channel.rename(newName);
+      expect((await createTestClient().channels.retrieve(channel.key)).name).toEqual(
+        newName,
+      );
+    });
+    test("reject a rename of a channel that was not created", async () => {
+      const unsaved = new channel.Channel({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      await expect(unsaved.rename(id.create())).rejects.toThrow(ValidationError);
+    });
     test("multiple rename", async () => {
       const names = [id.create(), id.create()];
       const channels = await client.channels.create([

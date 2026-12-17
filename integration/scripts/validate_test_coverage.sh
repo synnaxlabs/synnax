@@ -40,7 +40,7 @@ MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"
     "driver:driver,latency:false:1:--cores 4 --browsers 1"
-    "outage:outage:false:1:"
+    "outage:outage:true:1:"
 )
 
 covered=""

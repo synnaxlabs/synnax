@@ -129,3 +129,18 @@ export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[]
     const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
     return named == null || named.some((key) => keys.includes(key));
   });
+
+/** Counts the writes to the key, echoes that leave its record as it was included. */
+export const countWrites = (
+  store: channel.Client["store"],
+  key: channel.Key,
+): { count: () => number; release: () => void } => {
+  let count = 0;
+  const release = store.hold({
+    held: () => [key],
+    written: (keys) => {
+      if (keys.includes(key)) count++;
+    },
+  });
+  return { count: () => count, release };
+};
