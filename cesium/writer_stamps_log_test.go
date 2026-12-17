@@ -1411,11 +1411,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		stamp(10)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{
-				Index: idx,
-				Keys:  []cesium.ChannelKey{key},
-				SyncClock: func(ctx context.Context) error {
-					return clock.Sync(ctx)
-				},
+				Index:     idx,
+				Keys:      []cesium.ChannelKey{key},
+				SyncClock: clock.Sync,
 			}},
 			Start: 10 * telem.SecondTS,
 		}))
@@ -2754,9 +2752,7 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 	It("Should take back its commits at Close with an error that keeps the error of a "+
 		"failed SyncClock", func(ctx SpecContext) {
 		errSync := errors.New("clock sync failed")
-		w := openData(ctx, func(context.Context) error {
-			return errSync
-		})
+		w := openData(ctx, func(context.Context) error { return errSync })
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
 		Expect(w.Close(ctx)).To(SatisfyAll(
 			MatchError(index.ErrDiscontinuous),

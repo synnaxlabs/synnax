@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -136,10 +137,16 @@ func (c WriterConfig) Validate() error {
 		v.Unique("groups", "index", len(c.Groups), func(i int) any {
 			return c.Groups[i].Index
 		})
+		grouped := make(set.Set[channel.Key])
 		for i, g := range c.Groups {
 			path := fmt.Sprintf("groups.%d.", i)
 			v.Ternary(path+"index", g.Index == 0, "must be set")
 			v.NotEmptySlice(path+"keys", g.Keys)
+			key, ok := lo.Find(g.Keys, grouped.Contains)
+			v.Ternaryf(path+"keys", ok, "channel %d is in an earlier group", key)
+			if i < len(c.Groups)-1 {
+				grouped.Add(g.Keys...)
+			}
 		}
 	}
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
