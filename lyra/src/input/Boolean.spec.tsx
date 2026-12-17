@@ -30,4 +30,45 @@ describe("Input.Boolean", () => {
     expect(proceeded).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  describe("Enter", () => {
+    it("should toggle a focused switch", () => {
+      const onChange = vi.fn();
+      const { getByRole } = render(<Input.Switch value onChange={onChange} />);
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(false);
+    });
+
+    it("should not submit the form that holds the switch", () => {
+      const onSubmit = vi.fn();
+      const onFormKeyDown = vi.fn();
+      const { getByRole } = render(
+        <form onSubmit={onSubmit} onKeyDown={onFormKeyDown}>
+          <Input.Switch value={false} onChange={vi.fn()} />
+        </form>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(proceeded).toBe(false);
+      expect(onFormKeyDown).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("should call the caller's key handler", () => {
+      const onKeyDown = vi.fn();
+      const { getByRole } = render(
+        <Input.Switch value={false} onChange={vi.fn()} onKeyDown={onKeyDown} />,
+      );
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onKeyDown).toHaveBeenCalledOnce();
+    });
+
+    it("should leave a checkbox to the browser", () => {
+      const onChange = vi.fn();
+      const { getByRole } = render(
+        <Input.Checkbox value={false} onChange={onChange} />,
+      );
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
 });
