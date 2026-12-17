@@ -114,52 +114,85 @@ var _ = Describe("Repair of a short data segment", func() {
 		Expect(notices).To(BeEmpty())
 	})
 
+	openPending := func(ctx SpecContext, size int64, fault *reopenFault) (
+		db *cesium.DB, last log.Frame, timers chan *time.Timer,
+	) {
+		GinkgoHelper()
+		file := MustSucceed(dir.Open(log.Name(1), os.O_RDWR))
+		Expect(MustSucceed(file.WriteAt(unclean, 0))).To(Equal(len(unclean)))
+		Expect(file.Sync()).To(Succeed())
+		Expect(file.Close()).To(Succeed())
+		shorten(size)
+		id := MustBeOk(log.HeaderDB(unclean))
+		at := int64(log.FramesStart)
+		for {
+			off := log.NextMagic(unclean, 0, at)
+			if off < 0 {
+				break
+			}
+			last = MustSucceed(log.DecodeFrame(unclean[off:], id, 1, uint64(off)))
+			at = off + int64(last.Size())
+		}
+		Expect(last.Clean).To(BeFalse())
+		start := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
+		fault.offset, fault.refusals = start, 1
+		timers = make(chan *time.Timer, 8)
+		config := append(opts,
+			cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
+			cesium.WithFS(reopenFS{FS: root, fault: fault}),
+		)
+		db = MustSucceed(cesium.Open(ctx, "db", config...))
+		var cause, pending error
+		Eventually(notices).Should(Receive(&cause))
+		Expect(cause).To(MatchError(place.ErrCorrupt))
+		Eventually(notices).Should(Receive(&pending))
+		Expect(pending).To(MatchError(syscall.ENOSPC))
+		Expect(pending).To(MatchError(place.ErrCorrupt))
+		Expect(pending.Error()).To(ContainSubstring("short segment"))
+		Expect(pending.Error()).NotTo(ContainSubstring("dropped"))
+		if size < 65540 {
+			Expect(pending.Error()).To(ContainSubstring("lost trailer"))
+		} else {
+			Expect(pending.Error()).NotTo(ContainSubstring("lost trailer"))
+		}
+		err := db.Delete(keys)
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		Expect(err).NotTo(MatchError(place.ErrCorrupt))
+		Expect(
+			MustSucceed(db.Read(ctx, tr, 1)).Get(1).Len(),
+		).To(Equal(int64(kept + 1)))
+		return db, last, timers
+	}
+
+	It("reports durable cuts even if the log cannot resume", func(ctx SpecContext) {
+		fault := &reopenFault{activationFailed: true}
+		db, _, timers := openPending(ctx, 65536, fault)
+		done := make(chan error, 1)
+		go func() { done <- db.Run(ctx) }()
+		var timer *time.Timer
+		Eventually(timers).Should(Receive(&timer))
+		Expect(timer.Reset(0)).To(BeTrue())
+		Eventually(done).Should(Receive(MatchError(syscall.EIO)))
+		Expect(db.Close(ctx)).To(MatchError(syscall.EIO))
+		Expect(fault.synced.Load()).To(BeTrue())
+		Expect(fault.writes.Load()).To(Equal(int32(2)))
+		next := MustOpenContext(cesium.Open(ctx, "db", opts...))
+		read(ctx, next, kept)
+		var report error
+		Eventually(notices).Should(Receive(&report))
+		Expect(report).To(MatchError(place.ErrCorrupt))
+		Expect(report.Error()).To(ContainSubstring("lost trailer"))
+		Expect(report.Error()).To(ContainSubstring("dropped the samples of key 2"))
+		Expect(report.Error()).To(ContainSubstring("dropped the samples of key 1"))
+		Expect(notices).To(BeEmpty())
+	})
+
 	DescribeTable("keeps the first full block and removes only the absent sample",
 		func(ctx SpecContext, size int64) {
-			file := MustSucceed(dir.Open(log.Name(1), os.O_RDWR))
-			Expect(MustSucceed(file.WriteAt(unclean, 0))).To(Equal(len(unclean)))
-			Expect(file.Sync()).To(Succeed())
-			Expect(file.Close()).To(Succeed())
-			shorten(size)
+			fault := &reopenFault{}
+			db, last, timers := openPending(ctx, size, fault)
 			id := MustBeOk(log.HeaderDB(unclean))
-			at := int64(log.FramesStart)
-			var last log.Frame
-			for {
-				off := log.NextMagic(unclean, 0, at)
-				if off < 0 {
-					break
-				}
-				last = MustSucceed(log.DecodeFrame(unclean[off:], id, 1, uint64(off)))
-				at = off + int64(last.Size())
-			}
-			Expect(last.Clean).To(BeFalse())
-			start := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
-			fault := &reopenFault{offset: start, refusals: 1}
-			timers := make(chan *time.Timer, 8)
-			config := append(opts,
-				cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
-				cesium.WithFS(reopenFS{FS: root, fault: fault}),
-			)
-			db := MustSucceed(cesium.Open(ctx, "db", config...))
-			var cause, pending error
-			Eventually(notices).Should(Receive(&cause))
-			Expect(cause).To(MatchError(place.ErrCorrupt))
-			Eventually(notices).Should(Receive(&pending))
-			Expect(pending).To(MatchError(syscall.ENOSPC))
-			Expect(pending).To(MatchError(place.ErrCorrupt))
-			Expect(pending.Error()).To(ContainSubstring("short segment"))
-			Expect(pending.Error()).NotTo(ContainSubstring("dropped"))
-			if size < 65540 {
-				Expect(pending.Error()).To(ContainSubstring("lost trailer"))
-			} else {
-				Expect(pending.Error()).NotTo(ContainSubstring("lost trailer"))
-			}
-			err := db.Delete(keys)
-			Expect(err).To(MatchError(syscall.ENOSPC))
-			Expect(err).NotTo(MatchError(place.ErrCorrupt))
-			Expect(
-				MustSucceed(db.Read(ctx, tr, 1)).Get(1).Len(),
-			).To(Equal(int64(kept + 1)))
+			start := fault.offset
 			closeDB := run(ctx, db)
 			var timer *time.Timer
 			Eventually(timers).Should(Receive(&timer))

@@ -376,14 +376,14 @@ func (e *engine) retryRestart(
 				return err
 			}
 		}
-		if err := e.resume(p.r); err != nil {
-			return err
-		}
-		e.pending.Store(nil)
 		if len(p.records) > 1 {
 			checks := tails{errs: p.causes}
 			checks.report(e, p.records)
 		}
+		if err := e.resume(p.r); err != nil {
+			return err
+		}
+		e.pending.Store(nil)
 		break
 	}
 	return nil
