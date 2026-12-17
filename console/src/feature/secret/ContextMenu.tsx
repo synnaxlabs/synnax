@@ -19,9 +19,15 @@ import type { ReactElement } from "react";
 import { ContextMenu } from "@/platform/context-menu";
 import { Modals } from "@/platform/modals";
 import { Secret as PlatformSecret } from "@/platform/secret";
+import { Tree } from "@/platform/tree";
 import { UsedBy } from "@/platform/used-by";
 
 const rename = (key: string): void => Text.edit(List.itemNameID(key));
+
+const toResource = Tree.toResource("secret");
+
+const retrieve: Tree.Retrieve = async (client, key) =>
+  await client.secrets.retrieve({ key });
 
 /** The menu of the selected secrets. */
 export const SecretsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
@@ -60,6 +66,13 @@ export const SecretsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement =
           <Icon.Refresh />
           Replace value
         </Menu.Item>
+      )}
+      <Menu.Divider />
+      {single != null && (
+        <Tree.CopyJSONContextMenuItem
+          resource={toResource(single)}
+          retrieve={retrieve}
+        />
       )}
       <Menu.Divider />
       {secrets.length > 0 && canDelete && (

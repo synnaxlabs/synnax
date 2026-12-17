@@ -19,6 +19,7 @@ import { useOpen } from "@/feature/icd/useOpen";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Link } from "@/platform/link";
+import { Tree } from "@/platform/tree";
 
 /** An item of the ICD menu that a surface can replace with its own. */
 export type MenuItemKey = "open";
@@ -37,6 +38,11 @@ export interface ContextMenuProps {
 }
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
+
+const toResource = Tree.toResource("icd");
+
+const retrieve: Tree.Retrieve = async (client, key) =>
+  await client.icds.retrieve({ key });
 
 /** The menu for ICDs, wherever an ICD shows. */
 export const ContextMenu = ({
@@ -87,11 +93,17 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {single != null && (
-        <Link.CopyContextMenuItem
-          onClick={() =>
-            handleLink({ name: single.name, resourceID: icd.resourceID(single.key) })
-          }
-        />
+        <>
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({ name: single.name, resourceID: icd.resourceID(single.key) })
+            }
+          />
+          <Tree.CopyJSONContextMenuItem
+            resource={toResource(single)}
+            retrieve={retrieve}
+          />
+        </>
       )}
       {extraMenuItems}
       <Menu.Divider />

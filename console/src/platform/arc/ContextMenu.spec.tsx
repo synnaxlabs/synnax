@@ -9,6 +9,7 @@
 
 import { type arc, type Synnax as Client, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -48,6 +49,25 @@ describe("Arc.ContextMenu", () => {
     expect(await screen.findByText("Edit")).toBeTruthy();
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(await screen.findByText("Delete")).toBeTruthy();
+  });
+
+  it("should copy the Arc as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const a = await createArc();
+    await renderMenu(a);
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      key: a.key,
+      name: a.name,
+    });
+  });
+
+  it("should leave out Copy as JSON for several Arcs", async () => {
+    const keys = [(await createArc()).key, (await createArc()).key];
+    await renderResourceMenu(<Arc.ContextMenu keys={keys} />, { client });
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should offer Reload Console", async () => {
