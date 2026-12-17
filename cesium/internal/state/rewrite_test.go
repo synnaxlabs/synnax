@@ -112,7 +112,7 @@ var _ = Describe("Rewrite", func() {
 			Expect(s.Refused(records, errFull)).To(Succeed())
 			Eventually(done).Should(Receive(SatisfyAll(
 				MatchError(errFull),
-				MatchError(state.ErrNotLogged),
+				beMarked(state.ErrNotLogged),
 			)))
 			Expect(
 				segments(s.Channel(6)),
@@ -125,7 +125,7 @@ var _ = Describe("Rewrite", func() {
 			Expect(s.Refused(records, log.ErrSyncFailed)).To(Succeed())
 			Eventually(done).Should(Receive(SatisfyAll(
 				MatchError(log.ErrSyncFailed),
-				Not(MatchError(state.ErrNotLogged)),
+				Not(beMarked(state.ErrNotLogged)),
 			)))
 		})
 

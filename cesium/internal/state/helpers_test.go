@@ -20,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -259,6 +260,11 @@ func segments(ch *state.Channel) []state.Segment {
 		out = append(out, *seg)
 	}
 	return out
+}
+
+// beMarked matches an error that is ref or carries its mark.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
 }
 
 // emptyChannel matches the Channel of a key that the state holds with no segment.
