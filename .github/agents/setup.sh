@@ -40,7 +40,7 @@ mkdir -p "$cache"
 (
     flock 9
     if [ ! -x "$core" ]; then
-        (cd core && GOFIPS140=$(cat fips140.version) go build -o "$core.tmp" .)
+        (cd core && ./go.sh build -o "$core.tmp" .)
         mv "$core.tmp" "$core"
     fi
     touch "$core"
