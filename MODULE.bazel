@@ -147,6 +147,12 @@ single_version_override(
         # inclusion. Declare the checked-in headers as inputs so the check passes.
         "//patches:grpc-declare-upb-gen-headers.patch",
         "//patches:grpc-add-upb-gen-headers-dep.patch",
+        # Two targets include openssl/ssl.h but depend only on libssl. OpenSSL declares
+        # that header in libcrypto, so the layering check rejects them.
+        "//patches:grpc-openssl-crypto-headers.patch",
+        # OpenSSL gives ML-KEM groups no NID, so gRPC leaves out the name of the group
+        # it agreed on. Take the name from OpenSSL.
+        "//patches:grpc-openssl-group-name.patch",
     ],
 )
 

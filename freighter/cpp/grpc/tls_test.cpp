@@ -140,7 +140,7 @@ TEST(testTLS, secureClientNegotiatesMLKEM1024) {
     ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
     ASSERT_EQ(
         auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
-        "id-alg-ml-kem-1024"
+        "MLKEM1024"
     );
 }
 
