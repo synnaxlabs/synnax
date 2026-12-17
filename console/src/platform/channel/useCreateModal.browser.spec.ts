@@ -253,13 +253,14 @@ describe("useCreateModal", () => {
       fireEvent.click(screen.getByText("Select channel"));
       await pickOption(index.name, "Search channels...");
       fireEvent.click(screen.getByText("float32"));
-      fireEvent.click(await screen.findByText("int64"));
-      await screen.findByText("int64");
+      fireEvent.click(await screen.findByRole("option", { name: "int64" }));
       setDescription("Pressure at the inlet");
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(first)).index).toEqual(index.key),
-      );
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(first);
+        expect(created.index).toEqual(index.key);
+        expect(created.dataType.equals(DataType.INT64)).toBe(true);
+      });
       await emptyName();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
       const second = uniqueName("data");

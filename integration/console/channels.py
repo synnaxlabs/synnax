@@ -115,8 +115,18 @@ class ChannelClient(ResourceClient):
             str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
         )
         if not virtual:
-            self.layout.get_by_text("Select channel", exact=True).click()
-            self.layout.select_from_dropdown(index, placeholder="Search Channels")
+            self._select_index(index)
+
+    def _select_index(self, index: str) -> None:
+        """Picks the index in the create modal. After 'Create more', the modal can
+        already show an index.
+        """
+        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+        field = self.layout.input_item(modal, "Index")
+        if field.get_by_text(index, exact=True).count() > 0:
+            return
+        click_past(field.locator("button").first)
+        self.layout.select_from_dropdown(index, placeholder="Search Channels")
 
     def create(
         self,

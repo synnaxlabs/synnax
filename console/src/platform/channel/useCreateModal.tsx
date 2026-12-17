@@ -20,7 +20,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Telem } from "@synnaxlabs/pluto";
 import { useState } from "react";
-import type * as z from "zod";
+import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
