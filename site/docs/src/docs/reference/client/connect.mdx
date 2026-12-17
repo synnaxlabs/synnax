@@ -81,7 +81,7 @@ Without `--allow-sys` or `--allow-read`, the client cannot see Synnax Desktop. I
 for a host and names the missing flag. Without `--allow-run` or `--allow-env`, it throws
 an error that names the flag. A browser cannot read the file, so give a host. When there
 is no file, the constructor throws `ValidationError`. When Synnax Desktop is closed,
-`connect` throws `DisconnectedError`, as for any Core that does not answer.
+`connect` throws `Unreachable`, as for any Core that does not answer.
 
   </Fragment>
 
@@ -149,8 +149,11 @@ await client.connect();
 
 The client starts to connect when you create it, but it does not wait. `connect` waits
 for the connection. It throws `AuthError` when the credentials are wrong, and
-`DisconnectedError` when it cannot reach the Core. Without `connect`, the first request
-throws the same errors.
+`Unreachable` when it cannot reach the Core. Without `connect`, the first request throws
+the same errors. While the client knows that it cannot reach the Core, each new request
+throws `DisconnectedError` at once. When you close the client while `connect` waits,
+`connect` throws the error of the last failed attempt, or `DisconnectedError` when none
+failed. Import each error from `@synnaxlabs/client`.
 
   </Fragment>
 
@@ -287,6 +290,40 @@ address from `config.json` and the API key from the keychain. The key stays vali
 Core until it expires or you delete it in the Console. When the session has no keychain,
 the command fails and deletes nothing. When no login is saved, it prints so and exits
 with code 0.
+
+### Log in from a script
+
+To run `sy login` with no prompts, give the address in flags and pipe an
+[API key](#connect-with-an-api-key) to standard input. This also works on a Core with
+password login off:
+
+```bash
+sy login --host core.example.com --ca-cert ./ca.crt --api-key-stdin < key.txt
+```
+
+| Flag              | Value                                                                      |
+| ----------------- | -------------------------------------------------------------------------- |
+| `--host`          | The host of the Core.                                                      |
+| `--port`          | The port of the Core. The default is `9090`.                               |
+| `--insecure`      | Connect without TLS, for a Core that runs with `--insecure`.               |
+| `--ca-cert`       | The path to the CA certificate of the Core. Not valid with `--insecure`.   |
+| `--api-key-stdin` | Log in with the API key on standard input, and save it. Requires `--host`. |
+
+There is no flag for the key itself, because other users of the computer can see the
+arguments of a command. The file must be UTF-8 text. In a terminal, `--api-key-stdin`
+asks for the key and does not show it.
+
+The command saves your key and creates no new one. It never deletes your key from the
+Core, not even when a later `sy login` replaces it. When your key replaces a key of the
+same user that an earlier `sy login` created, the command deletes the earlier key from
+the Core. It keeps a key that `sy login` of Synnax 0.62 or older saved. Delete that key
+in the Console.
+
+Without `--api-key-stdin`, the command asks for each value that you do not give. When
+the input ends before an answer, it names the missing value and exits with code 1. A
+flag that is not valid, or `--api-key-stdin` without `--host`, exits with code 2. The
+session still needs a keychain. See
+[Connect without a keychain](#connect-without-a-keychain).
 
 When the shell cannot find `sy`, run the same commands through Python, such as
 `python -m synnax login`. To see the version of the installed client, run
@@ -490,6 +527,12 @@ client with TLS throws `UntrustedCertificate` when the Core uses TLS and the bro
 does not trust its certificate. A Core older than 0.63 does not let the browser see
 that, so the `Unreachable` error then names the mismatch as a possible cause. No extra
 request goes through a `tlsProxy`.
+
+In Node.js, Bun, and Deno, the TypeScript client also throws `UntrustedCertificate` when
+the certificate of the Core expired, is not valid yet, or is for a different host. The
+`problem` of the error is `"issuer"`, `"expired"`, `"not_yet_valid"`, or `"hostname"`. A
+browser does not give the cause, so `problem` is undefined there. A stream in Node.js
+throws `Unreachable` for each of these, because Node.js hides the cause.
 
 <Client.Tabs exclude={["console"]}>
 
