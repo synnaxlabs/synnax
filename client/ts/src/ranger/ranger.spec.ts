@@ -385,6 +385,22 @@ describe("range", () => {
       const series = await r.read(time.key);
       expect(Array.from(series)).toEqual(stamps.map((t) => t.valueOf()));
     });
+    it("should write one channel object at the start of the range", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-one-object",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const stamps = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(time, stamps);
+      const series = await r.read(time.key);
+      expect(Array.from(series)).toEqual(stamps.map((t) => t.valueOf()));
+    });
     it("should write a list of channels at the start of the range", async () => {
       const time = await client.channels.create({
         name: id.create(),

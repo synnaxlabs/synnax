@@ -231,7 +231,11 @@ export class WriteAdapter {
       channel.Params | Record<channel.Key | channel.Name, CrudeSeries> | CrudeFrame,
     series?: CrudeSeries | CrudeSeries[],
   ): Promise<Frame> {
-    if (typeof columnsOrData === "string" || typeof columnsOrData === "number") {
+    // Only a channel comes with series, as a record or a frame holds its own data.
+    const single =
+      typeof columnsOrData !== "object" ||
+      (series != null && !Array.isArray(columnsOrData));
+    if (single) {
       if (series == null)
         throw new ValidationError(`
         Received a single channel name or key but no series.
@@ -242,7 +246,9 @@ export class WriteAdapter {
           Received a single channel name or key but multiple series.
           `);
 
-      const pld = await this.fetchChannel(columnsOrData);
+      const pld = await this.fetchChannel(
+        columnsOrData as channel.Lookup | channel.Payload,
+      );
       const s = new Series({ data: series, dataType: pld.dataType });
       return new Frame(pld.key, s);
     }

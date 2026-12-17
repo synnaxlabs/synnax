@@ -126,13 +126,13 @@ export class Client {
 
   async write(
     start: CrudeTimeStamp,
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     data: CrudeSeries,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Key[] | channel.Name[],
+    channels: channel.Key[] | channel.Name[] | channel.Payload[],
     data: CrudeSeries[],
   ): Promise<void>;
 

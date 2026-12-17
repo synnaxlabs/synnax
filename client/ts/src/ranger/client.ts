@@ -199,9 +199,12 @@ export class Range {
     return await this.frameClient.read(this.timeRange, channels);
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
   async write(
-    channels: channel.Key[] | channel.Name[],
+    channel: channel.Lookup | channel.Payload,
+    data: CrudeSeries,
+  ): Promise<void>;
+  async write(
+    channels: channel.Key[] | channel.Name[] | channel.Payload[],
     data: CrudeSeries[],
   ): Promise<void>;
   async write(data: Record<channel.Key | channel.Name, CrudeSeries>): Promise<void>;

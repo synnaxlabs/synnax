@@ -166,6 +166,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
+      channel.payloadZ.transform((p) => p.key),
       z.record(channel.keyZ.or(channel.nameZ), control.authorityZ),
       channel.keyZ.or(channel.nameZ),
       control.authorityZ,
@@ -241,9 +242,12 @@ export class Writer {
     return writer;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
   async write(
-    channel: channel.Key[] | channel.Name[],
+    channel: channel.Lookup | channel.Payload,
+    data: CrudeSeries,
+  ): Promise<void>;
+  async write(
+    channel: channel.Key[] | channel.Name[] | channel.Payload[],
     data: CrudeSeries[],
   ): Promise<void>;
   async write(
@@ -258,8 +262,8 @@ export class Writer {
   /**
    * Writes data to the channels of the writer.
    *
-   * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
+   * @param channelsOrData - A channel, its key, or its name, or a list of them, with
+   * their data in `series`. Otherwise, a frame or a record of channel keys or names to series. The
    * data must follow these rules:
    *
    *    1. An index channel and each of its data channels have the same number of
