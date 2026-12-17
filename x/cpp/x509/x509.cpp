@@ -424,7 +424,7 @@ std::optional<telem::Timestamp> der_timestamp(const std::string_view der) {
 }
 
 /// @returns the size in bits of a DER public key, or 0 when OpenSSL cannot read it.
-size_t key_bits(const std::string_view der) {
+size_t der_key_bits(const std::string_view der) {
     const auto *p = reinterpret_cast<const unsigned char *>(der.data());
     const Owned<EVP_PKEY, EVP_PKEY_free> key(
         d2i_PUBKEY(nullptr, &p, static_cast<long>(der.size()))
@@ -564,7 +564,7 @@ std::pair<Certificate, errors::Error> Certificate::parse(const std::string_view 
         issuer = format_name(parts->issuer);
         valid_from = der_timestamp(parts->not_before);
         valid_to = der_timestamp(parts->not_after);
-        cert.public_key_bits = key_bits(parts->key);
+        cert.public_key_bits = der_key_bits(parts->key);
     }
     ERR_clear_error();
     if (!subject || !issuer || !valid_from || !valid_to)
