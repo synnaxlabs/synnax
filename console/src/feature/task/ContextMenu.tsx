@@ -13,6 +13,7 @@ import { arc, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Task } from "@synnaxlabs/pluto";
+import { binary } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { DataSaving } from "@/feature/task/dataSaving";
@@ -223,6 +224,17 @@ const TaskMenu = ({
               handleLink({ name: single.name, resourceID: task.resourceID(single.key) })
             }
           />
+          <Menu.CopyItem
+            itemKey="copyConfig"
+            text={() => binary.JSON_CODEC.encodeString(single.config)}
+            successMessage={{
+              message: "Copied JSON configuration to clipboard",
+              name: single.name,
+            }}
+          >
+            <Icon.JSON />
+            Copy configuration as JSON
+          </Menu.CopyItem>
         </>
       )}
       {extraMenuItems}
