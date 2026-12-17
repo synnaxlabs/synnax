@@ -157,20 +157,19 @@ Tare sets the current value of an analog channel to zero. The task must be runni
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device        | `device`               |         | The key of the LabJack device.                            |
-| Sample rate   | `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
-| Stream rate   | `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Each channel has a `channel`, the Synnax channel that records the value. Each table
-shows the Console label of a setting, with its Python field under it.
+Each channel has a `channel`, the Synnax channel that records the value.
 
 <Channel.Types>
 
@@ -182,12 +181,12 @@ shows the Console label of a setting, with its Python field under it.
 
 Reads a voltage.
 
-| Setting                                    | Default | Notes                                                                                    |
-| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------- |
-| Port <small>`port`</small>                 | `AIN0`  | An `AIN` port.                                                                           |
-| Max voltage <small>`range`</small>         | `10`    | The input uses the smallest range of the device that covers this voltage. Not on the T4. |
-| Negative channel <small>`neg_chan`</small> | Ground  | Absent for ground, or the pair of the port for a differential reading. On the T7 only.   |
-| Scale <small>`scale`</small>               | None    | See [scale](#scale).                                                                     |
+| Field      | Default            | Notes                                                                                                                    |
+| ---------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `port`     | `"AIN0"`           | An `AIN` port.                                                                                                           |
+| `range`    | `10`               | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
+| `neg_chan` |                    | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
+| `scale`    | `{"type": "none"}` | See [scale](#scale).                                                                                                     |
 
 </Channel.Type>
 
@@ -199,9 +198,9 @@ Reads a voltage.
 
 Reads the state of a digital line as 0 or 1, as `uint8`.
 
-| Setting                    | Default | Notes         |
-| -------------------------- | ------- | ------------- |
-| Port <small>`port`</small> | `DIO4`  | A `DIO` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
 
 </Channel.Type>
 
@@ -215,16 +214,16 @@ Reads a temperature from a thermocouple. The Driver reads the voltage of the
 thermocouple and the temperature of its cold junction, then converts the two to a
 temperature.
 
-| Setting                                              | Default                | Notes                                                                                         |
-| ---------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
-| Port <small>`port`</small>                           | `AIN0`                 | An `AIN` port.                                                                                |
-| Thermocouple type <small>`thermocouple_type`</small> | `K`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                  |
-| Temperature units <small>`units`</small>             | `K`                    | `C`, `F`, `K`.                                                                                |
-| Negative channel <small>`neg_chan`</small>           | Ground                 | Absent for ground, or the pair of the port. On the T7 only.                                   |
-| CJC source <small>`cjc_source`</small>               | `TEMPERATURE_DEVICE_K` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor. |
-| CJC slope <small>`cjc_slope`</small>                 | `1`                    | The CJC sensor scale, in kelvin per volt.                                                     |
-| CJC offset <small>`cjc_offset`</small>               | `0`                    | The CJC sensor offset, in kelvin.                                                             |
-| Scale <small>`scale`</small>                         | None                   | Applied after the conversion to temperature. See [scale](#scale).                             |
+| Field               | Default                  | Notes                                                                                         |
+| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
+| `port`              | `"AIN0"`                 | An `AIN` port.                                                                                |
+| `thermocouple_type` | `"K"`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                  |
+| `units`             | `"K"`                    | `C`, `F`, `K`.                                                                                |
+| `neg_chan`          |                          | Absent for ground, or the pair of the port. On the T7 only.                                   |
+| `cjc_source`        | `"TEMPERATURE_DEVICE_K"` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor. |
+| `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                     |
+| `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                             |
+| `scale`             | `{"type": "none"}`       | Applied after the conversion to temperature. See [scale](#scale).                             |
 
 </Channel.Type>
 
