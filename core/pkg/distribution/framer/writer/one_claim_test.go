@@ -12,6 +12,7 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -78,7 +79,7 @@ var _ = Describe("One Cesium claim per key", func() {
 	DescribeTable(
 		"Should store the data of a session that takes control of a data channel "+
 			"from a writer of its clock",
-		func(ctx SpecContext, pointerLog bool) {
+		func(ctx SpecContext, pointerLog bool, stored types.GomegaMatcher) {
 			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(100))
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
@@ -91,6 +92,7 @@ var _ = Describe("One Cesium claim per key", func() {
 			open := func(
 				name string,
 				auth control.Authority,
+				start telem.TimeStamp,
 				keys channel.Keys,
 			) *writer.Writer {
 				GinkgoHelper()
@@ -101,23 +103,24 @@ var _ = Describe("One Cesium claim per key", func() {
 				return DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
 					ControlSubject:   control.Subject{Key: name, Name: name},
 					Keys:             keys,
-					Start:            10 * telem.SecondTS,
+					Start:            start,
 					Authorities:      auths,
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
 				})))
 			}
-			both := open("both", 1, keys)
+			both := open("both", 1, 10*telem.SecondTS, keys)
 			Expect(both.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 				telem.NewSeriesV[int64](1, 2, 3),
 			}))).To(BeTrue())
-			Expect(MustSucceed2(both.Commit())).To(Equal(12*telem.SecondTS + 1))
-			values := open("values", 2, dataKeys)
+			Expect(MustCommit(both)).To(Equal(12*telem.SecondTS + 1))
+			// values starts after the stored data, so its claim is free.
+			values := open("values", 2, 13*telem.SecondTS, dataKeys)
 			Expect(both.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(13, 14, 15),
 				telem.NewSeriesV[int64](4, 5, 6),
-			}))).To(BeTrue())
+			}))).To(BeFalse())
 			_, authorized := MustSucceed2(both.Commit())
 			Expect(authorized).To(BeFalse())
 			Expect(values.Write(frame.NewMulti(dataKeys, []telem.Series{
@@ -127,13 +130,17 @@ var _ = Describe("One Cesium claim per key", func() {
 			Expect(authorized).To(BeTrue())
 			Expect(end).To(Equal(15*telem.SecondTS + 1))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			Expect(fr.Get(data).Series).To(ConsistOf(
-				MatchSeriesDataV[int64](1, 2, 3),
-				MatchSeriesDataV[int64](7, 8, 9),
-			))
+			Expect(fr.Get(data).Series).To(stored)
 		},
-		Entry("on the old layout", false),
-		Entry("on the pointer log", true),
+		Entry("on the old layout", false, ConsistOf(
+			MatchSeriesDataV[int64](1, 2, 3),
+			MatchSeriesDataV[int64](7, 8, 9),
+		)),
+		Entry(
+			"on the pointer log, in one series",
+			true,
+			ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 7, 8, 9)),
+		),
 	)
 
 	It("Should make the stamps of a session durable at its sync after a writer of "+
@@ -176,7 +183,7 @@ var _ = Describe("One Cesium claim per key", func() {
 			telem.NewSeriesSecondsTSV(13, 14, 15),
 			telem.NewSeriesV[int64](4, 5, 6),
 		}))).To(BeTrue())
-		Expect(MustSucceed2(a.Commit())).To(Equal(15*telem.SecondTS + 1))
+		Expect(MustCommit(a)).To(Equal(15*telem.SecondTS + 1))
 		end, authorized := MustSucceed2(v.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(12*telem.SecondTS + 1))

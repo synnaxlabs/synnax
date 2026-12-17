@@ -180,7 +180,7 @@ func (e *clockEntry) cover(h *clockMember, moves uint64, err error) {
 			if m != h && m.mark > synced && m.mark <= moves {
 				m.lose(errors.Wrapf(
 					err,
-					"failed to make the samples of clock %d durable after their handoff",
+					"failed to make the samples of clock %d durable after its transfer",
 					e.clock,
 				))
 			}
@@ -202,19 +202,41 @@ func (e *clockEntry) syncedBy(m *clockMember, moves uint64, err error) {
 }
 
 // syncMoved syncs the writer of the holder of the clock when a handoff took records of
-// m that no sync covered since. It returns the error of that sync.
+// m that no sync covered since. It returns the error of that sync. The caller holds no
+// lock of e.
 func (e *clockEntry) syncMoved(ctx context.Context, m *clockMember) error {
 	e.mu.RLock()
-	marked := m.mark > e.synced.Load()
-	h := e.holder.Load()
+	h, ok := e.movedTo(m)
 	e.mu.RUnlock()
-	if !marked || h == nil || h == m {
+	if !ok {
 		return nil
 	}
 	moves := e.moves.Load()
 	err := errors.Skip(h.w.SyncClock(ctx, e.clock), cesium.ErrWriterClosed)
 	e.syncedBy(h, moves, err)
 	return err
+}
+
+// coverMoved is syncMoved for a caller that holds mu to write. A failed sync records
+// the loss on each member whose mark it covered, m included.
+func (e *clockEntry) coverMoved(ctx context.Context, m *clockMember) {
+	if h, ok := e.movedTo(m); ok {
+		moves := e.moves.Load()
+		e.cover(h, moves, errors.Skip(
+			h.w.SyncClock(ctx, e.clock),
+			cesium.ErrWriterClosed,
+		))
+	}
+}
+
+// movedTo returns the holder of the clock when a handoff took records of m to it that
+// no sync covered since. The caller holds mu, to read at least.
+func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
+	if m.mark <= e.synced.Load() {
+		return nil, false
+	}
+	h := e.holder.Load()
+	return h, h != nil && h != m
 }
 
 // handOff moves to the shared writer of to the keys of the clock that the claims of
@@ -255,7 +277,9 @@ func (e *clockEntry) handOff(
 				zap.Uint32("clock", e.clock),
 				zap.Error(err),
 			)
-			e.warn(from.w.Close(ctx), "failed to close a writer that refused a handoff")
+			if cErr := from.w.Close(ctx); cErr != nil {
+				from.lose(cErr)
+			}
 			continue
 		}
 		if err != nil {
