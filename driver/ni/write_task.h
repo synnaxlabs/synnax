@@ -343,7 +343,8 @@ private:
     /// copied buf to active. A failed write keeps these outputs. Guarded by mu.
     std::vector<bool> staged;
 
-    /// @brief guards buf, staged, pending, stopping, held_err, refused, and late.
+    /// @brief guards buf, staged, staged_invalid, pending, stopping, held_err,
+    /// refused, and late.
     std::mutex mu;
     /// @brief wakes the loop thread when values are pending or the sink stops.
     std::condition_variable cv;
@@ -357,6 +358,12 @@ private:
     /// @brief the warning about the commands that the last write of the loop thread
     /// refused as out of range. A later write that succeeds clears it.
     common::Warning refused;
+    /// @brief the warning about the commands that did not convert in the writes that
+    /// staged buf. Guarded by mu.
+    common::Warning staged_invalid;
+    /// @brief staged_invalid of the values the loop thread writes. Owned by the loop
+    /// thread.
+    common::Warning active_invalid;
     /// @brief whether the loop thread missed a tick since the sink started.
     bool late = false;
     /// @brief writes at the ticks of the hardware clock.
@@ -383,6 +390,7 @@ private:
             this->stopping = false;
             this->held_err = x::errors::NIL;
             this->refused = {};
+            this->staged_invalid = {};
             this->late = false;
         }
         this->loop = std::thread(&WriteTaskSink::run, this);
@@ -478,15 +486,19 @@ private:
             this->roll_back_locked();
         }
         if (err) return translate_error(err);
-        // Keep the warning of a command in the same write that did not convert.
-        if (const auto invalid = this->take_warning(); invalid.empty())
-            this->warn(warning);
-        else
-            this->warn({
-                .message = "Skipped invalid and out-of-range commands",
-                .description = invalid.description + " " + warning.description,
-            });
+        this->warn(with_invalid(this->take_warning(), warning));
         return x::errors::NIL;
+    }
+
+    /// @returns refused with the warning about the commands of the same write that
+    /// did not convert, so that the task shows both.
+    static common::Warning
+    with_invalid(const common::Warning &invalid, common::Warning refused) {
+        if (invalid.empty()) return refused;
+        return {
+            .message = "Skipped invalid and out-of-range commands",
+            .description = invalid.description + " " + refused.description,
+        };
     }
 
     /// @returns the positions of the commanded outputs whose value in values differs
@@ -551,6 +563,10 @@ private:
             std::lock_guard lock(this->mu);
             commanded = this->copy_commands(frame);
             if (commanded) {
+                if (auto invalid = this->take_warning(); !invalid.empty()) {
+                    this->staged_invalid = invalid;
+                    this->warn(std::move(invalid));
+                }
                 this->pending = true;
                 // Under mu, so that a failed write puts back a state set before it.
                 this->set_state();
@@ -601,6 +617,7 @@ private:
                 if (!this->pending) break;
                 std::ranges::copy(this->buf, this->active.begin());
                 std::ranges::fill(this->staged, false);
+                this->active_invalid = std::exchange(this->staged_invalid, {});
                 this->pending = false;
             }
             bool flagged = false;
@@ -627,7 +644,10 @@ private:
             failed = static_cast<bool>(err);
             common::Warning refusal;
             if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS)) {
-                refusal = this->out_of_range(this->changed(this->active), this->active);
+                refusal = with_invalid(
+                    this->active_invalid,
+                    this->out_of_range(this->changed(this->active), this->active)
+                );
                 err = x::errors::NIL;
             }
             {

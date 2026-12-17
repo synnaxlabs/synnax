@@ -19,8 +19,11 @@ NI devices. For example, a setpoint on a schematic can drive a proportional valv
 
 Each output has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
-value of every output of the task in one call. A [function generator](#ao_func_gen) is
-different: it has no command or state channel, and it runs while the task runs.
+value of every output of the task in one call. Until an output gets its first command,
+each write gives it the value in its range nearest to 0, such as 4 mA for a range of 4
+to 20 mA, and its state channel starts at that value. A
+[function generator](#ao_func_gen) is different: it has no command or state channel, and
+it runs while the task runs.
 
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).

@@ -1372,6 +1372,32 @@ TEST(WriteTaskSinkTest, testClockedOutOfRangeCommandWarns) {
     EXPECT_EQ(state_of(s, 12), 3);
 }
 
+/// @brief it should keep the warning of a command that does not convert in the held
+/// warning when a clocked write refuses another command of the same write.
+TEST(WriteTaskSinkTest, testClockedOutOfRangeKeepsInvalidCommandWarning) {
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS}
+    );
+    const auto sink = clocked_sink(mock);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(std::string("open")));
+    mixed.emplace(2, x::telem::Series(42.0));
+    ASSERT_NIL(s.write(mixed));
+    EXPECT_EQ(s.take_warning().message, "Skipped invalid command");
+    ASSERT_NIL(s.flush());
+    const auto held = s.held_warning();
+    EXPECT_EQ(held.message, "Skipped invalid and out-of-range commands");
+    EXPECT_NE(held.description.find("channel cmd_1"), std::string::npos);
+    EXPECT_NE(held.description.find("42 for channel cmd_2"), std::string::npos);
+    ASSERT_NIL(s.stop());
+}
+
 /// @brief it should show a missed tick of a clocked write that came right after the
 /// last tick until the sink restarts.
 TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
