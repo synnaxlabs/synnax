@@ -454,7 +454,7 @@ describe("lineplot queries", () => {
       }));
       await waitFor(() => expect(result.current.retrieve?.axes.x1).toBeDefined());
       const x1Orig = result.current.retrieve.axes.x1;
-      const x2Orig = result.current.retrieve.axes.x2;
+      const y1Orig = result.current.retrieve.axes.y1;
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
@@ -472,7 +472,7 @@ describe("lineplot queries", () => {
           key: created.key,
           actions: [
             lineplotClient.setAxisBounds({
-              key: x2Orig.key,
+              key: y1Orig.key,
               bounds: { lower: 0, upper: 70 },
               manualBounds: { lower: true, upper: true },
             }),
@@ -481,14 +481,14 @@ describe("lineplot queries", () => {
       });
       await waitFor(() => {
         expect(result.current.retrieve?.axes.x1.bounds?.upper).toEqual(50);
-        expect(result.current.retrieve?.axes.x2.bounds?.upper).toEqual(70);
+        expect(result.current.retrieve?.axes.y1.bounds?.upper).toEqual(70);
       });
-      // One undo reverts only the most recent gesture (x2).
+      // One undo reverts only the most recent gesture (y1).
       await act(async () => result.current.undo.undo());
       await waitFor(() => {
         expect(result.current.retrieve?.axes.x1.bounds?.upper).toEqual(50);
-        expect(result.current.retrieve?.axes.x2.bounds?.upper).toEqual(
-          x2Orig.bounds?.upper,
+        expect(result.current.retrieve?.axes.y1.bounds?.upper).toEqual(
+          y1Orig.bounds?.upper,
         );
       });
     });
@@ -687,11 +687,13 @@ describe("lineplot queries", () => {
         channel: LinePlot.useXAxisChannel({ key: created.key, axisKey: "x1" }),
         dispatch: LinePlot.useDispatch(),
       }));
-      expect(result.current.channel).toEqual(0);
+      expect(result.current.channel).toBeUndefined();
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setXChannel({ axisKey: "x1", channel: key })],
+          actions: [
+            lineplotClient.setXChannel({ channel: key, kind: { type: "value" } }),
+          ],
         });
       });
       await waitFor(() => expect(result.current.channel).toEqual(key));
@@ -889,7 +891,6 @@ describe("lineplot queries", () => {
     const LINE_BASE = {
       yAxis: "y1",
       yChannel: 1,
-      xChannel: 0,
       strokeWidth: 2,
       aggregation: "min_max",
       detail: "medium",
@@ -1013,8 +1014,8 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.count).toEqual(1));
     });
 
-    it("useXAxisKeys / useYAxisKeys reflect the displayed axes", async () => {
-      const [x, y] = [await createChannel(), await createChannel()];
+    it("useXAxisKeys keeps x1 as useYAxisKeys adds y2", async () => {
+      const y = await createChannel();
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
         xKeys: LinePlot.useXAxisKeys({ key: created.key }),
@@ -1026,19 +1027,16 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [
-            lineplotClient.setXChannel({ axisKey: "x2", channel: x }),
-            lineplotClient.addChannel({ axisKey: "y2", channel: y }),
-          ],
+          actions: [lineplotClient.addChannel({ axisKey: "y2", channel: y })],
         });
       });
       await waitFor(() => {
-        expect(result.current.xKeys).toEqual(["x1", "x2"]);
+        expect(result.current.xKeys).toEqual(["x1"]);
         expect(result.current.yKeys).toEqual(["y1", "y2"]);
       });
     });
 
-    it("useXAxis returns a resolved axis config and updates on dispatch", async () => {
+    it("useXAxis returns the axis config and updates on dispatch", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
         xAxis: LinePlot.useXAxis({ key: created.key, axisKey: "x1" }),
@@ -1046,7 +1044,7 @@ describe("lineplot queries", () => {
       }));
       expect(result.current.xAxis.key).toEqual("x1");
       expect(result.current.xAxis.bounds).toBeUndefined();
-      expect(result.current.xAxis.type).toEqual("time");
+      expect(result.current.xAxis.kind).toEqual({ type: "time", mode: "absolute" });
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
@@ -1056,7 +1054,7 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.xAxis.label).toEqual("Time"));
     });
 
-    it("useXAxis derives a linear tick type from a non-timestamp channel", async () => {
+    it("useXAxis returns the value kind of a non-timestamp channel", async () => {
       const suffix = uuid.create().replace(/-/g, "");
       const index = await client.channels.create({
         name: `lp_idx_${suffix}`,
@@ -1073,14 +1071,14 @@ describe("lineplot queries", () => {
         xAxis: LinePlot.useXAxis({ key: created.key, axisKey: "x1" }),
         dispatch: LinePlot.useDispatch(),
       }));
-      expect(result.current.xAxis.type).toEqual("time");
+      expect(result.current.xAxis.kind.type).toEqual("time");
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setXChannel({ axisKey: "x1", channel: data.key })],
+          actions: [lineplotClient.setXChannel(lineplotClient.xChannelPayload(data))],
         });
       });
-      await waitFor(() => expect(result.current.xAxis.type).toEqual("linear"));
+      await waitFor(() => expect(result.current.xAxis.kind).toEqual({ type: "value" }));
     });
 
     it("useYAxis returns axis, channels, and lineKeys", async () => {
@@ -1088,7 +1086,6 @@ describe("lineplot queries", () => {
       const created = await createPlot();
       const lineKey = lineplotClient.lineKey(created.key, {
         yAxis: "y1",
-        xChannel: 0,
         yChannel: key,
       });
       const { result } = await loadAndUse(created.key, () => ({
@@ -1406,7 +1403,7 @@ describe("lineplot queries", () => {
         xAxis: LinePlot.useXAxis({ key: created.key, axisKey: "x1" }),
         dispatch: LinePlot.useDispatch(),
       }));
-      expect(result.current.xAxis.type).toEqual("time");
+      expect(result.current.xAxis.kind.type).toEqual("time");
       const firstXAxis = result.current.xAxis;
       const countBefore = renderCount();
       await act(async () => {
@@ -1558,12 +1555,10 @@ describe("lineplot queries", () => {
       const created = await createPlot();
       const lineA = lineplotClient.lineKey(created.key, {
         yAxis: "y1",
-        xChannel: index.key,
         yChannel: chA.key,
       });
       const lineB = lineplotClient.lineKey(created.key, {
         yAxis: "y1",
-        xChannel: index.key,
         yChannel: chB.key,
       });
       const setup = await renderHookSuspended(
@@ -1583,7 +1578,6 @@ describe("lineplot queries", () => {
                 key: lineA,
                 yAxis: "y1",
                 yChannel: chA.key,
-                xChannel: index.key,
                 color: { type: "fixed", value: color.construct("#00aaff") },
                 strokeWidth: 2,
                 aggregation: "min_max",
@@ -1595,7 +1589,6 @@ describe("lineplot queries", () => {
                 key: lineB,
                 yAxis: "y1",
                 yChannel: chB.key,
-                xChannel: index.key,
                 color: { type: "fixed", value: color.construct("#ff8800") },
                 strokeWidth: 2,
                 aggregation: "min_max",
@@ -1774,7 +1767,6 @@ describe("lineplot queries", () => {
       const plot = await client.lineplots.create({ project: proj.key, name: "colors" });
       const lineKey = lineplotClient.lineKey(plot.key, {
         yAxis: "y1",
-        xChannel: 0,
         yChannel,
       });
       const retrieve = await renderHookSuspended(
@@ -1795,7 +1787,6 @@ describe("lineplot queries", () => {
                 label: "a",
                 yAxis: "y1",
                 yChannel,
-                xChannel: 0,
                 color: stored,
                 strokeWidth: 2,
                 aggregation: "min_max",

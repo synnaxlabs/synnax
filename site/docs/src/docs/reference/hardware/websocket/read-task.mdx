@@ -57,7 +57,7 @@ A task holds entries. An entry reads the messages of one ICD.
 
 ## Create a WebSocket read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the server and select **Create read task**. You
@@ -125,6 +125,66 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { icd, websocket } from "@synnaxlabs/client";
+
+const [server] = await client.websocket.servers.retrieve({
+  where: { name: { eq: "Telemetry feed" } },
+});
+const time = await client.channels.create({
+  name: "feed_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const temp = await client.channels.create({
+  name: "feed_temp",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The server sends objects such as {"topic": "temps", "value": 21.5}.
+const tempField = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "temp",
+  pointer: "/value",
+});
+const reading = icd.messageZ.parse({
+  name: "reading",
+  payload: { format: "json", fields: [tempField] },
+});
+const ic = await client.icds.create({
+  name: "Telemetry feed",
+  messages: [reading],
+});
+
+const task = await client.tasks.create({
+  name: "Telemetry feed",
+  rack: server.rack,
+  type: "websocket_read",
+  config: websocket.readConfigZ.parse({
+    device: server.key,
+    entries: [
+      {
+        icd: ic.key,
+        startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}'),
+        messages: [
+          {
+            message: reading.key,
+            bindings: [{ field: tempField.key, channel: temp.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -154,7 +214,8 @@ not meet. To stop sending the start request, clear **Start request**.
 A write task on the same server can send its message before the start request after the
 connection opens again.
 
-In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry.
+In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry. In
+TypeScript, set `startRequest` to the bytes of the message, as in the example above.
 
 <Divider.Divider x />
 
@@ -179,28 +240,29 @@ the delimiter, which the task adds. With a **Fixed length** framing, the query h
 exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
 for the header, which the task fills in, and has no checksum, which the task adds.
 
-In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
+TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label    | Python field           | Default | Notes                                                     |
-| ---------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| WebSocket server | `device`               |         | The key of the server.                                    |
-| Data saving      | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start       | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                       |
+| ---------------------- | ------- | ----------------------------------------------------------- |
+| `device`               |         | The key of the server. **WebSocket server** in the Console. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).   |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                |
 
 An entry has these settings:
 
-| Setting                                      | Default | Notes                                                                                             |
-| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                                  |
-| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                                 |
-| Start request <small>`start_request`</small> |         | The message that the task sends each time the connection opens. Empty when the server needs none. |
-| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the server sends on its own.                          |
-| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                               |
-| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                          |
+| Field           | Default | Notes                                                                                             |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                               |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                 |
+| `start_request` | `""`    | The message that the task sends each time the connection opens. Empty when the server needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the server sends on its own.                          |
+| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                        |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                          |
 
 <Divider.Divider x />
 

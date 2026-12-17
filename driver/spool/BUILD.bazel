@@ -92,7 +92,10 @@ cc_library(
 cc_test(
     name = "drainer_test",
     srcs = ["drainer_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":drainer",
         "//client/cpp/testutil",
