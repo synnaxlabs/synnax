@@ -130,7 +130,8 @@ func writeBenchGroup(
 	for i := range stamps {
 		stamps[i] = start + telem.TimeStamp(i)*telem.MillisecondTS
 	}
-	series := []telem.Series{telem.NewSeriesV(stamps...)}
+	series := make([]telem.Series, 0, 1+len(keys))
+	series = append(series, telem.NewSeriesV(stamps...))
 	for range keys {
 		series = append(series, telem.NewSeriesV(make([]float32, count)...))
 	}

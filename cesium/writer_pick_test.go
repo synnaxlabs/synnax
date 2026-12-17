@@ -187,7 +187,8 @@ var _ = Describe("Picked clocks", func() {
 		for i, s := range seconds {
 			samples[i] = int64(s)
 		}
-		series := []telem.Series{telem.NewSeriesSecondsTSV(seconds...)}
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, telem.NewSeriesSecondsTSV(seconds...))
 		for range keys {
 			series = append(series, telem.NewSeriesV(samples...))
 		}

@@ -184,8 +184,7 @@ var _ = Describe("Clock continuation", func() {
 		cfg.Continuing = true
 		Expect(s.CheckOpen(ctx, cfg)).To(Succeed())
 		w := open(cfg)
-		seg, ok, err := w.Held(1)
-		Expect(err).To(Succeed())
+		seg, ok := MustSucceed2(w.Held(1))
 		Expect(ok).To(BeTrue())
 		Expect(seg.ID).To(Equal(uint64(1)))
 	})
@@ -218,8 +217,7 @@ var _ = Describe("Clock continuation", func() {
 		cfg.Idle = true
 		Expect(s.CheckOpen(ctx, cfg)).To(Succeed())
 		w := open(cfg)
-		_, held, err := w.Held(2)
-		Expect(err).To(Succeed())
+		_, held := MustSucceed2(w.Held(2))
 		Expect(held).To(BeFalse())
 		Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
 	})
@@ -287,7 +285,7 @@ var _ = Describe("Clock continuation", func() {
 		if first.err != nil {
 			first, second = second, first
 		}
-		Expect(first.err).To(Succeed())
+		Expect(first.err).ToNot(HaveOccurred())
 		Expect(second.err).To(MatchError(state.ErrClockTaken))
 		Expect(first.w.Close()).To(Succeed())
 		Expect(pick(1)).To(Equal(cfg.Clock))
