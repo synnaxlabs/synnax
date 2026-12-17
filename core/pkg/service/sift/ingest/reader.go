@@ -117,7 +117,7 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 // stream catches up from storage until a pass is short, then reads live samples until
 // ctx ends.
 func (r *reader) stream(ctx context.Context, l *live) (err error) {
-	if err = l.open(ctx); err != nil {
+	if err = l.ready(ctx); err != nil {
 		return err
 	}
 	var frames <-chan framer.Frame

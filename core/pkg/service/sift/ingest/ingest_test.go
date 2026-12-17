@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -1211,6 +1212,31 @@ var _ = Describe("Engine", func() {
 				).To(Equal(ingest.Positions{idx.Key(): at(0)}))
 				Expect(rec.samples()).To(BeZero())
 			})
+
+		It("Should close its live stream when the context ends", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			before := gleak.Goroutines()
+			sCtx, cancel := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+			write(ctx, idx, []telem.TimeStamp{at(1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
+			cancel()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+			// The connection to Sift stays open until the spec ends.
+			Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(
+				before,
+				gleak.IgnoringCreator("google.golang.org/grpc/internal/transport..."),
+				gleak.IgnoringCreator("google.golang.org/grpc.(*Server).handleRawConn"),
+			))
+		})
 
 		It("Should confirm what it sent when stopped", func(ctx SpecContext) {
 			idx := createIndex(ctx)
