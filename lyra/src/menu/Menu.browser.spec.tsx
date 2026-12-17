@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type ReactElement, Suspense, use, useState } from "react";
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
@@ -257,7 +258,10 @@ describe("Menu", () => {
 
     it("should size and light an option in the search as a menu item", async () => {
       const { getByText } = await renderThemed(<SearchMenu />);
-      await userEvent.click(getByText("Target"), { button: "right" });
+      openFromKeyboard(getByText("Target").element());
+      await expect
+        .poll(() => document.activeElement?.getAttribute("role"))
+        .toBe("menu");
       await userEvent.keyboard("leak");
       const item = page.getByRole("menuitem", { name: "Leak report" }).element();
       const option = page.getByRole("menuitem", { name: /Leak check/ }).element();
@@ -340,21 +344,22 @@ describe("Menu", () => {
       const spot = { x: 20, y: window.innerHeight * 0.8 };
       const outside = { x: window.innerWidth - 10, y: 10 };
       for (let i = 0; i < 2; i++) {
-        await userEvent.click(area, { button: "right", position: spot });
+        fireEvent.contextMenu(area.element(), { clientX: spot.x, clientY: spot.y });
         await expect.poll(() => menuBox()?.height ?? 0).toBeGreaterThan(0);
         await expect
           .poll(() => menuBox()?.bottom)
           .toBeLessThanOrEqual(window.innerHeight);
-        await userEvent.click(area, { position: outside });
+        fireEvent.pointerDown(area.element(), {
+          clientX: outside.x,
+          clientY: outside.y,
+        });
         await expect.poll(() => menuBox()).toBeUndefined();
       }
     });
 
     it("should leave the focus to a click outside", async () => {
       const { getByText } = await renderThemed(<FocusMenu />);
-      const opener = getByText("Opener").element() as HTMLElement;
-      opener.focus();
-      await userEvent.click(opener, { button: "right" });
+      const opener = openFromKeyboard(getByText("Opener").element());
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
