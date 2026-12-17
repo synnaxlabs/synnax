@@ -265,7 +265,8 @@ export class Writer {
    * in `series`. Otherwise, a frame or a record of channel keys or names to series.
    * `time` holds the time of the samples. It goes to the index channel of each channel
    * in the write, except an index channel that the write holds. When the writer opened
-   * on a channel named `time`, `time` is that channel. The data must follow these rules:
+   * on a channel named `time`, `time` is that channel. The data must follow these
+   * rules:
    *
    *    1. An index channel and each of its data channels have the same number of
    *       samples, and each channel of the writer that shares the index is in the
