@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { box } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
