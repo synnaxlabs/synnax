@@ -2698,8 +2698,10 @@ class Forwarder {
         });
         auto [writer, err] = this->server->open_writer(config, canceler);
         if (!err) {
-            for (const auto &fr: frames)
-                if ((err = writer->write(fr))) break;
+            for (const auto &fr: frames) {
+                err = writer->write(fr);
+                if (err) break;
+            }
             if (!err) err = writer->commit();
             if (const auto c_err = writer->close(); !err) err = c_err;
         }
