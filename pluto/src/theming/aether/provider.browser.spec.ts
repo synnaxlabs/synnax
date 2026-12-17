@@ -36,4 +36,23 @@ describe("theming.Provider", () => {
       )
       .toBe(true);
   });
+
+  it("deletes the fonts it added from the document when it is deleted", async () => {
+    const family = "Deleted Inter";
+    const hasFamily = (): boolean =>
+      Array.from(document.fonts).some((f) => f.family.includes(family));
+    const loads = recordFontLoads();
+    const { unmount } = renderAether(aetherTest.Leaf, {
+      state: {},
+      theming: {
+        theme: theme.SYNNAX_LIGHT,
+        fontURLs: [{ name: family, url: inter }],
+      },
+    });
+    await expect.poll(() => loads.length).toBe(1);
+    await Promise.allSettled(loads);
+    await expect.poll(hasFamily).toBe(true);
+    unmount();
+    expect(hasFamily()).toBe(false);
+  });
 });

@@ -42,6 +42,8 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   static readonly TYPE: string = "theming.Provider";
   static readonly z = providerStateZ;
   override schema = Provider.z;
+  // The font set outlives the provider, so the provider deletes the faces it added.
+  private faces: FontFace[] = [];
 
   override afterUpdate(ctx: aether.Context): void {
     if (
@@ -61,24 +63,35 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     // A throw reports an error that re-renders consumers, looping any that suspend.
     if (typeof FontFace === "undefined" || this.state.fontURLs.length === 0) return;
     const fonts = fontSet();
-    await Promise.all(
+    const loaded = await Promise.all(
       this.state.fontURLs.map(async ({ name, url, tabular, weight }) => {
         let descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
         if (weight != null) descriptors = { ...descriptors, weight: weight.toString() };
         const face = new FontFace(name, `url(${url})`, descriptors);
         try {
-          await face.load();
+          return await face.load();
         } catch (e) {
           console.error(e);
-          return;
+          return null;
         }
-        fonts.add(face);
       }),
     );
+    if (this.deleted) return;
+    const previous = this.faces;
+    this.faces = loaded.filter((face) => face != null);
+    this.faces.forEach((face) => fonts.add(face));
+    previous.forEach((face) => fonts.delete(face));
     // Text drawn before the fonts loaded has fallback glyphs. A new theme value makes
     // its consumers draw again.
     ctx.set(CONTEXT_KEY, { ...this.state.theme });
     this.propagate();
+  }
+
+  override afterDelete(): void {
+    if (this.faces.length === 0) return;
+    const fonts = fontSet();
+    this.faces.forEach((face) => fonts.delete(face));
+    this.faces = [];
   }
 }
 
