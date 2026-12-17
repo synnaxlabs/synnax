@@ -14,6 +14,8 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"time"
@@ -21,7 +23,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	certfile "github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -90,6 +94,27 @@ var _ = Describe("Refused", func() {
 		e.create(ctx, file("On a rack", coreRack), nil)
 		Expect(names(ctx, e, false)).To(ConsistOf(And(
 			HavePrefix("stored certificate Plant"),
+			ContainSubstring("1024 bits"),
+		)))
+	})
+
+	It("Should name a listener certificate with a short RSA key", func(
+		ctx SpecContext,
+	) {
+		key := rsa1024()
+		_, certPEM := newCA(key)
+		der := MustSucceed(x509.MarshalPKCS8PrivateKey(key))
+		keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+		certPath := filepath.Join(dir, "node.crt")
+		keyPath := filepath.Join(dir, "node.key")
+		Expect(os.WriteFile(certPath, []byte(certPEM), 0o600)).To(Succeed())
+		Expect(os.WriteFile(keyPath, keyPEM, 0o600)).To(Succeed())
+		src := MustSucceed(certfile.NewSource(xfs.Default, certPath, keyPath))
+		e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+			Listeners: []certificate.Listener{{Address: "localhost:9090", Source: src}},
+		})
+		Expect(names(ctx, e, false)).To(ConsistOf(And(
+			HavePrefix("certificate of localhost:9090"),
 			ContainSubstring("1024 bits"),
 		)))
 	})

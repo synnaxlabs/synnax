@@ -473,6 +473,25 @@ var _ = Describe("Service", func() {
 			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
+		It("Should skip a record it cannot decrypt and name the others", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, argon2idHash(8, 1))
+			Expect(gorp.WrapWriter[password.Key, *password.Password](db).Set(
+				ctx,
+				&password.Password{
+					Key:      uuid.New(),
+					Subject:  subject(),
+					Username: "unreadable",
+					Hash:     []byte("not sealed"),
+				},
+			)).To(Succeed())
+			names, err := svc.Unapproved(ctx, db)
+			Expect(err).To(MatchError(ContainSubstring("decrypt the stored hash")))
+			Expect(names).To(ContainElement(name))
+			Expect(names).ToNot(ContainElement("unreadable"))
+		})
 		It("Should not name a user that the service hashed", func(ctx SpecContext) {
 			Expect(svc.Unapproved(ctx, db)).ToNot(ContainElement(username))
 		})
