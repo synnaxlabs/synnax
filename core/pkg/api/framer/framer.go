@@ -361,12 +361,10 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			bounds telem.TimeRange,
 			untimed channel.Keys,
 		) (*framer.Iterator, error) {
-			if len(readUntimed) > 0 {
-				read := set.New(keys...)
-				for _, key := range readUntimed {
-					if read.Contains(key) {
-						untimed = append(untimed, key)
-					}
+			read := keys.Probe(len(readUntimed))
+			for _, key := range readUntimed {
+				if read(key) {
+					untimed = append(untimed, key)
 				}
 			}
 			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
@@ -392,16 +390,14 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take both latest and earliest",
 		)
 	}
-	if len(req.UntimedKeys) > 0 {
-		read := set.New(req.Keys...)
-		for _, key := range req.UntimedKeys {
-			if !read.Contains(key) {
-				return nil, errors.Wrapf(
-					validate.ErrValidation,
-					"untimed_keys: channel %d is not requested",
-					key,
-				)
-			}
+	read := req.Keys.Probe(len(req.UntimedKeys))
+	for _, key := range req.UntimedKeys {
+		if !read(key) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"untimed_keys: channel %d is not requested",
+				key,
+			)
 		}
 	}
 	if (req.Latest > 0 || req.Earliest > 0) && req.Reduction.Variant != nil {
@@ -500,18 +496,17 @@ func (s *Service) untimed(
 		return nil, err
 	}
 	var (
-		keys   = set.New(channel.KeysFromChannels(channels)...)
-		marked = set.New(untimed...)
+		read   = channel.KeysFromChannels(channels).Probe(len(channels))
+		marked = untimed.Probe(len(channels))
 	)
 	untimed = slices.Clone(untimed)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || keys.Contains(index) || marked.Contains(ch.Key()) {
+		if index == 0 || read(index) || marked(ch.Key()) {
 			continue
 		}
 		if !allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
 			untimed = append(untimed, ch.Key())
-			marked.Add(ch.Key())
 		}
 	}
 	return untimed, nil

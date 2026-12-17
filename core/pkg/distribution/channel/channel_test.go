@@ -107,6 +107,24 @@ var _ = Describe("Keys", func() {
 			Expect(keys.Contains(4)).To(BeFalse())
 		})
 	})
+	Describe("Probe", func() {
+		DescribeTable("Should report whether the keys contain a key",
+			func(n int) {
+				keys := channel.Keys{1, 2, 2, 3}
+				contains := keys.Probe(n)
+				Expect(contains(2)).To(BeTrue())
+				Expect(contains(3)).To(BeTrue())
+				Expect(contains(4)).To(BeFalse())
+			},
+			Entry("by a scan for a few calls", 1),
+			Entry("by a set for many calls", 10_000),
+		)
+		DescribeTable("Should report no key for empty keys",
+			func(n int) { Expect(channel.Keys{}.Probe(n)(1)).To(BeFalse()) },
+			Entry("for a few calls", 1),
+			Entry("for many calls", 10_000),
+		)
+	})
 	Describe("Unique", func() {
 		It("Should remove duplicate keys from the slice and return the result", func() {
 			keys := channel.Keys{1, 2, 3, 2, 1}

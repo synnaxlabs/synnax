@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
@@ -74,6 +75,19 @@ func (k Keys) Uint32() []uint32 { return unsafe.ReinterpretSlice[Key, uint32](k)
 
 // Contains returns true if the slice contains the given key, false otherwise.
 func (k Keys) Contains(key Key) bool { return slices.Contains(k, key) }
+
+// probeScanLimit is the most comparisons for which Probe scans the keys instead of
+// building a set. A scan of a few keys costs less than a hash.
+const probeScanLimit = 1024
+
+// Probe returns a predicate that reports whether k contains a key, for a caller that
+// calls it about n times. The caller must not change k while the predicate is in use.
+func (k Keys) Probe(n int) func(Key) bool {
+	if len(k)*n <= probeScanLimit {
+		return k.Contains
+	}
+	return set.New(k...).Contains
+}
 
 // Unique removes duplicate keys from the slice and returns the result.
 func (k Keys) Unique() Keys { return lo.Uniq(k) }
