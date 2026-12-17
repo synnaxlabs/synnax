@@ -182,7 +182,8 @@ export class Client {
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {UnauthorizedError} if another writer holds control of a channel.
    * @throws {ValidationError} if the data type does not match the channel's, or if
-   * `time` is given for a write of more than one channel.
+   * the `time` option is given for a write of more than one channel, or if `time` in
+   * the data is the time of no channel in the write.
    */
   async write(
     start: CrudeTimeStamp,

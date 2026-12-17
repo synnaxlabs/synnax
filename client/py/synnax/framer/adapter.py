@@ -504,10 +504,11 @@ class WriteFrameAdapter:
         return list(dict.fromkeys(c for c in clocks if c is not None and c not in held))
 
     def _expand_time(self, frame: Frame) -> Frame:
-        """Returns the frame with its time under each clock of its channels. A channel
-        whose index channel is in the frame has its time already.
+        """Puts the time of frame under each clock of its channels, and returns frame. A
+        channel whose index channel is in the frame has its time already.
 
-        :raises ValidationError: If the time is the time of no channel.
+        :raises ValidationError: If the time is the time of no channel, or holds
+            samples that are no numbers.
         """
         channels: list[channel.Key] = []
         series: list[Series] = []
@@ -517,6 +518,13 @@ class WriteFrameAdapter:
                 channels.append(col)
                 series.append(data)
             else:
+                if data.data_type.is_variable or data.data_type == DataType.UUID:
+                    raise PathError(
+                        TIME,
+                        ValidationError(
+                            f"the time of a write cannot hold {data.data_type} samples"
+                        ),
+                    )
                 times.append(data)
         clocks = self._open_clocks(channels)
         if len(clocks) == 0:
@@ -524,10 +532,16 @@ class WriteFrameAdapter:
         for clock in clocks:
             for time in times:
                 channels.append(clock)
+                # A time from a read names the clock that it was read on.
                 series.append(
-                    time if clock in self._channels else self._clock_time(clock, time)
+                    Series(time, clock=0)
+                    if clock in self._channels
+                    else self._clock_time(clock, time)
                 )
-        return Frame(channels, series)
+        # A new Frame would build each series again.
+        frame.channels = [*channels]
+        frame.series = series
+        return frame
 
     def _clock_time(self, clock: channel.Key, time: Series) -> Series:
         """Returns time as the time of a clock that is no channel of the writer. The
