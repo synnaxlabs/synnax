@@ -17,9 +17,9 @@ USAGE_TAG tag the agent alone.
 
 Run on Sandbox-Windows by the Deploy - Runners workflow. The install starts each stopped
 runner and leaves it up. It keeps the scaler off until it ends, so the scaler stops no
-runner before its install, and stops the idle ones after. A stopped spot runner that AWS
-has no capacity to start is skipped with a warning: agent_boot.py updates its agent when
-it starts, but only a later install updates its start scripts and services.
+runner before its install, and stops the idle ones after. A stopped runner that AWS has
+no capacity to start is skipped with a warning: agent_boot.py updates its agent when it
+starts, but only a later install updates its start scripts and services.
 """
 
 import argparse
@@ -235,7 +235,7 @@ def run(
     """Runs the Linux and Windows commands that commands gives for each runner's
     instance info on every running runner, and prints a line for each runner. With
     start_stopped, it first starts each stopped runner and leaves it up, and skips a
-    spot runner that AWS has no capacity for with a warning on the workflow run. With
+    runner that AWS has no capacity for with a warning on the workflow run. With
     usage_hosts, it also covers each host that has USAGE_TAG, and never starts one.
 
     :returns: whether the commands succeeded on every runner they were meant for.
@@ -282,7 +282,7 @@ def run(
                     started.add(iid)
                 except Exception as e:
                     results[iid] = f"not started, {reason(e)}"
-                    if info["spot"] and reason(e) == NO_CAPACITY:
+                    if reason(e) == NO_CAPACITY:
                         skipped.add(iid)
                         no_capacity.append(iid)
             elif late:
@@ -298,7 +298,7 @@ def run(
         print(f"Started {len(started)} runners. The scaler stops the idle ones.")
     if no_capacity:
         print(
-            f"::warning::AWS has no spot capacity to start {', '.join(no_capacity)}. "
+            f"::warning::AWS has no capacity to start {', '.join(no_capacity)}. "
             "Each one updates its agent when it starts, but keeps its old start "
             "scripts and services. Deploy the agents again once they can start."
         )

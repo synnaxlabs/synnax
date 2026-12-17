@@ -74,9 +74,168 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
-	analyzeVariableDeclaration(ctx)
-	inferVarKind(ctx)
+	if !declareBodyCopy(ctx) {
+		analyzeVariableDeclaration(ctx)
+		inferVarKind(ctx)
+	}
 	reportShadowers(ctx)
+}
+
+// declareBodyCopy declares the variable of ctx if it names a copy of a body.
+func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+	local := ctx.AST.LocalVariable()
+	if local == nil || local.Type_() != nil {
+		return false
+	}
+	if local.VariableBody() != nil {
+		declareBodyVariable(ctx, local)
+		return true
+	}
+	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
+	origin, member := copyOrigin(ctx, local.Expression(), body)
+	if body == nil && origin == nil {
+		called, name, call := calledCopy(ctx, local.Expression())
+		if called == nil {
+			return false
+		}
+		ctx.Diagnostics.Add(flow.NotCallable(call, called, name.String()))
+		origin = called
+	}
+	if member != "" {
+		name := parser.ExpressionName(local.Expression()).String()
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			local,
+			"'%s' cannot name the member '%s'",
+			local.IDENTIFIER().GetText(),
+			name,
+		).WithNote(
+			"a variable names a whole stage or sequence. Use " + name + " in the line",
+		))
+	}
+	// CollectBodyCopies declares a variable at the top level.
+	if ctx.Scope != ctx.Scope.Root() {
+		addBodyCopy(ctx, local, body, origin)
+	}
+	return true
+}
+
+// declareBodyVariable declares the variable of declared, which names the body in it.
+func declareBodyVariable(
+	ctx context.Context[parser.IVariableDeclarationContext],
+	declared parser.ILocalVariableContext,
+) {
+	decl := parser.VariableBody(ctx.AST)
+	if decl.IDENTIFIER() != nil {
+		return
+	}
+	body, err := ctx.Scope.GetChildByParserRule(decl)
+	// CollectBodyCopies declares a variable at the top level.
+	if err == nil && ctx.Scope != ctx.Scope.Root() {
+		addBodyCopy(ctx, declared, body, nil)
+	}
+}
+
+// CollectBodyCopies declares each top-level variable that names a copy of a body.
+func CollectBodyCopies(ctx context.Context[parser.IProgramContext]) {
+	var locals []parser.ILocalVariableContext
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := item.VariableDeclaration()
+		if decl == nil {
+			continue
+		}
+		if body := parser.VariableBody(decl); body != nil {
+			if scope, err := ctx.Scope.GetChildByParserRule(body); err == nil {
+				addBodyCopy(ctx, decl.LocalVariable(), scope, nil)
+			}
+			continue
+		}
+		if local := decl.LocalVariable(); local != nil && local.Type_() == nil {
+			locals = append(locals, local)
+		}
+	}
+	// A variable can name the copy of a variable below it, so a pass can find more.
+	for declared := true; declared; {
+		declared = false
+		locals = slices.DeleteFunc(
+			locals,
+			func(local parser.ILocalVariableContext) bool {
+				body, _, _ := flow.CopiedBody(ctx, local.Expression())
+				origin, _ := copyOrigin(ctx, local.Expression(), body)
+				if body == nil && origin == nil {
+					origin, _, _ = calledCopy(ctx, local.Expression())
+				}
+				if body == nil && origin == nil {
+					return false
+				}
+				addBodyCopy(ctx, local, body, origin)
+				declared = true
+				return true
+			},
+		)
+	}
+}
+
+// addBodyCopy declares the variable of local, which names body or the copy of origin.
+func addBodyCopy[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	local parser.ILocalVariableContext,
+	body, origin *symbol.Symbol,
+) {
+	if origin != nil {
+		body = origin.Target
+	}
+	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
+		Name:   local.IDENTIFIER().GetText(),
+		Kind:   symbol.KindVariable,
+		Type:   body.Type,
+		AST:    local,
+		Target: body,
+		Origin: origin,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, local))
+	}
+}
+
+// calledCopy returns the variable of a copy of a body that expr calls, and the call.
+func calledCopy[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) (*symbol.Symbol, parser.Name, parser.IFunctionCallSuffixContext) {
+	name, call := parser.ExpressionCall(expr)
+	if call == nil {
+		return nil, name, nil
+	}
+	name.Callee = false
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || member != "" {
+		return nil, name, nil
+	}
+	return variable, name, call
+}
+
+// copyOrigin returns the variable of a copy of a body that starts expr, and the rest.
+func copyOrigin[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+) (*symbol.Symbol, string) {
+	name := parser.ExpressionName(expr)
+	if body != nil || name.Head == "" {
+		return nil, ""
+	}
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil {
+		return nil, ""
+	}
+	if member == "" {
+		return variable, ""
+	}
+	// A rest that is no stage or sequence of the body can be a channel path.
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || (sym.Kind != symbol.KindStage && sym.Kind != symbol.KindSequence) {
+		return nil, ""
+	}
+	return variable, member
 }
 
 // reportShadowers reports each nested declaration that reuses the name ctx declares.
@@ -306,6 +465,12 @@ func AnalyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 func analyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
+	if parser.VariableBody(ctx.AST) != nil {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			ctx.AST, "a function cannot declare a stage or sequence",
+		))
+		return
+	}
 	if local := ctx.AST.LocalVariable(); local != nil {
 		analyzeLocalVariable(ctx.Child(local))
 		return
@@ -841,6 +1006,9 @@ func analyzeForRange(
 	name string,
 	funcCall parser.IFunctionCallSuffixContext,
 ) {
+	if expression.RejectNamedArguments(ctx, funcCall, "range") {
+		return
+	}
 	args := funcCall.ArgumentList()
 	if args == nil {
 		ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
