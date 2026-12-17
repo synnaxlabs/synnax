@@ -12,7 +12,7 @@ package cesium_test
 import (
 	"context"
 	"os"
-	"strings"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
@@ -60,6 +61,13 @@ var _ = Describe("Repair of a short data segment", func() {
 		_, skipped = MustSucceed2(w.Commit(ctx, nil))
 		Expect(skipped).To(BeFalse())
 		Expect(w.Close(ctx)).To(Succeed())
+	}
+	// segmentOf returns the path of the one segment file of key.
+	segmentOf := func(key cesium.ChannelKey) string {
+		GinkgoHelper()
+		names := filesEnding(dir, key, ".seg")
+		Expect(names).To(HaveLen(1))
+		return strconv.Itoa(int(key)) + "/" + names[0]
 	}
 	shorten := func(size int64) {
 		GinkgoHelper()
@@ -102,14 +110,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		dir = MustSucceed(root.Sub("db"))
 		unclean = MustSucceed(xfs.ReadFile(dir, log.Name(1)))
 		closeDB()
-		name = ""
-		for _, info := range MustSucceed(dir.List("2")) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				Expect(name).To(BeEmpty())
-				name = "2/" + info.Name()
-			}
-		}
-		Expect(name).NotTo(BeEmpty())
+		name = segmentOf(2)
 		Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(int64(65548)))
 		Expect(notices).To(BeEmpty())
 	})
@@ -310,4 +311,89 @@ var _ = Describe("Repair of a short data segment", func() {
 		later := MustSucceed(next.Read(ctx, telem.TimeRange{Start: 9000, End: 9001}, 2))
 		Expect(later.Get(2).Len()).To(Equal(int64(1)))
 	})
+
+	It("cuts every key at the end of the checked blocks of a short clock segment",
+		func(ctx SpecContext) {
+			name = segmentOf(1)
+			shorten(65540)
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			closeDB := run(ctx, db)
+			defer closeDB()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 9000, Clock: 1, Channels: keys,
+			}))
+			Expect(w.Close(ctx)).To(Succeed())
+			read(ctx, db, kept)
+			var report error
+			Eventually(notices).Should(Receive(&report))
+			Expect(report.Error()).To(ContainSubstring("of channel 1"))
+			Expect(report.Error()).To(ContainSubstring("dropped the samples of key 2"))
+			Expect(report.Error()).To(ContainSubstring("dropped the samples of key 1"))
+		})
+
+	It("keeps the records of a short clock segment whose last block has no trailer",
+		func(ctx SpecContext) {
+			name = segmentOf(1)
+			shorten(65538)
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			closeDB := run(ctx, db)
+			defer closeDB()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 9000, Clock: 1, Channels: keys,
+			}))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(
+				MustSucceed(db.Read(ctx, tr, 2)).Get(2).Len(),
+			).To(Equal(int64(kept + 1)))
+			var report error
+			Eventually(notices).Should(Receive(&report))
+			Expect(report).To(MatchError(place.ErrCorrupt))
+			Expect(report.Error()).To(ContainSubstring("lost trailer"))
+			Expect(report.Error()).NotTo(ContainSubstring("dropped"))
+			Expect(notices).To(BeEmpty())
+		})
+
+	It("keeps the samples after the damage of a key that stops before its clock",
+		func(ctx SpecContext) {
+			const stopped = 100
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			closeDB := run(ctx, db)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: 3, Index: 1, DataType: telem.Int64T,
+			})).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 1, Clock: 1, Channels: []cesium.ChannelKey{3},
+			}))
+			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+				3, telem.NewSeries(make([]int64, stopped)),
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(
+				MustSucceed(db.Read(ctx, tr, 3)).Get(3).Len(),
+			).To(Equal(int64(stopped)))
+			closeDB()
+			name = segmentOf(3)
+			shorten(0)
+			db = MustSucceed(cesium.Open(ctx, "db", opts...))
+			closeDB = run(ctx, db)
+			w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 9000, Clock: 1, Channels: []cesium.ChannelKey{3},
+			}))
+			Expect(w.Close(ctx)).To(Succeed())
+			closeDB()
+			next := MustOpenContext(cesium.Open(ctx, "db", opts...))
+			read(ctx, next, kept+1-stopped)
+			Expect(MustSucceed(next.Read(ctx, tr, 3)).Get(3).Len()).To(BeZero())
+			first := MustSucceed(next.Read(ctx, telem.TimeRange{
+				Start: stopped + 1, End: stopped + 2,
+			}, 1)).Get(1)
+			Expect(first.Series).To(HaveLen(1))
+			Expect(first.Series[0]).
+				To(MatchSeriesDataV(telem.TimeStamp(stopped + 1)))
+			var report error
+			Eventually(notices).Should(Receive(&report))
+			Expect(report.Error()).To(ContainSubstring("of channel 3"))
+			Expect(report.Error()).To(ContainSubstring("key 1 from 1 to 101"))
+		})
 })
