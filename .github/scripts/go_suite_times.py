@@ -43,8 +43,12 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS.parent / "go-suite-times"
-# The message of gh run download for a run with no artifact that matches.
-NO_ARTIFACTS = "no valid artifacts found"
+# The messages of gh run download for a run with no artifact that matches: the first
+# when the run has other artifacts, the second when it has none.
+NO_ARTIFACTS = (
+    "no artifact matches any of the names or patterns provided",
+    "no valid artifacts found",
+)
 # Most merge groups skip the Core tests, so the list holds more runs than it needs.
 SEARCH = 10
 
@@ -165,7 +169,7 @@ def download(run: int, pattern: str, folder: Path) -> bool:
     )
     if done.returncode == 0:
         return True
-    if NO_ARTIFACTS not in done.stdout:
+    if not any(message in done.stdout for message in NO_ARTIFACTS):
         print(f"Run {run}: {done.stdout.strip()}", file=sys.stderr)
     return False
 

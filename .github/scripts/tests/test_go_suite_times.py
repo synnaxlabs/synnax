@@ -121,13 +121,20 @@ class TestDownload:
         assert not go_suite_times.download(7, "p", tmp_path / "out")
         assert capsys.readouterr().err == "Run 7: ::error::HTTP 403\n"
 
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "no artifact matches any of the names or patterns provided",
+            "no valid artifacts found to download",
+        ],
+    )
     def test_prints_nothing_for_a_run_with_no_artifacts(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
+        output: str,
     ) -> None:
-        output = "no valid artifacts found to download"
         scripts = fake_download(tmp_path, 1, output)
         monkeypatch.setattr(go_suite_times, "SCRIPTS", scripts)
         assert not go_suite_times.download(7, "p", tmp_path / "out")
