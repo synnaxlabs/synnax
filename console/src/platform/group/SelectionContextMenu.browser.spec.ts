@@ -255,10 +255,28 @@ describe("Group.SelectionContextMenu delete", () => {
     await confirmDelete();
     await waitFor(() => expect(reports).toHaveLength(1));
     expect(reports[0].heading).toBe("Failed to delete 1 log");
-    const { message, cause } = reports[0].error as Error;
-    expect(message).toBe("1 log: refused");
-    expect(cause).toEqual(new Error("refused"));
+    expect(reports[0].error).toEqual(new Error("refused"));
     await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should list each failed type in one status when several fail", async () => {
+    const refuse = (typeName: string, message: string) =>
+      Tree.createItem({
+        typeName,
+        delete: async () => {
+          throw new Error(message);
+        },
+      });
+    const { reports } = await renderMenu({
+      schematic: refuse("Schematic", "locked"),
+      log: refuse("Log", "refused"),
+    });
+    await confirmDelete();
+    await waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0].heading).toBe("Failed to delete 1 schematic, 1 log");
+    const { message, cause } = reports[0].error as Error;
+    expect(message).toBe("1 schematic: locked\n1 log: refused");
+    expect(cause).toEqual([new Error("locked"), new Error("refused")]);
   });
 
   it("should keep the resources when the prompt is cancelled", async () => {

@@ -78,14 +78,18 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
         return [{ count, reason: errors.fromUnknown(result.reason) }];
       });
       if (failures.length === 0) return;
-      const reasons = failures.map(({ reason }) => reason);
-      handleError(
-        new Error(
-          failures.map(({ count, reason }) => `${count}: ${reason.message}`).join("\n"),
-          { cause: reasons.length === 1 ? reasons[0] : reasons },
-        ),
-        `Failed to delete ${failures.map(({ count }) => count).join(", ")}`,
-      );
+      const heading = `Failed to delete ${failures.map(({ count }) => count).join(", ")}`;
+      if (failures.length === 1) handleError(failures[0].reason, heading);
+      else
+        handleError(
+          new Error(
+            failures
+              .map(({ count, reason }) => `${count}: ${reason.message}`)
+              .join("\n"),
+            { cause: failures.map(({ reason }) => reason) },
+          ),
+          heading,
+        );
     }, "Failed to delete resources");
   return (
     <ContextMenu.Menu>
