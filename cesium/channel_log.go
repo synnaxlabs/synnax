@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -32,17 +33,17 @@ const channelFile = "channel"
 // channelHeaderSize is the size of the length and the checksum before the body.
 const channelHeaderSize = 8
 
-// writeChannelFile writes the channel file of ch in fs, the directory of ch, and syncs
-// the file and the directory.
-func (db *DB) writeChannelFile(fs xfs.FS, ch Channel) error {
-	body, err := db.metaCodec.Encode(ch)
+// writeChannelFile writes the channel file of ch in database db with codec to fs, the
+// directory of ch, and syncs the file and the directory.
+func writeChannelFile(fs xfs.FS, codec encoding.Encoder, db uint64, ch Channel) error {
+	body, err := codec.Encode(ch)
 	if err != nil {
 		return err
 	}
 	b := make([]byte, channelHeaderSize, channelHeaderSize+len(body))
 	binary.LittleEndian.PutUint32(b, uint32(len(body)))
 	b = append(b, body...)
-	binary.LittleEndian.PutUint32(b[4:], channelSum(db.engine.db, ch.Key, b))
+	binary.LittleEndian.PutUint32(b[4:], channelSum(db, ch.Key, b))
 	f, err := fs.Open(channelFile, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
 		return err
