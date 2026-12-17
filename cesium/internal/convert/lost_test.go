@@ -81,35 +81,45 @@ func (l lostRoot) isLost(i int) bool {
 	return within(l.lost, i) || i >= end-l.short && i < end
 }
 
-// joined reports whether data pointer q starts at the end of the one before it.
+// crosses reports whether data pointer q crosses a gap between two index pointers. An
+// early one also does when its samples start right after the gap.
+func (l lostRoot) crosses(q int) bool {
+	p := l.data[q]
+	return slices.ContainsFunc(l.index, func(x part) bool {
+		return !x.rolled && x.from < p.to &&
+			(x.from > p.from || x.from == p.from && p.early)
+	})
+}
+
+// joined reports whether data pointer q starts at the end of the one before it. One
+// that crosses a gap is from before a delete, so its end proves nothing.
 func (l lostRoot) joined(q int) bool {
-	return q > 0 && l.data[q].rolled && l.data[q-1].to == l.data[q].from
+	return q > 0 && l.data[q].rolled && l.data[q-1].to == l.data[q].from &&
+		!l.crosses(q-1)
 }
 
 // ends reports whether the end of data pointer q tells where it starts: the next one
-// starts there, its last stamp is good, and no gap is between the index pointers that
-// it crosses.
+// starts there, its last stamp is good, and it crosses no gap.
 func (l lostRoot) ends(q int) bool {
-	p := l.data[q]
-	return q+1 < len(l.data) && l.joined(q+1) && !l.isLost(p.to-1) &&
-		!slices.ContainsFunc(l.index, func(x part) bool {
-			return !x.rolled && x.from > p.from && x.from < p.to
-		})
+	return q+1 < len(l.data) && l.joined(q+1) && !l.isLost(l.data[q].to-1)
 }
 
 // placed reports whether the stamps of l, which is not short, tell where data pointer q
 // starts: where an index pointer does, at its own good stamp, right after a good stamp
 // of its index pointer, by its end, or at the end of a data pointer that they place.
 // The last one needs a data pointer before it that joins another one, or a good first
-// stamp.
+// stamp. A data pointer that a roll started in a gap of the index also needs its count.
 func (l lostRoot) placed(q int) bool {
 	p, inside := l.data[q], true
 	for _, x := range l.index {
 		if x.from != p.from {
 			continue
 		}
-		if x.rolled == p.rolled || !l.isLost(p.from) {
+		if x.rolled == p.rolled {
 			return true
+		}
+		if !l.isLost(p.from) {
+			return x.rolled || l.full(q)
 		}
 		inside = false
 	}
@@ -120,6 +130,19 @@ func (l lostRoot) placed(q int) bool {
 		l.joined(q) && l.counts(q-1) && (l.joined(q-1) || !l.isLost(p.from))
 }
 
+// full reports whether the last stamp of data pointer q tells that the index lacks no
+// stamp of it. A lost one does so when its index pointer ends or starts with it, or
+// when the stamp before it is good.
+func (l lostRoot) full(q int) bool {
+	p := l.data[q]
+	last := p.to - 1
+	return !l.isLost(last) || slices.ContainsFunc(l.index, func(x part) bool {
+		return last >= x.from && last < x.to && (x.to == p.to ||
+			x.from == last && !x.rolled ||
+			x.from < last && !l.isLost(last-1))
+	})
+}
+
 // counts reports whether the samples of data pointer q tell where the next one starts:
 // the stamps place q, and no gap is between the index pointers from its start on.
 func (l lostRoot) counts(q int) bool {
@@ -128,6 +151,18 @@ func (l lostRoot) counts(q int) bool {
 		return !x.rolled &&
 			(x.from > p.from && x.from <= p.to || x.from == p.from && p.rolled)
 	})
+}
+
+// counted returns the end of the samples of data pointer q that its stamps count, which
+// is at the first gap between two index pointers that q crosses.
+func (l lostRoot) counted(q int) int {
+	p := l.data[q]
+	for _, x := range l.index {
+		if !x.rolled && x.from > p.from && x.from < p.to {
+			return x.from
+		}
+	}
+	return p.to
 }
 
 func (l lostRoot) isLoose(i int) bool {
@@ -203,9 +238,9 @@ func (l lostRoot) write(fs xfs.FS) map[uint32]int {
 
 // convert converts l, and returns the spans of data samples that it keeps. It returns
 // an error text when a sample is not at its own stamp. With no short file, it does so
-// too when a sample with a good stamp goes from a data pointer that the stamps place,
-// or stays in another one. A sample of an early data pointer can also go, or be at the
-// stamp before its own, where the old layout shows it.
+// too when a sample with a good stamp goes from a data pointer that the stamps place
+// and count, or stays elsewhere. A sample of an early data pointer can also go, or be
+// at the stamp before its own, where the old layout shows it.
 func (l lostRoot) convert() (kept []span, wrong string) {
 	GinkgoHelper()
 	fs := xfs.NewMem()
@@ -249,18 +284,27 @@ func (l lostRoot) convert() (kept []span, wrong string) {
 	if l.short > 0 {
 		return kept, ""
 	}
+	if wrong = l.misplaced(kept); wrong != "" {
+		return nil, wrong
+	}
+	return kept, ""
+}
+
+// misplaced returns an error text when a sample with a good stamp goes from a data
+// pointer that the stamps place and count, or stays elsewhere.
+func (l lostRoot) misplaced(kept []span) string {
 	for q, p := range l.data {
 		if p.early || p.loose {
 			continue
 		}
-		placed := l.placed(q)
+		placed, end := l.placed(q), l.counted(q)
 		for i := p.from; i < p.to; i++ {
-			if !l.isLost(i) && within(kept, i) != placed {
-				return nil, fmt.Sprintf("%v: sample %d: placed is %t", l, i, placed)
+			if stays := placed && i < end; !l.isLost(i) && within(kept, i) != stays {
+				return fmt.Sprintf("%v: sample %d: stays is %t", l, i, stays)
 			}
 		}
 	}
-	return kept, ""
+	return ""
 }
 
 // allOf returns the pointers of ch.
