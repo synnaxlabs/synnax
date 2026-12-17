@@ -57,17 +57,14 @@ export const preselect = (max: MaxLifetime): Expiry => {
  * shorter than the default, it stops an hour short of the limit, or half the limit when
  * that is under two hours, so a Core clock behind this one still accepts it.
  */
-export const preselectCustom = (
-  crudeNow: CrudeTimeStamp,
-  crudeMax: MaxLifetime,
-): TimeStamp => {
-  const now = new TimeStamp(crudeNow);
+export const preselectCustom = (now: CrudeTimeStamp, max: MaxLifetime): TimeStamp => {
+  const start = new TimeStamp(now);
   const preset = LIFETIMES[DEFAULT_LIFETIME];
-  if (crudeMax == null) return now.add(preset);
-  const max = new TimeSpan(crudeMax);
-  if (!max.lessThan(preset)) return now.add(preset);
-  const margin = max.lessThan(TimeSpan.hours(2)) ? max.div(2) : TimeSpan.HOUR;
-  return now.add(max).sub(margin);
+  if (max == null) return start.add(preset);
+  const limit = new TimeSpan(max);
+  if (!limit.lessThan(preset)) return start.add(preset);
+  const margin = limit.lessThan(TimeSpan.hours(2)) ? limit.div(2) : TimeSpan.HOUR;
+  return start.add(limit).sub(margin);
 };
 
 /** @returns the expiry to send to the Core for what the user picked. */
@@ -102,11 +99,11 @@ export const relative = (expires: CrudeTimeStamp, now: CrudeTimeStamp): string =
  * the key never expires or has expired.
  */
 export const nextChange = (
-  crudeExpires: CrudeTimeStamp,
+  expires: CrudeTimeStamp,
   now: CrudeTimeStamp,
 ): TimeStamp | null => {
-  const expires = new TimeStamp(crudeExpires);
-  if (expires.equals(TimeStamp.MAX) || !expires.after(now)) return null;
-  const { unit, n } = count(new TimeStamp(now).span(expires));
-  return expires.sub(unit.span.mult(n - 1));
+  const end = new TimeStamp(expires);
+  if (end.equals(TimeStamp.MAX) || !end.after(now)) return null;
+  const { unit, n } = count(new TimeStamp(now).span(end));
+  return end.sub(unit.span.mult(n - 1));
 };
