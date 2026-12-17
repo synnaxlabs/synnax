@@ -295,6 +295,17 @@ public:
         { std::lock_guard lock(this->mu); }
         this->cv.notify_all();
     }
+
+    /// @brief makes each open of a live writer wait until release_opens().
+    std::atomic<bool> hold_opens = false;
+
+    /// @brief ends the opens that hold_opens holds, and keeps later ones from waiting.
+    void release_opens() {
+        this->hold_opens = false;
+        { std::lock_guard lock(this->mu); }
+        this->cv.notify_all();
+    }
+
     /// @brief the synnax::framer::PersistOnly writers that are open.
     std::atomic<size_t> open_backlogs = 0;
     /// @brief the opens that failed once the Core was lost.
@@ -432,7 +443,10 @@ public:
             });
             return {nullptr, x::errors::CANCELLED};
         }
-        std::lock_guard lock(this->mu);
+        const bool bounded = config.mode == synnax::framer::PersistOnly;
+        std::unique_lock lock(this->mu);
+        if (!bounded && !check)
+            this->cv.wait(lock, [this] { return !this->hold_opens; });
         if (this->unreachable) {
             this->failed_opens++;
             return {nullptr, this->loss};
@@ -440,7 +454,6 @@ public:
         if (this->fail_checks &&
             config.authorities == std::vector<x::control::Authority>{0})
             return {nullptr, freighter::UNREACHABLE};
-        const bool bounded = config.mode == synnax::framer::PersistOnly;
         if (bounded && this->held_opens) {
             this->held_open_count++;
             return {nullptr, x::errors::Error(x::errors::HELD, "")};
@@ -5945,6 +5958,38 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameWhoseOpenTheCoreRefuses) {
     ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(frames))));
     ASSERT_EVENTUALLY_EQ(server->written.load(), written + 1);
     ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send the frames that it queued before its first open and that lack
+/// channels the authority filter dropped through writers on the channels they keep,
+/// a bounded number of frames to each, and not through the live writer.
+TEST_F(ForwarderSpoolTest, SendsQueuedFramesWithDroppedChannelsThroughTheirOwnWriters) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold_opens = true;
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(size_t{64} << 20),
+         .spool = this->spool,
+         .segment_header = trio_header(),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] {
+        server->release_opens();
+        server->allow(100'000);
+    });
+    // More than one writer of kept frames commits.
+    constexpr int frames = 1100;
+    for (int i = 0; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    server->release_opens();
+    server->allow(frames);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values().size(), frames);
+    ASSERT_EQ(server->persisted_starts().size(), 2);
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, frames);
+    ASSERT_EQ(forwarder.dropped().total(), frames);
 }
 
 /// @brief it should keep the spilled frames when only the disk sync of the spill

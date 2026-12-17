@@ -2607,28 +2607,52 @@ class Forwarder {
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
                 if (const auto w_err = writer.write(kept.frame)) return w_err;
-            } else {
-                if (const auto c_err = writer.commit();
-                    c_err && !c_err.matches(x::errors::UNAUTHORIZED))
-                    return c_err;
-                // The Core refuses another writer in the time that the live writer
-                // holds, so a new live writer opens first and sends kept.
-                if (this->live_claimed) return SPILL_BACKLOG;
-                if (const auto k_err = this->send_kept(kept)) return k_err;
-            }
+            } else if (
+                const auto k_err = this->send_after_live(
+                    writer,
+                    kept.dropped,
+                    {kept.frame.shallow_copy()}
+                )
+            )
+                return k_err;
             run.unstored.pop_front();
         }
         this->spill_refused = false;
         return x::errors::NIL;
     }
 
-    /// @brief sends kept, a frame that the spool refused and that lacks channels that
-    /// the authority filter dropped, through a writer on the channels it keeps. Drops
-    /// the samples of the channels whose index the filter dropped, and counts them once
-    /// the commit returns. Counts kept as uncontrolled when the Core refuses it for
-    /// control.
-    x::errors::Error send_kept(const Kept &kept) {
-        auto dropped = kept.dropped;
+    /// @returns the channels that the authority filter dropped from the frame of
+    /// entry, or null when the frame lacks none.
+    [[nodiscard]] static const std::vector<std::uint32_t> *
+    dropped_of(const Entry &entry) {
+        if (entry.held != Held::ALL || entry.extra == nullptr ||
+            entry.extra->dropped.empty())
+            return nullptr;
+        return &entry.extra->dropped;
+    }
+
+    /// @brief commits writer, and then sends frames as send_kept does.
+    /// @returns SPILL_BACKLOG when writer sent a frame, since the Core refuses another
+    /// writer in the time that the live writer holds. A new live writer then opens
+    /// first and sends frames.
+    x::errors::Error send_after_live(
+        ::driver::pipeline::Writer &writer,
+        const std::vector<std::uint32_t> &dropped,
+        std::vector<x::telem::Frame> frames
+    ) {
+        if (const auto c_err = writer.commit();
+            c_err && !c_err.matches(x::errors::UNAUTHORIZED))
+            return c_err;
+        if (this->live_claimed) return SPILL_BACKLOG;
+        return this->send_kept(dropped, std::move(frames));
+    }
+
+    /// @brief sends frames, which lack the channels in dropped that the authority
+    /// filter dropped, through a writer on the channels they keep. Drops the samples of
+    /// the channels whose index the filter dropped, and counts them once the commit
+    /// returns. Counts frames as uncontrolled when the Core refuses them for control.
+    x::errors::Error
+    send_kept(std::vector<std::uint32_t> dropped, std::vector<x::telem::Frame> frames) {
         std::ranges::sort(dropped);
         spool::Header header;
         if (this->header)
@@ -2639,8 +2663,10 @@ class Forwarder {
             header = std::move(h);
         }
         const auto orphaned = spool::orphans(header, dropped);
-        auto fr = kept.frame.shallow_copy();
-        const auto stripped = spool::strip(orphaned, fr);
+        size_t stripped = 0;
+        for (auto &fr: frames)
+            stripped += spool::strip(orphaned, fr);
+        std::erase_if(frames, [](const x::telem::Frame &fr) { return fr.empty(); });
         const auto count = [&](const size_t uncontrolled) {
             if (stripped == 0 && uncontrolled == 0) return;
             std::lock_guard lock(this->mu);
@@ -2648,13 +2674,13 @@ class Forwarder {
             this->drops.uncontrolled += uncontrolled;
             this->dropped_total = this->drops.total();
         };
-        if (fr.empty()) {
+        if (frames.empty()) {
             count(0);
             return x::errors::NIL;
         }
         auto config = this->config;
         config.mode = synnax::framer::PersistOnly;
-        config.start = spool::first_timestamp(header, fr)
+        config.start = spool::first_timestamp(header, frames.front())
                            .value_or(x::telem::Timestamp(0));
         config.enable_auto_commit = false;
         keep_present(config, dropped, orphaned);
@@ -2670,12 +2696,13 @@ class Forwarder {
         });
         auto [writer, err] = this->server->open_writer(config, canceler);
         if (!err) {
-            err = writer->write(fr);
+            for (const auto &fr: frames)
+                if ((err = writer->write(fr))) break;
             if (!err) err = writer->commit();
             if (const auto c_err = writer->close(); !err) err = c_err;
         }
         if (err.matches(x::errors::UNAUTHORIZED)) {
-            count(1);
+            count(frames.size());
             return x::errors::NIL;
         }
         if (!err) count(0);
@@ -3175,11 +3202,15 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
-            // A replay sends many frames as one op, so its time is not the cost of
-            // one op.
-            const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);
+            // A replay sends many frames as one op, and the frames that lack channels
+            // go together through a writer of their own, so their time is not the
+            // cost of one op. Both commit.
+            const size_t lacking = this->lacking_run();
+            const bool replay = lacking > 0 ||
+                                std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
-            const auto err = this->apply(writer, op);
+            const auto err = lacking > 0 ? this->send_lacking(writer, lacking)
+                                         : this->apply(writer, op);
             if (err) return err;
             const auto end = this->clock();
             this->progressed.store(
@@ -3209,28 +3240,60 @@ class Forwarder {
                 stale--;
                 if (stale == 0 && this->on_open) this->on_open();
             }
-            auto &entry = this->batch.front();
-            this->unqueue(entry);
+            for (size_t i = 0; i < std::max<size_t>(lacking, 1); i++) {
+                auto &entry = this->batch.front();
+                this->unqueue(entry);
+                this->budget->release(entry.bytes);
+                if (!replay) {
+                    this->unconfirmed_bytes += entry.bytes;
+                    this->budget->hold_sent(entry.bytes);
+                    this->unconfirmed.push_back(std::move(entry));
+                }
+                this->batch.pop_front();
+            }
             if (this->pacing.load(std::memory_order_relaxed) && !this->late()) {
                 { std::lock_guard lock(this->mu); }
                 this->paced.notify_all();
             }
-            this->budget->release(entry.bytes);
             // A replay commits, so the Core took every op before it.
-            if (replay)
-                this->confirm();
-            else {
-                this->unconfirmed_bytes += entry.bytes;
-                this->budget->hold_sent(entry.bytes);
-                this->unconfirmed.push_back(std::move(entry));
-            }
-            this->batch.pop_front();
+            if (replay) this->confirm();
             this->report();
             if (!replay) {
                 if (const auto err = this->confirm_due(writer)) return err;
             }
         }
         return x::errors::NIL;
+    }
+
+    /// @returns the number of frames at the front of batch that lack the same
+    /// channels that the authority filter dropped, up to MAX_UNCONFIRMED_FRAMES. The
+    /// live writer opens on all channels, so it cannot send them.
+    [[nodiscard]] size_t lacking_run() const {
+        const auto *first = dropped_of(this->batch.front());
+        if (first == nullptr) return 0;
+        size_t n = 1;
+        while (n < std::min(this->batch.size(), MAX_UNCONFIRMED_FRAMES)) {
+            const auto *dropped = dropped_of(this->batch[n]);
+            if (dropped == nullptr || *dropped != *first) break;
+            n++;
+        }
+        return n;
+    }
+
+    /// @brief sends the first n frames of batch, which lacking_run() counts, after the
+    /// frames that writer sent, as send_after_live does.
+    x::errors::Error send_lacking(::driver::pipeline::Writer &writer, const size_t n) {
+        std::vector<x::telem::Frame> frames;
+        frames.reserve(n);
+        for (size_t i = 0; i < n; i++)
+            frames.push_back(
+                std::get<x::telem::Frame>(this->batch[i].op).shallow_copy()
+            );
+        return this->send_after_live(
+            writer,
+            *dropped_of(this->batch.front()),
+            std::move(frames)
+        );
     }
 
     /// @brief returns how long the Core takes no op, or a write waits, before the

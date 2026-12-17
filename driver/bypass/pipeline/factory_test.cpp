@@ -131,6 +131,7 @@ class GatedCore final : public ::driver::pipeline::WriterFactory {
     std::condition_variable cv;
     size_t credits = 0;
     bool lost = false;
+    bool opens_held = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedCore &gate;
@@ -190,13 +191,28 @@ public:
         this->lost = false;
     }
 
+    /// @brief makes each open wait until release_opens().
+    void hold_opens() {
+        std::lock_guard lock(this->mu);
+        this->opens_held = true;
+    }
+
+    void release_opens() {
+        {
+            std::lock_guard lock(this->mu);
+            this->opens_held = false;
+        }
+        this->cv.notify_all();
+    }
+
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
         {
-            std::lock_guard lock(this->mu);
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return !this->opens_held; });
             if (this->lost) {
                 ++this->failed_opens;
                 return {nullptr, freighter::UNREACHABLE};
@@ -521,6 +537,58 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
     const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
     ASSERT_LT(dropped.size(), want.size());
     ASSERT_TRUE(std::ranges::is_sorted(dropped));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should store each frame when a frame written before the first open lacks
+/// a channel that the authority filter dropped, as the live writer opens on all
+/// channels.
+TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    gate->hold_opens();
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "queued_kept", .name = "queued_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header = trio.header()] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] {
+        gate->release_opens();
+        gate->allow(1'000'000);
+    });
+    // The filter applies while the Core is unreachable, as before the first open.
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    gate->release_opens();
+    gate->allow(1'000'000);
+    constexpr int frames = 10;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
