@@ -35,7 +35,11 @@ export const createHTTPServer = async (
  * Pastes text into target, as a paste from the clipboard does.
  * @returns false when a handler stopped the text from going into target.
  */
-export const pasteText = (target: Element, text: string): boolean =>
-  fireEvent.paste(target, {
-    clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") },
-  });
+export const pasteText = (target: Element, text: string): boolean => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  return fireEvent(
+    target,
+    new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+  );
+};

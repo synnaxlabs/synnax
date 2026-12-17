@@ -606,7 +606,7 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: /^Name/u });
+  await screen.findAllByRole("textbox", { name: /^Name/u });
 };
 
 /**
