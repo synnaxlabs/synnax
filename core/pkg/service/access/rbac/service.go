@@ -13,6 +13,7 @@ package rbac
 
 import (
 	"context"
+	"math"
 	"slices"
 	"uuid"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -352,36 +354,86 @@ func Allows(
 	policies []policy.Policy,
 	action access.Action,
 ) func(resource.ID) bool {
-	return func(obj resource.ID) bool { return covers(subject, policies, action, obj) }
+	return newGrants(subject, policies, action, math.MaxInt).covers
 }
 
 // firstDenied returns the first object in the request that no policy covers, and
 // whether there was one. A request is allowed only when every object is covered.
 func firstDenied(req access.Request, policies []policy.Policy) (resource.ID, bool) {
+	g := newGrants(req.Subject, policies, req.Action, len(req.Objects))
 	for _, obj := range req.Objects {
-		if !covers(req.Subject, policies, req.Action, obj) {
+		if !g.covers(obj) {
 			return obj, true
 		}
 	}
 	return resource.ID{}, false
 }
 
-// covers returns whether a policy allows the action on obj, by its ID or by its type,
-// or whether the subject retrieves itself or one of its policies.
-func covers(
+// linearCoverLimit is the most objects checked or granted for which grants scans the
+// policies instead of building sets. A scan of a small policy allocates nothing.
+const linearCoverLimit = 8
+
+// grants is what the policies of a subject grant it for one action.
+type grants struct {
+	subject  resource.ID
+	action   access.Action
+	policies []policy.Policy
+	// types and ids are nil when grants scans policies. Else types holds each type
+	// that a policy grants, and ids holds each other object that a policy grants.
+	types set.Set[resource.Type]
+	ids   set.Set[resource.ID]
+}
+
+// newGrants returns the grants of policies to subject for action, to cover about
+// checks objects.
+func newGrants(
 	subject resource.ID,
 	policies []policy.Policy,
 	action access.Action,
-	obj resource.ID,
-) bool {
-	if action == access.ActionRetrieve && obj == subject {
+	checks int,
+) grants {
+	g := grants{subject: subject, action: action, policies: policies}
+	granted := 0
+	for _, p := range policies {
+		granted += len(p.Objects) + 1
+	}
+	if min(checks, granted) <= linearCoverLimit {
+		return g
+	}
+	g.types = make(set.Set[resource.Type])
+	g.ids = make(set.Set[resource.ID], granted)
+	for _, p := range policies {
+		if action == access.ActionRetrieve {
+			g.ids.Add(p.ResourceID())
+		}
+		if !slices.Contains(p.Actions, action) {
+			continue
+		}
+		for _, o := range p.Objects {
+			if o.IsType() {
+				g.types.Add(o.Type)
+			} else {
+				g.ids.Add(o)
+			}
+		}
+	}
+	return g
+}
+
+// covers returns whether a policy allows the action on obj, by its ID or by its type,
+// or whether the subject retrieves itself or one of its policies.
+func (g grants) covers(obj resource.ID) bool {
+	if g.action == access.ActionRetrieve && obj == g.subject {
 		return true
 	}
-	for _, p := range policies {
-		if action == access.ActionRetrieve && obj == p.ResourceID() {
+	if g.ids != nil {
+		return g.types.Contains(obj.Type) || g.ids.Contains(obj)
+	}
+	for _, p := range g.policies {
+		if g.action == access.ActionRetrieve && obj == p.ResourceID() {
 			return true
 		}
-		if !lo.Contains(p.Actions, action) {
+		if !slices.Contains(p.Actions, g.action) {
 			continue
 		}
 		for _, o := range p.Objects {
