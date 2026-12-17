@@ -596,11 +596,11 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeTask,
 		})
-		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+		createUsing := func(ic icd.ICD, r *rack.Key) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Type: kafka.WriteTaskType,
-				Rack: new(r),
+				Rack: r,
 				Name: "Setpoints",
 				Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
 					"key":     "plant",
@@ -627,9 +627,9 @@ var _ = Describe("Retrieve", func() {
 			return ic
 		}
 		used := createICD()
-		saved := createUsing(used, svc.Rack.EmbeddedKey)
-		draft := createUsing(used, 0)
-		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createICD(), new(svc.Rack.EmbeddedKey))
 		createTask(ctx)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
 			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},

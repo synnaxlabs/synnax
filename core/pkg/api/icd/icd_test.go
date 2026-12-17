@@ -253,11 +253,11 @@ var _ = Describe("ICD", func() {
 				ic           icd.ICD
 				saved, draft task.Task
 			)
-			createUsing := func(ctx SpecContext, r rack.Key) task.Task {
+			createUsing := func(ctx SpecContext, r *rack.Key) task.Task {
 				GinkgoHelper()
 				t := task.Task{
 					Type: kafka.WriteTaskType,
-					Rack: new(r),
+					Rack: r,
 					Name: "Setpoints",
 					Config: msgpack.EncodedJSON{"targets": []any{
 						map[string]any{
@@ -292,8 +292,8 @@ var _ = Describe("ICD", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.ICD.NewWriter(tx).Create(ctx, &ic)
 				})).To(Succeed())
-				saved = createUsing(ctx, svc.Rack.EmbeddedKey)
-				draft = createUsing(ctx, 0)
+				saved = createUsing(ctx, new(svc.Rack.EmbeddedKey))
+				draft = createUsing(ctx, nil)
 				u = createUser(ctx)
 				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
 			})
