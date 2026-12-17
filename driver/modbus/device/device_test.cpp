@@ -695,7 +695,7 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
-    const auto other = ASSERT_NIL_P(manager.acquire(unit(1654, 7)));
+    const auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
     uint16_t reg = 0;
     ASSERT_NIL(other->read_registers(HoldingRegister, 0, 1, &reg));
 
@@ -725,11 +725,11 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
 /// connection, so a command reaches it as soon as it answers again.
 TEST(DeviceTest, KeepsTryingALoneUnit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1793;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1793, 6);
+    auto cfg = unit(slave.port(), 6);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -751,15 +751,15 @@ TEST(DeviceTest, KeepsTryingALoneUnit) {
 /// once the other one left the connection, as after a change of the unit ID.
 TEST(DeviceTest, KeepsTryingAUnitWhoseNeighborLeft) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1797;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1797, 6);
+    auto cfg = unit(slave.port(), 6);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
-    auto other = ASSERT_NIL_P(manager.acquire(unit(1797, 7)));
+    auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
     const uint16_t reg = 1;
     ASSERT_NIL(other->write_registers(0, 1, &reg));
     other.reset();
@@ -778,11 +778,11 @@ TEST(DeviceTest, KeepsTryingAUnitWhoseNeighborLeft) {
 /// cannot arrive later, and keep it open after a read times out.
 TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1794;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1794, 6);
+    auto cfg = unit(slave.port(), 6);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -803,11 +803,11 @@ TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
 /// not hold the connection.
 TEST(DeviceTest, StopsSendingALateWrite) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1795;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1795, 6);
+    auto cfg = unit(slave.port(), 6);
     cfg.timeout = x::telem::MILLISECOND * 900;
     cfg.retries = 10;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));

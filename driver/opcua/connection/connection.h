@@ -515,7 +515,8 @@ private:
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline,
-        bool first_certificate_trusted
+        bool first_certificate_trusted,
+        bool command_waits
     );
 
     /// @brief records a reply from the server of key. Requires mu not held.

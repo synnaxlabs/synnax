@@ -611,7 +611,7 @@ std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
     if (cfg.secured() && !cfg.certificate_validation_disabled &&
         !cfg.server_certificate.has_value())
         return {Connection(nullptr, nullptr, ""), errors::SERVER_CERTIFICATE_UNPINNED};
-    return this->connect_pooled(cfg, log_prefix, deadline, false);
+    return this->connect_pooled(cfg, log_prefix, deadline, false, command_waits);
 }
 
 std::pair<Pool::Connection, x::errors::Error>
@@ -620,7 +620,8 @@ Pool::acquire_for_pin(const Config &cfg, const std::string &log_prefix) {
         cfg,
         log_prefix,
         std::chrono::steady_clock::time_point::max(),
-        true
+        true,
+        false
     );
 }
 
@@ -628,7 +629,8 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     const Config &cfg,
     const std::string &log_prefix,
     const std::chrono::steady_clock::time_point deadline,
-    const bool first_certificate_trusted
+    const bool first_certificate_trusted,
+    const bool command_waits
 ) {
     if (std::chrono::steady_clock::now() >= deadline)
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
