@@ -47,14 +47,14 @@ export interface ProbeMosaicProps {
   types: (resource.Type | string)[];
 }
 
-// Fixed over the right half of the viewport, so a pointer drag can reach the layout
-// whatever the spec renders beside it.
+// Fixed over the bottom half of the viewport, below the rows a spec drags from, so a
+// pointer drag can reach both.
 const LAYOUT_STYLE: CSSProperties = {
   position: "fixed",
-  top: 0,
-  right: 0,
-  width: "50vw",
-  height: "100vh",
+  bottom: 0,
+  left: 0,
+  width: "100vw",
+  height: "50vh",
   display: "flex",
 };
 

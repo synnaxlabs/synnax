@@ -1231,7 +1231,7 @@ describe("range/explorer/Explorer", () => {
 });
 
 describe("range/explorer/Explorer drag", () => {
-  /** Renders the explorer beside the layout and returns the item of the range. */
+  /** Renders the explorer above the layout and returns the item of the range. */
   const renderWithLayout = async (rng: ranger.Range): Promise<HTMLElement> => {
     const { wrapper } = await createTabWrapper({
       client,
@@ -1239,14 +1239,7 @@ describe("range/explorer/Explorer drag", () => {
     });
     await renderLazy(
       <HaulProvider>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            height: "100vh",
-            width: "50vw",
-          }}
-        >
+        <div style={{ display: "flex", flexDirection: "column", height: "50vh" }}>
           <Explorer />
         </div>
         <ProbeMosaic types={["range", Range.Explorer.TAB_TYPE]} />
@@ -1260,20 +1253,22 @@ describe("range/explorer/Explorer drag", () => {
 
   it("should open a range dropped on the layout as its tab", async () => {
     const rng = await createRange(uniqueName("drag"));
+    await renderWithLayout(rng);
+    // The row's middle can hold a control, so the drag starts on its name.
     await userEvent.dragAndDrop(
-      await renderWithLayout(rng),
+      getBySelector(document, `[id="${List.itemNameID(rng.key)}"]`),
       getBySelector(document, ".pluto-mosaic__leaf"),
     );
     expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
   });
 
+  // The swatch's color picker covers it from a pointer, so the spec fires the event.
   it("should leave a drag from the color swatch of a row to the swatch", async () => {
     const rng = await createRange(uniqueName("drag"));
     const item = await renderWithLayout(rng);
-    await userEvent.dragAndDrop(
-      within(item).getByLabelText("Color"),
-      getBySelector(document, ".pluto-mosaic__leaf"),
-    );
-    expect(screen.queryByText(probeText(rng.key))).toBeNull();
+    fireEvent.dragStart(within(item).getByLabelText("Color"), {
+      dataTransfer: new DataTransfer(),
+    });
+    expect(document.querySelector(".lyra-haul__layer .lyra-icon--range")).toBeNull();
   });
 });

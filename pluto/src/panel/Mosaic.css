@@ -89,6 +89,10 @@
     margin-bottom: calc((var(--pluto-tabs-tab-height) - var(--pluto-height)) / 2);
 }
 
+.pluto-panel-mosaic__content-drop {
+    display: contents;
+}
+
 .pluto-panel-mosaic__portal-out {
     width: 100%;
     height: 100%;

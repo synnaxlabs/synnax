@@ -13,6 +13,8 @@ import { panel, query } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
@@ -308,31 +310,85 @@ export const SplitTabMenuItems = (): ReactElement | null => {
 
 const EMPTY_SELECTED: panel.TabKey[] = [];
 
+/** Opens the dropped tab-create items beside the tab whose content took the drop. */
+type ContentCreate = (tabKey: panel.TabKey, tabKeys: string[]) => void;
+
+const filterYielding = (items: Haul.Item[]): Base.TabCreateHaulItem[] =>
+  Base.filterTabCreateHaulItems(items).filter(({ data }) => data?.yielding === true);
+
+interface ContentDropProps {
+  tabKey: panel.TabKey;
+  onCreate: ContentCreate;
+  disabled: boolean;
+  children: ReactNode;
+}
+
+// The shield stays down for a yielding drag, and content renders through a portal, so
+// its drag events never bubble to the leaf. This target takes the drop that no target
+// in the content took.
+const ContentDrop = ({
+  tabKey,
+  onCreate,
+  disabled,
+  children,
+}: ContentDropProps): ReactElement => {
+  const dropProps = Haul.useDrop({
+    type: "Panel.Mosaic.Content",
+    key: tabKey,
+    canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,
+    onDrop: ({ items }) => {
+      const created = filterYielding(items);
+      onCreate(
+        tabKey,
+        created.map(({ key }) => key),
+      );
+      return created;
+    },
+  });
+  return (
+    <div className={CSS.BE("panel-mosaic", "content-drop")} {...dropProps}>
+      {children}
+    </div>
+  );
+};
+
+interface PortalInProps
+  extends
+    Pick<Portal.InProps, "itemKey">,
+    Pick<MosaicProps, "children">,
+    Pick<ContentDropProps, "onCreate" | "disabled"> {}
+
 const PortalIn = memo(
-  ({
-    itemKey,
-    children,
-  }: Pick<Portal.InProps, "itemKey"> & Pick<MosaicProps, "children">): ReactElement => (
+  ({ itemKey, children, onCreate, disabled }: PortalInProps): ReactElement => (
     <Portal.In itemKey={itemKey}>
-      <Errors.Boundary>
-        <TabScope.Provider value={itemKey}>{children({})}</TabScope.Provider>
-      </Errors.Boundary>
+      <ContentDrop tabKey={itemKey} onCreate={onCreate} disabled={disabled}>
+        <Errors.Boundary>
+          <TabScope.Provider value={itemKey}>{children({})}</TabScope.Provider>
+        </Errors.Boundary>
+      </ContentDrop>
     </Portal.In>
   ),
 );
 PortalIn.displayName = "Panel.Mosaic.PortalIn";
+
+interface PortaledContentsProps
+  extends
+    Pick<MosaicProps, "children">,
+    Pick<ContentDropProps, "onCreate" | "disabled"> {}
 
 // Content renders into portaled elements hosted from each leaf, so moving a tab around
 // the mosaic does not remount it: the destination leaf's Out re-parents the same
 // element, preserving DOM state and expensive resources like WebGL contexts.
 const PortaledContents = ({
   children,
-}: Pick<MosaicProps, "children">): ReactElement => {
+  onCreate,
+  disabled,
+}: PortaledContentsProps): ReactElement => {
   const keys = useTabKeys();
   return (
     <>
       {keys.map((key) => (
-        <PortalIn key={key} itemKey={key}>
+        <PortalIn key={key} itemKey={key} onCreate={onCreate} disabled={disabled}>
           {children}
         </PortalIn>
       ))}
@@ -421,6 +477,17 @@ export const Mosaic = ({
     insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
   };
 
+  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys) => {
+    const tabs = tabKeys
+      .map((k) => resolveDroppedTab?.(k))
+      .filter((tab): tab is panel.NewTab => tab != null);
+    if (tabs.length === 0) return;
+    insertAndSelect({ tabs, targetTab: tabKey });
+  });
+  // Reads through the ref, so the memoized portals do not render again on each render.
+  const handleContentCreate: ContentCreate = (tabKey, tabKeys) =>
+    contentCreateRef.current(tabKey, tabKeys);
+
   const menuProps = Menu.useContextMenu();
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (props) => {
     const tabKey: panel.TabKey | undefined = props.keys[0];
@@ -431,7 +498,9 @@ export const Mosaic = ({
 
   return (
     <Portal.Context>
-      <PortaledContents>{children}</PortaledContents>
+      <PortaledContents onCreate={handleContentCreate} disabled={!canEdit}>
+        {children}
+      </PortaledContents>
       <Select.Context value={selected} onSelect={onSelect} reselectNoop>
         <Menu.ContextMenu menu={renderMenu} {...menuProps}>
           <Base.Frame
