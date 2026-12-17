@@ -154,6 +154,8 @@ func BenchmarkExcludeKeys(b *testing.B) {
 	}{
 		{"10Frame/2Excluded", 10, 2},
 		{"10Frame/10Excluded", 10, 10},
+		{"30Frame/30Excluded", 30, 30},
+		{"60Frame/60Excluded", 60, 60},
 		{"100Frame/100Excluded", 100, 100},
 		{"10000Frame/10Excluded", 10_000, 10},
 		{"10000Frame/10000Excluded", 10_000, 10_000},
