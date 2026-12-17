@@ -163,6 +163,11 @@ core: &core
   - *x_go
   - core/**
 
+# A Core spec checks this page against the flags of the synnax command. A key of its own
+# keeps an edit to the page from building the Core.
+core_reference:
+  - site/docs/src/docs/reference/enterprise/cli-reference.mdx
+
 arc_ts: &arc_ts
   - *ts
   - arc/ts/**
