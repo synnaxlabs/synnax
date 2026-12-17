@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
+import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { box, type xy } from "@synnaxlabs/x";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -99,6 +101,70 @@ describe("LinePlot tab content", () => {
         documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.measure.mode;
       press("Digit2", "2");
       await expect.poll(mode).toBe("one");
+    });
+  });
+
+  describe("selection menu", () => {
+    const CREATE_RANGE = "Create range from selection";
+    const INSIDE = { x: 50, y: 50 };
+    const OUTSIDE = { x: 90, y: 90 };
+    const body = { current: document.body };
+    const InPointer = () => (
+      <Canvas.Pointer container={body}>
+        <Content />
+      </Canvas.Pointer>
+    );
+    const pointer = ({ x, y }: xy.XY, button: number) => ({
+      pointerId: 1,
+      isPrimary: true,
+      button,
+      clientX: x,
+      clientY: y,
+      altKey: true,
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // select renders a plot and drags a selection from 20 to 80 on a 100 pixel canvas.
+    const select = async () => {
+      const { key, store } = await renderLinePlot(InPointer, {
+        additionalRegistry: STUB_REGISTRY,
+      });
+      const viewport = document.querySelector<HTMLElement>(
+        ".pluto-line-plot__viewport",
+      );
+      if (viewport == null) throw new Error("no viewport rendered");
+      viewport.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
+      vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+      fireEvent.pointerDown(viewport, pointer({ x: 20, y: 20 }, 0));
+      fireEvent.pointerMove(viewport, pointer({ x: 80, y: 80 }, -1));
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      fireEvent.pointerUp(viewport, pointer({ x: 80, y: 80 }, 0));
+      vi.useRealTimers();
+      const selection = () =>
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection.box;
+      await waitFor(() => expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(false));
+      const openMenu = (at: xy.XY) =>
+        fireEvent.contextMenu(viewport, { button: 2, clientX: at.x, clientY: at.y });
+      return { openMenu, selection };
+    };
+
+    it("should offer the selection on a right click inside it", async () => {
+      const { openMenu } = await select();
+      openMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
+    });
+
+    it("should clear the selection on a right click outside it", async () => {
+      const { openMenu, selection } = await select();
+      openMenu(OUTSIDE);
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
     });
   });
 });
