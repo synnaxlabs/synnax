@@ -769,6 +769,22 @@ describe("range/Toolbar", () => {
         .toBe("rgb(18, 52, 86)");
     });
 
+    it("should make a range dropped on another line its child", async () => {
+      const span = TimeStamp.now().spanRange(TimeSpan.seconds(10));
+      const child = await createRange(uniqueName("child"), span);
+      const parent = await createRange(uniqueName("parent"), span);
+      await renderToolbar({ favorites: [child, parent] });
+      const target = await findLine("Favorites", parent.name);
+      fireEvent.dragStart(await findLine("Favorites", child.name), {
+        dataTransfer: new DataTransfer(),
+      });
+      await waitFor(() => expect(target.hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      await waitFor(async () =>
+        expect((await readRange(child.name)).parent).toBe(parent.key),
+      );
+    });
+
     it("should add a range dropped on the range picker of a line plot", async () => {
       const rng = await createRange(
         uniqueName("drag"),
