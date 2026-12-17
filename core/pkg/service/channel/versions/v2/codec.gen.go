@@ -310,6 +310,12 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if wv.Calculated != nil {
+		w.Bool(true)
+		w.Bool(*wv.Calculated)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -519,6 +525,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			wv.Grouped = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Calculated = &hv
 		}
 	}
 	return nil

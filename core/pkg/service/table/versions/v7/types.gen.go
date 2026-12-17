@@ -111,11 +111,11 @@ func (t TextCellConfig) Validate() error {
 type ValueCellConfig struct {
 	// Channel is the channel whose value the cell displays.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// RollingAverage is the sample window for rolling-average smoothing.
-	RollingAverage int32 `json:"rolling_average" msgpack:"rolling_average"`
-	// Precision is the number of decimal places shown. When absent the formatter picks
-	// the precision; zero shows whole numbers.
-	Precision *int32 `json:"precision,omitzero" msgpack:"precision,omitempty"`
+	// RollingAverage is the number of samples in the rolling average. 1 shows each
+	// sample as it arrives.
+	RollingAverage uint16 `json:"rolling_average" msgpack:"rolling_average"`
+	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
+	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
 	// Notation is the numeric notation used to format the value.
 	Notation notation.Notation `json:"notation" msgpack:"notation"`
 	// Redline is the threshold band mapping applied to the background.
@@ -154,6 +154,9 @@ func (va ValueCellConfig) Validate() error {
 	v.Ternaryf("notation", !va.Notation.IsValid(), "invalid notation: %v", va.Notation)
 	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
 	v.GreaterThanEq("rolling_average", va.RollingAverage, 1)
+	if va.Precision != nil {
+		v.LessThanEq("precision", *va.Precision, 17)
+	}
 	v.GreaterThanEq("staleness_timeout", va.StalenessTimeout, 1000000000)
 	v.LessThanEq("staleness_timeout", va.StalenessTimeout, 9007199254740991)
 	if va.FillColor != nil {

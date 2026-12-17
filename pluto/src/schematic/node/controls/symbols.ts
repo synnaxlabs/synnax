@@ -12,7 +12,7 @@ import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { draw, type KindName } from "@/schematic/node/controls/drawing";
 
 /** KINDS maps the name of each control device to the kind it draws, in the order of
@@ -45,8 +45,7 @@ export const BUILTINS: Record<keyof typeof KINDS, schematic.symbol.Spec> = recor
  * units of built-in drawings. */
 const LIGHT = 64;
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
+const { px } = Sketch;
 
 /** SIZED maps the light, which drew before this family, to how it draws inside the
  * box it had then, centered on the box. */

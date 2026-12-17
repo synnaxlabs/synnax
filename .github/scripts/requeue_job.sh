@@ -36,7 +36,8 @@ REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 
-jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/jobs?filter=latest" --jq '
+JOBS="repos/$REPO/actions/runs/$RUN/jobs?filter=latest"
+jobs=$("$(dirname "$0")/gh_api.sh" --paginate "$JOBS" --jq '
   .jobs[]
   | select(.conclusion | IN("success", "skipped", "neutral", null) | not)
   | select(.name | startswith("Relay the failure") | not)

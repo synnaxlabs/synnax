@@ -15,7 +15,12 @@ import { NotFoundError, PathError, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -68,6 +73,7 @@ describe("LabJack device", async () => {
       const list = client.labjack.devices.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const d = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))
@@ -419,12 +425,10 @@ describe("LabJack device", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["labjack_device"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({
+      const list = await subscribeSearch(client, {
         searchTerm: token,
         types: ["labjack_device"],
       });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
       await client.labjack.devices.dispatch(d.key, rename(`${token} renamed`));
       const key = resource.idToString(labjack.device.resourceID(d.key));
       await expect

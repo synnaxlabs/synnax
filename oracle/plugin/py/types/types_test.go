@@ -649,6 +649,27 @@ var _ = Describe("Python Types Plugin", func() {
 		)
 
 		It(
+			"Should refuse the nil UUID for a present optional UUID with non_nil",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					parent uuid? @validate { non_nil }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					`parent: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None`,
+				))
+			},
+		)
+
+		It(
 			"Should check a multiple_of step with the Field constraint",
 			func() {
 				source := `

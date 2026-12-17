@@ -13,11 +13,12 @@ import dataclasses
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from typing import Literal
 
 from pydantic import BaseModel
 
-from freighter import UnaryClient
+from freighter import Context, Next, UnaryClient
 from synnax import license as license_
 from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
@@ -180,13 +181,18 @@ class Checker:
         clock_skew_threshold: CrudeTimeSpan = TimeSpan.SECOND,
         embedded: bool = False,
         replayable: Replayable | None = None,
+        now: Callable[[], Timestamp] = Timestamp.now,
     ) -> None:
         """Checks the connection to the Core now, then on every poll.
 
+        :param client: Sends each check once, because a wait between retries would
+            count as clock skew. Its middleware must be in place, so that a login does
+            not count either.
         :param embedded: Whether the Core is the one that Synnax Desktop runs, which
             changes the advice of a version warning.
         :param replayable: Receives the routes of each answered check. None keeps
             them in a Replayable of the checker's own.
+        :param now: The clock of this host.
         """
         self.replayable = replayable if replayable is not None else Replayable()
         self._client = client
@@ -200,6 +206,12 @@ class Checker:
         self._on_change_handlers: list[Callable[[State], None]] = []
         self._stop_event = threading.Event()
         self._version_warned = False
+        self._now = now
+        # Scoped to the caller's thread, so checks that run at once keep their own.
+        self._skew_calc: ContextVar[ClockSkewCalculator | None] = ContextVar(
+            "skew_calc", default=None
+        )
+        client.use(self._start_skew)
         self.check()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -211,14 +223,19 @@ class Checker:
         if threading.current_thread() is not self._thread:
             self._thread.join()
 
+    def _start_skew(self, ctx: Context, next_: Next) -> Context:
+        if (skew_calc := self._skew_calc.get()) is not None:
+            skew_calc.start()
+        return next_(ctx)
+
     def check(self) -> State:
         with self._lock:
             prev_status = self._state.status
             prev_skew_exceeded = self._state.clock_skew_exceeded
             prev_license = self._state.license
 
-        skew_calc = ClockSkewCalculator()
-        skew_calc.start()
+        skew_calc = ClockSkewCalculator(now=self._now)
+        reset = self._skew_calc.set(skew_calc)
         try:
             res = self._client.send(
                 "/connectivity/check",
@@ -290,11 +307,14 @@ class Checker:
                 else:
                     self._state.client_server_compatible = True
                 self._state.status = "connected"
+                self._state.error = None
                 self._state.message = f"Connected to {self._name or 'cluster'}"
                 self._state.cluster_key = res.cluster_key
                 self._state.node_version = res.node_version
                 self._state.license = res.license
                 state = dataclasses.replace(self._state)
+        finally:
+            self._skew_calc.reset(reset)
 
         changed = (
             prev_status != state.status

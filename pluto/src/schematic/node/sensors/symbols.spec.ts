@@ -317,6 +317,46 @@ describe("Sensors", () => {
       return [...path.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [+x, +y]);
     };
 
+    it.each([0.35, 1, 2])(
+      "should fit unequal pipes at minimum and extended spacing at scale %d",
+      (scale) => {
+        const tubes = new Map([
+          ["1", 6],
+          ["2", 20],
+        ]);
+        for (const size of [1, 90]) {
+          const config = Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name },
+            scale,
+            mountingHeight: size,
+            portSpacing: size,
+          });
+          const [height, spacing] = Node.dimensionsOf(config, tubes);
+          expect(height).toMatchObject({
+            key: "mountingHeight",
+            multiplier: -1,
+            value: Math.max(size, 24),
+          });
+          expect(spacing).toMatchObject({
+            key: "portSpacing",
+            multiplier: 2,
+            value: Math.max(size, 34),
+          });
+          expect(height.at.y).toBeCloseTo(54 - 10 / scale - height.value);
+          expect(spacing.at.x - height.at.x).toBeCloseTo(spacing.value / 2);
+          const spec = Sensors.SIZED[name].draw(tubes, scale, config);
+          expect(spec.drawing.markup).not.toMatch(/NaN|Infinity/);
+          expect(Node.Region.measure(spec.drawing.markup)?.width).toBeCloseTo(
+            spacing.value,
+          );
+          const [left, right] = taps(spec);
+          expect(left[1]).toBeCloseTo(-3 / scale - 3, 1);
+          expect(right[1]).toBeCloseTo(-10 / scale - 3, 1);
+        }
+      },
+    );
+
     it("should draw its impulse tubes in the node color", () => {
       expect(lookOf(specOf(name), "tube")).toEqual({
         key: "tube",

@@ -77,11 +77,29 @@ var _ config.Config[Config] = Config{}
 // Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New()
-	v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0)
+	v.Exec(func() error { return throttleRateError(c.ThrottleRate) })
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
 	validateUntimed(v, c.Keys, c.UntimedKeys)
+	return v.Error()
+}
+
+// throttleRateError returns an error when rate is negative, is above telem.MaxRate, or
+// has a period longer than telem.TimeSpanMax.
+func throttleRateError(rate telem.Rate) error {
+	v := validate.New()
+	if v.GreaterThanEq("throttle_rate", rate, 0) || rate == 0 {
+		return v.Error()
+	}
+	if !v.LessThanEq("throttle_rate", rate, telem.MaxRate) {
+		v.Ternaryf(
+			"throttle_rate",
+			float64(telem.Second)/float64(rate) > float64(telem.TimeSpanMax),
+			"must have a period of at most %s",
+			telem.TimeSpanMax,
+		)
+	}
 	return v.Error()
 }
 
