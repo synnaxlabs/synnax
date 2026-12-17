@@ -737,8 +737,10 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		ag   = &currState.enc
 		diff frameDiff
 	)
+	if len(c.named) > namedSetSize {
+		clear(c.namedSet)
+	}
 	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
-	clear(c.namedSet)
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
 			continue
