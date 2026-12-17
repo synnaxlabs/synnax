@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type task } from "@synnaxlabs/client";
+import { ni, rack, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "ni";
+export const PREFIX = rack.integrationZ.enum.ni;
 
 export type Units = ni.Units;
 export type AccelUnits = ni.AccelUnits;
@@ -362,22 +362,6 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
-// NI-DAQmx refuses a channel whose minimum is not below its maximum.
-const validateRanges = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<(AIChannel | AOChannel | CIChannel)[]>) =>
-  channels.forEach((c, i) => {
-    if (c.disabled || !("minVal" in c) || c.minVal < c.maxVal) return;
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Minimum value must be less than maximum value",
-      path: [i, "minVal"],
-      input: channels,
-    });
-  });
-
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -386,22 +370,17 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     channels: z
       .array(ni.aiChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
   .check(Task.validateStreamRate);
-
-const analogReadStatusDataZ = z
-  .object({ errors: z.array(z.object({ message: z.string(), path: z.string() })) })
-  .nullish();
 
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
 export const ANALOG_READ_SCHEMAS = {
   type: z.literal(ANALOG_READ_TYPE),
   config: analogReadConfigZ,
-  statusData: analogReadStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
@@ -414,7 +393,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     channels: z
       .array(ni.ciChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -443,13 +421,12 @@ export const analogWriteConfigZ = ni.analogWriteConfigZ.extend({
 });
 
 export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
     .check(Task.validateWriteChannels)
-    .check(validateRanges)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const ANALOG_WRITE_TYPE = `${PREFIX}_analog_write`;
@@ -467,11 +444,11 @@ export const digitalReadConfigZ = ni.digitalReadConfigZ;
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
   .extend({
     ...deployReadRateShape,
-    device: Task.deviceKeyZ,
     channels: z
       .array(ni.diChannelZ)
       .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel),
+      .check(Task.validateEnabledChannel)
+      .check(Task.validateChannelDevices),
   })
   .check(Task.validateStreamRate);
 
@@ -488,12 +465,12 @@ export type DigitalReadSchemas = typeof DIGITAL_READ_SCHEMAS;
 export const digitalWriteConfigZ = ni.digitalWriteConfigZ;
 
 export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
     .check(Task.validateWriteChannels)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const DIGITAL_WRITE_TYPE = `${PREFIX}_digital_write`;

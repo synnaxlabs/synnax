@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package project stores projects, the named containers that group the panels of the
+// Console.
 package project
 
 import (
@@ -44,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("project")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -52,7 +54,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Project]
+	table   *gorp.Table[Key, *Project]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -72,7 +74,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Project]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Project]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -87,7 +89,7 @@ func OpenService(
 	}
 	if err = cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[Key, Project]{
+		signals.TableConfig[Key, *Project]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
 		},
@@ -126,6 +128,9 @@ func (s *Service) Children(
 ) ([]resource.ID, error) {
 	return resource.Dependents(ctx, snap, s.table, key)
 }
+
+// Idempotency returns the idempotency index of projects.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

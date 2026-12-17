@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device stores the LabJack devices, with their model, connection, and ports.
+// LabJack tasks read and write the ports of these devices.
 package device
 
 import (
@@ -58,7 +60,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("labjack.device")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -68,7 +70,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Device]
+	table   *gorp.Table[Key, *Device]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -86,7 +88,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -98,7 +100,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, Device]{
+			signals.TableConfig[Key, *Device]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},
@@ -120,6 +122,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// DropDangling removes from d each input channel and output state channel that does not
+// exist in tx. It leaves the indexes and output commands in place. It reports whether
+// it removed one.
+func (s *Service) DropDangling(
+	ctx context.Context,
+	tx gorp.Tx,
+	d *Device,
+) (bool, error) {
+	return s.table.DropDangling(ctx, tx, d)
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -130,6 +143,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of LabJack devices.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query over the stored devices.
 func (s *Service) NewRetrieve() Retrieve {

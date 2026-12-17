@@ -51,7 +51,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 				intern: intern,
 				create: func(ctx context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
-					return gorp.NewCreate[symbol.Key, symbol.Symbol]().
+					return gorp.NewCreate[symbol.Key, *symbol.Symbol]().
 						Entry(sym).
 						Exec(ctx, tx)
 				},
@@ -159,11 +159,11 @@ func InternStates(
 			if label = strings.TrimSpace(label); label == "" {
 				label = s.Name
 			}
-			k, err := intern(ctx, kind+": "+label, entries)
+			e, err := intern(ctx, kind+": "+label, entries)
 			if err != nil {
 				return errors.Wrapf(err, "node %s", n.Key)
 			}
-			key = &k
+			key = &e.Key
 		}
 		s.Nodes[i].Config.Variant = link(key)
 	}

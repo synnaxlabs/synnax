@@ -29,7 +29,7 @@ TEST(CodecTests, DynamicCodecUpdate) {
 
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -52,7 +52,7 @@ TEST(CodecTests, UninitializedCodec) {
     auto [idx_ch, _] = create_indexed_pair(client);
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -74,7 +74,7 @@ TEST(CodecTests, OutOfSyncCodecs) {
 
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -110,7 +110,7 @@ TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
     ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> stale;
     ASSERT_NIL(encoder.encode(frame, stale));
@@ -120,7 +120,7 @@ TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
     ASSERT_NIL(encoder.encode(frame, encoded));
     ASSERT_NIL_P(decoder.decode(encoded));
     const auto [_, err] = decoder.decode(stale);
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "remote sent invalid sequence number 1");
 }
 
@@ -135,10 +135,9 @@ TEST(CodecTests, DecodeWhileUpdating) {
     ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(encoder.encode(frame, encoded));
     std::atomic updating = true;
     x::errors::Error update_err;
     std::thread updater([&] {
@@ -148,7 +147,13 @@ TEST(CodecTests, DecodeWhileUpdating) {
     });
     x::telem::Frame decoded;
     x::errors::Error decode_err;
+    // Each pass decodes the next frame of the stream, since the first frame of a state
+    // declares its types once.
     do {
+        if (const auto err = encoder.encode(frame, encoded); err) {
+            decode_err = err;
+            break;
+        }
         std::tie(decoded, decode_err) = decoder.decode(encoded);
     } while (updating && !decode_err);
     updater.join();

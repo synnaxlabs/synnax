@@ -15,24 +15,31 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var (
+	statusSvc  *status.Service
 	dist       testutil.Node
 	groupSvc   *group.Service
 	framerSvc  *framer.Service
 	channelSvc *channel.Service
+	calcSvc    *calculation.Service
 )
 
 func TestMetrics(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Metrics Suite", SuiteConfig())
 }
 
@@ -41,31 +48,34 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: dist.DB,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, dist.DB)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: dist.DB,
 	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: dist.DB,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: dist.Channel,
-		TS:      dist.Storage.TS,
-		DB:      dist.DB,
-		HostKey: dist.Identity.HostKey,
-		Status:  statusSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	channelSvc = channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,
 		Channel: channelSvc,
-		Status:  statusSvc,
+		Framer:  dist.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          dist.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           dist.DB,
 		Framer:       dist.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 })
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -92,7 +93,7 @@ var _ = Describe("Codec", func() {
 						Field:    "test_17",
 					},
 				},
-				NanFillEnabled: false,
+				NaNFillEnabled: false,
 			}),
 			Entry("zero values", v2.ReadConfig{
 				Key:                uuid.Nil(),
@@ -103,7 +104,7 @@ var _ = Describe("Codec", func() {
 				Device:             "",
 				Sampling:           v2.Sampling{Variant: v2.UnarySampling{}},
 				Channels:           []v2.ReadChannel{},
-				NanFillEnabled:     false,
+				NaNFillEnabled:     false,
 			}),
 			Entry("empty collections", v2.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -114,9 +115,13 @@ var _ = Describe("Codec", func() {
 				Device:             "test_6",
 				Sampling:           v2.Sampling{Variant: v2.UnarySampling{}},
 				Channels:           []v2.ReadChannel{},
-				NanFillEnabled:     true,
+				NaNFillEnabled:     true,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ReadConfig]()).To(Equal("opc_read_config"))
+			Expect(types.Name[*v2.ReadConfig]()).To(Equal("opc_read_config"))
+		})
 	})
 	Describe("Sampling", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -184,7 +189,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Field:    "test_17",
 			},
 		},
-		NanFillEnabled: false,
+		NaNFillEnabled: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -300,7 +305,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Field:    "test_17",
 				},
 			},
-			NanFillEnabled: false,
+			NaNFillEnabled: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -318,7 +323,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "",
 			Sampling:           v2.Sampling{Variant: v2.UnarySampling{}},
 			Channels:           []v2.ReadChannel{},
-			NanFillEnabled:     false,
+			NaNFillEnabled:     false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -336,7 +341,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "test_6",
 			Sampling:           v2.Sampling{Variant: v2.UnarySampling{}},
 			Channels:           []v2.ReadChannel{},
-			NanFillEnabled:     true,
+			NaNFillEnabled:     true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

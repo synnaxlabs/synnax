@@ -13,13 +13,13 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/pluto";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Label } from "@/platform/label";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Status.formPath;
 
@@ -83,8 +83,8 @@ const Create = ({ close, statusKey }: Modals.ContentProps<CreateModalParams, voi
             onClick={() => save()}
             tooltipLocation="bottom"
             status={variant}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package time defines a Clock that gives the time and schedules timers, so code can
+// run on a fake clock in tests. It also gives a ticker whose interval scales.
 package time
 
 import (

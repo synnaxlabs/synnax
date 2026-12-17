@@ -9,18 +9,15 @@
 
 import { lineplot } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { LinePlot } from "@/feature/lineplot";
 import { client, project } from "@/feature/lineplot/testutil";
-import { findCommand } from "@/platform/command/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
-import { renderHookWithConsole, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -45,25 +42,19 @@ describe("LinePlot Commands", () => {
 
 describe("LinePlot Commands permissions", () => {
   it("should offer Create a line plot to an engineer", async () => {
-    const gate = findCommand(LinePlot.COMMANDS, "Create line plot").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      LinePlot.COMMANDS,
+      "Create line plot",
+      await roles.get("Engineer"),
+    );
   });
 
   it("should withhold Create a line plot from a viewer", async () => {
-    const gate = findCommand(LinePlot.COMMANDS, "Create line plot").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(lineplot.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      LinePlot.COMMANDS,
+      "Create line plot",
+      await roles.get("Viewer"),
+      lineplot.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });

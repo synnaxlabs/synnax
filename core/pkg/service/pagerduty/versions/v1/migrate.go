@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of PagerDuty alert task configs. Its
+// migration points each alert at the new key of the status it watches, and the v2
+// migration reads it.
 package v1
 
 import (

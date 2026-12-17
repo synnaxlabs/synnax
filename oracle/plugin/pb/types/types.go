@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Protocol Buffers message
+// definitions from schemas. Other plugins convert between these messages and the native
+// types of each language.
 package types
 
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 
@@ -94,7 +96,12 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := p.generateEnumFiles(req, resp, structCollector); err != nil {
+	if err := p.generateEnumFiles(
+		req,
+		resp,
+		structCollector,
+		unionCollector,
+	); err != nil {
 		return nil, err
 	}
 	if err := p.generateUnionFiles(req, resp, unionCollector); err != nil {
@@ -138,6 +145,7 @@ func (p *Plugin) generateEnumFiles(
 	req *plugin.Request,
 	resp *plugin.Response,
 	structCollector *framework.Collector,
+	unionCollector *framework.Collector,
 ) error {
 	enumCollector := framework.NewCollector("pb", req).
 		WithPathFunc(func(typ resolution.Type) string {
@@ -149,7 +157,7 @@ func (p *Plugin) generateEnumFiles(
 	}
 	return enumCollector.ForEach(
 		func(outputPath string, enums []resolution.Type) error {
-			if structCollector.Has(outputPath) {
+			if structCollector.Has(outputPath) || unionCollector.Has(outputPath) {
 				return nil
 			}
 			var kept []resolution.Type
@@ -294,12 +302,13 @@ func (p *Plugin) addTypes(
 	unions []resolution.Type,
 ) error {
 	for _, e := range enums {
-		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
-		ed, err := p.processEnum(e)
+		ed, err := processEnum(e)
 		if err != nil {
-			return err
+			return errors.Wrapf(err, "enum %s", e.Name)
 		}
 		data.Enums = append(data.Enums, ed)
 	}
@@ -351,45 +360,70 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func (p *Plugin) processEnum(e resolution.Type) (enumData, error) {
+func processEnum(e resolution.Type) (enumData, error) {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
 		return enumData{Name: e.Name}, nil
 	}
-	if form.IsIntEnum && len(form.Values) > 0 && form.Values[0].IntValue() != 0 {
-		return enumData{}, errors.Newf(
-			"enum %s cannot be written to protobuf: its first member %s has value "+
-				"%d, and proto3 needs the first member to be 0",
-			e.Name, form.Values[0].Name, form.Values[0].IntValue(),
-		)
-	}
-
 	ed := enumData{
 		Name:   e.Name,
 		Doc:    doc.Get(e.Domains),
-		Values: make([]enumValueData, 0, len(form.Values)),
+		Values: make([]enumValueData, 0, len(form.Values)+1),
 	}
-
 	prefix := toScreamingSnake(e.Name) + "_"
-
-	for i, v := range form.Values {
-		number := i // Default to sequential for string enums
-		if n, ok := v.Value.(int64); ok {
-			if n < math.MinInt32 || n > math.MaxInt32 {
-				return enumData{}, errors.Newf(
-					"enum %s cannot be written to protobuf: its member %s has value "+
-						"%d, and proto3 needs every member to fit in int32",
-					e.Name, v.Name, n,
-				)
-			}
-			number = int(n)
+	unspecified := prefix + "UNSPECIFIED"
+	// Translators map members by name, so numbers need not match member values. An
+	// unset proto3 field reads as 0, which names no member unless the enum declares
+	// its own unspecified member first or keeps the numbers a stable release shipped.
+	legacy := hasLegacyNumbers(e)
+	offset := 1
+	first := ""
+	if len(form.Values) > 0 {
+		first = prefix + toScreamingSnake(form.Values[0].Name)
+	}
+	if first == unspecified || legacy {
+		offset = 0
+	} else {
+		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
+	}
+	// A legacy string enum numbers its members by position. A removed member's number
+	// stays reserved, so the members after it keep the numbers a release shipped.
+	reserved, err := pbInts(e.Domains, "reserved")
+	if err != nil {
+		return enumData{}, err
+	}
+	if len(reserved) > 0 && (!legacy || form.IsIntEnum) {
+		return enumData{}, errors.New(
+			"@pb reserved on an enum needs @pb legacy_numbers and string members",
+		)
+	}
+	if removed := len(resolution.RemovedMembers(e)); legacy && !form.IsIntEnum &&
+		removed != len(reserved) {
+		return enumData{}, errors.Newf(
+			"removes %d members but reserves %d protobuf numbers",
+			removed,
+			len(reserved),
+		)
+	}
+	slices.Sort(reserved)
+	ed.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
+		return strconv.Itoa(n)
+	}), ", ")
+	number := offset
+	for _, v := range form.Values {
+		for slices.Contains(reserved, number) {
+			number++
+		}
+		n := number
+		if legacy && form.IsIntEnum {
+			n = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
-			Number: number,
+			Name:   enum.PBValueName(e.Name, v.Name),
+			Number: n,
 		})
+		number++
 	}
-
 	return ed, nil
 }
 
@@ -481,6 +515,18 @@ func (p *Plugin) processFields(
 		return strconv.Itoa(n)
 	}), ", ")
 	return nil
+}
+
+// hasLegacyNumbers reports whether an enum declares @pb legacy_numbers, which keeps the
+// numbers a stable release shipped: member values for an int enum, positions from 0 for
+// a string enum, and no unspecified member.
+func hasLegacyNumbers(e resolution.Type) bool {
+	d, ok := e.Domains["pb"]
+	if !ok {
+		return false
+	}
+	_, ok = d.Expressions.Find("legacy_numbers")
+	return ok
 }
 
 // pbInts returns the positive integer values of the @pb expression of the given name.
@@ -608,12 +654,15 @@ func (p *Plugin) processField(
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
 
+	// Protobuf allows no label on a map field.
+	kind, _ := resolution.CollectionKind(field.Type, data.table)
+	isMap := kind == "Map" && !field.Type.IsTypeParam()
 	return fieldData{
 		Name:       casing.FieldSnake(field.Name),
 		Doc:        doc.Get(field.Domains),
 		Type:       protoType,
 		Number:     number,
-		IsOptional: field.Optional,
+		IsOptional: field.Optional && !isMap,
 		IsRepeated: isArray,
 	}, nil
 }
@@ -671,7 +720,7 @@ func (p *Plugin) generateNestedArrayWrapper(
 		return "", errors.Wrap(err, "could not convert inner element type to proto")
 	}
 
-	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
+	wrapperName := arrays.NestedWrapperName(typeRef, data.Namespace, data.table)
 
 	if data.wrapperMessages == nil {
 		data.wrapperMessages = make(set.Set[string])
@@ -729,6 +778,10 @@ func (p *Plugin) typeToProto(
 		return p.resolveStructType(resolved, data)
 
 	case resolution.EnumForm:
+		// A reader drops an unknown value, so protobuf holds the raw string.
+		if resolution.DropsUnknown(resolved) {
+			return "string", nil
+		}
 		return p.resolveEnumType(resolved, data), nil
 
 	case resolution.AliasForm:
@@ -1074,9 +1127,11 @@ type fieldData struct {
 }
 
 type enumData struct {
-	Name   string
-	Doc    string
-	Values []enumValueData
+	Name string
+	Doc  string
+	// Reserved lists the reserved member numbers, comma-separated.
+	Reserved string
+	Values   []enumValueData
 }
 
 type enumValueData struct {
@@ -1109,6 +1164,9 @@ option go_package = "{{.GoPackage}}";
 {{formatDoc .Name .Doc}}
 {{- end}}
 enum {{.Name}} {
+{{- with .Reserved}}
+  reserved {{.}};
+{{- end}}
 {{- range .Values}}
   {{.Name}} = {{.Number}};
 {{- end}}

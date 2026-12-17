@@ -7,14 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, type MultiSeries, type Series, type TimeSpan } from "@synnaxlabs/x";
+import {
+  array,
+  bounds,
+  type MultiSeries,
+  type Series,
+  type TimeSpan,
+} from "@synnaxlabs/x";
 
 // Dynamic buffering can lead to very slight, unintended overlaps, so time ranges only
-// pair when they overlap by a threshold. Equal time ranges always pair, as series from
-// one write can span less than the threshold.
+// pair when they overlap by a threshold. A range inside the other, or equal to it,
+// always pairs, as series from one write can span less than the threshold, and a held
+// series is inside its y series.
 const timesOverlap = (x: Series, y: Series, overlapThreshold: TimeSpan): boolean =>
-  x.timeRange.equals(y.timeRange) ||
+  y.timeRange.contains(x.timeRange) ||
+  x.timeRange.contains(y.timeRange) ||
   x.timeRange.overlapsWith(y.timeRange, overlapThreshold);
+
+// Alignments of two clocks have no shared meaning. Clock 0 is no clock, as from a Core
+// with no clock keys, so its alignments pair with those of every clock.
+export const clocksMatch = (x: Series, y: Series): boolean =>
+  x.clock === y.clock || x.clock === 0 || y.clock === 0;
 
 // Returns the series in alignment order, copying them only when they are out of order.
 const byAlignment = (series: Series[]): Series[] => {
@@ -28,8 +41,9 @@ const byAlignment = (series: Series[]): Series[] => {
 
 /**
  * Calls f with each x and y series that pair, along with the alignments [start, end)
- * they share. Series pair when they share alignments, step through them equally, and
- * their time ranges overlap by overlapThreshold.
+ * they share. Series pair when they are on one clock or either has no clock, share
+ * alignments, step through them equally, and their time ranges overlap by
+ * overlapThreshold, or one lies within the other.
  *
  * Pairs come in alignment order: x by x, then y by y, when no list holds two series
  * that overlap in alignment. The cost is linear in the series and the pairs.
@@ -47,6 +61,7 @@ export const forEach = (
     const end = xUpper < yUpper ? xUpper : yUpper;
     if (
       end > start &&
+      clocksMatch(x, y) &&
       x.alignmentMultiple === y.alignmentMultiple &&
       timesOverlap(x, y, overlapThreshold)
     )
@@ -70,12 +85,58 @@ export const forEach = (
     }
 };
 
+// Returns the first index at or after i outside every range of gaps.
+const finiteFrom = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number => {
+  const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper > i);
+  return g < gaps.length && gaps[g].lower <= i ? gaps[g].upper : i;
+};
+
+/**
+ * @param gaps - x.nonFiniteRanges, which a caller that searches x more than once reads
+ * once, as each read allocates.
+ * @returns the index of the first finite sample of x at or above value, or the length
+ * of x when there is none. The finite samples of x must ascend. A line draws no point
+ * at a non-finite x, such as a held x of NaN, so the search passes over them.
+ */
+export const search = (
+  x: Series,
+  value: number,
+  gaps: readonly Readonly<bounds.Bounds>[] = x.nonFiniteRanges,
+): number => (gaps.length === 0 ? x.binarySearch(value) : searchGaps(x, gaps, value));
+
+// The closure is in its own function, so a search of a finite x makes no context.
+const searchGaps = (
+  x: Series,
+  gaps: readonly Readonly<bounds.Bounds>[],
+  value: number,
+): number => {
+  const i = array.partitionPoint(x.length, (j) => {
+    const f = finiteFrom(gaps, j);
+    return f === x.length || !(Number(x.at(f, true)) < value);
+  });
+  return finiteFrom(gaps, i);
+};
+
+/**
+ * @param gaps - x.nonFiniteRanges, as in {@link search}.
+ * @returns the index of the last finite sample of x before i, or -1 if there is none.
+ */
+export const finiteBefore = (
+  x: Series,
+  i: number,
+  gaps: readonly Readonly<bounds.Bounds>[] = x.nonFiniteRanges,
+): number => {
+  const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper >= i);
+  return g < gaps.length && gaps[g].lower < i ? gaps[g].lower - 1 : i - 1;
+};
+
 /**
  * @returns the y index range [lo, hi) of the shared alignments [start, end) whose x
  * value falls inside the window, or null when there is none.
  */
 const clip = (
   x: Series,
+  gaps: readonly Readonly<bounds.Bounds>[],
   y: Series,
   xWindow: bounds.Bounds,
   start: bigint,
@@ -83,8 +144,8 @@ const clip = (
 ): [number, number] | null => {
   if (y.dataType.isVariable) return null;
   const mult = x.alignmentMultiple;
-  const xLo = x.binarySearch(xWindow.lower);
-  let xHi = x.binarySearch(xWindow.upper);
+  const xLo = search(x, xWindow.lower, gaps);
+  let xHi = search(x, xWindow.upper, gaps);
   if (xHi < x.length && Number(x.at(xHi, true)) === xWindow.upper) xHi++;
   const winStart = x.alignment + BigInt(xLo) * mult;
   const winEnd = x.alignment + BigInt(xHi) * mult;
@@ -109,16 +170,33 @@ export const windowBounds = (
   overlapThreshold: TimeSpan,
   fallback: bounds.Bounds,
 ): bounds.Bounds => {
-  let lower = Infinity;
-  let upper = -Infinity;
+  const result = { lower: Infinity, upper: -Infinity };
   forEach(xData.series, yData.series, overlapThreshold, (x, y, start, end) => {
-    const range = clip(x, y, xWindow, start, end);
+    const gaps = x.nonFiniteRanges;
+    const range = clip(x, gaps, y, xWindow, start, end);
     if (range == null) return;
-    const b = y.boundsFor(range[0], range[1]);
-    if (b.lower < lower) lower = b.lower;
-    if (b.upper > upper) upper = b.upper;
+    // A y sample with a non-finite x draws no point.
+    let from = range[0];
+    if (gaps.length > 0) {
+      const offset = Number((x.alignment - y.alignment) / x.alignmentMultiple);
+      for (let g = 0; g < gaps.length; g++) {
+        const lower = gaps[g].lower + offset;
+        const upper = gaps[g].upper + offset;
+        if (lower >= range[1]) break;
+        if (upper <= from) continue;
+        extend(result, y, from, lower);
+        from = upper;
+      }
+    }
+    extend(result, y, from, range[1]);
   });
-  const result = { lower, upper };
-  if (!bounds.isFinite(result)) return fallback;
-  return result;
+  return bounds.isFinite(result) ? result : fallback;
+};
+
+// Widens b to the bounds of y's samples [from, to).
+const extend = (b: bounds.Bounds, y: Series, from: number, to: number): void => {
+  if (to <= from) return;
+  const { lower, upper } = y.boundsFor(from, to);
+  if (lower < b.lower) b.lower = lower;
+  if (upper > b.upper) b.upper = upper;
 };

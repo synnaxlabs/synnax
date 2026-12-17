@@ -48,6 +48,13 @@ describe("stateIndicator/aether/StateIndicator", () => {
       source.setValue(7);
       expect(h.state.key).toBeNull();
     });
+
+    // A source reads NaN when its channel is cleared or deleted.
+    it("should report a null key when the source goes empty", () => {
+      const { h, source } = setup({ sourceValue: 1 });
+      source.setValue(NaN);
+      expect(h.state.key).toBeNull();
+    });
   });
 
   describe("staleness", () => {

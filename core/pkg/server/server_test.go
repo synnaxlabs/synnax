@@ -13,9 +13,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/cockroachdb/cmux"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -27,9 +27,7 @@ var _ = Describe("Server", func() {
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{Address: "localhost:0"}},
 				Branches: []server.Branch{
-					&server.SecureHTTPBranch{
-						MaxIdleWorkerDuration: 100 * time.Millisecond,
-					},
+					&server.SecureHTTPBranch{},
 				},
 			}))
 			Expect(s.Addresses()).To(HaveLen(1))
@@ -64,7 +62,7 @@ var _ = Describe("Server", func() {
 		}
 		Expect(s.Close()).To(Succeed())
 		for _, b := range branches {
-			Expect(b.closeErr).To(Succeed())
+			Expect(b.closeErr).ToNot(HaveOccurred())
 		}
 	})
 })

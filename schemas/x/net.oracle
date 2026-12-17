@@ -1,0 +1,66 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "x/cpp/net"
+@go output  "x/go/net"
+@pb
+@py output  "x/py/x/net"
+@ts output  "x/ts/src/net"
+
+IP = string {
+    @doc value "is an IPv4 or IPv6 address. An IPv6 address has no brackets."
+}
+
+Host = string {
+    @doc value "is a hostname or an IP address. An IPv6 address has no brackets."
+}
+
+Address struct {
+    host Host    {
+        @doc value "is the hostname or IP address."
+    }
+    port uint16? {
+        @doc value "is the TCP port. Absent takes the default port of the owner."
+    }
+
+    @doc value  "is a host and an optional TCP port that a client connects to."
+    @go marshal
+}
+
+Endpoint struct {
+    host Host   {
+        @doc value "is the hostname or IP address."
+    }
+    port uint16 {
+        @doc value "is the TCP or UDP port."
+    }
+
+    @doc value  """
+        is a host and a port that a client connects to, for a protocol with no default
+        port.
+    """
+    @go marshal
+}
+
+BindAddress struct {
+    host IP?     {
+        @doc value """
+            is the IP address of the local interface to bind. Absent binds every
+            interface.
+        """
+    }
+    port uint16? {
+        @doc value """
+            is the local port to bind. Absent lets the operating system pick one.
+        """
+    }
+
+    @doc value  "is the local IP address and port that a socket binds."
+    @go marshal
+}

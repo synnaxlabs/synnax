@@ -9,7 +9,7 @@
 
 import { caseconv, deep, narrow, patch, record, zod } from "@synnaxlabs/x";
 import { current, type Draft, isDraft, produce } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Result returned by a single per-variant action handler. `inverse` is the
@@ -73,9 +73,14 @@ const decode = (schema: z.ZodType, value: unknown): unknown => {
   return Array.isArray(value) ? value.map(decodeChild) : record.map(value, decodeChild);
 };
 
+// Reports whether schema is an optional field that does not take null.
+const isOptional = (schema: z.ZodType): boolean =>
+  schema._zod.def.type === "optional" && !schema.safeParse(null).success;
+
 // Decodes the value that a set or insert placed in the document through the schema at
 // its path, so a value such as a TimeStamp holds its class. The decode runs after the
-// apply, which copies the value and drops its classes.
+// apply, which copies the value and drops its classes. The Core sends a cleared field
+// as a set of null, so a null in an optional field of an object removes the field.
 const decodePlaced = (doc: record.Unknown, action: patch.Action, schema: z.ZodType) => {
   if (action.type !== "set" && action.type !== "insert") return;
   const path = patch.pathOf(action);
@@ -88,7 +93,9 @@ const decodePlaced = (doc: record.Unknown, action: patch.Action, schema: z.ZodTy
     .slice(0, -1)
     .reduce((node, part) => node[slotOf(node, part)] as record.Unknown, doc);
   const slot = slotOf(parent, path[path.length - 1]);
-  parent[slot] = decode(valueZ, parent[slot]);
+  if (parent[slot] === null && !Array.isArray(parent) && isOptional(valueZ))
+    delete parent[slot];
+  else parent[slot] = decode(valueZ, parent[slot]);
 };
 
 const applyInverse = <S extends object>(
@@ -152,7 +159,8 @@ export const applyEntryPath = <S extends object>(
  * action holds the snake_case form that the Core stores. A field that parses to
  * undefined is removed.
  * @param document - The schema of the fields that path actions edit, which also names
- * the keys that keep their case.
+ * the keys that keep their case. It checks their shape only, since the Core validates
+ * them.
  * @throws {Error} if the path does not start at a field of the document, or if the
  * field does not parse after the action.
  */
@@ -324,3 +332,21 @@ export interface DispatchPayload<K, A> {
  */
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
+
+/**
+ * createBuilder returns a function that makes the builder of one type of action. The
+ * builder parses an action that holds its payload in field with actionZ, so it throws
+ * a zod.ParseError that names label and the action type for a bad payload.
+ */
+export const createBuilder =
+  <A extends { type: string }>(label: string, actionZ: z.ZodType<A>) =>
+  <T extends A["type"]>(
+    type: T,
+    field: Exclude<keyof Extract<A, { type: T }>, "type">,
+  ) =>
+  (payload: unknown): A =>
+    zod.parse(
+      actionZ,
+      { type, [field]: payload },
+      { label: `${label} ${type} action` },
+    );

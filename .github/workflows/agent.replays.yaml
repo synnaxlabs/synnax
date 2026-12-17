@@ -1,0 +1,94 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Each week a script reads the problems that PostHog found in Synnax Desktop recordings,
+# an agent confirms each one in the recording and the code, and the report job files the
+# new ones in Linear. Recordings show what users typed, so the agent never holds the
+# PostHog key. The repository is public, so its logs and artifacts are too. The agent
+# encrypts its report to the SECURITY_REPORT_PUBLIC_KEY variable, no step prints a
+# problem, and Slack gets the counts, the issue links, and the failures.
+
+name: Agent - Recording triage
+
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays, 7am UTC
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Change nothing in Linear but file one issue that lists the plan"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: agent-replays
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    name: Triage
+    permissions:
+      contents: read
+    uses: ./.github/workflows/agent.yaml
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+    with:
+      prompt: Follow `.github/agents/replays.md`.
+      agent: claude
+      output: report
+      recipient: ${{ vars.SECURITY_REPORT_PUBLIC_KEY }}
+      posthog: .github/scripts/replays_fetch.py
+      timeout-minutes: 120
+
+  report:
+    name: File the problems
+    needs: triage
+    if: ${{ !cancelled() && needs.triage.result == 'success' }}
+    # Keep on 24.04 until the report key is not Curve25519 or libgcrypt fixes T8094.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: File the problems
+        env:
+          REPORT: ${{ needs.triage.outputs.report }}
+          REPORT_PRIVATE_KEY: ${{ secrets.SECURITY_REPORT_PRIVATE_KEY }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 .github/scripts/replays_report.py "${args[@]}"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [triage, report]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true
+      report: true

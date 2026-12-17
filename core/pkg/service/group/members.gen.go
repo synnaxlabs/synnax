@@ -20,19 +20,35 @@ type memberRule struct {
 	// pinned is true when the top parent of the group must be the record's holder, or
 	// none when the record has no holder.
 	pinned bool
+	// namespaced is true when the names of the records and the groups in one group are
+	// unique.
+	namespaced bool
 }
 
 // memberRules holds the rule of each type that can sit in a group.
 var memberRules = map[resource.Type]memberRule{
-	resource.TypeChannel:         {scope: resource.TypeChannel},
+	resource.TypeChannel:         {scope: resource.TypeChannel, namespaced: true},
 	resource.TypeColor:           {scope: resource.TypeColor},
-	resource.TypeDevice:          {scope: resource.TypeDevice, pinned: true},
+	resource.TypeEtherCATMaster:  {scope: resource.TypeDevice, pinned: true},
+	resource.TypeHTTPServer:      {scope: resource.TypeDevice, pinned: true},
+	resource.TypeKafkaCluster:    {scope: resource.TypeDevice, pinned: true},
+	resource.TypeLabjackDevice:   {scope: resource.TypeDevice, pinned: true},
 	resource.TypeLineplot:        {scope: resource.TypeProject},
 	resource.TypeLog:             {scope: resource.TypeProject},
+	resource.TypeModbusServer:    {scope: resource.TypeDevice, pinned: true},
+	resource.TypeMqttBroker:      {scope: resource.TypeDevice, pinned: true},
+	resource.TypeNIChassis:       {scope: resource.TypeDevice, pinned: true},
+	resource.TypeNIDevice:        {scope: resource.TypeDevice, pinned: true},
+	resource.TypeOPCUAServer:     {scope: resource.TypeDevice, pinned: true},
 	resource.TypePanel:           {scope: resource.TypeProject},
 	resource.TypeProject:         {scope: resource.TypeProject, pinned: true},
 	resource.TypeRack:            {scope: resource.TypeDevice, pinned: true},
 	resource.TypeSchematic:       {scope: resource.TypeProject},
 	resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol},
+	resource.TypeSerialPort:      {scope: resource.TypeDevice, pinned: true},
+	resource.TypeSiftEnvironment: {scope: resource.TypeDevice, pinned: true},
 	resource.TypeTable:           {scope: resource.TypeProject},
+	resource.TypeTCPServer:       {scope: resource.TypeDevice, pinned: true},
+	resource.TypeUDPSocket:       {scope: resource.TypeDevice, pinned: true},
+	resource.TypeWebsocketServer: {scope: resource.TypeDevice, pinned: true},
 }

@@ -17,6 +17,7 @@ cc_library(
     hdrs = ["processor.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/types",
         "//x/cpp/errors",
@@ -34,6 +35,7 @@ cc_binary(
         ":processor",
         "//driver/http/errors",
         "//driver/http/testutil",
+        "//x/cpp/bench:latency",
         "//x/cpp/telem",
         "@google_benchmark//:benchmark_main",
     ],
@@ -52,6 +54,7 @@ cc_test(
         ":processor",
         "//driver/http/errors",
         "//driver/http/testutil",
+        "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

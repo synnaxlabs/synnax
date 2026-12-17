@@ -9,7 +9,30 @@
 
 package v1
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/x/errors"
+)
+
+// String returns v in decimal.
+func (v RawValue) String() string {
+	switch x := v.Variant.(type) {
+	case IntegerRawValue:
+		return strconv.FormatInt(int64(x.Value), 10)
+	case UnsignedRawValue:
+		return strconv.FormatUint(uint64(x.Value), 10)
+	default:
+		panic(errors.Newf("icd: unknown raw value %T", x))
+	}
+}
+
+// Message returns the message of ic with key, and false when ic has none.
+func (ic ICD) Message(key MessageKey) (Message, bool) {
+	return lo.Find(ic.Messages, func(m Message) bool { return m.Key == key })
+}
 
 // FieldBases returns the parts every field of p shares, in field order, with a zero
 // BaseField for a field with no variant. It returns nil when p has no format.

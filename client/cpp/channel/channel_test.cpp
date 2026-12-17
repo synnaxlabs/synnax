@@ -150,13 +150,21 @@ TEST(TestChannel, testRetrieveByName) {
     ASSERT_EQ(channel.index, retrieved.index);
 }
 
-/// @brief it should return the correct error when a channel cannot be found by name.
+/// @brief it should return the Core's error when no channel is at a path.
 TEST(TestChannel, testRetrieveByNameNotFound) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
-        client.channels.retrieve("my_definitely_not_found"),
-        x::errors::NOT_FOUND
-    );
+    const auto name = make_unique_channel_name("not_found");
+    const auto [_, err] = client.channels.retrieve(name);
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(err.data(), name + " does not exist");
+}
+
+/// @brief it should read a path that holds only digits as a key.
+TEST(TestChannel, testRetrieveDigitsAsKey) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(std::to_string(ch.key)));
+    ASSERT_EQ(got.key, ch.key);
 }
 
 /// @brief it should read a name pattern as an exact name and find no channel.
@@ -166,7 +174,7 @@ TEST(TestChannel, testRetrieveByNamePattern) {
     ASSERT_NIL_P(client.channels.create(prefix + "_a", x::telem::FLOAT64_T, true));
     ASSERT_NIL_P(client.channels.create(prefix + "_b", x::telem::FLOAT64_T, true));
     ASSERT_OCCURRED_AS_P(
-        client.channels.retrieve(prefix + "_.*"),
+        client.channels.retrieve(prefix + "_[ab]"),
         x::errors::NOT_FOUND
     );
 }
@@ -243,6 +251,17 @@ TEST(TestChannel, testRetrieveManyOrder) {
     ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({c.key, a.key, b.key}));
 }
 
+/// @brief it should return one channel for each requested key, a repeat included.
+TEST(TestChannel, testRetrieveManyRepeatedKey) {
+    const auto client = new_test_client();
+    const auto a = create_virtual_channel(client);
+    const auto b = create_virtual_channel(client);
+    const auto channels = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector<Key>{a.key, b.key, a.key})
+    );
+    ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({a.key, b.key, a.key}));
+}
+
 /// @brief it should never read a name as a pattern.
 TEST(TestChannel, testRetrieveManyByNameNotPattern) {
     const auto client = new_test_client();
@@ -252,7 +271,7 @@ TEST(TestChannel, testRetrieveManyByNameNotPattern) {
     );
     ASSERT_NIL_P(client.channels.create(prefix + "_b", x::telem::FLOAT32_T, true));
     const auto channels = ASSERT_NIL_P(
-        client.channels.retrieve(std::vector<std::string>{a.name, prefix + "_.*"})
+        client.channels.retrieve(std::vector<std::string>{a.name, prefix + "_[ab]"})
     );
     ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({a.key}));
 }
@@ -330,6 +349,17 @@ TEST(TestChannel, testRetrieveOneWhereMultipleFound) {
     );
 }
 
+/// @brief it should return the Core's error for a lookup of a path with a limit.
+TEST(TestChannel, testRetrievePathRejectsLimit) {
+    const auto client = new_test_client();
+    const auto [_, err] = client.channels.retrieve(
+        "channel",
+        RetrieveOptions{.limit = 1}
+    );
+    ASSERT_MATCHES(err, x::errors::VALIDATION);
+    ASSERT_NE(err.data().find("a strict retrieve takes no limit"), std::string::npos);
+}
+
 /// @brief it should reject a limit or a cursor on a retrieve of one channel.
 TEST(TestChannel, testRetrieveRejectsPage) {
     const auto client = new_test_client();
@@ -337,7 +367,6 @@ TEST(TestChannel, testRetrieveRejectsPage) {
          {RetrieveOptions{.limit = 1}, RetrieveOptions{.after = Cursor{}}})
         for (const auto &err:
              {client.channels.retrieve(Key(1), options).second,
-              client.channels.retrieve("channel", options).second,
               client.channels.retrieve({.name = "channel"}, x::filter::one, options)
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
@@ -368,5 +397,16 @@ TEST(TestChannel, testParseMissingConcurrency) {
     const auto ch = Channel::parse(parser);
     ASSERT_NIL(parser.error());
     EXPECT_EQ(ch.concurrency, x::control::Concurrency::Exclusive);
+}
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(TestChannel, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.channels.retrieve(std::vector<Key>{1}, canceler),
+        x::errors::CANCELLED
+    );
 }
 }

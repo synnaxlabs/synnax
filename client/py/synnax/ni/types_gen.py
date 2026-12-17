@@ -16,9 +16,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device__, task
+from synnax import channel as channel_, task
 from synnax.ni import device as device_
-from x import telem
+from synnax.ni.range import MinMaxVal
+from x import spatial, telem
 
 EXCITATION_SOURCE_INTERNAL: Literal["Internal"] = "Internal"
 
@@ -440,18 +441,6 @@ AccelChargeSensitivityUnits = Literal[
 ]
 
 
-class MinMaxVal(BaseModel):
-    """Bounds the expected signal range in scaled units.
-
-    Attributes:
-        min_val: Is the minimum expected value, in scaled units.
-        max_val: Is the maximum expected value, in scaled units.
-    """
-
-    min_val: float = 0
-    max_val: float = 1
-
-
 class Terminal(BaseModel):
     """Configures the terminal wiring of an analog input channel.
 
@@ -575,7 +564,7 @@ class BaseAIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
-        device: Is the key of the device the channel belongs to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -583,7 +572,7 @@ class BaseAIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -615,7 +604,7 @@ class BaseCIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical counter the channel uses.
-        device: Is the key of the device the counter belongs to.
+        device: Is the key of the device the counter belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -623,7 +612,7 @@ class BaseCIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -637,11 +626,13 @@ class BaseAOChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         disabled: Is true when the channel is excluded from the task.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -657,6 +648,7 @@ class DIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel reads from.
     """
 
@@ -665,6 +657,7 @@ class DIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -683,6 +676,7 @@ class DOChannel(BaseModel):
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel writes to.
     """
 
@@ -693,6 +687,7 @@ class DOChannel(BaseModel):
     cmd_channel_name: str = ""
     state_channel_name: str = ""
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -700,14 +695,21 @@ class DOChannel(BaseModel):
         return hash(self.key)
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
     Attributes:
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
+        execution_rate: Is the rate of the hardware clock that applies commands to the
+            outputs, in Hertz. 0 writes each command at once, with no clock.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    execution_rate: telem.Rate = Field(
+        default=telem.Rate(0), ge=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -738,10 +740,10 @@ class CommandedAOChannel(BaseModel):
     state_channel_name: str = ""
 
 
-class BuiltInCJC(BaseModel):
+class BuiltinCJC(BaseModel):
     """Reads the reference temperature from the device's own sensor."""
 
-    source: Literal["built_in"] = "built_in"
+    source: Literal["builtin"] = "builtin"
 
 
 class ConstValCJC(BaseModel):
@@ -761,7 +763,7 @@ class ChanCJC(BaseModel):
 # Is the cold-junction compensation for a thermocouple. The source selects where
 # the reference temperature comes from.
 CJC = Annotated[
-    BuiltInCJC | ConstValCJC | ChanCJC,
+    BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
 ]
 
@@ -825,11 +827,9 @@ class DigitalReadConfig(task.ReadConfig):
     """Configures an NI digital read task.
 
     Attributes:
-        device: Is the key of the device the task acquires from.
         channels: Are the digital input channels the task acquires.
     """
 
-    device: device__.Key = ""
     channels: list[DIChannel] = Field(default_factory=list)
 
     @_override
@@ -989,7 +989,7 @@ class AITempBuiltinChannel(BaseModel):
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device__.Key = ""
+    device: device_.Key | None = None
     units: TemperatureUnits = "DegC"
 
 
@@ -999,7 +999,7 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     type: Literal["ai_thermocouple"] = "ai_thermocouple"
     units: TemperatureUnits = "DegC"
     thermocouple_type: ThermocoupleType = "J"
-    cjc: CJC = Field(default_factory=lambda: BuiltInCJC(source="built_in"))
+    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
 class AITorqueBridgeTableChannel(
@@ -1096,7 +1096,7 @@ class AIPressureBridgePolynomialChannel(
     physical_units: PressureUnits = "PoundsPerSquareInch"
 
 
-class AIThermistorIexChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
+class AIThermistorIExChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
     """Reads temperature from a current-excited thermistor."""
 
     type: Literal["ai_thermistor_iex"] = "ai_thermistor_iex"
@@ -1106,7 +1106,7 @@ class AIThermistorIexChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcita
     c: float = 0
 
 
-class AIThermistorVexChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcitation):
+class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcitation):
     """Reads temperature from a voltage-excited thermistor."""
 
     type: Literal["ai_thermistor_vex"] = "ai_thermistor_vex"
@@ -1171,8 +1171,8 @@ AIChannel = Annotated[
     | AIForceBridgePolynomialChannel
     | AIFreqVoltageChannel
     | AIPressureBridgePolynomialChannel
-    | AIThermistorIexChannel
-    | AIThermistorVexChannel
+    | AIThermistorIExChannel
+    | AIThermistorVExChannel
     | AITorqueBridgePolynomialChannel
     | AIVoltageRMSChannel
     | AIVoltageWithExcitChannel,
@@ -1184,13 +1184,14 @@ class CIFrequencyChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures signal frequency."""
 
     type: Literal["ci_frequency"] = "ci_frequency"
-    min_val: float = 2
-    max_val: float = 100
     units: CIFreqUnits = "Hz"
     edge: CIEdge = "Rising"
     meas_method: CIMeasMethod = "DynamicAvg"
     meas_time: telem.TimeSpan = Field(
         default=telem.TimeSpan(6000), ge=1, le=9007199254740991
+    )
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=100)
     )
     divisor: int = Field(default=4, ge=1, le=4294967295)
     terminal: str = ""
@@ -1210,13 +1211,14 @@ class CIPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures signal period."""
 
     type: Literal["ci_period"] = "ci_period"
-    min_val: float = 0.000001
-    max_val: float = 0.100000
     units: CITimeUnits = "Seconds"
     starting_edge: CIEdge = "Rising"
     meas_method: CIMeasMethod = "DynamicAvg"
     meas_time: telem.TimeSpan = Field(
         default=telem.TimeSpan(1000000), ge=1, le=9007199254740991
+    )
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
     )
     divisor: int = Field(default=4, ge=1, le=4294967295)
     terminal: str = ""
@@ -1226,60 +1228,65 @@ class CIPulseWidthChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures pulse width."""
 
     type: Literal["ci_pulse_width"] = "ci_pulse_width"
-    min_val: float = 0.000001
-    max_val: float = 0.100000
     units: CITimeUnits = "Seconds"
     starting_edge: CIEdge = "Rising"
     terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
+    )
 
 
 class CISemiPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures semi-period."""
 
     type: Literal["ci_semi_period"] = "ci_semi_period"
-    min_val: float = 0.000001
-    max_val: float = 0.100000
     units: CITimeUnits = "Seconds"
     terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
+    )
 
 
 class CITwoEdgeSepChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures the separation between two edges."""
 
     type: Literal["ci_two_edge_sep"] = "ci_two_edge_sep"
-    min_val: float = 0.000001
-    max_val: float = 1
     units: CITimeUnits = "Seconds"
     first_edge: CIEdge = "Rising"
     second_edge: CIEdge = "Falling"
     first_terminal: str = ""
     second_terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=1)
+    )
 
 
 class CIVelocityLinearChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures linear velocity from an encoder."""
 
     type: Literal["ci_velocity_linear"] = "ci_velocity_linear"
-    min_val: float = 0
-    max_val: float = 1
     units: CILinearVelocityUnits = "m/s"
     decoding_type: CIDecodingType = "X4"
     dist_per_pulse: float = 0.001000
     terminal_a: str = ""
     terminal_b: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
+    )
 
 
 class CIVelocityAngularChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures angular velocity from an encoder."""
 
     type: Literal["ci_velocity_angular"] = "ci_velocity_angular"
-    min_val: float = 0
-    max_val: float = 1
     units: CIAngularVelocityUnits = "RPM"
     decoding_type: CIDecodingType = "X4"
     pulses_per_rev: int = Field(default=24, ge=1, le=4294967295)
     terminal_a: str = ""
     terminal_b: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
+    )
 
 
 class CIPositionLinearChannel(BaseCIChannel, CustomScale, ZIndex):
@@ -1310,10 +1317,11 @@ class CIDutyCycleChannel(BaseCIChannel, CustomScale, MinMaxVal):
     """Measures the duty cycle of a signal."""
 
     type: Literal["ci_duty_cycle"] = "ci_duty_cycle"
-    min_val: float = 2
-    max_val: float = 10000
     active_edge: CIEdge = "Rising"
     terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=10000)
+    )
 
 
 # Is a single NI counter input channel. The type field selects the measurement

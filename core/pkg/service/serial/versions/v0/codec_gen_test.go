@@ -17,12 +17,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	port "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -41,24 +44,27 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
-				Entries: []icd.ReadEntry{
+				Device:             new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries: []bus.ReadEntry{
 					{
-						ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+						Key:      "test_6",
+						Disabled: true,
+						ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 						Messages: []icd.ReadMessage{
 							{
-								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 								Bindings: []icd.ReadBinding{
 									{
-										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-										Channel:  channel.Key(13),
-										DataType: telem.DataType("test_13"),
+										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+										Channel:  channel.Key(15),
+										DataType: new(telem.DataType("test_15")),
 									},
 								},
 							},
 						},
-						Poll: new(icd.Poll{Query: []byte{15, 16, 17}, Rate: telem.Rate(16.5)}),
+						StartRequest: []byte{16, 17, 18},
+						Poll:         new(bus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
 					},
 				},
 			}),
@@ -66,17 +72,21 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             "",
-				Entries:            []icd.ReadEntry{},
+				Device:             nil,
+				Entries:            []bus.ReadEntry{},
 			}),
 			Entry("empty collections", v0.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
-				Entries:            []icd.ReadEntry{},
+				Device:             new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries:            []bus.ReadEntry{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ReadConfig]()).To(Equal("serial_read_config"))
+			Expect(types.Name[*v0.ReadConfig]()).To(Equal("serial_read_config"))
+		})
 	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -92,39 +102,45 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
-				Targets: []icd.WriteTarget{
+				Device:    new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Targets: []bus.WriteTarget{
 					{
-						ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+						Key:      "test_5",
+						Disabled: false,
+						ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
 						Message: icd.WriteMessage{
-							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 							Bindings: []icd.WriteBinding{
 								{Variant: icd.ChannelWriteBinding{
 									WriteBaseBinding: icd.WriteBaseBinding{
-										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 									},
-									Channel:  channel.Key(11),
-									DataType: new(telem.DataType("test_11")),
+									Channel:  channel.Key(13),
+									DataType: new(telem.DataType("test_13")),
 								}},
 							},
 						},
-						Period: new(telem.TimeSpan(13)),
+						Period: new(telem.TimeSpan(15)),
 					},
 				},
 			}),
 			Entry("zero values", v0.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
-				Targets:   []icd.WriteTarget{},
+				Device:    nil,
+				Targets:   []bus.WriteTarget{},
 			}),
 			Entry("empty collections", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
-				Targets:   []icd.WriteTarget{},
+				Device:    new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Targets:   []bus.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.WriteConfig]()).To(Equal("serial_write_config"))
+			Expect(types.Name[*v0.WriteConfig]()).To(Equal("serial_write_config"))
+		})
 	})
 })
 
@@ -133,24 +149,27 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             "test_4",
-		Entries: []icd.ReadEntry{
+		Device:             new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Entries: []bus.ReadEntry{
 			{
-				ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				Key:      "test_6",
+				Disabled: true,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 				Messages: []icd.ReadMessage{
 					{
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 						Bindings: []icd.ReadBinding{
 							{
-								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-								Channel:  channel.Key(13),
-								DataType: telem.DataType("test_13"),
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+								Channel:  channel.Key(15),
+								DataType: new(telem.DataType("test_15")),
 							},
 						},
 					},
 				},
-				Poll: new(icd.Poll{Query: []byte{15, 16, 17}, Rate: telem.Rate(16.5)}),
+				StartRequest: []byte{16, 17, 18},
+				Poll:         new(bus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
 			},
 		},
 	}
@@ -173,23 +192,25 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v0.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
-		Targets: []icd.WriteTarget{
+		Device:    new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Targets: []bus.WriteTarget{
 			{
-				ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Key:      "test_5",
+				Disabled: false,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
 				Message: icd.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 					Bindings: []icd.WriteBinding{
 						{Variant: icd.ChannelWriteBinding{
 							WriteBaseBinding: icd.WriteBaseBinding{
-								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 							},
-							Channel:  channel.Key(11),
-							DataType: new(telem.DataType("test_11")),
+							Channel:  channel.Key(13),
+							DataType: new(telem.DataType("test_13")),
 						}},
 					},
 				},
-				Period: new(telem.TimeSpan(13)),
+				Period: new(telem.TimeSpan(15)),
 			},
 		},
 	}
@@ -214,24 +235,27 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
-			Entries: []icd.ReadEntry{
+			Device:             new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries: []bus.ReadEntry{
 				{
-					ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+					Key:      "test_6",
+					Disabled: true,
+					ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 					Messages: []icd.ReadMessage{
 						{
-							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 							Bindings: []icd.ReadBinding{
 								{
-									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-									Channel:  channel.Key(13),
-									DataType: telem.DataType("test_13"),
+									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+									Channel:  channel.Key(15),
+									DataType: new(telem.DataType("test_15")),
 								},
 							},
 						},
 					},
-					Poll: new(icd.Poll{Query: []byte{15, 16, 17}, Rate: telem.Rate(16.5)}),
+					StartRequest: []byte{16, 17, 18},
+					Poll:         new(bus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
 				},
 			},
 		}
@@ -246,8 +270,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             "",
-			Entries:            []icd.ReadEntry{},
+			Device:             nil,
+			Entries:            []bus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -260,8 +284,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
-			Entries:            []icd.ReadEntry{},
+			Device:             new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries:            []bus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -296,23 +320,25 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
-			Targets: []icd.WriteTarget{
+			Device:    new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Targets: []bus.WriteTarget{
 				{
-					ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Key:      "test_5",
+					Disabled: false,
+					ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
 					Message: icd.WriteMessage{
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 						Bindings: []icd.WriteBinding{
 							{Variant: icd.ChannelWriteBinding{
 								WriteBaseBinding: icd.WriteBaseBinding{
-									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 								},
-								Channel:  channel.Key(11),
-								DataType: new(telem.DataType("test_11")),
+								Channel:  channel.Key(13),
+								DataType: new(telem.DataType("test_13")),
 							}},
 						},
 					},
-					Period: new(telem.TimeSpan(13)),
+					Period: new(telem.TimeSpan(15)),
 				},
 			},
 		}
@@ -326,8 +352,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
-			Targets:   []icd.WriteTarget{},
+			Device:    nil,
+			Targets:   []bus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -339,8 +365,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
-			Targets:   []icd.WriteTarget{},
+			Device:    new(port.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Targets:   []bus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

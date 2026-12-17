@@ -8,17 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createModbusServer } from "@/feature/modbus/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("Modbus.Task create", () => {
-  it("should create a read task with one channel on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a read task with one channel on the given server", async () => {
+    const dev = await createModbusServer(client);
     const tsk = await createWithHook(
       Modbus.Task.useCreateRead,
       Modbus.Task.READ_SCHEMAS,
@@ -28,8 +29,8 @@ describe("Modbus.Task create", () => {
     expect(tsk.config.channels).toHaveLength(1);
   });
 
-  it("should create a write task with one channel on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a write task with one channel on the given server", async () => {
+    const dev = await createModbusServer(client);
     const tsk = await createWithHook(
       Modbus.Task.useCreateWrite,
       Modbus.Task.WRITE_SCHEMAS,
@@ -37,5 +38,28 @@ describe("Modbus.Task create", () => {
     );
     expect(tsk.config.device).toBe(dev.key);
     expect(tsk.config.channels).toHaveLength(1);
+  });
+
+  it("should take the only server on the rack", async () => {
+    const rack = await client.racks.create({ name: uniqueName("modbus_rack") });
+    const server = await createModbusServer(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      Modbus.Task.useCreateRead,
+      Modbus.Task.READ_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBe(server.key);
+  });
+
+  it("should leave the server empty when the rack has several", async () => {
+    const rack = await client.racks.create({ name: uniqueName("modbus_rack") });
+    await createModbusServer(client, { rack: rack.key });
+    await createModbusServer(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      Modbus.Task.useCreateWrite,
+      Modbus.Task.WRITE_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBeUndefined();
   });
 });

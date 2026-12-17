@@ -135,3 +135,44 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 	}
 	return nil
 }
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(csp.Command))
+	if csp.State != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*csp.State))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		csp.Command = Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = Key(rawV)
+			}
+			csp.State = &hv
+		}
+	}
+	return nil
+}

@@ -8,13 +8,16 @@
 // included in the file licenses/APL.txt.
 
 #include <set>
+#include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -27,6 +30,38 @@ synnax::icd::ICD create_icd(const synnax::Synnax &client) {
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
     ic.name = "Plant";
+    EXPECT_NIL(client.icds.create(ic));
+    return ic;
+}
+
+/// @brief the key of the built-in Valve enumeration, which every Core has.
+constexpr const char *VALVE_KEY = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+
+/// @brief creates an ICD with one JSON message that has a field for each key of
+/// enumerations, which links it, and a field with no states.
+synnax::icd::ICD create_linked_icd(
+    const synnax::Synnax &client,
+    const std::vector<synnax::enumeration::Key> &enumerations
+) {
+    synnax::icd::JSONPayload payload;
+    for (std::size_t i = 0; i <= enumerations.size(); i++) {
+        synnax::icd::IntegerJSONField f;
+        f.key = x::uuid::create();
+        f.name = "v" + std::to_string(i);
+        f.pointer = "/" + f.name;
+        f.scale = 1;
+        if (i < enumerations.size())
+            f.states = synnax::icd::States{.enumeration = enumerations[i]};
+        payload.fields.emplace_back(f);
+    }
+    synnax::icd::ICD ic;
+    ic.key = x::uuid::create();
+    ic.name = "Plant";
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = "reading";
+    m.payload = payload;
+    ic.messages.push_back(m);
     EXPECT_NIL(client.icds.create(ic));
     return ic;
 }
@@ -77,5 +112,23 @@ TEST(Retrieve, RetrieveNothingForNoKeys) {
     const auto r = ASSERT_NIL_P(retrieve(client, {}, {}));
     EXPECT_TRUE(r.icds.empty());
     EXPECT_TRUE(r.channels.empty());
+}
+
+/// @brief it should retrieve the enumerations that the fields of the ICDs link.
+TEST(Retrieve, RetrieveLinkedEnumerations) {
+    const auto client = new_test_client();
+    const auto valve = ASSERT_NIL_P(x::uuid::UUID::parse(VALVE_KEY));
+    const auto ic = create_linked_icd(client, {valve});
+    const auto r = ASSERT_NIL_P(retrieve(client, {ic.key}, {}));
+    ASSERT_EQ(r.enumerations.size(), 1);
+    EXPECT_EQ(r.enumerations.at(valve).name, "Valve");
+}
+
+/// @brief it should retrieve no enumerations when no field links one.
+TEST(Retrieve, RetrieveNoEnumerationsWithoutLinks) {
+    const auto client = new_test_client();
+    const auto ic = create_linked_icd(client, {});
+    const auto r = ASSERT_NIL_P(retrieve(client, {ic.key}, {}));
+    EXPECT_TRUE(r.enumerations.empty());
 }
 }

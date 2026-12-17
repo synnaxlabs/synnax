@@ -66,8 +66,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         x::json::Parser &cfg
     ):
         BaseReadTaskConfig(cfg) {
-        if (this->sample_rate > x::telem::Rate(0) &&
-            this->stream_rate > x::telem::Rate(0)) {
+        if (!cfg.field_has_err("sample_rate") && !cfg.field_has_err("stream_rate")) {
             const auto ratio = telem::whole_ratio(this->sample_rate, this->stream_rate);
             if (!ratio) {
                 cfg.field_err(
@@ -110,7 +109,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.iter("startup_parameters", [&](x::json::Parser &s) {
                 const auto *slave = this->slaves.resolve(
                     *client,
-                    s.field<std::string>("device"),
+                    s.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
                     s
                 );
                 if (slave == nullptr) return;
@@ -126,6 +125,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, this->channels.size());
+        if (cfg.error()) return;
 
         channel::sort_by_position(this->channels);
 

@@ -12,59 +12,79 @@
 package labjack
 
 import (
+	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 )
 
 // readConfigReferences returns the references of ReadConfig.
-func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
-	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
+	return []gorp.Reference[uuid.UUID, *ReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *ReadConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[device.Key]device.Key) {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
+				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case AnalogReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case DigitalReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case ThermocoupleReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					}
@@ -111,7 +131,31 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case DigitalReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case ThermocoupleReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AnalogReadChannel:
@@ -131,52 +175,68 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
 }
 
 // writeConfigReferences returns the references of WriteConfig.
-func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
-	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
+	return []gorp.Reference[uuid.UUID, *WriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *WriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[device.Key]device.Key) {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
+				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case AnalogWriteChannel:
 						if v2.CmdChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.CmdChannel)
 						}
 					case DigitalWriteChannel:
 						if v2.CmdChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.CmdChannel)
 						}
 					}
@@ -214,7 +274,27 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AnalogWriteChannel:
@@ -229,23 +309,31 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "channels.state_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case AnalogWriteChannel:
 						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.StateChannel)
 						}
 					case DigitalWriteChannel:
 						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.StateChannel)
 						}
 					}
@@ -283,7 +371,27 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AnalogWriteChannel:
@@ -298,6 +406,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}

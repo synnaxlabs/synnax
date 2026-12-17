@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { policy } from "@/access/policy";
 import { role } from "@/access/role";
@@ -20,6 +20,7 @@ import {
   createTestClientWithPolicy,
   expectDeleted,
   expectLive,
+  waitForStreamLive,
 } from "@/testutil";
 import { user } from "@/user";
 
@@ -103,42 +104,22 @@ describe("policy", () => {
     });
   });
 
-  describe("rename", () => {
-    it("should rename the policy", async () => {
-      const p = await createPolicy();
-      const name = `renamed-${id.create()}`;
-      await client.access.policies.rename(p.key, name);
-      const stored = await createTestClient().access.policies.retrieve(p.key);
-      expect(stored.name).toBe(name);
-    });
-  });
-
-  describe("dispatch", () => {
-    it("should apply the action to the policy", async () => {
-      const p = await createPolicy();
-      await client.access.policies.dispatch(
-        p.key,
-        policy.set({ path: ["actions"], value: ["retrieve", "update"] }),
-      );
-      const stored = await createTestClient().access.policies.retrieve(p.key);
-      expect(stored.actions).toEqual(["retrieve", "update"]);
-    });
-  });
-
   describe("access control", () => {
-    it("should deny access when no matching policy exists", async () => {
-      // Create a user with no policy for retrieving policies
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [],
-        actions: [],
-      });
-      const randomPolicy = await client.access.policies.create({
+    const createOwnerPolicy = async () =>
+      await client.access.policies.create({
         role: owner.key,
         name: "test",
         objects: [],
         actions: ["retrieve"],
       });
+
+    it("should deny access when no matching policy exists", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [],
+        actions: [],
+      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -150,12 +131,7 @@ describe("policy", () => {
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       const retrieved = await userClient.access.policies.retrieve(randomPolicy.key);
       expect(retrieved.key).toBe(randomPolicy.key);
       expect(retrieved.name).toBe(randomPolicy.name);
@@ -177,7 +153,6 @@ describe("policy", () => {
     });
 
     it("should deny access when no create policy exists", async () => {
-      // Create a user with no create policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
@@ -202,12 +177,7 @@ describe("policy", () => {
         },
         { name: "role", objects: [role.resourceID(owner.key)], actions: ["update"] },
       ]);
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await userClient.access.policies.delete(randomPolicy.key);
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
@@ -215,18 +185,12 @@ describe("policy", () => {
     });
 
     it("should deny access when no delete policy exists", async () => {
-      // Create a user with no delete policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.delete(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -253,19 +217,6 @@ describe("cached reads", () => {
   beforeAll(async () => await client.connect());
 
   describe("retrieve", () => {
-    it("reflects remote changes on an unsubscribed repeat retrieve", async () => {
-      const p = await createPolicy();
-      const first = await client.access.policies.retrieve(p.key);
-      expect(first.name).toEqual(p.name);
-      const renamed = `qry-renamed-${id.create()}`;
-      await remote.access.policies.rename(p.key, renamed);
-      // Unsubscribed queries hold no frozen answer: repeat retrieves refetch
-      // and converge on the remote change once it streams in.
-      await expect
-        .poll(async () => (await client.access.policies.retrieve(p.key)).name)
-        .toBe(renamed);
-    });
-
     it("preserves key order across cached and fetched entries", async () => {
       const a = await createPolicy();
       const b = await createPolicy();
@@ -284,26 +235,6 @@ describe("cached reads", () => {
   });
 
   describe("onChange", () => {
-    it("delivers a remote rename to a subscribed single query", async () => {
-      const p = await createPolicy();
-      const handler = vi.fn();
-      const off = client.access.policies.watch(p.key).onChange(handler);
-      try {
-        await client.access.policies.retrieve(p.key);
-        const renamed = `qry-renamed-${id.create()}`;
-        await remote.access.policies.rename(p.key, renamed);
-        await expect
-          .poll(() => {
-            const cached = client.access.policies.watch(p.key).getCached();
-            return query.isLive(cached) && cached.name === renamed;
-          })
-          .toBe(true);
-        expect(handler).toHaveBeenCalled();
-      } finally {
-        off();
-      }
-    });
-
     it("refetches the policies of a user whose role changes", async () => {
       const p = await createPolicy();
       const empty = await createEmptyRole(client);
@@ -316,6 +247,7 @@ describe("cached reads", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
+        await waitForStreamLive(client.connection);
         await remote.users.setRole(u.key, owner.key);
         await expect
           .poll(() => list.getCached()?.records.some(({ key }) => key === p.key))
@@ -331,6 +263,7 @@ describe("cached reads", () => {
       const off = client.access.policies.watch(p.key).onChange((r) => results.push(r));
       try {
         await client.access.policies.retrieve(p.key);
+        await waitForStreamLive(client.connection);
         await remote.access.policies.delete(p.key);
         await expect
           .poll(() =>

@@ -10,6 +10,7 @@
 import {
   bounds,
   color,
+  type CrudeRate,
   DataType,
   MultiSeries,
   Rate,
@@ -19,7 +20,7 @@ import {
   TimeStamp,
   typedArrayZ,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
 import {
@@ -148,12 +149,12 @@ export class IterativeSeries
     return success([b, new MultiSeries(d)]);
   }
 
-  start(rate: Rate): void {
+  start(rate: CrudeRate): void {
     if (this.interval != null) clearInterval(this.interval);
     this.interval = setInterval(() => {
       this.observer.notify();
       this.position++;
-    }, rate.period.milliseconds) as unknown as number;
+    }, new Rate(rate).period.milliseconds) as unknown as number;
   }
 
   override cleanup(): void {

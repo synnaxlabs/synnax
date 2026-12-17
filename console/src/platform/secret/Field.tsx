@@ -40,21 +40,28 @@ const STORED: secret.Where = { source: { eq: "stored" } };
 export const whereOnRack = (rack: rack.Key): secret.Where =>
   primitive.isZero(rack) ? STORED : { or: [STORED, { racks: [rack] }] };
 
-interface ControlProps extends Input.Control<secret.Key> {
+export interface SelectProps extends Input.Control<secret.Key> {
+  /** The name a created secret starts with. */
   defaultName: string;
+  /** The rack of the device. The select lists only the file items of this rack. */
   rack: rack.Key;
   preview?: boolean;
+  /** Whether the user may clear the selection. */
   allowNone: boolean;
 }
 
-const Control = ({
+/**
+ * Selects a secret, or creates one that starts with the default name and selects it.
+ * With allowNone, a cleared selection is the zero key.
+ */
+export const Select = ({
   value,
   onChange,
   defaultName,
   rack,
   allowNone,
   preview,
-}: ControlProps): ReactElement => {
+}: SelectProps): ReactElement => {
   const list = Secret.useList({ query: { where: whereOnRack(rack) } });
   const result = Secret.useResult(primitive.isZero(value) ? null : { key: value });
   const canCreate = Access.useCreateGranted(secret.TYPE_RESOURCE_ID);
@@ -119,7 +126,7 @@ export const Field = ({
 }: FieldProps): ReactElement => (
   <Form.Field<secret.Key> {...rest}>
     {({ value, onChange, preview }) => (
-      <Control
+      <Select
         value={value}
         onChange={onChange}
         defaultName={defaultName}

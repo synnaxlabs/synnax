@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// auto_copy.go generates migrate_auto.gen.go files containing autoMigrateX
-// functions that convert between frozen and live type versions.
+// auto_copy.go generates the autoMigrateX functions of migrate.gen.go files, which
+// convert between frozen and live type versions.
 
 package migrate
 
@@ -32,7 +32,9 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -66,9 +68,6 @@ func generateAutoCopy(
 	}
 	c := newCollector(nil)
 	data := c.collect(types)
-	if err := errors.Join(c.errs...); err != nil {
-		return nil, err
-	}
 	if len(data.Funcs) == 0 {
 		return nil, nil
 	}
@@ -88,8 +87,6 @@ func generateAutoCopy(
 }
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
-
-// --- Data types ---
 
 type fileData struct {
 	Package string
@@ -116,13 +113,20 @@ type funcData struct {
 	NewTypeName    string
 	UsesCtx        bool
 	ZeroValue      string
-	Kind           string // "struct", "slice", "cast", "union"
+	Kind           string // "struct", "slice", "cast", "union", "hand"
 	Preamble       []step
 	Fields         []field
 	SliceElemExpr  string
 	SliceOldElem   string
 	SliceNewElem   string
 	SliceHasErr    bool
+	// SliceFixed marks a "slice" function over a fixed-size Go array, which the lo
+	// helpers cannot map.
+	SliceFixed bool
+	// HandCall is the hand-written step a "hand" function returns, and HandValue
+	// marks a step that returns no error.
+	HandCall  string
+	HandValue bool
 	// Cases holds one conversion per variant a "union" function carries across.
 	Cases []unionCase
 	// recv is the identifier the function reads old fields through. No preamble
@@ -142,7 +146,7 @@ type unionCase struct {
 
 type step struct {
 	// Kind is one of "migrate", "valueMigrate", "optionalMigrate", "optionalCast",
-	// "sliceMigrate", "sliceCast", or "mapMigrate".
+	// "sliceMigrate", "sliceCast", "sliceKnown", "arrayMigrate", or "mapMigrate".
 	Kind     string
 	VarName  string
 	Accessor string
@@ -151,6 +155,10 @@ type step struct {
 	ElemExpr string
 	OldElem  string
 	NewElem  string
+	// Optional marks an "arrayMigrate" step that reads and writes a pointer.
+	Optional bool
+	// ElemErr marks an "arrayMigrate" step whose ElemExpr returns an error.
+	ElemErr bool
 }
 
 type field struct {
@@ -167,8 +175,6 @@ type classification struct {
 	// type-checks.
 	omit bool
 }
-
-// --- Template ---
 
 var autoCopyTmpl = template.Must(
 	template.New("autoCopy").Parse(`{{define "preamble"}}
@@ -216,6 +222,33 @@ var autoCopyTmpl = template.Must(
 	{{.VarName}} := lo.Map({{.Accessor}}, func(v {{.OldElem}}, _ int) {{.NewElem}} {
 		return {{.ElemExpr}}
 	})
+{{- else if eq .Kind "arrayMigrate"}}
+{{- if .Optional}}
+	var {{.VarName}} *{{.Type}}
+	if {{.Accessor}} != nil {
+		{{.VarName}} = new({{.Type}})
+{{- else}}
+	var {{.VarName}} {{.Type}}
+{{- end}}
+	for i, v := range {{.Accessor}} {
+{{- if .ElemErr}}
+		nv, err := {{.ElemExpr}}
+		if err != nil {
+			return {{$zero}}, err
+		}
+		{{.VarName}}[i] = nv
+{{- else}}
+		{{.VarName}}[i] = {{.ElemExpr}}
+{{- end}}
+	}
+{{- if .Optional}}
+	}
+{{- end}}
+{{- else if eq .Kind "sliceKnown"}}
+	{{.VarName}} := lo.FilterMap({{.Accessor}}, func(v string, _ int) ({{.NewElem}}, bool) {
+		e := {{.NewElem}}(v)
+		return e, e.IsValid()
+	})
 {{- end}}
 {{- end}}
 {{- end}}
@@ -242,9 +275,31 @@ import (
 func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
 	return {{$fn.NewTypeName}}(old), nil
 }
+{{else if eq $fn.Kind "hand"}}
+func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}(ctx context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
+{{- if $fn.HandValue}}
+	return {{$fn.HandCall}}(ctx, old), nil
+{{- else}}
+	return {{$fn.HandCall}}(ctx, old)
+{{- end}}
+}
 {{else if eq $fn.Kind "slice"}}
 func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
+{{- if $fn.SliceFixed}}
+	var migrated {{$fn.NewTypeName}}
+	for i, v := range old {
 {{- if $fn.SliceHasErr}}
+		nv, err := {{$fn.SliceElemExpr}}
+		if err != nil {
+			return {{$fn.NewTypeName}}{}, err
+		}
+		migrated[i] = nv
+{{- else}}
+		migrated[i] = {{$fn.SliceElemExpr}}
+{{- end}}
+	}
+	return migrated, nil
+{{- else if $fn.SliceHasErr}}
 	return lo.MapErr(old, func(v {{$fn.SliceOldElem}}, _ int) ({{$fn.SliceNewElem}}, error) {
 		return {{$fn.SliceElemExpr}}
 	})
@@ -281,8 +336,6 @@ func autoMigrate{{$fn.GoName}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.C
 {{- end}}`),
 )
 
-// --- Collector ---
-
 type collector struct {
 	pkg, outputPath, repoRoot string
 	diff                      map[string]schemadiff.TypeDiff
@@ -301,8 +354,6 @@ type collector struct {
 	usesLo bool
 	// aliases forces the alias of each import path it holds.
 	aliases map[string]string
-	// errs collects the fields no generated or hand-written step can carry.
-	errs []error
 	// valueSteps holds the hand-written steps that return a value and no error.
 	valueSteps set.Set[string]
 }
@@ -400,20 +451,82 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 
 func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) funcData {
 	newType, _ := c.newCounterpart(typ)
-	newSF, _ := newType.Form.(resolution.StructForm)
+	var newSF resolution.StructForm
+	if form, ok := newType.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	// Substitute defaulted type params (e.g., V extends Variant = Variant) so
 	// fields referencing them resolve to concrete types. The types plugin
 	// performs the same substitution for the struct definition; matching it
 	// here keeps the migration's per-field classification aligned with the
 	// generated struct shape.
-	return decorateWithTypeParams(c.structFuncFromForms(
+	return decorateWithTypeParams(c.flatStructFunc(
 		naming.GetGoName(typ),
 		c.resolveTypeName(typ, c.oldTable),
 		c.resolveNewTypeName(typ),
-		"old",
 		substituteTypeParams(sf, nil),
 		substituteTypeParams(newSF, nil),
 	), sf.TypeParams)
+}
+
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms does,
+// and first flattens the parents that the Go struct of either side does not embed.
+func (c *collector) flatStructFunc(
+	goName, oldTypeName, newTypeName string,
+	oldSF, newSF resolution.StructForm,
+) funcData {
+	// When the new struct flattens a parent, each kept field copies through the old
+	// struct's promoted field, so both sides flatten.
+	oldForm, newForm := oldSF, newSF
+	oldFlat := !embedsParents(oldForm, c.oldTable)
+	if !embedsParents(newForm, c.newTable) {
+		newForm = flattenParents(newForm, c.newTable)
+		oldFlat = true
+	}
+	if oldFlat {
+		oldForm = flattenParents(oldForm, c.oldTable)
+	}
+	fn := c.structFuncFromForms(
+		goName, oldTypeName, newTypeName, "old", oldForm, newForm,
+	)
+	// A Go composite literal cannot set promoted fields, so a parent the new version
+	// embeds and the old version flattens needs a hand-written step.
+	if len(oldForm.Extends) == 0 && len(oldSF.Extends) > 0 {
+		flattened := make(set.Set[string], len(oldSF.Extends))
+		for _, ext := range oldSF.Extends {
+			if parent, ok := c.resolveRef(ext); ok {
+				flattened.Add(naming.GetGoName(parent))
+			}
+		}
+		for _, ext := range newForm.Extends {
+			parent, ok := ext.Resolve(c.newTable)
+			if ok && flattened.Contains(naming.GetGoName(parent)) {
+				c.addHandField(&fn, goName, "old", naming.GetGoName(parent))
+			}
+		}
+	}
+	return fn
+}
+
+// embedsParents reports whether the Go struct of form embeds each of its parents.
+func embedsParents(form resolution.StructForm, table *resolution.Table) bool {
+	return len(form.Extends) == 0 || gotypes.CanEmbed(form, table)
+}
+
+// flattenParents returns form with its inherited fields declared in place of its
+// parents.
+func flattenParents(
+	form resolution.StructForm,
+	table *resolution.Table,
+) resolution.StructForm {
+	if len(form.Extends) == 0 {
+		return form
+	}
+	flat := form
+	flat.Fields = resolution.UnifiedFields(resolution.Type{Form: form}, table)
+	flat.Extends = nil
+	flat.OmittedFields = nil
+	return flat
 }
 
 func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) funcData {
@@ -435,11 +548,14 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 	}
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
 		newTarget, _ := c.newCounterpart(targetResolved)
-		newSF, _ := newTarget.Form.(resolution.StructForm)
+		var newSF resolution.StructForm
+		if form, ok := newTarget.Form.(resolution.StructForm); ok {
+			newSF = form
+		}
 		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
 		return decorateWithTypeParams(
-			c.structFuncFromForms(
-				goName, oldName, newName, "old", oldSF, c.newAliasForm(typ, newSF),
+			c.flatStructFunc(
+				goName, oldName, newName, oldSF, c.newAliasForm(typ, newSF),
 			),
 			form.TypeParams,
 		)
@@ -537,8 +653,12 @@ func (c *collector) structFuncFromForms(
 				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
 					oldField.Optional)
 			} else {
-				c.addHandField(&fn, goName, *newField, recv+"."+name, name)
+				c.addHandField(&fn, goName, recv+"."+name, name)
 			}
+			continue
+		}
+		if !oldField.Optional && !newField.Optional &&
+			c.addKnownField(&fn, oldField.Type, newField.Type, recv+"."+name, name) {
 			continue
 		}
 		// Any other field the two versions shape differently — an optional
@@ -546,6 +666,7 @@ func (c *collector) structFuncFromForms(
 		// record, a leaf primitive Go cannot cast across — has no copy that
 		// type-checks; the hand-written migration carries it.
 		if oldField.Optional != newField.Optional ||
+			c.sizeMismatch(oldField.Type, newField.Type) ||
 			c.unionMismatch(oldField.Type, newField.Type) ||
 			c.declarationMismatch(oldField.Type, newField.Type) ||
 			c.castMismatch(oldField.Type, newField.Type) {
@@ -599,7 +720,10 @@ func (c *collector) unionFunc(
 	}
 	c.imports[errorsImportPath] = importEntry{Path: errorsImportPath}
 	newType, _ := c.newCounterpart(typ)
-	newUF, _ := newType.Form.(resolution.UnionForm)
+	var newUF resolution.UnionForm
+	if form, ok := newType.Form.(resolution.UnionForm); ok {
+		newUF = form
+	}
 	oldPrefix := strings.TrimSuffix(oldName, goName)
 	newPrefix := strings.TrimSuffix(newName, goName)
 	for _, ov := range oldUF.Variants {
@@ -607,13 +731,13 @@ func (c *collector) unionFunc(
 		if !ok || nv.Inline != ov.Inline {
 			continue
 		}
+		variantName := casing.VariantTypeName(goName, ov.Name)
 		vf := c.structFuncFromForms(
-			"", "", "", "variant",
+			variantName, "", "", "variant",
 			variantForm(oldUF, ov, c.oldTable),
 			variantForm(newUF, nv, c.newTable),
 		)
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
-		variantName := casing.VariantTypeName(goName, ov.Name)
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
 			NewType:   newPrefix + variantName,
@@ -640,7 +764,10 @@ func variantForm(
 	if !ok {
 		return resolution.StructForm{}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	var pform resolution.StructForm
+	if form, ok := payload.Form.(resolution.StructForm); ok {
+		pform = form
+	}
 	inherited, declared := resolver.VariantBases(uf, v, "go", table)
 	defaultOnly := resolver.DefaultOnlyOverrides(inherited, pform.Fields, table)
 	fields := slices.Clone(declared)
@@ -755,7 +882,8 @@ func (c *collector) sameShapeVisiting(
 		return false
 	}
 	if oldRef.Name == "Array" || newRef.Name == "Array" {
-		return oldRef.Name == newRef.Name && len(oldRef.TypeArgs) == 1 &&
+		return oldRef.Name == newRef.Name && sameSize(oldRef, newRef) &&
+			len(oldRef.TypeArgs) == 1 &&
 			len(newRef.TypeArgs) == 1 &&
 			c.sameShapeVisiting(oldRef.TypeArgs[0], newRef.TypeArgs[0], visiting)
 	}
@@ -791,6 +919,26 @@ func (c *collector) sameShapeVisiting(
 	return false
 }
 
+// sizeMismatch reports whether a field's old and new types are arrays of different
+// fixed sizes, or a fixed-size array and a slice.
+func (c *collector) sizeMismatch(oldRef, newRef resolution.TypeRef) bool {
+	return !equalSize(arrays.Size(oldRef, c.oldTable), arrays.Size(newRef, c.newTable))
+}
+
+// equalSize reports whether two array sizes are equal, with nil for a slice.
+func equalSize(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// sameSize reports whether two array references have the same fixed size, or are both
+// slices.
+func sameSize(a, b resolution.TypeRef) bool {
+	return equalSize(a.ArraySize, b.ArraySize)
+}
+
 func sameEnumValues(a, b resolution.EnumForm) bool {
 	if len(a.Values) != len(b.Values) {
 		return false
@@ -822,13 +970,28 @@ func (c *collector) addMovedField(
 		varName := fn.varName(goName)
 		oldName := c.resolveTypeName(oldT, c.oldTable)
 		newName := c.resolveTypeName(newT, c.newTable)
-		c.usesLo = true
-		if _, isEnum := oldT.Form.(resolution.EnumForm); isEnum {
+		_, isEnum := oldT.Form.(resolution.EnumForm)
+		switch {
+		case oldRef.ArraySize != nil:
+			s := step{
+				Kind: "arrayMigrate", VarName: varName, Accessor: accessor,
+				Type:     fmt.Sprintf("[%d]%s", *oldRef.ArraySize, newName),
+				ElemExpr: newName + "(v)", Optional: isOptional,
+			}
+			if !isEnum {
+				s.ElemExpr = c.requireMovedFunc(oldT, newT) + "(ctx, v)"
+				s.ElemErr = true
+				fn.UsesCtx = true
+			}
+			fn.Preamble = append(fn.Preamble, s)
+		case isEnum:
+			c.usesLo = true
 			fn.Preamble = append(fn.Preamble, step{
 				Kind: "sliceCast", VarName: varName, Accessor: accessor,
 				ElemExpr: newName + "(v)", OldElem: oldName, NewElem: newName,
 			})
-		} else {
+		default:
+			c.usesLo = true
 			fn.Preamble = append(fn.Preamble, step{
 				Kind: "sliceMigrate", VarName: varName, Accessor: accessor,
 				ElemExpr: c.requireMovedFunc(oldT, newT) + "(ctx, v)",
@@ -872,6 +1035,29 @@ func (c *collector) addMovedField(
 	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
 }
 
+// addKnownField adds a copy to fn of a string list that becomes a list of an enum that
+// drops unknown values, and drops each value that no member has. It reports false for
+// any other pair of types.
+func (c *collector) addKnownField(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+) bool {
+	elem, ok := resolution.DropUnknownElem(newRef, c.newTable)
+	if !ok || oldRef.Name != "Array" || len(oldRef.TypeArgs) != 1 ||
+		oldRef.TypeArgs[0].Name != "string" {
+		return false
+	}
+	c.usesLo = true
+	varName := fn.varName(goName)
+	fn.Preamble = append(fn.Preamble, step{
+		Kind: "sliceKnown", VarName: varName, Accessor: accessor,
+		NewElem: c.resolveTypeName(elem, c.newTable),
+	})
+	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+	return true
+}
+
 // varName returns the variable that holds a converted field, apart from the receiver
 // the function reads old fields through.
 func (fn *funcData) varName(goName string) string {
@@ -884,22 +1070,13 @@ func (fn *funcData) varName(goName string) string {
 
 // addHandField reads a field whose type moved to another resource with a new shape
 // through a hand-written step, migrate<Type><Field>, that the build requires. The step
-// returns (T, error), or only T when the package declares it that way. A field of an
-// anonymous variant has no name to give the step, so it fails generation.
+// returns (T, error), or only T when the package declares it that way. The type of an
+// inline variant's field is the variant's Go type, such as AITempBuiltinChannel.
 func (c *collector) addHandField(
 	fn *funcData,
 	owner string,
-	newField resolution.Field,
 	accessor, goName string,
 ) {
-	if owner == "" {
-		c.errs = append(c.errs, errors.Newf(
-			"variant field %s moves to another resource with a new shape, which "+
-				"no migration step can carry",
-			newField.Name,
-		))
-		return
-	}
 	varName := fn.varName(goName)
 	fn.UsesCtx = true
 	name := "migrate" + owner + goName
@@ -937,8 +1114,13 @@ func (c *collector) requireMovedFunc(oldT, newT resolution.Type) string {
 		return name
 	}
 	c.generated.Add(key)
-	oldSF, _ := oldT.Form.(resolution.StructForm)
-	newSF, _ := newT.Form.(resolution.StructForm)
+	var oldSF, newSF resolution.StructForm
+	if form, ok := oldT.Form.(resolution.StructForm); ok {
+		oldSF = form
+	}
+	if form, ok := newT.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	c.funcs = append(c.funcs, c.structFuncFromForms(
 		goName,
 		oldName,
@@ -1022,6 +1204,21 @@ func (c *collector) sliceFunc(
 	goName, oldTypeName, newTypeName string,
 	elemRef resolution.TypeRef,
 ) funcData {
+	oldSize := typeArraySize(typ, c.oldTable)
+	var newSize *int64
+	if newT, ok := c.newCounterpart(typ); ok {
+		newSize = typeArraySize(newT, c.newTable)
+	}
+	// Go cannot convert a fixed-size array to another size or to a slice, and a
+	// conversion from a slice to an array panics on a short slice and drops the items
+	// of a long one, so a hand-written step that the build requires carries it.
+	if !equalSize(oldSize, newSize) {
+		call := "migrate" + goName
+		return funcData{
+			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
+			Kind: "hand", HandCall: call, HandValue: c.valueSteps.Contains(call),
+		}
+	}
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
 		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
@@ -1042,23 +1239,28 @@ func (c *collector) sliceFunc(
 	}
 	td, hasDiff := c.diff[elemResolved.QualifiedName]
 	needsMigration := hasDiff && td.Kind != schemadiff.TypeUnchanged
+	fixed := oldSize != nil
 	if needsMigration || c.hasOracleDefinedFields(elemResolved) {
-		c.usesLo = true
+		c.usesLo = c.usesLo || !fixed
 		return funcData{
 			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "slice", UsesCtx: true, SliceHasErr: true,
+			Kind: "slice", UsesCtx: true, SliceHasErr: true, SliceFixed: fixed,
 			SliceElemExpr: c.requireFunc(elemResolved) + "(ctx, v)",
 			SliceOldElem:  c.resolveTypeName(elemResolved, c.oldTable),
 			SliceNewElem:  c.resolveNewTypeName(elemResolved),
 		}
 	}
 	if c.isOracleDefined(elemResolved) {
-		c.usesLo = true
+		c.usesLo = c.usesLo || !fixed
 		return funcData{
-			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "slice", SliceElemExpr: c.resolveNewTypeName(elemResolved) + "(v)",
-			SliceOldElem: c.resolveTypeName(elemResolved, c.oldTable),
-			SliceNewElem: c.resolveNewTypeName(elemResolved),
+			GoName:        goName,
+			OldTypeName:   oldTypeName,
+			NewTypeName:   newTypeName,
+			Kind:          "slice",
+			SliceFixed:    fixed,
+			SliceElemExpr: c.resolveNewTypeName(elemResolved) + "(v)",
+			SliceOldElem:  c.resolveTypeName(elemResolved, c.oldTable),
+			SliceNewElem:  c.resolveNewTypeName(elemResolved),
 		}
 	}
 	return funcData{
@@ -1069,8 +1271,6 @@ func (c *collector) sliceFunc(
 	}
 }
 
-// --- Field classification ---
-
 func (c *collector) classifyField(
 	ref resolution.TypeRef, accessor, goName string, isOptional bool,
 ) classification {
@@ -1080,7 +1280,9 @@ func (c *collector) classifyField(
 	}
 	if bgf, ok := resolved.Form.(resolution.BuiltinGenericForm); ok {
 		if bgf.Name == "Array" && len(ref.TypeArgs) > 0 {
-			return c.classifySlice(ref.TypeArgs[0], accessor, goName)
+			return c.classifySlice(
+				ref.TypeArgs[0], accessor, goName, ref.ArraySize, isOptional,
+			)
 		}
 		if bgf.Name == "Map" && len(ref.TypeArgs) >= 2 {
 			return c.classifyMap(
@@ -1090,7 +1292,14 @@ func (c *collector) classifyField(
 		return classification{inline: accessor}
 	}
 	if elemRef, ok := arrayBaseRef(resolved, c.oldTable); ok {
-		return c.classifySlice(elemRef, accessor, goName)
+		cls := c.classifySlice(
+			elemRef, accessor, goName, arrays.Size(ref, c.oldTable), isOptional,
+		)
+		// A pointer to a distinct type is not a pointer to its base array.
+		if cls.step.Kind == "arrayMigrate" && len(ref.TypeArgs) == 0 {
+			cls.step.Type = c.resolveNewTypeName(resolved)
+		}
+		return cls
 	}
 	if !c.isOracleDefined(resolved) {
 		return classification{inline: accessor}
@@ -1117,8 +1326,13 @@ func (c *collector) classifyField(
 	}}
 }
 
+// classifySlice converts each element of a list. size is the length of a fixed-size
+// array, or nil for a slice. An optional fixed-size array is a pointer in Go.
 func (c *collector) classifySlice(
-	elemRef resolution.TypeRef, accessor, goName string,
+	elemRef resolution.TypeRef,
+	accessor, goName string,
+	size *int64,
+	isOptional bool,
 ) classification {
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
@@ -1130,12 +1344,21 @@ func (c *collector) classifySlice(
 		return classification{inline: accessor}
 	}
 	varName := naming.LowerFirst(goName)
+	elemExpr := c.requireFunc(elemResolved) + "(ctx, v)"
+	newElem := c.resolveNewTypeName(elemResolved)
+	if size != nil {
+		return classification{needsPreamble: true, usesCtx: true, step: step{
+			Kind: "arrayMigrate", VarName: varName, Accessor: accessor,
+			Type: fmt.Sprintf("[%d]%s", *size, newElem), ElemExpr: elemExpr,
+			ElemErr: true, Optional: isOptional,
+		}}
+	}
 	c.usesLo = true
 	return classification{needsPreamble: true, usesCtx: true, step: step{
 		Kind: "sliceMigrate", VarName: varName, Accessor: accessor,
-		ElemExpr: c.requireFunc(elemResolved) + "(ctx, v)",
+		ElemExpr: elemExpr,
 		OldElem:  c.resolveTypeName(elemResolved, c.oldTable),
-		NewElem:  c.resolveNewTypeName(elemResolved),
+		NewElem:  newElem,
 	}}
 }
 
@@ -1163,8 +1386,6 @@ func (c *collector) classifyMap(
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
 }
-
-// --- Type resolution helpers ---
 
 // isSameType reports whether both versions denote typ with one Go type, making any
 // migration a pure copy. A version that aliases the name back to the declaring version
@@ -1305,8 +1526,6 @@ func (c *collector) resolveRef(ref resolution.TypeRef) (resolution.Type, bool) {
 	return resolution.Type{}, false
 }
 
-// --- Type introspection ---
-
 func (c *collector) isOracleDefined(typ resolution.Type) bool {
 	nt, ok := c.newCounterpart(typ)
 	return ok && output.GetPath(nt, "go") != ""
@@ -1340,6 +1559,10 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
 		return true
+	// The variant interface of a union differs between versions, so no Go conversion
+	// bridges two versions of a union.
+	case resolution.UnionForm:
+		return true
 	case resolution.AliasForm:
 		// An alias to an array of an oracle struct (e.g. Members = Member[]) is
 		// struct-like: its elements need a per-element migrate, not a slice cast.
@@ -1349,7 +1572,8 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 			}
 		}
 		if r, ok := form.Target.Resolve(c.oldTable); ok {
-			if _, s := r.Form.(resolution.StructForm); s {
+			switch r.Form.(type) {
+			case resolution.StructForm, resolution.UnionForm:
 				return true
 			}
 		}
@@ -1367,8 +1591,6 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	}
 	return false
 }
-
-// --- Pure helpers ---
 
 func needsAutoMigrate(
 	types []resolution.Type,
@@ -1487,6 +1709,19 @@ func arrayBaseRef(
 		return targetRef.TypeArgs[0], true
 	}
 	return arrayBaseRef(target, table)
+}
+
+// typeArraySize returns the size of the fixed-size array an alias or distinct type
+// names in Go, or nil for any other type.
+func typeArraySize(typ resolution.Type, table *resolution.Table) *int64 {
+	switch form := typ.Form.(type) {
+	case resolution.AliasForm:
+		return arrays.Size(form.Target, table)
+	case resolution.DistinctForm:
+		return arrays.Size(form.Base, table)
+	default:
+		return nil
+	}
 }
 
 func substituteTypeParams(

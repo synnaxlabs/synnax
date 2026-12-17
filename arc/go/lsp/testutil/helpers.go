@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil holds helpers for the Arc LSP specs. It starts a test server with a
+// mock client and builds symbol roots that hold the STL and user modules.
 package testutil
 
 import (
@@ -51,20 +53,21 @@ func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 	return symbol.NewRoot(nil, stl.NewSymbols(), symbol.WithModules(loader))
 }
 
-// SetupTestServer creates a new arc LSP server with a MockClient for
-// testing. If the supplied configs do not provide a NewRoot, a default
+// SetupTestServer creates a new arc LSP server with a MockClient for testing, and runs
+// it until the spec ends. If the supplied configs do not provide a NewRoot, a default
 // is applied that builds an STL-populated root with no dynamic resolver.
 func SetupTestServer(cfgs ...lsp.Config) (*lsp.Server, uri.URI) {
 	ginkgo.GinkgoHelper()
 	cfgs = withDefaultNewRoot(cfgs)
 	server := xutil.MustSucceed(lsp.New(cfgs...))
+	xutil.StartRun(server.Run)
 	docURI := uri.URI("file:///test.arc")
 	server.SetClient(&testutil.MockClient{})
 	return server, docURI
 }
 
-// SetupTestServerWithClient creates a new arc LSP server and returns
-// the server, URI, and the MockClient. NewRoot defaults as in
+// SetupTestServerWithClient creates a new arc LSP server, runs it until the spec ends,
+// and returns the server, URI, and the MockClient. NewRoot defaults as in
 // SetupTestServer.
 func SetupTestServerWithClient(
 	cfgs ...lsp.Config,
@@ -72,6 +75,7 @@ func SetupTestServerWithClient(
 	ginkgo.GinkgoHelper()
 	cfgs = withDefaultNewRoot(cfgs)
 	server := xutil.MustSucceed(lsp.New(cfgs...))
+	xutil.StartRun(server.Run)
 	docURI := uri.URI("file:///test.arc")
 	client := &testutil.MockClient{}
 	server.SetClient(client)

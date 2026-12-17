@@ -12,8 +12,8 @@
 // value. The merge rule is the non-interleaving list CRDT in which each character is
 // anchored to an existing character on its left or right, so that concurrent runs of
 // text inserted at the same position are never interleaved. Contiguous characters
-// authored by one replica are stored as a single run node, split only when a
-// concurrent edit anchors inside the run.
+// authored by one replica are stored as a single run node, split only when a concurrent
+// edit anchors inside the run.
 //
 // The Insert, Delete, and ID types are generated from schemas/crdt.oracle and shared
 // with the TypeScript implementation (@synnaxlabs/x crdt); the two runtimes materialize
@@ -23,6 +23,7 @@ package crdt
 import (
 	"slices"
 
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 )
@@ -63,12 +64,18 @@ type element struct {
 
 // lastID returns the id of the run's last character.
 func (e *element) lastID() ID {
-	return ID{Replica: e.id.Replica, Counter: e.id.Counter + uint32(len(e.chars)-1)}
+	return ID{
+		Replica: e.id.Replica,
+		Counter: e.id.Counter + xmath.MustNarrow[uint32](len(e.chars)-1),
+	}
 }
 
 // charID returns the id of the character at offset i.
 func (e *element) charID(i int) ID {
-	return ID{Replica: e.id.Replica, Counter: e.id.Counter + uint32(i)}
+	return ID{
+		Replica: e.id.Replica,
+		Counter: e.id.Counter + xmath.MustNarrow[uint32](i),
+	}
 }
 
 // kill tombstones the character at offset off, reporting whether it was live.
@@ -536,7 +543,7 @@ func (t *Text) extendable(op Insert) *element {
 		len(e.right) == 0 &&
 		op.ID.Replica == e.id.Replica &&
 		op.Origin == e.lastID() &&
-		op.ID.Counter == e.id.Counter+uint32(len(e.chars)) {
+		op.ID.Counter == e.id.Counter+xmath.MustNarrow[uint32](len(e.chars)) {
 		return e
 	}
 	return nil

@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lsp implements the Language Server Protocol for Arc. It gives editors
+// diagnostics, completion, hover, formatting, and rename.
 package lsp
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -29,6 +31,8 @@ import (
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
+	"github.com/synnaxlabs/x/lifetime"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
@@ -38,12 +42,18 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnRename is invoked by the LSP when a Rename request resolves to a known symbol. It
-// runs before the server computes source-text edits and lets the caller propagate the
-// rename to the resource the symbol refers to (e.g., the underlying Synnax channel).
-// Returning an error aborts the rename and surfaces the error to the client. Callbacks
-// should return nil for symbols they do not handle.
+// OnRename renames the resource that a symbol refers to, such as a Synnax channel. The
+// LSP calls it after it computes the text edits of a rename. Returning an error aborts
+// the rename and surfaces the error to the client. Callbacks should return nil for
+// symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
+
+// Check checks an analysis of a document that has no errors. It runs after the analysis
+// on the root of NewDocumentRoot, so the root holds the lookups of the document
+// (symbol.Symbol.ResolvedChannels). locate returns the range of each token of the
+// document that reads a channel by name. A *diagnostics.Diagnostics error adds its
+// diagnostics to the analysis, and any other error adds one error diagnostic.
+type Check func(ctx context.Context, locate func(name string) []protocol.Range) error
 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
@@ -55,14 +65,19 @@ type Config struct {
 	//
 	// [REQUIRED]
 	NewRoot func() *symbol.Symbol
+	// NewDocumentRoot builds the root and the check of each analysis of the document at
+	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
+	// error diagnostic. Completion and hover never call it.
+	//
+	// [OPTIONAL] - Defaults to NewRoot and no check.
+	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
 	// AllowDashedNames permits '-' inside channel-name identifiers, set when Core runs
 	// with channel-name validation disabled.
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked when a rename request targets a symbol the LSP itself cannot
-	// fully relocate by text edits alone (e.g., a channel). When nil, rename is
-	// restricted to source-defined symbols.
+	// OnRename is called on each channel rename, and on each other rename that has text
+	// edits. When nil, a rename changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
@@ -87,6 +102,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	MaxDebounceDelay time.Duration
+	// FaultGuard checks each panic that the server recovers from an analysis.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 	// Instrumentation is used for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL]
@@ -106,6 +125,7 @@ var (
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
+	c.NewDocumentRoot = override.Nil(c.NewDocumentRoot, other.NewDocumentRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
 	c.AllowDashedNames = override.If(
 		c.AllowDashedNames,
@@ -116,12 +136,14 @@ func (c Config) Override(other Config) Config {
 	c.RepublishTimeout = override.Numeric(c.RepublishTimeout, other.RepublishTimeout)
 	c.DebounceDelay = override.Numeric(c.DebounceDelay, other.DebounceDelay)
 	c.MaxDebounceDelay = override.Numeric(c.MaxDebounceDelay, other.MaxDebounceDelay)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("new_root", c.NewRoot)
 	return v.Error()
 }
@@ -152,15 +174,26 @@ var ErrAnalysisPanic = errors.New("internal error while analyzing the program")
 // Server implements the Language Server Protocol for arc.
 type Server struct {
 	protocol.UnimplementedServer
-	capabilities             protocol.ServerCapabilities
-	client                   protocol.Client
-	documents                map[uri.URI]*document
-	cfg                      Config
-	mu                       sync.RWMutex
+	capabilities protocol.ServerCapabilities
+	client       protocol.Client
+	documents    map[uri.URI]*document
+	cfg          Config
+	mu           sync.RWMutex
+	// generation counts external changes. An analysis that read an older generation
+	// used old external state, and the republish of the newer generation replaces it.
+	generation               uint64
 	republishMu              sync.Mutex
 	cancelRepublish          context.CancelFunc
 	externalChangeDisconnect observe.Disconnect
 	republishWG              sync.WaitGroup
+	// semanticTokensRefreshable is whether the client declared in initialize that it
+	// takes a semantic tokens refresh request.
+	semanticTokensRefreshable atomic.Bool
+	// analyses runs the debounced analysis of each changed document.
+	analyses *debounce.Keyed[uri.URI]
+	// refreshes holds a value while an analysis waits for a semantic tokens refresh.
+	refreshes chan struct{}
+	guard     lifetime.Guard
 }
 
 var _ protocol.Server = (*Server)(nil)
@@ -171,9 +204,10 @@ func New(cfgs ...Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{
+	s := &Server{
 		cfg:       cfg,
 		documents: make(map[uri.URI]*document),
+		refreshes: make(chan struct{}, 1),
 		capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
 				OpenClose: new(true),
@@ -206,7 +240,53 @@ func New(cfgs ...Config) (*Server, error) {
 				Full: protocol.Boolean(true),
 			},
 		},
-	}, nil
+	}
+	if s.analyses, err = debounce.NewKeyed(debounce.KeyedConfig[uri.URI]{
+		Delay:    cfg.DebounceDelay,
+		MaxDelay: cfg.MaxDebounceDelay,
+		Callback: s.analyzeChanged,
+	}); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Run analyzes changed documents until ctx ends. A change before Run starts is analyzed
+// when Run starts, and one after Run returns is not analyzed. A second Run returns an
+// error.
+func (s *Server) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.sendRefreshes(ctx) })
+	return s.analyses.Run(ctx)
+}
+
+// sendRefreshes sends the refreshes that analyses ask for until ctx ends. A refresh
+// waits for the reply of the client, so it runs apart from the analyses, and one covers
+// every analysis that asked before it.
+func (s *Server) sendRefreshes(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.refreshes:
+			s.refreshSemanticTokens(ctx)
+		}
+	}
+}
+
+// analyzeChanged analyzes the document at docURI, if it is still open.
+func (s *Server) analyzeChanged(ctx context.Context, docURI uri.URI) {
+	s.mu.RLock()
+	doc, ok := s.documents[docURI]
+	s.mu.RUnlock()
+	if ok {
+		s.runAnalysis(ctx, doc, docURI)
+	}
 }
 
 func (s *Server) parserConfig() parser.Config {
@@ -255,6 +335,9 @@ func (s *Server) SetClient(client protocol.Client) {
 				)
 				s.cancelRepublish = cancel
 				s.republishMu.Unlock()
+				s.mu.Lock()
+				s.generation++
+				s.mu.Unlock()
 				s.republishWG.Go(func() { s.republishAllDiagnostics(ctx) })
 			},
 		)
@@ -285,6 +368,11 @@ func (s *Server) Initialize(
 	params *protocol.InitializeParams,
 ) (*protocol.InitializeResult, error) {
 	s.cfg.L.Debug("initializing Arc LSP", zap.String("client", params.ClientInfo.Name))
+	ws := params.Capabilities.Workspace
+	s.semanticTokensRefreshable.Store(
+		ws != nil && ws.SemanticTokens != nil &&
+			ws.SemanticTokens.RefreshSupport != nil && *ws.SemanticTokens.RefreshSupport,
+	)
 	return &protocol.InitializeResult{
 		Capabilities: s.capabilities,
 		ServerInfo: protocol.ServerInfo{
@@ -329,15 +417,6 @@ func (s *Server) Shutdown(context.Context) error {
 	}
 	s.republishMu.Unlock()
 	s.republishWG.Wait()
-	s.mu.RLock()
-	docs := make([]*document, 0, len(s.documents))
-	for _, doc := range s.documents {
-		docs = append(docs, doc)
-	}
-	s.mu.RUnlock()
-	for _, doc := range docs {
-		doc.debouncer.Stop()
-	}
 	return nil
 }
 
@@ -359,17 +438,8 @@ func (s *Server) DidOpen(
 		Content:   params.TextDocument.Text,
 		metadata:  metadata,
 		wordChars: s.wordChars,
+		tokens:    &tokenCache{cfg: s.parserConfig()},
 	}
-	// ctx ends when DidOpen returns, but analysis runs until the document closes.
-	deb, err := debounce.New(context.WithoutCancel(ctx), debounce.Config{
-		Delay:    s.cfg.DebounceDelay,
-		MaxDelay: s.cfg.MaxDebounceDelay,
-		Callback: func(ctx context.Context) { s.runAnalysis(ctx, doc, docURI) },
-	})
-	if err != nil {
-		return errors.Wrap(err, "create document debouncer")
-	}
-	doc.debouncer = deb
 	s.mu.Lock()
 	s.documents[docURI] = doc
 	s.mu.Unlock()
@@ -399,7 +469,10 @@ func (s *Server) DidChange(
 	doc.Version = params.TextDocument.Version
 	s.mu.Unlock()
 
-	doc.debouncer.Trigger()
+	if err := s.analyses.Trigger(docURI); err != nil {
+		// A notification handler error fails the jsonrpc2 v1 connection.
+		s.cfg.L.Debug("dropped the analysis of a change", zap.Error(err))
+	}
 	return nil
 }
 
@@ -413,14 +486,15 @@ func (s *Server) DidSave(
 
 	s.mu.RLock()
 	doc, ok := s.documents[docURI]
+	s.mu.RUnlock()
 	if !ok {
-		s.mu.RUnlock()
 		return nil
 	}
+	// A change after the read schedules a new analysis, so its content gets one.
+	s.analyses.Forget(docURI)
+	s.mu.RLock()
 	content := doc.Content
 	s.mu.RUnlock()
-
-	doc.debouncer.Stop()
 	s.publishDiagnostics(ctx, docURI, content)
 	return nil
 }
@@ -434,12 +508,12 @@ func (s *Server) DidClose(
 	s.cfg.L.Debug("Document closed", zap.String("uri", string(docURI)))
 
 	s.mu.Lock()
-	doc, ok := s.documents[docURI]
+	_, ok := s.documents[docURI]
 	delete(s.documents, docURI)
 	s.mu.Unlock()
 
 	if ok {
-		doc.debouncer.Stop()
+		s.analyses.Forget(docURI)
 	}
 
 	// A notification handler error fails the jsonrpc2 v1 connection; log it instead.
@@ -468,21 +542,54 @@ func (s *Server) runAnalysis(
 	s.mu.RLock()
 	content := doc.Content
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
-	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
+	pDiagnostics, docIR, docDiag := s.analyze(ctx, docURI, content, meta, doc.tokens)
 	if ctx.Err() != nil {
 		return
 	}
-
-	s.mu.Lock()
-	if _, ok := s.documents[docURI]; ok {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
+	if !s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		return
 	}
-	s.mu.Unlock()
+	s.sendDiagnostics(ctx, docURI, pDiagnostics)
+	select {
+	case s.refreshes <- struct{}{}:
+	default:
+	}
+}
 
+// storeAnalysis sets the analysis of content on doc, and returns false without a change
+// when doc closed, or its content or the external state changed after the analysis read
+// them. The analysis of the new state publishes its own diagnostics.
+func (s *Server) storeAnalysis(
+	doc *document,
+	docURI uri.URI,
+	content string,
+	generation uint64,
+	docIR ir.IR,
+	docDiag diagnostics.Diagnostics,
+) bool {
+	// Lex content here instead of in the next request by position.
+	doc.tokens.of(content)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.documents[docURI] != doc ||
+		doc.Content != content ||
+		s.generation != generation {
+		return false
+	}
+	doc.IR = docIR
+	doc.Diagnostics = docDiag
+	doc.analyzed = content
+	return true
+}
+
+func (s *Server) sendDiagnostics(
+	ctx context.Context,
+	docURI uri.URI,
+	pDiagnostics []protocol.Diagnostic,
+) {
 	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
 		URI:         docURI,
 		Diagnostics: pDiagnostics,
@@ -493,21 +600,15 @@ func (s *Server) runAnalysis(
 			zap.String("uri", string(docURI)),
 		)
 	}
-
-	s.refreshSemanticTokens(ctx, docURI)
 }
 
-func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
-	if s.client == nil {
+func (s *Server) refreshSemanticTokens(ctx context.Context) {
+	if s.client == nil || !s.semanticTokensRefreshable.Load() {
 		return
 	}
 	if err := s.client.SemanticTokensRefresh(ctx); err != nil &&
 		!errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Warn(
-			"failed to refresh semantic tokens",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+		s.cfg.L.Warn("failed to refresh semantic tokens", zap.Error(err))
 	}
 }
 
@@ -523,73 +624,146 @@ func (s *Server) recoverAnalysis(onPanic func(error)) {
 		zap.Any("panic", r),
 		zap.ByteString("stack", debug.Stack()),
 	)
+	s.cfg.FaultGuard.Check(r)
 	onPanic(ErrAnalysisPanic)
 }
 
-// analyze performs parse+analyze on the given content and returns protocol diagnostics,
-// the resulting IR, and the raw diagnostics. It does NOT mutate any Document fields. A
-// panic in analysis becomes an error diagnostic, as analysis runs on goroutines that
-// nothing else recovers.
+// analyze performs parse+analyze on the content of the document at docURI, whose lexed
+// tokens tokens caches, and returns protocol diagnostics, the resulting IR, and the raw
+// diagnostics. It does NOT mutate any Document fields. A panic in analysis becomes an
+// error diagnostic, as analysis runs on goroutines that nothing else recovers.
 func (s *Server) analyze(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	meta documentMetadata,
+	tokens *tokenCache,
 ) (pDiagnostics []protocol.Diagnostic, docIR ir.IR, docDiag diagnostics.Diagnostics) {
 	defer s.recoverAnalysis(func(err error) {
-		docIR = ir.IR{}
-		docDiag = diagnostics.Diagnostics{{
-			Severity: protocol.DiagnosticSeverityError,
-			Message:  err.Error(),
-		}}
-		pDiagnostics = translateDiagnostics(docDiag)
+		pDiagnostics, docIR, docDiag = failedAnalysis(err)
 	})
 	s.cfg.L.Debug("analyzing program")
 	cfg := s.parserConfig()
 	if meta.isFunctionBlock {
-		return s.analyzeFunctionBlock(ctx, content, cfg)
+		return s.analyzeFunctionBlock(ctx, docURI, content, cfg, tokens)
 	}
-	return s.analyzeProgram(ctx, content, meta.isModule, cfg)
+	return s.analyzeProgram(ctx, docURI, content, meta.isModule, cfg, tokens)
+}
+
+// failedAnalysis returns the result of an analysis that err stopped: one error
+// diagnostic and no IR.
+func failedAnalysis(err error) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
+	docDiag := failure(err)
+	return translateDiagnostics(docDiag), ir.IR{}, docDiag
+}
+
+// failure returns the one error diagnostic of err.
+func failure(err error) diagnostics.Diagnostics {
+	return diagnostics.Diagnostics{{
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  err.Error(),
+	}}
+}
+
+// documentRoot returns the root and the check of an analysis of the document at docURI.
+func (s *Server) documentRoot(
+	ctx context.Context,
+	docURI uri.URI,
+) (*symbol.Symbol, Check, error) {
+	if s.cfg.NewDocumentRoot == nil {
+		return s.cfg.NewRoot(), nil, nil
+	}
+	return s.cfg.NewDocumentRoot(ctx, docURI)
 }
 
 // analyzeFunctionBlock analyzes content as the body of a function block.
 func (s *Server) analyzeFunctionBlock(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	cfg parser.Config,
+	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", content), cfg)
-	if err != nil {
-		docDiag := unwrapDiagnostics(*err)
-		return translateDiagnostics(docDiag), ir.IR{}, nil
+	t, parseDiag := parser.ParseBody(content, cfg)
+	if parseDiag != nil {
+		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
+		return translateDiagnostics(docDiag), ir.IR{}, docDiag
 	}
-	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
+	root, check, err := s.documentRoot(ctx, docURI)
+	if err != nil {
+		return failedAnalysis(err)
+	}
+	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
 	statement.AnalyzeFunctionBody(aCtx)
-	docDiag := unwrapDiagnostics(*aCtx.Diagnostics)
-	pDiagnostics := translateDiagnostics(docDiag)
-	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
+	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
+	docIR := ir.IR{Symbols: aCtx.Scope}
+	if check != nil && docDiag.Ok() {
+		docDiag = append(
+			docDiag,
+			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
+		)
+	}
+	return translateDiagnostics(docDiag), docIR, docDiag
 }
 
 // analyzeProgram analyzes content as a program, or as a module when module is true.
 func (s *Server) analyzeProgram(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	module bool,
 	cfg parser.Config,
+	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, nil
+		return translateDiagnostics(*diag), ir.IR{}, *diag
+	}
+	root, check, err := s.documentRoot(ctx, docURI)
+	if err != nil {
+		return failedAnalysis(err)
 	}
 	analyze := text.Analyze
 	if module {
 		analyze = text.AnalyzeModule
 	}
-	docIR, analysisDiag := analyze(ctx, t, s.cfg.NewRoot(), cfg)
-	if analysisDiag == nil {
+	docIR, analysisDiag := analyze(ctx, t, root, cfg)
+	var docDiag diagnostics.Diagnostics
+	if analysisDiag != nil {
+		docDiag = *analysisDiag
+	}
+	if check != nil && docDiag.Ok() {
+		docDiag = append(
+			docDiag,
+			checkAnalysis(ctx, check, tokens, content, docIR, false)...,
+		)
+	}
+	if len(docDiag) == 0 {
 		return nil, docIR, nil
 	}
-	pDiagnostics := translateDiagnostics(*analysisDiag)
-	return pDiagnostics, docIR, *analysisDiag
+	return translateDiagnostics(docDiag), docIR, docDiag
+}
+
+// checkAnalysis returns the diagnostics of check. analysis is the analysis of content,
+// a block when block is true, and tokens holds the tokens of content.
+func checkAnalysis(
+	ctx context.Context,
+	check Check,
+	tokens *tokenCache,
+	content string,
+	analysis ir.IR,
+	block bool,
+) diagnostics.Diagnostics {
+	err := check(ctx, func(name string) []protocol.Range {
+		return channelReads(ctx, tokens.of(content), analysis, block, name)
+	})
+	if err == nil {
+		return nil
+	}
+	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return *diag
+	}
+	return failure(err)
 }
 
 // publishDiagnostics synchronously parses and publishes diagnostics. Used for DidOpen,
@@ -606,27 +780,12 @@ func (s *Server) publishDiagnostics(
 		return
 	}
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
-	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
-
-	s.mu.Lock()
-	if _, stillOpen := s.documents[docURI]; stillOpen {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
-	}
-	s.mu.Unlock()
-
-	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-		URI:         docURI,
-		Diagnostics: pDiagnostics,
-	}); err != nil && !errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Error(
-			"failed to publish diagnostics",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+	pDiagnostics, docIR, docDiag := s.analyze(ctx, docURI, content, meta, doc.tokens)
+	if s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		s.sendDiagnostics(ctx, docURI, pDiagnostics)
 	}
 }
 
@@ -639,6 +798,11 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 		docs[docURI] = doc.Content
 	}
 	s.mu.RUnlock()
+	// A document opens only after initialized, so a refresh with none open could reach
+	// the client before the initialize result.
+	if len(docs) == 0 {
+		return
+	}
 	for docURI, content := range docs {
 		if ctx.Err() != nil {
 			return
@@ -648,5 +812,5 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	s.refreshSemanticTokens(ctx, "")
+	s.refreshSemanticTokens(ctx)
 }

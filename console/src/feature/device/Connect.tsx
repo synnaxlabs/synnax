@@ -9,7 +9,7 @@
 
 import "@/feature/device/Connect.css";
 
-import type { device, rack } from "@synnaxlabs/client";
+import type { rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -17,10 +17,10 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack as PRack } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import { HARDWARE, type Hardware, NETWORK } from "@/feature/device/integrations";
+import { FIND_HARDWARE, type Findable, NETWORK } from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
@@ -45,9 +45,7 @@ interface EntryProps {
 
 const Entry = ({ integration, reason, onSelect }: EntryProps): ReactElement => (
   <Pane.Button onClick={() => onSelect(integration.key)}>
-    <Icon.Tile>
-      <Icon.Colored>{integration.icon}</Icon.Colored>
-    </Icon.Tile>
+    <Icon.Tile>{integration.icon}</Icon.Tile>
     <Flex.Box y gap="tiny" grow align="start">
       <Text.Text level="p" weight={500} color={11}>
         {integration.title}
@@ -126,7 +124,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
         />
         <Group
           title="Find hardware the Driver detects"
-          integrations={HARDWARE}
+          integrations={FIND_HARDWARE}
           getReason={getReason}
           onSelect={onSelect}
         />
@@ -136,26 +134,27 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
 };
 
 interface FindStepProps {
-  hardware: Hardware;
+  hardware: Findable;
   rack: rack.Key | undefined;
   close: () => void;
   onBack: () => void;
 }
 
 const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <PlatformDevice.Find
         hardware={hardware}
         rack={rack}
         onBack={onBack}
-        onConfigure={setConfiguring}
+        // A form that suspends would hide the list and so close its native dialog.
+        onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
     );
   return (
     <ConfigureHardware
-      integration={hardware.key}
+      hardware={hardware}
       deviceKey={configuring}
       close={() => setConfiguring(null)}
       onBack={() => setConfiguring(null)}
@@ -186,44 +185,10 @@ const Connect = ({
       />
     );
   }
-  const hardware = HARDWARE.find(({ key }) => key === selected);
+  const hardware = FIND_HARDWARE.find(({ key }) => key === selected);
   if (hardware == null) throw new Error(`No integration named ${selected}`);
   return <FindStep hardware={hardware} rack={rackKey} close={close} onBack={back} />;
 };
 
 /** Opens a picker of every integration, each leading to its connect or find view. */
 export const useConnectModal = Modals.create<ConnectModalParams>(Connect);
-
-interface EditConnectionParams extends PlatformDevice.ConnectParams {
-  /** The key of an entry in {@link NETWORK}. */
-  integration: string;
-}
-
-const EditConnection = ({
-  integration,
-  ...rest
-}: Session.Modals.ContentProps<EditConnectionParams, device.Key>): ReactElement => {
-  const network = NETWORK.find(({ key }) => key === integration);
-  if (network == null) throw new Error(`No network integration named ${integration}`);
-  const { Connect: NetworkConnect } = network;
-  return <NetworkConnect {...rest} />;
-};
-
-const useEditConnectionPrompt = Modals.createPrompt<device.Key, EditConnectionParams>(
-  EditConnection,
-);
-
-/** Returns an opener for the connect form of a network integration's device. */
-export const useEditConnectionModal = (): ((
-  integration: string,
-  deviceKey: device.Key,
-) => void) => {
-  const prompt = useEditConnectionPrompt();
-  const { data: racks } = PRack.useResultMultiple({});
-  return (integration, deviceKey) =>
-    void prompt({
-      integration,
-      deviceKey,
-      rack: Rack.getDefault(racks ?? [], integration),
-    });
-};

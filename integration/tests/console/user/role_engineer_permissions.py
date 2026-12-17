@@ -25,7 +25,7 @@ class RoleEngineerPermissions(RoleCase):
     role_name = "Engineer"
 
     def run(self) -> None:
-        self.login_as_role()
+        self.log_in_as_role()
         self.assert_badge_names_role()
         self.assert_users_page_hidden()
         self.creation_commands_are_offered()

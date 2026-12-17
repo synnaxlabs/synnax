@@ -16,6 +16,7 @@ from console.schematic.schematic import (
     AlignmentType,
     DistributionType,
     Schematic,
+    stored_node,
 )
 from console.schematic.select import Select
 from console.schematic.setpoint import Setpoint
@@ -23,8 +24,6 @@ from console.schematic.state_indicator import StateIndicator
 from console.schematic.symbol import Properties, Symbol
 from console.schematic.value import Value
 from console.schematic.valve import Valve
-from console.schematic.valve_threeway import ValveThreeWay
-from console.schematic.valve_threeway_ball import ValveThreeWayBall
 
 __all__ = [
     "SCHEMATIC_VERSION",
@@ -42,6 +41,5 @@ __all__ = [
     "Symbol",
     "Value",
     "Valve",
-    "ValveThreeWay",
-    "ValveThreeWayBall",
+    "stored_node",
 ]

@@ -11,20 +11,22 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
     certificate as certificate_,
     channel as channel_,
+    group as group_,
     rack as rack_,
     secret,
     status as status_,
 )
 from synnax.resource import ID
 from x import filter, telem, validate
+from x.filter import shorthand
 
 SECURITY_POLICY_BASIC128_RSA15: Literal["Basic128Rsa15"] = "Basic128Rsa15"
 
@@ -49,6 +51,11 @@ SecurityPolicy = Literal[
     "Aes256_Sha256_RsaPss",
 ]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -56,6 +63,7 @@ class Read(BaseModel):
     """Binds a node, or a member of its structure value, to a channel.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         field: Is the path to a member of the node's structure value. Names join with
@@ -64,6 +72,7 @@ class Read(BaseModel):
         channel: Is the channel that holds the samples of the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
@@ -74,13 +83,27 @@ class Write(BaseModel):
     """Binds a node to the channel that commands it.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         channel: Is the channel that commands the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of servers.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class AnonymousAuth(BaseModel):
@@ -101,7 +124,7 @@ class CertificateAuth(BaseModel):
     """Logs in with a user certificate."""
 
     type: Literal["certificate"] = "certificate"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 # Is how the Driver logs in to the server.
@@ -111,7 +134,7 @@ Auth = Annotated[
 ]
 
 
-class FirstUseServerTrust(BaseModel):
+class FirstUseTrust(BaseModel):
     """Trusts the first certificate that the server presents, which the scanner then
     pins.
     """
@@ -119,22 +142,22 @@ class FirstUseServerTrust(BaseModel):
     type: Literal["first_use"] = "first_use"
 
 
-class PinnedServerTrust(BaseModel):
+class PinnedTrust(BaseModel):
     """Trusts one stored server certificate."""
 
     type: Literal["pinned"] = "pinned"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
-class ValidationDisabledServerTrust(BaseModel):
+class ValidationDisabledTrust(BaseModel):
     """Accepts any server certificate."""
 
     type: Literal["validation_disabled"] = "validation_disabled"
 
 
 # Is which server certificates the Driver trusts.
-ServerTrust = Annotated[
-    FirstUseServerTrust | PinnedServerTrust | ValidationDisabledServerTrust,
+Trust = Annotated[
+    FirstUseTrust | PinnedTrust | ValidationDisabledTrust,
     Field(discriminator="type"),
 ]
 
@@ -163,6 +186,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the servers in any of the given groups.
+        grouped: Matches the servers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -173,6 +198,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -186,6 +218,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -196,25 +230,32 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
-class Configuration(BaseModel):
-    """Holds the server fields that the task forms own.
+class ReadUnresolved(Read):
+    """Is a read binding."""
 
-    Attributes:
-        reads: Bind the nodes that read tasks sample to channels.
-        writes: Bind the nodes that write tasks command to channels.
-    """
+    kind: Literal["read"] = "read"
 
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+
+class WriteUnresolved(Write):
+    """Is a write binding."""
+
+    kind: Literal["write"] = "write"
+
+
+# Is a binding whose node ID names its namespace by index, as
+# ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+# when it connects to the server.
+Unresolved = Annotated[
+    ReadUnresolved | WriteUnresolved,
+    Field(discriminator="kind"),
+]
 
 
 class SecuredChannel(BaseModel):
@@ -229,9 +270,7 @@ class SecuredChannel(BaseModel):
 
     policy: SecurityPolicy
     client_certificate: certificate_.Key | None = None
-    server_trust: ServerTrust = Field(
-        default_factory=lambda: FirstUseServerTrust(type="first_use")
-    )
+    server_trust: Trust = Field(default_factory=lambda: FirstUseTrust(type="first_use"))
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -243,6 +282,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -252,6 +292,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -292,6 +333,8 @@ class Connection(BaseModel):
         client_timeout: Is the timeout of each request and connection attempt.
         secure_channel_lifetime: Is the lifetime of the secure channel.
         session_timeout: Is the timeout of the session.
+        read_node_timeout: Is the longest time that reading the details of one node may
+            take. Absent for the Driver default of 20 seconds.
     """
 
     endpoint: str = Field(min_length=1)
@@ -308,6 +351,9 @@ class Connection(BaseModel):
     session_timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1200000000000), ge=1000000000, le=9223372036854775807
     )
+    read_node_timeout: telem.TimeSpan | None = Field(
+        default=None, gt=0, le=9223372036854775807
+    )
 
 
 class Server(BaseModel):
@@ -320,11 +366,13 @@ class Server(BaseModel):
         connection: Holds the settings that the Driver connects with.
         reads: Bind the nodes that read tasks sample to channels.
         writes: Bind the nodes that write tasks command to channels.
+        unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
+        group: Is the group the server sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
-    rack: rack_.Key = Field(ge=0, le=4294967295)
+    rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     connection: Connection
     reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
@@ -333,26 +381,13 @@ class Server(BaseModel):
     writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
         default_factory=list
     )
+    unresolved: list[Unresolved] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class Identity(BaseModel):
-    """Holds the server fields that the connect form and the scanner's certificate pin
-    own.
-
-    Attributes:
-        rack: Is the key of the rack whose Driver connects to the server.
-        name: Is a human-readable name for the server.
-        connection: Holds the settings that the Driver connects with.
-    """
-
-    rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
-    connection: Connection
 
 
 class RetrieveResponse(BaseModel):
@@ -360,30 +395,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
-
-
-class IdentityUpdate(Identity):
-    """Writes the rack, name, and connection of the server."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the bindings of the server. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a server.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -14,7 +14,11 @@ proto_library(
     name = "icd_proto",
     srcs = ["pb/icd.proto"],
     visibility = ["//visibility:public"],
-    deps = ["//core/pkg/service/icd:icd_proto"],
+    deps = [
+        "//core/pkg/service/icd:icd_proto",
+        "//x/go/json:json_proto",
+        "//x/go/payload:payload_proto",
+    ],
 )
 
 cpp_grpc_library(
@@ -22,5 +26,9 @@ cpp_grpc_library(
     output_mode = "NO_PREFIX",
     protos = [":icd_proto"],
     visibility = ["//visibility:public"],
-    deps = ["//core/pkg/service/icd:icd_grpc"],
+    deps = [
+        "//core/pkg/service/icd:icd_grpc",
+        "//x/go/json:json_grpc",
+        "//x/go/payload:payload_grpc",
+    ],
 )

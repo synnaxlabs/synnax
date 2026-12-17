@@ -14,7 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select as PSelect } from "@synnaxlabs/lyra/select";
-import { caseconv, DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -31,37 +31,9 @@ import {
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
-
-type ChannelSource = Pick<ReadChannel, "nodeId" | "field">;
-
-const findField = (props: Device.Properties, { nodeId, field }: ChannelSource) =>
-  props.read.fields.find((f) => f.nodeId === nodeId && f.field === field);
-
-const getChannel = (props: Device.Properties, source: ChannelSource) =>
-  source.field === ""
-    ? (props.read.channels[source.nodeId] ??
-      props.read.channels[caseconv.snakeToCamel(source.nodeId)] ??
-      0)
-    : (findField(props, source)?.channel ?? 0);
-
-const setChannel = (
-  props: Device.Properties,
-  source: ChannelSource,
-  key: channel.Key,
-) => {
-  const { nodeId, field } = source;
-  if (field === "") {
-    props.read.channels[nodeId] = key;
-    return;
-  }
-  const existing = findField(props, source);
-  if (existing != null) existing.channel = key;
-  else props.read.fields.push({ nodeId, field, channel: key });
-};
 
 const IsIndexItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement => {
   const dataType = PForm.useFieldValue(path.dataType, { optional: true });
@@ -137,8 +109,8 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
   id: Task.getChannelNameID(key),
 });
 
-const resolve = (device: Device.Device, ch: ReadChannel) => ({
-  channel: getChannel(device.properties, ch),
+const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
+  channel: Device.readChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
@@ -152,22 +124,30 @@ const TaskForm: FC = createForm<ReadChannel>({
   tareable: true,
 });
 
+interface IndexChannel {
+  key: channel.Key;
+  created: boolean;
+}
+
+const channelName = ({ name, nodeName }: ReadChannel): string =>
+  primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
+
 interface DetermineIndexChannelParams {
   client: Synnax;
   config: ReadConfig;
-  device: Device.Device;
+  target: Device.Target;
   taskName: string;
 }
 
 const determineIndexChannel = async ({
   client,
   config,
-  device,
+  target,
   taskName,
-}: DetermineIndexChannelParams): Promise<channel.Key> => {
+}: DetermineIndexChannelParams): Promise<IndexChannel> => {
   const indexChannelInTaskConfig = config.channels.find(({ isIndex }) => isIndex);
   if (indexChannelInTaskConfig) {
-    const existingIndex = getChannel(device.properties, indexChannelInTaskConfig);
+    const existingIndex = Device.readChannel(target.bindings, indexChannelInTaskConfig);
     if (existingIndex)
       try {
         const { isIndex, key, name } = await client.channels.retrieve(existingIndex);
@@ -175,45 +155,43 @@ const determineIndexChannel = async ({
           throw new Error(
             `${indexChannelInTaskConfig.nodeName} already exists as ${name}, which is not an index channel. Disable "use as index" on ${indexChannelInTaskConfig.nodeName} and reconfigure.`,
           );
-        if (!device.properties.read.indexes.includes(key))
-          device.properties.read.indexes.push(key);
-        setChannel(device.properties, indexChannelInTaskConfig, key);
-        return key;
+        if (!target.bindings.indexes.includes(key)) target.bindings.indexes.push(key);
+        Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
+        return { key, created: false };
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
       }
     const { key } = await client.channels.create({
-      name: channel.escapeInvalidName(indexChannelInTaskConfig.nodeName, true),
+      name: channelName(indexChannelInTaskConfig),
       dataType: "timestamp",
       isIndex: true,
     });
-    device.properties.read.indexes.push(key);
-    setChannel(device.properties, indexChannelInTaskConfig, key);
-    return key;
+    target.bindings.indexes.push(key);
+    Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
+    return { key, created: true };
   }
 
-  // if one of the channels already exists, just use that channels index channel.
+  // A channel that already exists gives its index.
   for (const ch of config.channels) {
-    const existingChannelKey = getChannel(device.properties, ch);
+    const existingChannelKey = Device.readChannel(target.bindings, ch);
     if (existingChannelKey)
       try {
         const { index } = await client.channels.retrieve(existingChannelKey);
-        if (!device.properties.read.indexes.includes(index))
-          device.properties.read.indexes.push(index);
-        return index;
+        if (!target.bindings.indexes.includes(index))
+          target.bindings.indexes.push(index);
+        return { key: index, created: false };
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
       }
   }
 
-  // there is not an index channel in the task config, so just create a new channel
   const idxCh = await client.channels.create({
-    name: `${channel.escapeInvalidName(device.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
+    name: `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
     dataType: "timestamp",
     isIndex: true,
   });
-  device.properties.read.indexes.push(idxCh.key);
-  return idxCh.key;
+  target.bindings.indexes.push(idxCh.key);
+  return { key: idxCh.key, created: true };
 };
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
@@ -221,55 +199,58 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   config,
   name,
 ) => {
-  const device = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(device.properties);
+  if (config.device == null) throw new Error("Select a server for the task");
+  const target = await Device.retrieveTarget(client, config.device);
+  const before = deep.copy(target.bindings);
 
-  const index = await determineIndexChannel({
+  const { key: index, created } = await determineIndexChannel({
     client,
-    device,
+    target,
     config,
     taskName: name,
   });
 
-  const toCreate: ReadChannel[] = [];
-  for (const ch of config.channels) {
-    const exKey = getChannel(device.properties, ch);
-    if (!exKey) {
-      toCreate.push(ch);
-      continue;
+  const createdKeys: channel.Key[] = created ? [index] : [];
+  try {
+    const toCreate: ReadChannel[] = [];
+    for (const ch of config.channels) {
+      const exKey = Device.readChannel(target.bindings, ch);
+      if (!exKey) {
+        toCreate.push(ch);
+        continue;
+      }
+      try {
+        const rCh = await client.channels.retrieve(exKey);
+        if (rCh.index !== index)
+          throw new Error(
+            `Channel ${ch.nodeName} already exists as ${rCh.name}. Move all channels from ${name} to the task that reads ${rCh.name}.`,
+          );
+      } catch (e) {
+        if (NotFoundError.matches(e)) toCreate.push(ch);
+        else throw errors.fromUnknown(e);
+      }
     }
-    try {
-      const rCh = await client.channels.retrieve(exKey);
-      if (rCh.index !== index)
-        throw new Error(
-          `Channel ${ch.nodeName} already exists as ${rCh.name}. Move all channels from ${name} to the task that reads ${rCh.name}.`,
-        );
-    } catch (e) {
-      if (NotFoundError.matches(e)) toCreate.push(ch);
-      else throw errors.fromUnknown(e);
+    if (toCreate.length > 0) {
+      const channels = await client.channels.create(
+        toCreate.map((ch) => ({ dataType: ch.dataType, name: channelName(ch), index })),
+      );
+      createdKeys.push(...channels.map(({ key }) => key));
+      channels.forEach(({ key }, i) =>
+        Device.bindRead(target.bindings, toCreate[i], key),
+      );
     }
+    config.channels = config.channels.map((c) => ({
+      ...c,
+      channel: Device.readChannel(target.bindings, c),
+    }));
+    await Device.writeBindings(client, target.key, before, target.bindings);
+  } catch (e) {
+    // Left in place, the new channels would take their names from a retry.
+    if (createdKeys.length > 0)
+      await client.channels.delete(createdKeys).catch(console.error);
+    throw errors.fromUnknown(e);
   }
-  if (toCreate.length > 0) {
-    const channels = await client.channels.create(
-      toCreate.map(({ name, nodeName, dataType }) => ({
-        dataType,
-        name: primitive.isNonZero(name)
-          ? name
-          : channel.escapeInvalidName(nodeName, true),
-        index,
-      })),
-    );
-    channels.forEach(({ key }, i) => setChannel(device.properties, toCreate[i], key));
-  }
-  config.channels = config.channels.map((c) => ({
-    ...c,
-    channel: getChannel(device.properties, c),
-  }));
-  await PlatformDevice.setProperties(client, device, before, Device.SCHEMAS);
-  return [config, device.rack];
+  return [config, target.rack];
 };
 
 export const Read = Task.wrapForm({

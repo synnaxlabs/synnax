@@ -81,7 +81,7 @@
       "actions": [
         { "type": "set", "path": ["channels", "a"], "value": { "key": "b" } }
       ],
-      "error": "the entry must be an object with the key a"
+      "error": "the entry must have the key a"
     },
     {
       "name": "set replaces a list of plain values whole",
@@ -342,7 +342,7 @@
       "name": "insert of an entry without a key fails",
       "doc": { "channels": [] },
       "actions": [{ "type": "insert", "path": ["channels"], "value": { "port": 1 } }],
-      "error": "the entry must be an object with a string key"
+      "error": "the entry must be a string or an object with a string key"
     },
     {
       "name": "insert into a value that is not a list fails",
@@ -462,6 +462,72 @@
         }
       ],
       "expected": { "a": 1 }
+    },
+    {
+      "name": "insert adds a string to a list",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "insert", "path": ["labels"], "value": "b", "after": "a" }],
+      "expected": { "labels": ["a", "b"] }
+    },
+    {
+      "name": "insert of a held string does nothing",
+      "doc": { "labels": ["a", "b"] },
+      "actions": [{ "type": "insert", "path": ["labels"], "value": "b" }],
+      "expected": { "labels": ["a", "b"] }
+    },
+    {
+      "name": "two inserts of strings both survive",
+      "doc": { "labels": ["a"] },
+      "actions": [
+        { "type": "insert", "path": ["labels"], "value": "b" },
+        { "type": "insert", "path": ["labels"], "value": "c" }
+      ],
+      "expected": { "labels": ["c", "b", "a"] }
+    },
+    {
+      "name": "remove takes a string from a list",
+      "doc": { "labels": ["a", "b", "c"] },
+      "actions": [{ "type": "remove", "path": ["labels"], "key": "b" }],
+      "expected": { "labels": ["a", "c"] }
+    },
+    {
+      "name": "remove of a missing string does nothing",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "remove", "path": ["labels"], "key": "b" }],
+      "expected": { "labels": ["a"] }
+    },
+    {
+      "name": "an insert survives a remove of another string",
+      "doc": { "labels": ["a", "b"] },
+      "actions": [
+        { "type": "insert", "path": ["labels"], "value": "c" },
+        { "type": "remove", "path": ["labels"], "key": "a" }
+      ],
+      "expected": { "labels": ["c", "b"] }
+    },
+    {
+      "name": "insert of a number fails",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "insert", "path": ["labels"], "value": 1 }],
+      "error": "the entry must be a string or an object with a string key"
+    },
+    {
+      "name": "set through a string entry fails",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "set", "path": ["labels", "a", "x"], "value": 1 }],
+      "error": "the value is not an object or a list"
+    },
+    {
+      "name": "insert of an empty string fails",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "insert", "path": ["labels"], "value": "" }],
+      "error": "the entry must be a string or an object with a string key"
+    },
+    {
+      "name": "set into a missing string entry does nothing",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "set", "path": ["labels", "z", "x"], "value": 1 }],
+      "expected": { "labels": ["a"] }
     }
   ]
 }

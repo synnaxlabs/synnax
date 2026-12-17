@@ -58,6 +58,20 @@ export const rackItem = (page: Page, name: string): Locator =>
     .filter({ has: page.getByText(name, { exact: true }) })
     .first();
 
+/**
+ * expandTreeParent waits for the tree item between a rack and its device, if the
+ * device has one, and clicks it to show the device.
+ */
+export const expandTreeParent = async (
+  session: capture.CaptureSession,
+  parent?: fixtures.TreeParent,
+): Promise<void> => {
+  if (parent == null) return;
+  const item = capture.treeItem(session.page, parent.prefix, parent.name);
+  await session.waitFor(item);
+  await session.click(item, { text: true });
+};
+
 /** setText replaces the value of the text field with the given label. */
 export const setText = async (
   session: capture.CaptureSession,
@@ -120,11 +134,18 @@ export const addChannel = async (
   await session.hold(600);
 };
 
+/** The depth of the zoom on the area that adds the channels of a task. */
+export const AREA_ZOOM = 1.35;
+
 export interface TaskShot {
   /** The name of the device in the devices toolbar. */
   device: string;
   /** The name of the rack that holds the device. Defaults to the Driver. */
   rack?: string;
+  /** The prefix of the id of the device's tree item. Defaults to `device:`. */
+  treePrefix?: string;
+  /** The tree item between the rack and the device, if any. */
+  treeParent?: fixtures.TreeParent;
   /** The context menu item that creates the task. */
   item: string;
   /** Sets the task properties that are not numbers. */
@@ -133,6 +154,8 @@ export interface TaskShot {
   rates?: Record<string, string>;
   /** Adds and sets the channels of the task. */
   channels: (session: capture.CaptureSession, form: Locator) => Promise<void>;
+  /** The selector of the area of `channels`. Defaults to the channel list. */
+  area?: string;
   /** The shot ends on the channels, with the task not started. */
   unstarted?: boolean;
 }
@@ -148,10 +171,13 @@ export const recordTask = async (
   {
     device,
     rack = DRIVER,
+    treePrefix = "device:",
+    treeParent,
     item,
     properties,
     rates = {},
     channels,
+    area = ".console-task-channel-form-container",
     unstarted = false,
   }: TaskShot,
 ): Promise<void> => {
@@ -161,7 +187,8 @@ export const recordTask = async (
   const parent = rackItem(page, rack);
   await session.waitFor(parent);
   await session.click(parent, { text: true });
-  const node = capture.treeItem(page, "device:", device);
+  await expandTreeParent(session, treeParent);
+  const node = capture.treeItem(page, treePrefix, device);
   await session.waitFor(node);
   await session.moveTo({ x: 800, y: 450 });
 
@@ -185,11 +212,7 @@ export const recordTask = async (
 
   // New channels show at the top of the area and "Add channel" sits at its bottom, so
   // the zoom stays shallow enough to frame both.
-  await capture.zoomCenter(
-    session,
-    form.locator(".console-task-channel-form-container"),
-    1.35,
-  );
+  await capture.zoomCenter(session, form.locator(area).first(), AREA_ZOOM);
   await session.hold(400);
   await channels(session, form);
   await session.hold(500);
@@ -217,11 +240,19 @@ export const taskScript =
     ...shot
   }: Omit<TaskShot, "device"> & { device: fixtures.SimulatedDevice }) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const driver = await fixtures.simulatedDriver({ devices: [device] });
+    const driver = await fixtures.simulatedDriver({
+      devices: [device],
+      integrations: [device.make.toLowerCase()],
+    });
     try {
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
-      await recordTask(session, { device: device.name, ...shot });
+      await recordTask(session, {
+        device: device.name,
+        treePrefix: device.treePrefix,
+        treeParent: device.treeParent,
+        ...shot,
+      });
     } finally {
       await driver.stop();
     }

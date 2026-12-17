@@ -11,17 +11,12 @@
 //
 // The IR represents a compiled Arc program as a dataflow graph consisting of:
 //
-//   - Functions: Template definitions for reusable computations (stages and user
+//   - Functions: Template definitions for reusable computations (STL and user
 //     functions)
-//   - Nodes: Instantiated functions with concrete configuration values
+//   - Nodes: Instantiated functions in the dataflow graph
 //   - Edges: Dataflow connections between node parameters (Handle-to-Handle mappings)
 //   - Strata: Execution stratification for deterministic, glitch-free reactive
 //     execution
-//
-// The IR serves as the bridge between the semantic analyzer (which produces a symbol
-// table and type information) and the WebAssembly compiler (which generates executable
-// code). It captures all necessary information for code generation, optimization, and
-// runtime execution of Arc programs.
 //
 // # Compilation Pipeline
 //
@@ -31,14 +26,14 @@
 //
 // # Core Concepts
 //
-// Functions are templates that define reusable computations with typed inputs, outputs,
-// and configuration parameters. They are analogous to function signatures in
-// traditional languages but can represent both pure functions and stateful reactive
-// stages.
+// Functions are templates that define reusable computations with typed inputs and
+// outputs. They are analogous to function signatures in traditional languages but can
+// represent both pure functions and stateful reactive functions.
 //
 // Nodes are concrete instantiations of Functions in the dataflow graph. Each node has a
-// unique key, references its function type, stores configuration values, and declares
-// its input/output parameter types. Nodes are the executable units of Arc programs.
+// unique key, references its function type, and declares its input/output parameter
+// types and the channels it reads and writes. Nodes are the executable units of Arc
+// programs.
 //
 // Edges represent dataflow connections. Each edge connects a source Handle (node +
 // parameter) to a target Handle (node + parameter), forming the dependency graph that
@@ -57,23 +52,18 @@ import (
 	"github.com/synnaxlabs/x/tree"
 )
 
-// InlinePrefix names the synthetic scopes lowered from inline stage/sequence flow
+// AnonymousPrefix names the synthetic scopes lowered from anonymous stage/sequence flow
 // targets, so the analyzer can detect and resolve them by key.
-const InlinePrefix = "__inline_"
+const AnonymousPrefix = "__inline_"
 
-// Parameter naming conventions for IR nodes and functions.
 const (
-	// DefaultOutputParam is the parameter name for single-output functions and stages.
-	// Use this for unary operations like neg, sqrt, etc.
+	// DefaultOutputParam is the parameter name for single-output functions.
 	DefaultOutputParam = "output"
-	// DefaultInputParam is the parameter name for single-input functions and stages.
-	// Use this for unary operations that take one input.
+	// DefaultInputParam is the parameter name for single-input functions.
 	DefaultInputParam = "input"
 	// LHSInputParam is the left-hand side parameter name for binary operators.
-	// Use this as the first operand name in operations like add, multiply, etc.
 	LHSInputParam = "a"
 	// RHSInputParam is the right-hand side parameter name for binary operators.
-	// Use this as the second operand name in operations like add, multiply, etc.
 	RHSInputParam = "b"
 	// DoneParam names the pseudo-output a node marks after its body runs, so a
 	// transition on it can complete a step whose node has no outputs.

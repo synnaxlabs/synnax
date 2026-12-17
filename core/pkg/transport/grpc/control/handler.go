@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control serves the control state retrieve route over gRPC. It translates
+// requests and responses between protobuf and API types.
 package control
 
 import (

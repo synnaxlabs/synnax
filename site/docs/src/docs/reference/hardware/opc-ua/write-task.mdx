@@ -36,7 +36,7 @@ every frame.
 1. In the devices toolbar, right-click the server and select **Create write task**.
 2. In the **Browser**, expand the folders of the server.
 3. Drag the variables to write into **Channels**.
-4. Click <Icon.Play /> (**Start**).
+4. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a command channel for each node, named `<node>_cmd`, and its index
 `<node>_cmd_time`. To choose another name, right-click the channel and select **Rename**
@@ -57,7 +57,7 @@ Python does not create channels. Create the command channel and its index first.
 import synnax as sy
 from synnax import opcua
 
-server = client.devices.retrieve(name="Line 1 PLC")
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -84,9 +84,7 @@ TypeScript does not create channels. Create the command channel and its index fi
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Line 1 PLC" } },
-});
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,
@@ -114,8 +112,7 @@ await task.start();
 </Client.Tabs>
 
 The OPC UA write task has the option **Auto start** (`auto_start`), which starts the
-task each time the Driver starts. The task tab also shows **Data saving**, but an OPC UA
-write task has no state channels, so it has no effect. For node IDs, see
+task each time the Driver starts. For node IDs, see
 [node IDs](/reference/hardware/opc-ua/read-task#node-ids). When a frame has more
 commands than the server accepts in one request, the Driver splits the write into
 smaller requests.
@@ -124,16 +121,14 @@ smaller requests.
 
 ## Channel reference
 
-The table shows the Console label of each setting, with its Python field under it.
-
-| Setting                              | Default   | Notes                                                          |
-| ------------------------------------ | --------- | -------------------------------------------------------------- |
-| Channel name <small>`name`</small>   | Empty     | The name of the command channel that the Console creates.      |
-| <small>`cmd_channel`</small>         |           | The key of the command channel.                                |
-| Node ID <small>`node_id`</small>     |           | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
-| Node name <small>`node_name`</small> | Empty     | The browse name. For display only.                             |
-| <small>`data_type`</small>           | `float32` | The data type of the channel that the Console creates.         |
-| Enabled <small>`disabled`</small>    | Off       | A disabled channel is not written.                             |
+| Field         | Default     | Notes                                                          |
+| ------------- | ----------- | -------------------------------------------------------------- |
+| `name`        | `""`        | The name of the command channel that the Console creates.      |
+| `cmd_channel` |             | The key of the command channel.                                |
+| `node_id`     |             | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
+| `node_name`   | `""`        | The browse name. For display only.                             |
+| `data_type`   | `"float32"` | The data type of the channel that the Console creates.         |
+| `disabled`    | `false`     | **Enabled** in the Console. A disabled channel is not written. |
 
 ### Data types
 

@@ -435,7 +435,7 @@ var _ = Describe("Series expressions in flows", func() {
 		Entry("a mid-flow node", "s -> s + 1.0 -> out"),
 		Entry(
 			"a stage flow",
-			"sequence main {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main()",
 		),
 		Entry("a declaration read by a flow", "y := s + 1.0\ny -> out"),
 		Entry(
@@ -484,7 +484,7 @@ var _ = Describe("Expression type variables", func() {
 		Entry("floats to f32", "x -> 1.5 + 2.5 -> out", types.F32()),
 		Entry(
 			"integers to i32 in a stage",
-			"sequence main {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main()",
 			types.I32(),
 		),
 	)
@@ -538,6 +538,35 @@ var _ = Describe("LiftVarReads", func() {
 		Expect(child).ToNot(BeNil())
 		Expect(child.Kind).To(Equal(symbol.KindInput))
 		Expect(child.Internal).To(BeTrue())
+	})
+
+	Describe("a parameter of a sequence", func() {
+		addParam := func(bCtx SpecContext, t types.Type) {
+			GinkgoHelper()
+			seq := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence, Type: types.Sequence(),
+			}))
+			MustSucceed(seq.Add(bCtx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindInput, Type: t,
+			}))
+			fn.SetLexicalResolver(seq)
+		}
+
+		It("Should lift a value parameter as an input param", func(bCtx SpecContext) {
+			addParam(bCtx, types.F64())
+			ctx := lift(bCtx, "x + 1.0")
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.F64()))
+			Expect(fn.FindChild("x").Internal).To(BeTrue())
+		})
+
+		It("Should lift a channel parameter as a channel", func(bCtx SpecContext) {
+			addParam(bCtx, types.Chan(types.F64()))
+			ctx := lift(bCtx, "x + 1.0")
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).
+				To(Equal(types.Chan(types.F64())))
+		})
 	})
 
 	It("Should not lift a never-reassigned literal variable", func(bCtx SpecContext) {
@@ -767,7 +796,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("one()"))},
 		}
 		ctx := context.NewRoot(bCtx, args[2].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		var synths []*symbol.Symbol
 		for _, c := range root.Children() {
@@ -797,7 +826,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("-math.nan"))},
 		}
 		ctx := context.NewRoot(bCtx, args[0].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		for _, arg := range args {
 			Expect(root.GetChildByParserRule(arg.Expr)).Error().

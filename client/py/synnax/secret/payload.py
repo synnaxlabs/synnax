@@ -39,7 +39,7 @@ class NewFile(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
     rack: rack_.Key
 
 

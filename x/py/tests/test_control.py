@@ -7,6 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import pytest
+from pydantic import BaseModel, ValidationError
+
 from x.control import (
     Authority,
     Concurrency,
@@ -32,6 +35,19 @@ class TestAuthority:
         v: CrudeAuthority = 100
         assert v == 100
 
+    def test_pydantic_field(self) -> None:
+        """Should validate a pydantic field into an Authority from 0 to 255."""
+
+        class Model(BaseModel):
+            authority: Authority
+
+        m = Model.model_validate({"authority": 200})
+        assert isinstance(m.authority, Authority)
+        assert m.authority == 200
+        assert m.model_dump_json() == '{"authority":200}'
+        with pytest.raises(ValidationError):
+            Model.model_validate({"authority": 256})
+
 
 class TestConcurrency:
     def test_exclusive(self) -> None:
@@ -51,6 +67,14 @@ class TestSubject:
     def test_with_group(self) -> None:
         s = Subject(key="k", name="n", group=42)
         assert s.group == 42
+
+    def test_empty_name(self) -> None:
+        with pytest.raises(ValidationError):
+            Subject(key="k", name="")
+
+    def test_empty_key(self) -> None:
+        with pytest.raises(ValidationError):
+            Subject(key="", name="n")
 
 
 class TestState:

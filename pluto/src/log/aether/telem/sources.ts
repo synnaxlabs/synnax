@@ -27,7 +27,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { LogEntry, LogSource, LogSourceSpec } from "@/log/aether/telem/types";
 import type { status } from "@/status/aether";
@@ -907,7 +907,7 @@ export class StreamMultiChannelLog
 
 // Returns the older of the oldest sample held and the sample at time.
 const toMeta = (ch: channel.Channel): Meta => {
-  const stored = ch.isIndex || (ch.index !== 0 && (!ch.virtual || ch.isCalculated));
+  const stored = ch.isIndex || (ch.index !== 0 && (!ch.virtual || ch.calculated));
   return {
     name: ch.name,
     stored,

@@ -30,6 +30,7 @@ import type { ChannelRetriever } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { join } from "@/framer/cache/join";
+import { Neighbor, type Sample } from "@/framer/cache/points/neighbor";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store as cacheStore } from "@/framer/cache/store";
@@ -50,14 +51,15 @@ export interface Props {
   retrieveChannels: ChannelRetriever;
   /** Reads the newest count stored samples of each channel in the time range. */
   readLatest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
+  /** Reads the oldest count stored samples of each channel in the time range. */
+  readEarliest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
   now: () => TimeStamp;
   /** Retry behavior for failed reads. */
   breaker?: breaker.Config;
 }
 
-interface Held {
+interface Held extends cacheTile.Result {
   spec: cacheTile.Spec;
-  series: MultiSeries;
   // The cached tile, when the read cached one.
   block?: cacheBlock.Block;
   // True once a history change named the tile. It draws until it reads again.
@@ -70,6 +72,12 @@ interface Memo {
   epoch: number;
   // When the clock moves the window across a grid edge.
   validUntil: bigint;
+  // The samples a waiting join held when the snapshot was built.
+  tail: Series[];
+  // The time of each served series, while each is known.
+  times?: Series[];
+  // The position of the served series that the stream grows, or -1.
+  growing: number;
 }
 
 // The stream and join of a window that reaches past the commit point.
@@ -78,6 +86,28 @@ interface Live {
   leave: destructor.Destructor;
   keys: channel.Key[];
 }
+
+// The ranges whose nearest stored samples join the tiles to the samples past them, or
+// null for a side that has none.
+interface Near {
+  before: TimeRange | null;
+  after: TimeRange | null;
+}
+
+// The series that draw in time order, with the time of each while it is known.
+interface Drawn {
+  series: Series[];
+  time?: Series[];
+}
+
+const nonEmpty = (tr: TimeRange): TimeRange | null =>
+  tr.start.before(tr.end) ? tr : null;
+
+const keyOf = (tr: TimeRange | null): string =>
+  tr == null ? "" : `${tr.start.valueOf()}-${tr.end.valueOf()}`;
+
+const inBound = (sample: Sample | undefined, bound?: TimeRange): sample is Sample =>
+  sample != null && (bound?.contains(sample.stamp) ?? true);
 
 // Returns the start of the tile of the level after the one that holds ts.
 const nextEdge = (ts: TimeStamp, level: number): bigint =>
@@ -90,7 +120,8 @@ const slideKey = ({ view, bound, ...rest }: PointsLimit): Partial<PointsLimit> =
 /**
  * Serves one channel under a points limit: reduced tiles across the window, and raw
  * samples at its edge when it reaches the commit point. The edge streams through a join
- * until the window's end commits, so it holds each sample once.
+ * until the window's end commits, so it holds each sample once. Under a view, the
+ * stored sample nearest each side of the tiles joins them to the samples past them.
  */
 export class Points {
   private index: channel.Key | null = null;
@@ -115,6 +146,9 @@ export class Points {
   private steps: TimeStamp[] = [];
   // raw holds the raw samples last served, which stand in for blocks being read again.
   private raw: Series[] = [];
+  // rawTimes holds the stamps that each raw series drew with. A stand-in keeps them
+  // after its clock's block yields to history.
+  private readonly rawTimes = new WeakMap<Series, Series>();
   // rawRead is reading while a raw read or its backoff runs, and stopped once the read
   // outlasts the breaker.
   private rawRead: "idle" | "reading" | "stopped" = "idle";
@@ -147,6 +181,10 @@ export class Points {
   // tileKeys holds what tilesOf gave for the limit since the last rebuild or boundary
   // move, so a view that slides works out its tiles once per update.
   private tileKeys: string | null = null;
+  // before and after hold the stored samples nearest the tiles on each side, which join
+  // the tiles to the samples past them, or draw a view that holds no sample.
+  private readonly before: Neighbor;
+  private readonly after: Neighbor;
 
   constructor(
     private readonly props: Props,
@@ -157,11 +195,28 @@ export class Points {
   ) {
     this.breaker = createBreaker(this.notifier, props.breaker);
     this.tileBreaker = createBreaker(this.notifier, props.breaker);
+    const neighbor = {
+      key,
+      breaker: props.breaker,
+      landed: () => {
+        this.readFailure = null;
+        this.changed();
+      },
+      failed: (e: unknown, definitive: boolean) => {
+        this.fail(e);
+        if (definitive) this.rejection = this.readFailure;
+      },
+      retry: () => this.changed(),
+    };
+    this.before = new Neighbor({ ...neighbor, read: props.readLatest, newest: true });
+    this.after = new Neighbor({ ...neighbor, read: props.readEarliest, newest: false });
     this.stopInvalidations = props.store.onInvalidate((ch, tr) => {
       if (ch != null && ch !== this.key) return;
       this.held.forEach((h) => {
         if (grid.tileRange(h.spec).overlapsWith(tr)) h.stale = true;
       });
+      this.before.invalidate(tr);
+      this.after.invalidate(tr);
       if (this.streaming && this.index != null) void this.readStored();
       this.changed();
     });
@@ -203,6 +258,8 @@ export class Points {
     ) {
       this.rejected.clear();
       this.rejection = null;
+      this.before.reset();
+      this.after.reset();
     }
     if (this.index == null) return;
     this.stream(this.index);
@@ -218,7 +275,7 @@ export class Points {
   /**
    * @returns the samples to draw for the current window and limit. The snapshot stays
    * the same object until its samples or status change. A stream that only grows the
-   * newest series keeps the snapshot's series and moves its time.
+   * newest series keeps the snapshot's series and moves its end.
    */
   value(): Snapshot {
     const now = this.props.now();
@@ -231,12 +288,18 @@ export class Points {
       return this.rebuild(now);
     const status = this.status();
     if (!this.grown && status === memo.snapshot.status) return memo.snapshot;
-    const time = this.time();
+    const end = this.end(memo.tail);
     // The rebuild cuts the stream's buffer at a static window's end.
-    if (!this.dynamic && time?.after(this.home().end)) return this.rebuild(now);
+    if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
-    const { series, streaming } = memo.snapshot;
-    memo.snapshot = { series, status, time, streaming };
+    const { series, streaming, stretches } = memo.snapshot;
+    let { time } = memo.snapshot;
+    if (memo.times != null && memo.growing >= 0) {
+      const grew = this.rawTime(series.series[memo.growing]);
+      memo.times = grew == null ? undefined : memo.times.with(memo.growing, grew);
+      time = memo.times == null ? undefined : new MultiSeries(memo.times);
+    }
+    memo.snapshot = { series, time, stretches, status, end, streaming };
     return memo.snapshot;
   }
 
@@ -252,7 +315,13 @@ export class Points {
         status: this.status(),
         streaming: this.streaming,
       };
-      this.memo = { snapshot, epoch, validUntil: TimeStamp.MAX.valueOf() };
+      this.memo = {
+        snapshot,
+        epoch,
+        validUntil: TimeStamp.MAX.valueOf(),
+        tail: [],
+        growing: -1,
+      };
       return snapshot;
     }
     this.stream(this.index);
@@ -260,42 +329,103 @@ export class Points {
     this.cutoff(home);
     const view = this.view(home);
     // advance finds where tiles end from the raw samples, so they update first.
-    const fillingBlocks = this.refreshRaw(home, this.index);
+    const fillingBlocks = this.refreshRaw(home);
     const next = this.advance(view, home);
     const extremesKept = this.limit.extremesKept === true;
     const targets = this.targets(view, home, extremesKept);
     targets.forEach((spec) => this.request(spec));
+    const near = this.near(targets, home);
+    const settling = this.limit.settling === true;
+    this.before.update(near.before, settling);
+    this.after.update(near.after, settling);
     const tiles = this.select(targets, home);
+    const drawn = this.drawn(near, targets, tiles);
     const { raw, tail, filling } = this.rawEdge(home, fillingBlocks);
     this.prune(targets, tiles, next, home, extremesKept);
-    let series = [...tiles.flatMap((t) => t.series.series), ...raw, ...tail];
-    const dataType = this.props.store.dataType(this.key);
-    const retyped =
-      dataType != null && series.some((s) => !s.dataType.equals(dataType));
-    if (retyped) {
-      // Series of two data types cannot share a snapshot.
-      this.restart();
-      series = series.filter((s) => s.dataType.equals(dataType));
-      this.raw = this.raw.filter((s) => s.dataType.equals(dataType));
-    }
+    const tailSeries = tail.map((h) => h.series);
+    const tiled = drawn.flatMap((d) => d.series);
+    const series = [...tiled, ...raw, ...tailSeries];
     this.pin(home);
     const loaded = targets.every((spec) => this.held.has(cacheTile.requestKey(spec)));
     if (this.loading && !filling && loaded) this.loading = false;
+    const leading = this.props.store.open(this.key)?.buffer?.leadingBuffer;
+    const growing = leading == null ? -1 : raw.indexOf(leading);
+    const times = this.times(drawn, raw, tail);
     const snapshot = {
       series: new MultiSeries(series),
+      time: times == null ? undefined : new MultiSeries(times),
+      stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
-      time: this.time(tail),
+      end: this.end(tailSeries),
       streaming: this.streaming,
     };
-    // A restart reads every tile again, so the next value rebuilds.
-    this.memo = retyped
-      ? null
-      : {
-          snapshot,
-          epoch: this.props.store.epoch(this.key),
-          validUntil: this.edgeAfter(now, home),
-        };
+    this.memo = {
+      snapshot,
+      epoch: this.props.store.epoch(this.key),
+      validUntil: this.edgeAfter(now, home),
+      tail: tailSeries,
+      times,
+      growing: growing < 0 ? -1 : tiled.length + growing,
+    };
     return snapshot;
+  }
+
+  // Returns the time of each series served from the tiles and their neighbors, raw
+  // samples, and tail, or undefined while the time of one is unknown.
+  private times(
+    drawn: Drawn[],
+    raw: Series[],
+    tail: join.Held[],
+  ): Series[] | undefined {
+    const rawTimes = raw.map((s) => {
+      const time = this.rawTime(s) ?? this.rawTimes.get(s);
+      if (time != null) this.rawTimes.set(s, time);
+      return time;
+    });
+    const times: Series[] = [];
+    for (const { time } of drawn) {
+      if (time == null) return undefined;
+      times.push(...time);
+    }
+    for (const time of rawTimes) {
+      if (time == null) return undefined;
+      times.push(time);
+    }
+    for (const { time } of tail) {
+      if (time == null) return undefined;
+      times.push(time);
+    }
+    return times;
+  }
+
+  // Returns the stretch of each series served from the tiles and their neighbors, raw
+  // samples, and tail, or undefined while the stretch of one is unknown. A tile and a
+  // neighbor keep their Core alignment.
+  private stretches(
+    tiled: Series[],
+    raw: Series[],
+    tail: join.Held[],
+  ): bigint[] | undefined {
+    const stretches = tiled.map((s) => cacheBlock.domainOf(s.alignment));
+    for (const s of raw) {
+      const tile = Number(cacheBlock.domainOf(s.alignment));
+      const stretch = this.props.store.findRaw(this.key, tile)?.stretchOf(s);
+      if (stretch == null) return undefined;
+      stretches.push(stretch);
+    }
+    return [...stretches, ...tail.map((h) => h.stretch)];
+  }
+
+  // Returns the stamps of a raw series from the block of its clock, or the series when
+  // the channel is its own clock.
+  private rawTime(s: Series): Series | undefined {
+    if (s.clock === 0) return undefined;
+    if (s.clock === this.key) return s;
+    const tile = Number(cacheBlock.domainOf(s.alignment));
+    const clock = this.props.store.findRaw(s.clock, tile);
+    if (clock == null) return undefined;
+    const open = this.props.store.open(this.key);
+    return open == null ? clock.stampsOf(s) : open.timeOf(s, clock);
   }
 
   // Returns when the clock next moves the window across a grid edge that changes its
@@ -332,6 +462,8 @@ export class Points {
     this.abort.abort();
     this.notifier.notify();
     this.stopInvalidations();
+    this.before.close();
+    this.after.close();
     this.props.store.repin(this.pins, new Set());
     this.pins.clear();
     this.held.clear();
@@ -363,12 +495,17 @@ export class Points {
     const home = this.home();
     const view = this.view(home, limit);
     const extremesKept = this.limit.extremesKept === true;
+    const targets = this.targets(view, home, extremesKept);
+    const near = this.near(targets, home);
     return [
-      ...this.targets(view, home, extremesKept),
-      ...this.targets(view, home, false, this.rawFrom(home)),
-    ]
-      .map((spec) => cacheTile.requestKey(spec))
-      .join();
+      ...[...targets, ...this.targets(view, home, false, this.rawFrom(home))].map(
+        (spec) => cacheTile.requestKey(spec),
+      ),
+      keyOf(near.before),
+      keyOf(near.after),
+      inBound(this.before.sampleIn(near.before), limit.bound),
+      inBound(this.after.sampleIn(near.after), limit.bound),
+    ].join();
   }
 
   // Resolves the channel's index, then streams and joins the window's edge. A failure
@@ -526,6 +663,21 @@ export class Points {
     return first == null ? boundary : TimeStamp.min(boundary, first.timeRange.start);
   }
 
+  // Returns where tiles start and end: from the start of a static window to the start
+  // of raw samples. A view may reach past a static window, as on a zoom out, so it cuts
+  // tiles only where raw samples start. Either is undefined where tiles do not stop.
+  private cut(
+    home: TimeRange,
+    boundary: TimeStamp,
+  ): { start?: TimeStamp; end?: TimeStamp } {
+    const viewed = this.limit.view != null;
+    const start = this.dynamic || viewed ? undefined : home.start;
+    const raw = this.rawRange(home, boundary);
+    const end =
+      viewed && !raw.start.before(raw.end) ? undefined : this.tilesEnd(boundary);
+    return { start, end };
+  }
+
   private targets(
     view: TimeRange,
     home: TimeRange,
@@ -533,16 +685,10 @@ export class Points {
     boundary: TimeStamp = this.boundary,
   ): cacheTile.Spec[] {
     const aggregation: Aggregation = extremesKept ? "min_max" : this.limit.aggregation;
-    // Tiles are cut to [start, end): from the start of a static window to the start of
-    // raw samples. A view may reach past a static window, as on a zoom out, so it cuts
-    // tiles only where raw samples start. End moves while the window streams, so the
-    // tile it cuts splits into whole finer tiles, which each read once. When end passes
-    // the edge of a coarser tile, that tile reads once and replaces them.
-    const viewed = this.limit.view != null;
-    const start = this.dynamic || viewed ? undefined : home.start;
-    const raw = this.rawRange(home, boundary);
-    const end =
-      viewed && !raw.start.before(raw.end) ? undefined : this.tilesEnd(boundary);
+    // End moves while the window streams, so the tile it cuts splits into whole finer
+    // tiles, which each read once. When end passes the edge of a coarser tile, that
+    // tile reads once and replaces them.
+    const { start, end } = this.cut(home, boundary);
     const { bound } = this.limit;
     const tiled = new TimeRange(
       TimeStamp.max(view.start, start ?? view.start, bound?.start ?? view.start),
@@ -573,6 +719,54 @@ export class Points {
           aggregation,
         };
       });
+  }
+
+  // Returns the ranges whose nearest stored samples join the targets to the samples
+  // past them: from where tiles may start to the first target, and from the last
+  // target to where tiles may end. Their edges are tile edges, so a view that moves
+  // inside its tiles reads neither again. A limit with no view, as an xy line sends,
+  // reads neither: nothing clips a sample from before a live window off an axis that
+  // is not time.
+  private near(targets: cacheTile.Spec[], home: TimeRange): Near {
+    if (targets.length === 0 || this.limit.view == null)
+      return { before: null, after: null };
+    const { start, end } = this.cut(home, this.boundary);
+    return {
+      before: nonEmpty(
+        new TimeRange(start ?? TimeStamp.MIN, grid.tileRange(targets[0]).start),
+      ),
+      after: nonEmpty(
+        new TimeRange(grid.tileRange(targets.at(-1)!).end, end ?? TimeStamp.MAX),
+      ),
+    };
+  }
+
+  // Returns the series to draw from the tiles and the neighbors on each side, in time
+  // order. A neighbor draws when it lies in the bound and past the chosen tiles, as
+  // one that a stand-in tile covers draws in it.
+  private drawn(near: Near, targets: cacheTile.Spec[], tiles: Held[]): Drawn[] {
+    const drawn: Drawn[] = tiles.map((t) => ({
+      series: t.series.series,
+      time: t.time?.series,
+    }));
+    if (targets.length === 0) return drawn;
+    const ranges = tiles.map((t) => grid.tileRange(t.spec));
+    const first = TimeStamp.min(
+      grid.tileRange(targets[0]).start,
+      ...ranges.map((r) => r.start),
+    );
+    const last = TimeStamp.max(
+      grid.tileRange(targets.at(-1)!).end,
+      ...ranges.map((r) => r.end),
+    );
+    const { bound } = this.limit;
+    const before = this.before.sampleIn(near.before);
+    const after = this.after.sampleIn(near.after);
+    if (inBound(before, bound) && before.stamp.before(first))
+      drawn.unshift({ series: [before.series], time: [before.time] });
+    if (inBound(after, bound) && !after.stamp.before(last))
+      drawn.push({ series: [after.series], time: [after.time] });
+    return drawn;
   }
 
   // Moves the boundary to the newest rawFrom it reached whose tiles arrived, so a
@@ -688,14 +882,14 @@ export class Points {
     const { tiles, store } = this.props;
     this.pending.add(key);
     tiles
-      .read(spec, store.dataType(this.key))
-      .then((series) => {
+      .read(spec)
+      .then((result) => {
         if (generation !== this.generation) return;
         this.pending.delete(key);
         const block = cacheTile.isCut(spec)
           ? undefined
           : store.get(cacheTile.storeKey(spec));
-        this.held.set(key, { spec, series, block, stale: false });
+        this.held.set(key, { spec, ...result, block, stale: false });
         this.tileBreaker.reset();
         this.readFailure = null;
         this.changed();
@@ -735,7 +929,7 @@ export class Points {
   // for their samples. While the window streams, the join fills the blocks from the
   // commit point on, and reads fill the rest. A block being filled shows the samples it
   // showed before, and so does a span the store dropped until its tiles land.
-  private refreshRaw(home: TimeRange, index: channel.Key): Set<number> {
+  private refreshRaw(home: TimeRange): Set<number> {
     if (this.parked != null) return new Set();
     const tr = this.rawRange(home);
     if (!tr.start.before(tr.end)) {
@@ -758,6 +952,10 @@ export class Points {
       const b = i <= current ? store.raw(this.key, i) : store.findRaw(this.key, i);
       if (b != null) blocks.push(b);
     }
+    // A calculation's block that the stream left yields to history once the commit
+    // point passes it. Its samples stay drawn until the read lands.
+    for (const b of blocks)
+      if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
     const joined = this.props.joins.joined(this.key);
     const filling = new Set(
       blocks
@@ -769,7 +967,7 @@ export class Points {
       this.readRaw(new TimeRange(unread[0].range.start, unread.at(-1)!.range.end));
     const fresh = blocks
       .filter((b) => !filling.has(b.tile))
-      .flatMap((b) => b.seriesIn(stored, store.findRaw(index, b.tile)));
+      .flatMap((b) => b.seriesIn(stored, (clock) => store.findRaw(clock, b.tile)));
     const standIns = this.raw.filter(
       (s) =>
         (filling.has(cacheBlock.rawTile(s.timeRange.start)) ||
@@ -788,7 +986,7 @@ export class Points {
   private rawEdge(
     home: TimeRange,
     fillingBlocks: Set<number>,
-  ): { raw: Series[]; tail: Series[]; filling: boolean } {
+  ): { raw: Series[]; tail: join.Held[]; filling: boolean } {
     if (this.parked != null) return { raw: [], tail: [], filling: false };
     const tr = this.rawRange(home);
     if (!tr.start.before(tr.end)) {
@@ -803,9 +1001,11 @@ export class Points {
         ? []
         : this.props.joins
             .held(this.key, tr.end)
-            .filter((s) => s.timeRange.isZero || s.timeRange.overlapsWith(tr))
+            .filter(
+              ({ series: s }) => s.timeRange.isZero || s.timeRange.overlapsWith(tr),
+            )
             // A writer can fill an earlier span after later samples streamed.
-            .sort((a, b) => TimeRange.sort(a.timeRange, b.timeRange));
+            .sort((a, b) => TimeRange.sort(a.series.timeRange, b.series.timeRange));
     return { raw: this.raw, tail, filling };
   }
 
@@ -874,7 +1074,7 @@ export class Points {
 
   // Returns the end of the newest sample's span: the newest drawn, or the newest stored
   // when a window that streams has a newer one.
-  private time(tail: Series[] = []): TimeStamp | undefined {
+  private end(tail: Series[] = []): TimeStamp | undefined {
     const drawn = this.drawnTime(tail);
     const stored = this.streaming ? this.stored : null;
     if (stored == null) return drawn;
@@ -905,6 +1105,8 @@ export class Points {
     const loading =
       this.loading ||
       this.pending.size > 0 ||
+      this.before.pending ||
+      this.after.pending ||
       (this.streaming && this.stored === undefined);
     return loading ? this.statuses.loading : this.statuses.success;
   }
@@ -912,23 +1114,6 @@ export class Points {
   private fail(e: unknown): void {
     this.readFailure = status.fromException(e, READ_FAILED);
     this.loading = false;
-    this.changed();
-  }
-
-  // Drops every tile and raw sample the channel holds, as when its data type changes.
-  private restart(): void {
-    this.generation++;
-    this.abort.abort();
-    this.abort = new AbortController();
-    this.notifier.notify();
-    this.held.clear();
-    this.pending.clear();
-    this.retrying.clear();
-    this.rejected.clear();
-    this.rejection = null;
-    this.rawRead = "idle";
-    this.loading = true;
-    if (this.index != null) this.moveBoundary();
     this.changed();
   }
 }

@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package rack exposes racks to clients of the Core API.
 package rack
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -66,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.rack")
+	v := validate.New()
 	v.NotNil("rack", c.Rack)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
@@ -96,12 +98,22 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Racks []rack.Rack `json:"racks" msgpack:"racks"`
+		Racks []rack.Rack `json:"racks"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Racks []rack.Rack `json:"racks" msgpack:"racks"`
+		Racks []rack.Rack `json:"racks"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return rack.ResourceIDsFromRacks(r.Racks)
+}
 
 // Create creates the racks. It returns an error wrapping validate.ErrValidation when a
 // rack with the key of one exists. The response holds the status of each rack that the
@@ -111,13 +123,42 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.rack.NewWriter(tx).CreateMany(ctx, &req.Racks); err != nil {
+	if err := s.rack.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Racks); err != nil {
 		return CreateResponse{}, err
 	}
 	if err := s.attachReadableStatuses(ctx, tx, req.Racks); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Racks: req.Racks}, nil
+}
+
+// Replay reads back the racks of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, rack.Key] {
+	return bind.Replay[CreateResponse, rack.Key]{
+		Index: s.rack.Idempotency(),
+		Keys: func(res CreateResponse) []rack.Key {
+			return lo.Map(res.Racks, func(r rack.Rack, _ int) rack.Key { return r.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[rack.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.rack.NewRetrieve().
+				Where(rack.MatchKeys(rec.Keys...)).
+				Entries(&res.Racks).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err := s.attachReadableStatuses(ctx, tx, res.Racks); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 func (s *Service) attachReadableStatuses(
@@ -184,7 +225,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.rack.NewRetrieve().Entries(&res.Racks))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -205,20 +246,26 @@ func (s *Service) Retrieve(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[rack.Key, rack.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[rack.Action]
+
 // Dispatch applies the action sequence to the target rack atomically. Subscribers to
 // the rack action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.rack.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[rack.Action](
+		s.rack.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {
-	Keys []rack.Key `json:"keys" msgpack:"keys"`
+	Keys []rack.Key `json:"keys"`
 }
 
 // Delete deletes the racks with the internal tasks, API keys, and sessions they hold.

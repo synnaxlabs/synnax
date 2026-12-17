@@ -47,7 +47,8 @@ var _ = Describe("Dispatch", func() {
 		StartRun(db.Run)
 		moved = nil
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			DB:        db,
+			NameRules: nameRules,
 			MoveMembers: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -58,11 +59,11 @@ var _ = Describe("Dispatch", func() {
 				return nil
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, project]().
+		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).
 			Exec(ctx, db)).To(Succeed())
 		parent = group.Group{Name: "Parent", Scope: resource.TypeProject}
@@ -112,7 +113,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(
 			err,
-		).To(MatchError(ContainSubstring(`unknown object member name "parent"`)))
+		).To(MatchError(ContainSubstring(`[parent]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(child))
 	})
 
@@ -128,6 +129,67 @@ var _ = Describe("Dispatch", func() {
 		Expect(moved).To(Equal([][]group.Key{{child.Key}}))
 	})
 
+	It("Should broadcast a rename of a channel folder with the name that it stores",
+		func(ctx SpecContext) {
+			folder := group.Group{Name: "Folder", Scope: resource.TypeChannel}
+			create(ctx, &folder)
+			rec := record()
+			Expect(write(ctx, func(w group.Writer) error {
+				return w.Apply(ctx, folder.Key, set("name", "cafe\u0301"))
+			})).To(Succeed())
+			var stored group.Group
+			Expect(svc.NewRetrieve().
+				Where(group.MatchKeys(folder.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Name).To(Equal("caf\u00e9"))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(
+				frames[0].Actions,
+			).To(Equal([]group.Action{set("name", "caf\u00e9")}))
+		})
+
+	It("Should broadcast a rename of a folder of a scope with no rule as sent",
+		func(ctx SpecContext) {
+			rec := record()
+			Expect(apply(ctx, set("name", "cafe\u0301"))).To(Succeed())
+			Expect(retrieve(ctx).Name).To(Equal("cafe\u0301"))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(
+				frames[0].Actions,
+			).To(Equal([]group.Action{set("name", "cafe\u0301")}))
+		})
+
+	It("Should broadcast no batch on a group that the transaction deletes", func(
+		ctx SpecContext,
+	) {
+		rec := record()
+		Expect(write(ctx, func(w group.Writer) error {
+			if err := w.Rename(ctx, child.Key, "Gone"); err != nil {
+				return err
+			}
+			return w.Delete(ctx, child.Key)
+		})).To(Succeed())
+		Expect(rec.Snapshot()).To(BeEmpty())
+	})
+
+	It("Should broadcast a batch on a group that the transaction keeps", func(
+		ctx SpecContext,
+	) {
+		rec := record()
+		Expect(write(ctx, func(w group.Writer) error {
+			if err := w.Rename(ctx, parent.Key, "Kept"); err != nil {
+				return err
+			}
+			return w.Delete(ctx, child.Key)
+		})).To(Succeed())
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(1))
+		Expect(frames[0].Key).To(Equal(parent.Key))
+	})
+
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {
 		rec := record()
 		created := group.Group{Name: "Created", Scope: resource.TypeChannel}
@@ -139,6 +201,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []group.Action{
 					group.NewCreateAction(group.CreatePayload{Group: created}),
 				},
@@ -147,6 +210,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         child.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []group.Action{set("name", "Renamed")},
 			},
 		}))
@@ -187,8 +251,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames).To(HaveLen(2))
 		want := []group.Action{setParent(&top)}
 		Expect(frames).To(Equal([]frame{
-			{Key: child.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         child.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 })

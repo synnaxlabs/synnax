@@ -18,10 +18,11 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/labjack/device/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
+#include "x/cpp/thermocouple/types.gen.h"
 
 namespace synnax::labjack {
 
@@ -35,15 +36,7 @@ constexpr const char *TEMPERATURE_UNITS_CELSIUS = "C";
 constexpr const char *TEMPERATURE_UNITS_FAHRENHEIT = "F";
 constexpr const char *TEMPERATURE_UNITS_KELVIN = "K";
 
-constexpr const char *THERMOCOUPLE_TYPE_J = "J";
-constexpr const char *THERMOCOUPLE_TYPE_K = "K";
-constexpr const char *THERMOCOUPLE_TYPE_N = "N";
-constexpr const char *THERMOCOUPLE_TYPE_R = "R";
-constexpr const char *THERMOCOUPLE_TYPE_S = "S";
-constexpr const char *THERMOCOUPLE_TYPE_T = "T";
-constexpr const char *THERMOCOUPLE_TYPE_B = "B";
-constexpr const char *THERMOCOUPLE_TYPE_E = "E";
-constexpr const char *THERMOCOUPLE_TYPE_C = "C";
+using ThermocoupleType = std::string;
 
 /// @brief BaseReadChannel carries the fields every LabJack read channel shares.
 struct BaseReadChannel {
@@ -139,7 +132,9 @@ struct AnalogReadChannel : public BaseReadChannel {
     /// on T7 devices. When absent, the channel reads against ground.
     std::optional<std::uint16_t> neg_chan;
     /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     AnalogReadChannel() { this->port = "AIN0"; }
 
@@ -161,7 +156,7 @@ struct DigitalReadChannel : public BaseReadChannel {
 struct ThermocoupleReadChannel : public BaseReadChannel {
     std::string type = "thermocouple";
     /// @brief thermocouple_type selects the thermocouple alloy type.
-    std::string thermocouple_type = THERMOCOUPLE_TYPE_K;
+    ThermocoupleType thermocouple_type = ::x::thermocouple::TYPE_K;
     /// @brief neg_chan is the AIN port of the thermocouple's negative lead on T7
     /// devices. When absent, the channel reads against ground.
     std::optional<std::uint16_t> neg_chan;
@@ -177,7 +172,9 @@ struct ThermocoupleReadChannel : public BaseReadChannel {
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_KELVIN;
     /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     ThermocoupleReadChannel() { this->port = "AIN0"; }
 
@@ -202,7 +199,9 @@ ReadChannel parse_read_channel(x::json::Parser parser);
 }
 
 /// @brief WriteConfig configures a LabJack write task.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the device the task writes to.
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -216,7 +215,7 @@ struct WriteConfig : public ::synnax::task::WriteConfig {
 /// @brief ReadConfig configures a LabJack read task.
 struct ReadConfig : public ::synnax::task::ReadConfig {
     /// @brief device is the key of the device the task acquires from.
-    ::synnax::device::Key device = "";
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief channels are the channels the task acquires.
     std::vector<ReadChannel> channels;
     /// @brief device_scan_backlog_warn_on_count is the device-side scan backlog above

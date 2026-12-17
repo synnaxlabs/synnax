@@ -9,12 +9,12 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { Invited } from "@/server/invitation";
 import { Auth } from "@/ui/auth";
+import { stubBackground } from "@/ui/testutil";
 
 const INVITED = {
   invitation: { email: "ada@acme.co" },
@@ -25,24 +25,7 @@ const email = (): HTMLInputElement =>
   screen.getByDisplayValue<HTMLInputElement>("ada@acme.co");
 
 describe("SignUp", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(cleanup);
 

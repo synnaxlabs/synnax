@@ -12,17 +12,18 @@ package console
 import (
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"path"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"go.uber.org/zap"
 )
 
 const updatePath = "/console/update/"
 
-// manifestName is the file name of the Tauri updater manifest of a Console release.
+// manifestName is the filename of the Tauri updater manifest of a Console release.
 const manifestName = "latest.json"
 
 // manifest is a Tauri updater manifest in the static format.
@@ -36,14 +37,16 @@ type manifest struct {
 // platform is the update for one updater target, such as windows-x86_64-msi.
 type platform struct {
 	Signature string `json:"signature"`
-	URL       string `json:"url"`
+	// MLDSASignature is absent in the manifests of releases that predate it.
+	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
+	URL            string `json:"url"`
 }
 
 // update is the desktop Console update that the Core embeds. It is empty when the Core
 // embeds no file that the manifest names.
 type update struct {
 	fs fs.FS
-	// manifest holds the file name in place of each platform URL.
+	// manifest holds the filename in place of each platform URL.
 	manifest manifest
 	// files holds the name of each file that manifest names.
 	files set.Set[string]
@@ -85,39 +88,39 @@ func openUpdate(fsys fs.FS) (update, error) {
 // sendUpdateManifest sends the release manifest with each platform URL pointing at the
 // host that the request names. An X-Forwarded-Proto header sets the scheme, so a Core
 // behind a TLS proxy names the scheme of the proxy.
-func (c *Console) sendUpdateManifest(ctx fiber.Ctx) error {
+func (c *Console) sendUpdateManifest(w http.ResponseWriter, r *http.Request) {
 	if len(c.update.files) == 0 {
-		return fiber.ErrNotFound
+		http.NotFound(w, r)
+		return
 	}
 	scheme := c.scheme
-	if proto := ctx.Get(
-		fiber.HeaderXForwardedProto,
-	); proto == "http" ||
-		proto == "https" {
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto == "http" || proto == "https" {
 		scheme = proto
 	}
-	base := scheme + "://" + ctx.Host() + updatePath
+	base := scheme + "://" + r.Host + updatePath
 	served := c.update.manifest
 	served.Platforms = make(map[string]platform, len(c.update.manifest.Platforms))
 	for target, p := range c.update.manifest.Platforms {
 		p.URL = base + p.URL
 		served.Platforms[target] = p
 	}
-	ctx.Set(fiber.HeaderCacheControl, noStoreCacheControl)
-	return ctx.JSON(served)
+	body, err := json.Marshal(served)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", noStoreCacheControl)
+	w.Header().Set("Content-Type", "application/json")
+	if _, err = w.Write(body); err != nil {
+		zap.S().Debugw("failed to write the update manifest", "error", err)
+	}
 }
 
-func (c *Console) sendUpdateFile(ctx fiber.Ctx) error {
-	name := ctx.Params("name")
+func (c *Console) sendUpdateFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
 	if !c.update.files.Contains(name) {
-		return fiber.ErrNotFound
+		http.NotFound(w, r)
+		return
 	}
-	if err := ctx.SendFile(
-		name,
-		fiber.SendFile{FS: c.update.fs, CacheDuration: -1},
-	); err != nil {
-		return err
-	}
-	ctx.Set(fiber.HeaderCacheControl, noStoreCacheControl)
-	return nil
+	c.sendFile(w, r, c.update.fs, name, noStoreCacheControl)
 }

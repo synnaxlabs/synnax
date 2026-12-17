@@ -11,13 +11,14 @@
 # exports, so `import synnax` loads only what a script uses. Older versions ignore
 # this list.
 __lazy_modules__ = [
+    "freighter.exceptions",
     "synnax",
     "synnax.access.policy",
     "synnax.access.role",
     "synnax.arc",
+    "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",
@@ -37,6 +38,7 @@ __lazy_modules__ = [
     "synnax.task",
     "synnax.telem",
     "synnax.timing",
+    "synnax.transport",
     "synnax.user",
     "synnax.view",
     "x",
@@ -44,12 +46,17 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
+from freighter.exceptions import NoTLS, StreamClosed, Timeout, Unreachable
 from synnax import (
+    bus,
+    calculation,
+    can,
     color,
     enumeration,
     ethercat,
     group,
     http,
+    impact,
     kafka,
     label,
     labjack,
@@ -67,7 +74,9 @@ from synnax import (
     sift,
     status,
     tcp,
+    tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -83,14 +92,15 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
+    Busy,
     ConfigurationError,
     ControlError,
     ExpiredLicense,
     ExpiredToken,
+    InProgressError,
     InvalidLicense,
     InvalidToken,
     LicenseEditionMismatch,
@@ -104,6 +114,7 @@ from synnax.exceptions import (
     QueryError,
     RouteError,
     SessionEnded,
+    TooLargeError,
     UnauthorizedError,
     UnexpectedError,
     ValidationError,
@@ -145,6 +156,7 @@ from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
     CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -159,10 +171,12 @@ from synnax.telem import (
     TimeSpan,
     TimeSpanUnits,
     TimeStamp,
+    Timestamp,
     convert_time_units,
     elapsed_seconds,
 )
 from synnax.timing import Loop, Timer, poll, sleep
+from synnax.transport import PostQuantumTLSWarning
 from synnax.user import User
 from synnax.version import VERSION
 from synnax.view import View
@@ -182,6 +196,7 @@ __all__ = [
     "AuthError",
     "Authority",
     "Bounds",
+    "Busy",
     "Channel",
     "Color",
     "CommitResult",
@@ -197,9 +212,9 @@ __all__ = [
     "CrudeSeries",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -209,6 +224,7 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "Handle",
+    "InProgressError",
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
@@ -224,12 +240,14 @@ __all__ = [
     "MissingLicense",
     "MultiSeries",
     "MultipleFoundError",
+    "NoTLS",
     "NotFoundError",
     "Options",
     "Panel",
     "PathError",
     "Policy",
     "Position",
+    "PostQuantumTLSWarning",
     "Project",
     "QueryError",
     "Rack",
@@ -244,6 +262,7 @@ __all__ = [
     "SessionEnded",
     "Size",
     "Status",
+    "StreamClosed",
     "Streamer",
     "StrideReduction",
     "Synnax",
@@ -254,15 +273,22 @@ __all__ = [
     "TimeSpan",
     "TimeSpanUnits",
     "TimeStamp",
+    "Timeout",
     "Timer",
+    "Timestamp",
+    "TooLargeError",
     "UnauthorizedError",
     "UnexpectedError",
+    "Unreachable",
     "User",
     "ValidationError",
     "View",
     "Writer",
     "WriterClosed",
     "WriterMode",
+    "bus",
+    "calculation",
+    "can",
     "color",
     "convert_time_units",
     "elapsed_seconds",
@@ -270,6 +296,7 @@ __all__ = [
     "ethercat",
     "group",
     "http",
+    "impact",
     "kafka",
     "label",
     "labjack",
@@ -289,5 +316,7 @@ __all__ = [
     "sleep",
     "status",
     "tcp",
+    "tls",
     "udp",
+    "websocket",
 ]

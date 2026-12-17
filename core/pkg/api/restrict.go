@@ -12,7 +12,6 @@ package api
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -24,13 +23,14 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// restrictMiddleware rewrites the error of a delete or change that a restrict reference
-// refuses, so it names the records involved instead of their tables and keys. It never
-// names a holder that the caller cannot retrieve.
+// restrictMiddleware rewrites the error of a delete that a restrict reference refuses,
+// so it names the records involved instead of their tables and keys. It never names a
+// holder that the caller cannot retrieve.
 func restrictMiddleware(
 	db *gorp.DB,
 	res *resource.Service,
 	rbacSvc *rbac.Service,
+	holders *taskconfig.Holders,
 ) freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
@@ -40,7 +40,8 @@ func restrictMiddleware(
 		if err == nil {
 			return oCtx, nil
 		}
-		if described := describeRestrict(ctx, db, res, rbacSvc, err); described != nil {
+		described := describeRestrict(ctx, db, res, rbacSvc, holders, err)
+		if described != nil {
 			return oCtx, described
 		}
 		return oCtx, err
@@ -55,10 +56,11 @@ func describeRestrict(
 	db *gorp.DB,
 	res *resource.Service,
 	rbacSvc *rbac.Service,
+	holders *taskconfig.Holders,
 	err error,
 ) error {
 	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
-		described := describeRestrict(ctx, db, res, rbacSvc, pathErr.Err)
+		described := describeRestrict(ctx, db, res, rbacSvc, holders, pathErr.Err)
 		if described == nil {
 			return nil
 		}
@@ -73,7 +75,7 @@ func describeRestrict(
 		Type: resource.Type(restrict.Target.Table),
 		Key:  restrict.Target.Key,
 	}
-	holder, ofTask := taskconfig.TaskOf(restrict.Holder)
+	holder, ofTask := holders.TaskOf(restrict.Holder)
 	if !ofTask {
 		holder = resource.ID{
 			Type: resource.Type(restrict.Holder.Table),
@@ -92,15 +94,11 @@ func describeRestrict(
 		}
 		return id.Key
 	}
-	change := "delete "
-	if restrict.Field != "" {
-		change = "change the " + restrict.Field + " of "
-	}
 	uses := "uses it"
 	if !ofTask {
 		uses += " as its " + restrict.Reference
 	}
-	msg := "cannot " + change + string(target.Type) + " " + name(target) + " because "
+	msg := "cannot delete " + string(target.Type) + " " + name(target) + " because "
 	if hidden {
 		msg += "the " + string(holder.Type) + " that " + uses + " is not visible to " +
 			"you; ask someone who can see it to remove the use"
@@ -110,8 +108,8 @@ func describeRestrict(
 	return errors.Wrap(validate.ErrValidation, msg)
 }
 
-// visibleNames returns the names of target and holder that the subject of ctx can
-// retrieve, and whether the subject cannot retrieve holder.
+// visibleNames returns the names of target and holder that the subject of ctx can read,
+// and whether the subject cannot read holder (resource.Service.Retrieve).
 func visibleNames(
 	ctx context.Context,
 	db *gorp.DB,
@@ -132,12 +130,18 @@ func visibleNames(
 		if err != nil {
 			return err
 		}
-		hidden = !allowed(holder)
-		found, err = res.Retrieve(ctx, snap, lo.Filter(
-			[]resource.ID{target, holder},
-			func(id resource.ID, _ int) bool { return allowed(id) },
-		)...)
-		return err
+		for _, id := range []resource.ID{target, holder} {
+			named, err := res.Retrieve(ctx, snap, allowed, id)
+			if _, denied := errors.AsType[resource.DeniedError](err); denied {
+				hidden = hidden || id == holder
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			found = append(found, named...)
+		}
+		return nil
 	}); err != nil {
 		return nil, false, err
 	}

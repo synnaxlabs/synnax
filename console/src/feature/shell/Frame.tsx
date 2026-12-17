@@ -63,7 +63,7 @@ export const Page = ({ className, children, ...rest }: PageProps): ReactElement 
       y
       grow
       empty
-      background={1}
+      background={0}
       data-tauri-drag-region
       className={CSS.BE("shell", "page")}
     >

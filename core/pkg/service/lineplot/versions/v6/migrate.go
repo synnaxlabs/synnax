@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v6 holds the frozen version 6 format of a line plot. Migrations read it to
+// upgrade stored and imported line plots.
 package v6
 
 import (

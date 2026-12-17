@@ -26,6 +26,8 @@ class DutyCycle(Counter):
         terminal (str): Input terminal (e.g., "PFI0", "PFI1", etc.)
     """
 
+    chan_type = "Duty cycle"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -36,14 +38,7 @@ class DutyCycle(Counter):
         terminal: str | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        """Initialize duty cycle channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Duty cycle",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Active edge", edge)
         self._configure_dropdown("Input terminal", terminal)

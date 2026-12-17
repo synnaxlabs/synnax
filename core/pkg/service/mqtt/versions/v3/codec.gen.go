@@ -13,15 +13,301 @@ package v3
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
+	w.Write(ec.Key[:])
+	w.Bool(ec.AutoStart)
+	if ec.Device != nil {
+		w.Bool(true)
+		w.Write((*ec.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.String(ec.Group)
+	w.String(ec.EdgeNode)
+	w.Uint8(uint8(ec.Authority))
+	w.Bool(ec.Tags != nil)
+	if ec.Tags != nil {
+		w.Uint32(uint32(len(ec.Tags)))
+		for i := range ec.Tags {
+			if err := ec.Tags[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(ec.Key[:]); err != nil {
+		return err
+	}
+	if ec.AutoStart, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			ec.Device = &hv
+		}
+	}
+	if ec.Group, err = r.String(); err != nil {
+		return err
+	}
+	if ec.EdgeNode, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint8()
+		if err != nil {
+			return err
+		}
+		ec.Authority = control.Authority(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ec.Tags = make([]EdgeTag, n)
+			for i := range ec.Tags {
+				if err = ec.Tags[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
+	w.Write(rc.Key[:])
+	w.Bool(rc.AutoStart)
+	w.Bool(rc.DataSavingDisabled)
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(rc.Entries != nil)
+	if rc.Entries != nil {
+		w.Uint32(uint32(len(rc.Entries)))
+		for i := range rc.Entries {
+			if err := rc.Entries[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(rc.Key[:]); err != nil {
+		return err
+	}
+	if rc.AutoStart, err = r.Bool(); err != nil {
+		return err
+	}
+	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Entries = make([]ReadEntry, n)
+			for i := range rc.Entries {
+				if err = rc.Entries[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
+	switch v := re.Variant.(type) {
+	case PlainReadEntry:
+		w.String("plain")
+		if err := v.BaseReadEntry.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.String(v.Topic)
+		w.String(string(v.Qos))
+		w.Bool(v.RetainedIgnored)
+		w.Write(v.ICD[:])
+		w.Bool(v.Messages != nil)
+		if v.Messages != nil {
+			w.Uint32(uint32(len(v.Messages)))
+			for i := range v.Messages {
+				if err := v.Messages[i].EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
+	case SparkplugReadEntry:
+		w.String("sparkplug")
+		if err := v.BaseReadEntry.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.String(v.Group)
+		w.String(v.EdgeNode)
+		w.String(v.Device)
+		w.String(v.Tag)
+		w.Uint32(uint32(v.Channel))
+		w.String(v.Name)
+		w.String(string(v.DataType))
+	default:
+		return errors.Newf("ReadEntry: nil or unknown variant %T", re.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "plain":
+		var v PlainReadEntry
+		if err := v.BaseReadEntry.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.Topic, err = r.String(); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Qos = QoS(rawV)
+		}
+		if v.RetainedIgnored, err = r.Bool(); err != nil {
+			return err
+		}
+		if _, err := r.Read(v.ICD[:]); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.Messages = make([]icd.ReadMessage, n)
+				for i := range v.Messages {
+					if err = v.Messages[i].DecodeOrc(r); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		re.Variant = v
+	case "sparkplug":
+		var v SparkplugReadEntry
+		if err := v.BaseReadEntry.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.Group, err = r.String(); err != nil {
+			return err
+		}
+		if v.EdgeNode, err = r.String(); err != nil {
+			return err
+		}
+		if v.Device, err = r.String(); err != nil {
+			return err
+		}
+		if v.Tag, err = r.String(); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.DataType = telem.DataType(rawV)
+		}
+		re.Variant = v
+	default:
+		return errors.Newf("ReadEntry: unknown variant %q", tag)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.String(wc.Device)
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(wc.Targets != nil)
 	if wc.Targets != nil {
 		w.Uint32(uint32(len(wc.Targets)))
@@ -43,8 +329,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.AutoStart, err = r.Bool(); err != nil {
 		return err
 	}
-	if wc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

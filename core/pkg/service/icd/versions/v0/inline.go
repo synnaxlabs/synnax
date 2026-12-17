@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 ICD format. The v1 migration reads it, and
+// older task config formats use its inline fields.
 package v0
 
 import (
@@ -355,13 +357,15 @@ func liftRead(
 	case payload.KindJSON:
 		return JSONField{Variant: JSONJSONField{JSONBaseField: base}}
 	case payload.KindUUID:
-		return JSONField{Variant: UuidJSONField{JSONBaseField: base}}
+		return JSONField{Variant: UUIDJSONField{JSONBaseField: base}}
 	case payload.KindBytes:
 		return JSONField{Variant: BytesJSONField{JSONBaseField: base}}
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned,
 		payload.KindBoolean:
+		fallthrough
+	default:
+		panic("unknown read field kind " + string(kind))
 	}
-	panic("unknown read field kind " + string(kind))
 }
 
 // liftEnumRead returns the JSON field of base for a kind that takes enum entries, with
@@ -395,8 +399,10 @@ func liftEnumRead(
 		}}, true
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		return JSONField{}, false
+	default:
+		panic("unknown read field kind " + string(kind))
 	}
-	return JSONField{}, false
 }
 
 // liftEntries returns the entries of old that f keeps, through entry. It drops each one

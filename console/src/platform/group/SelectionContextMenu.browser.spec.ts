@@ -10,22 +10,33 @@
 import {
   channel,
   DataType,
+  ethercat,
   group,
   label,
+  ni,
+  opcua,
+  rack,
+  type resource,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
-import { createScopeTree, getTreeRow, renderLiveTree } from "@/platform/tree/testutil";
+import {
+  createResource,
+  createScopeTree,
+  getTreeRow,
+  renderLiveTree,
+  renderTreeContextMenu,
+} from "@/platform/tree/testutil";
 import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
-  withControlHeld,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -61,7 +72,7 @@ const setupMixedSelection = async (as: Client = client): Promise<MixedSelection>
   await screen.findByText(child.name);
   await screen.findByText(ch.name);
   fireEvent.click(getTreeRow(child.name));
-  withControlHeld(() => fireEvent.click(getTreeRow(ch.name)));
+  fireEvent.click(getTreeRow(ch.name), { ctrlKey: true });
   fireEvent.contextMenu(getTreeRow(ch.name));
   return { child, ch };
 };
@@ -88,10 +99,15 @@ describe("Group.SelectionContextMenu", () => {
     });
     expect(created.scope).toBe("channel");
     expect(created.parent).toBeUndefined();
-    expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
-      group.resourceID(created.key),
+    // In the channel tree, the selection moves into the group once the Core creates it.
+    await waitFor(async () =>
+      expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
+        group.resourceID(created.key),
+      ),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBe(created.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(created.key),
+    );
   });
 });
 
@@ -119,5 +135,29 @@ describe("Group.SelectionContextMenu permissions", () => {
   it("should offer grouping to an engineer", async () => {
     await setupMixedSelection(await roles.get("Engineer"));
     expect(await screen.findByText("Group selection")).toBeTruthy();
+  });
+});
+
+describe("Group.SelectionContextMenu with typed devices", () => {
+  const renderMenu = async (ids: resource.ID[]) => {
+    const { mixed } = Group.TREE_CONTEXT_MENUS;
+    assertDefined(mixed);
+    await renderTreeContextMenu(mixed, {
+      client,
+      resources: ids.map((id) => createResource(id, id.key)),
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: rack.resourceID(1),
+    });
+  };
+
+  it("should offer grouping for typed devices on a rack", async () => {
+    await renderMenu([ethercat.master.resourceID("m"), opcua.server.resourceID("s")]);
+    expect(await screen.findByText("Group selection")).toBeTruthy();
+  });
+
+  it("should withhold grouping from a selection with an NI device", async () => {
+    await renderMenu([ni.device.resourceID("d"), opcua.server.resourceID("s")]);
+    await screen.findByText("Reload Console");
+    await expectAlways(() => expect(screen.queryByText("Group selection")).toBeNull());
   });
 });

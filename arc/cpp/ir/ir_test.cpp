@@ -159,7 +159,7 @@ TEST(IRTest, testTransitionFromProtoRejectsAnUnsetTarget) {
     pb.mutable_on()->set_node("n");
     pb.mutable_on()->set_param("out");
     const auto err = Transition::from_proto(pb).second;
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "Target: no variant set");
 }
 

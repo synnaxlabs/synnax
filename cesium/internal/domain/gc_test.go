@@ -90,10 +90,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(ctx, db, first, []byte{10, 11, 12, 13}),
-					).To(Succeed())
-					Expect(testutil.WriteDomain(ctx, db, second, data)).To(Succeed())
+					writeDomain(ctx, db, first, []byte{10, 11, 12, 13})
+					writeDomain(ctx, db, second, data)
 					i = DeferClose(
 						db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
 					)
@@ -142,9 +140,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						fixedOffset(6),
 					))
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
-					Expect(i.OpenReader(ctx)).Error().To(
-						MatchError(ContainSubstring("domain changed")),
-					)
+					Expect(i.OpenReader(ctx)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
 					Expect(i.SeekGE(ctx, second.Start)).To(BeTrue())
 					expectRead(ctx, data[:3])
 				})
@@ -157,7 +154,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					go func() { collected <- db.GarbageCollect(ctx) }()
 					Eventually(gate.entered).Should(BeClosed())
 					type result struct {
-						r   *domain.Reader
+						r   domain.RangeReader
 						err error
 					}
 					opened := make(chan result, 1)
@@ -186,14 +183,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+					)
 					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
@@ -210,14 +205,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(6)))
 
 					By("Asserting that we can still write to the file")
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(28*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23, 24, 25, 26, 27, 28},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(28*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23, 24, 25, 26, 27, 28},
+					)
 
 					By("Asserting that the data is correct")
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
@@ -262,30 +255,24 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-							[]byte{30, 31, 32, 33, 34, 35, 36},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+						[]byte{30, 31, 32, 33, 34, 35, 36},
+					)
 					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
@@ -318,7 +305,9 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					)
 					MustSucceed(w2.Write([]byte{50, 51, 52}))
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(9)))
-					Expect(w2.Commit(ctx, 52*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w2.CommitPrefix(ctx, 52*telem.SecondTS+1, w2.Len(), nil),
+					).To(Succeed())
 					Expect(w2.Close()).To(Succeed())
 					Expect(w1.Close()).To(Succeed())
 
@@ -376,30 +365,24 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     float32(16) / 20,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-							),
-						).To(Succeed())
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-								[]byte{20, 21, 22, 23},
-							),
-						).To(Succeed())
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-								[]byte{30, 31, 32, 33, 34, 35, 36},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+						)
+						writeDomain(
+							ctx,
+							db,
+							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+							[]byte{20, 21, 22, 23},
+						)
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36},
+						)
 						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
@@ -473,14 +456,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     math.SmallestNonzeroFloat32,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(7*telem.SecondTS+1),
-								[]byte{1, 2, 3, 4, 5, 6, 7},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(1 * telem.SecondTS).Range(7*telem.SecondTS+1),
+							[]byte{1, 2, 3, 4, 5, 6, 7},
+						)
 						MustSucceed(db.Delete(
 							ctx,
 							(1 * telem.SecondTS).Range(3*telem.SecondTS),
@@ -507,7 +488,9 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						By(
 							"Closing the writer and expecting garbage collection to occur",
 						)
-						Expect(w.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 14*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 
 						Expect(db.GarbageCollect(ctx)).To(Succeed())
@@ -552,14 +535,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     math.SmallestNonzeroFloat32,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+						)
 						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
@@ -586,14 +567,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						Expect(iter.Close()).To(Succeed())
 
 						By("Asserting that we can still write to the file")
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(20 * telem.SecondTS).Range(28*telem.SecondTS+1),
-								[]byte{20, 21, 22, 23, 24, 25, 26, 27, 28},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(20 * telem.SecondTS).Range(28*telem.SecondTS+1),
+							[]byte{20, 21, 22, 23, 24, 25, 26, 27, 28},
+						)
 
 						By("Asserting that the data is correct")
 						data := MustSucceed(
@@ -631,30 +610,24 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-							[]byte{30, 31, 32, 33, 34, 35, 36},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+						[]byte{30, 31, 32, 33, 34, 35, 36},
+					)
 					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
@@ -675,22 +648,18 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(MustSucceed(fs.Stat("2.domain")).Size()).To(Equal(int64(0)))
 					Expect(MustSucceed(fs.Stat("3.domain")).Size()).To(Equal(int64(3)))
 
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(100 * telem.SecondTS).Range(105*telem.SecondTS+1),
-							[]byte{100, 101, 102, 103, 104, 105},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(110 * telem.SecondTS).Range(115*telem.SecondTS+1),
-							[]byte{110, 111, 112, 113, 114, 115},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(100 * telem.SecondTS).Range(105*telem.SecondTS+1),
+						[]byte{100, 101, 102, 103, 104, 105},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(110 * telem.SecondTS).Range(115*telem.SecondTS+1),
+						[]byte{110, 111, 112, 113, 114, 115},
+					)
 
 					By("Asserting that the data did not change", func() {
 						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
@@ -748,41 +717,33 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     math.SmallestNonzeroFloat32,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								[]byte{10, 11, 12, 13},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+							[]byte{10, 11, 12, 13},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
-								[]byte{20, 21, 22, 23, 24, 25},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
+							[]byte{20, 21, 22, 23, 24, 25},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-								[]byte{30, 31, 32, 33, 34, 35, 36},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36},
+						)
 						// file 2
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(40 * telem.SecondTS).Range(43*telem.SecondTS+1),
-								[]byte{40, 41, 43},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(40 * telem.SecondTS).Range(43*telem.SecondTS+1),
+							[]byte{40, 41, 43},
+						)
 						// file 3
 						MustSucceed(db.Delete(
 							ctx,
@@ -818,14 +779,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						).To(Equal(int64(3)))
 
 						By("Asserting that we can still write data")
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(44 * telem.SecondTS).Range(44*telem.SecondTS+1),
-								[]byte{44},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(44 * telem.SecondTS).Range(44*telem.SecondTS+1),
+							[]byte{44},
+						)
 						Expect(
 							MustSucceed(fs.Stat("3.domain")).Size(),
 						).To(Equal(int64(4)))
@@ -878,41 +837,33 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     0.4,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								[]byte{10, 11, 12, 13},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+							[]byte{10, 11, 12, 13},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
-								[]byte{20, 21, 22, 23, 24, 25},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
+							[]byte{20, 21, 22, 23, 24, 25},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-								[]byte{30, 31, 32, 33, 34, 35, 36},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36},
+						)
 						// file 2
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(40 * telem.SecondTS).Range(43*telem.SecondTS+1),
-								[]byte{40, 41, 43},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(40 * telem.SecondTS).Range(43*telem.SecondTS+1),
+							[]byte{40, 41, 43},
+						)
 						// file 3
 						MustSucceed(db.Delete(
 							ctx,
@@ -989,41 +940,33 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							GCThreshold:     0.4,
 							Instrumentation: PanicLogger(),
 						}))
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								[]byte{10, 11, 12, 13},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+							[]byte{10, 11, 12, 13},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
-								[]byte{20, 21, 22, 23, 24, 25},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
+							[]byte{20, 21, 22, 23, 24, 25},
+						)
 						// file 1
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-								[]byte{30, 31, 32, 33, 34, 35, 36},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36},
+						)
 						// file 2
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(40 * telem.SecondTS).Range(46*telem.SecondTS+1),
-								[]byte{40, 41, 43, 44, 45, 46},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(40 * telem.SecondTS).Range(46*telem.SecondTS+1),
+							[]byte{40, 41, 43, 44, 45, 46},
+						)
 						// file 3
 						MustSucceed(db.Delete(
 							ctx,
@@ -1070,14 +1013,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						).To(Equal(int64(6)))
 
 						By("Asserting that new data would still be written")
-						Expect(
-							testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(35*telem.SecondTS+1),
-								[]byte{30, 31, 32, 33, 34, 35},
-							),
-						).To(Succeed())
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(35*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35},
+						)
 
 						// It's difficult to test that the new data actually went to a
 						// specific freed file – as they could go to any one of file 1,
@@ -1124,9 +1065,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 			})
 
 			Context("Regression", func() {
-				// This regression test is used to verify that when GC is run, there is
-				// no readers on the old file that is still symlinking to the old file,
-				// causing the reading of incorrect data.
+				// GC must leave no reader on the old file, which would read incorrect
+				// data.
 				Specify("Reader should be recycled", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1134,41 +1074,33 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     0,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13},
+					)
 					// file 1
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23, 24, 25},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(25*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23, 24, 25},
+					)
 					// file 1
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
-							[]byte{30, 31, 32, 33, 34, 35, 36},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).Range(36*telem.SecondTS+1),
+						[]byte{30, 31, 32, 33, 34, 35, 36},
+					)
 					// file 2
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(40 * telem.SecondTS).Range(46*telem.SecondTS+1),
-							[]byte{40, 41, 43, 44, 45, 46},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(40 * telem.SecondTS).Range(46*telem.SecondTS+1),
+						[]byte{40, 41, 43, 44, 45, 46},
+					)
 					// file 3
 					i := db.OpenIterator(
 						domain.IteratorConfig{Bounds: telem.TimeRangeMax},
@@ -1197,10 +1129,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				// This regression test is used to verify that when calling gcReaders()
-				// in garbage collection, the slice will be popped correctly.
-				// Previously, the slice was being popped while iterated, causing
-				// out-of-bounds errors.
+				// gcReaders must not pop the reader slice while it iterates it.
 				Specify("Reader gc", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1208,14 +1137,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     0,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13},
+					)
 					// file 1
 					i := db.OpenIterator(
 						domain.IteratorConfig{Bounds: telem.TimeRangeMax},
@@ -1255,12 +1182,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
 					}))
-					Expect(testutil.WriteDomain(
+					writeDomain(
 						ctx,
 						db,
 						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
 						[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
-					)).To(Succeed())
+					)
 					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
@@ -1335,12 +1262,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 				DescribeTable(
 					"Should persist the offsets of a file compacted before a failure",
 					func(ctx SpecContext, fail FaultyFSOption) {
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
 							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
-						)).To(Succeed())
+						)
 						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
@@ -1356,12 +1283,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(6)))
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(50 * telem.SecondTS).Range(52*telem.SecondTS+1),
 							[]byte{50, 51, 52},
-						)).To(Succeed())
+						)
 
 						Expect(db.Close()).To(Succeed())
 						db = MustOpen(domain.Open(domain.Config{
@@ -1380,6 +1307,114 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Entry("writing the copy", WithFailWrite("2.domain_gc")),
 					Entry("renaming the file", WithFailRename("2.domain")),
 				)
+
+				It(
+					"Should keep the offsets of a collection whose index write failed "+
+						"once the DB closes",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailWrite("index.domain.tmp"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19}))
+					},
+				)
+
+				DescribeTable(
+					"Should keep the offsets of a collection that failed after a swap "+
+						"once the DB closes",
+					func(ctx SpecContext, fail FaultyFSOption) {
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
+						)
+						MustSucceed(db.Delete(
+							ctx,
+							telem.TimeRange{
+								Start: 32*telem.SecondTS + 1,
+								End:   36*telem.SecondTS + 1,
+							},
+							fixedOffset(3),
+							fixedOffset(7),
+						))
+						faulty.SetOptions(fail)
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{
+							10, 11, 12, 17, 18, 19,
+							30, 31, 32, 37, 38, 39,
+						}))
+					},
+					Entry("writing the copy", WithFailWrite("2.domain_gc")),
+					Entry("renaming the file", WithFailRename("2.domain")),
+				)
+
+				It(
+					"Should keep a deleted range gone when its index write failed "+
+						"once the DB closes",
+					func(ctx SpecContext) {
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
+						)
+						writeDomain(
+							ctx,
+							db,
+							(50 * telem.SecondTS).Range(52*telem.SecondTS+1),
+							[]byte{50, 51, 52},
+						)
+						faulty.SetOptions(
+							WithFailWrite("index.domain", "index.domain.tmp"),
+						)
+						deleted := (30 * telem.SecondTS).Range(39*telem.SecondTS + 1)
+						changes, err := db.Delete(
+							ctx,
+							deleted,
+							fixedOffset(0),
+							fixedOffset(10),
+						)
+						Expect(err).To(MatchError(ErrFault))
+						Expect(changes).To(Equal([]telem.TimeRange{deleted}))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19, 50, 51, 52}))
+					},
+				)
+
+				It("Should return the error of a failed repair from Close",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailWrite("index.domain.tmp"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						Expect(db.Close()).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(faulty.OpenFiles()).To(BeZero())
+					})
 
 				It("Should surface a failed rejuvenation", func(ctx SpecContext) {
 					faulty.SetOptions(
@@ -1407,4 +1442,23 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 		}))
 		Expect(db.GarbageCollect(ctx)).To(Succeed())
 	})
+	It(
+		"Should collect a DB whose counter names keys with no file",
+		func(ctx SpecContext) {
+			memFS := fs.NewMem()
+			createCounter(memFS, 3)
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              memFS,
+				FileSize:        4 * telem.Byte,
+				GCThreshold:     math.SmallestNonzeroFloat32,
+				Instrumentation: PanicLogger(),
+			}))
+			tr := (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+			writeDomain(ctx, db, tr, []byte{1, 2, 3, 4})
+			MustSucceed(db.Delete(ctx, tr, fixedOffset(0), fixedOffset(4)))
+			Expect(db.GarbageCollect(ctx)).To(Succeed())
+			Expect(MustSucceed(memFS.Stat("4.domain")).Size()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
 })

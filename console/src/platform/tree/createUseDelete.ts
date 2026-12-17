@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
@@ -15,7 +16,9 @@ import type { ContextMenuProps } from "@/platform/tree/types";
 
 export interface CreateUseDeleteParams<K extends record.Key> {
   type: string;
-  icon?: string;
+  plural?: string;
+  /** The icon of the prompt, or its registry name, such as "Logo.NI". */
+  icon: Icon.ReactElement | string;
   description?: string;
   useUpdate: Flux.UseUpdate<K | K[]>;
   convertKey: (key: string) => K;
@@ -27,6 +30,7 @@ export interface CreateUseDeleteParams<K extends record.Key> {
 
 export const createUseDelete = <K extends record.Key>({
   type,
+  plural,
   icon,
   description,
   useUpdate,
@@ -39,7 +43,7 @@ export const createUseDelete = <K extends record.Key>({
       selection: { ids },
       state: { getResource },
     } = props;
-    const confirm = Modals.useConfirmDelete({ type, description, icon });
+    const confirm = Modals.useConfirmDelete({ type, plural, description, icon });
     const { update } = useUpdate({
       beforeUpdate: async (query: Flux.BeforeUpdateParams<K | K[]>) => {
         const res = await confirm(getResource(ids));

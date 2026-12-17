@@ -10,38 +10,22 @@
 import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { ContextMenu } from "@/table/contextMenu";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 const client = createTestClient();
 
-// Single-hook bootstrap so the suspending useEnsure is not followed by other
-// hooks, which trips a React 19 concurrent replay warning (same pattern as
-// table queries.spec.tsx).
 const loadTable = async (
   wrapper: React.FC<PropsWithChildren>,
   key: table.Key,
 ): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Table.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Errors.SuspenseBoundary loading={null}>
-        <Bootstrap />
-      </Errors.SuspenseBoundary>,
-      { wrapper },
-    );
-  });
-  await utils.findByTestId("loaded");
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
 };
 
 const textCell = (key: string) => ({
@@ -110,16 +94,27 @@ describe("table ContextMenu.Default", () => {
     expect(screen.queryByText("Redo")).toBeNull();
   });
 
-  it("advertises the erase shortcut the table binds", async () => {
-    renderMenu({ editable: true, selected: ["a"] });
-    const item = (await screen.findByText("Erase cell")).closest("button");
-    const hint = item?.querySelector('[aria-label="trigger-indicator"]');
-    // The item never binds the key itself, so a hint that drifted from the trigger
-    // Table registers would advertise a key that does nothing. Keycaps follow the host
-    // platform's casing, so the comparison ignores it.
-    expect(hint?.textContent?.toLowerCase()).toContain(
-      ContextMenu.ERASE_TRIGGER[0].toLowerCase(),
+  it("advertises the keys of the command the table runs", async () => {
+    const bindings = { [Table.ERASE_COMMAND]: ["Delete"] };
+    render(
+      <Shortcut.Provider bindings={bindings} os="Windows">
+        <ContextMenu.Default
+          resourceKey={key}
+          targetID={null}
+          selected={["a"]}
+          editable
+          onAddRow={vi.fn()}
+          onAddCol={vi.fn()}
+          onRemoveRow={vi.fn()}
+          onRemoveCol={vi.fn()}
+          onEraseCells={vi.fn()}
+        />
+      </Shortcut.Provider>,
+      { wrapper },
     );
+    const item = (await screen.findByText("Erase cell")).closest("button");
+    const hint = item?.querySelector('[aria-label="shortcut"]');
+    expect(hint?.textContent).toContain("Delete");
   });
 
   it("omits the centering item when onCenteredChange is not provided", () => {

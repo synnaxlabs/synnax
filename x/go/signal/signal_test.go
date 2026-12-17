@@ -33,6 +33,26 @@ func immediatelyPanic() error { panic("routine panicked") }
 
 func immediatelyReturnNil(context.Context) error { return nil }
 
+// goMaskedFailure starts a routine that returns context.Canceled once ctx is cancelled
+// and closes siblingReturned, and a routine that returns errRoutineFailed once release
+// closes.
+func goMaskedFailure(
+	ctx signal.Context,
+) (release chan struct{}, siblingReturned <-chan struct{}) {
+	release = make(chan struct{})
+	returned := make(chan struct{})
+	ctx.Go(func(ctx context.Context) error {
+		<-ctx.Done()
+		close(returned)
+		return ctx.Err()
+	})
+	ctx.Go(func(context.Context) error {
+		<-release
+		return errRoutineFailed
+	})
+	return release, returned
+}
+
 var _ = Describe("Signal", func() {
 	Describe("Coordination", func() {
 		Describe("CancelOnFail", func() {
@@ -100,17 +120,7 @@ var _ = Describe("Signal", func() {
 				"Should report the genuine failure when a sibling's context.Canceled is recorded first",
 				func() {
 					ctx, cancel := signal.Isolated()
-					release := make(chan struct{})
-					siblingReturned := make(chan struct{})
-					ctx.Go(func(ctx context.Context) error {
-						<-ctx.Done()
-						close(siblingReturned)
-						return ctx.Err()
-					})
-					ctx.Go(func(context.Context) error {
-						<-release
-						return errRoutineFailed
-					})
+					release, siblingReturned := goMaskedFailure(ctx)
 					cancel()
 					Eventually(siblingReturned).Should(BeClosed())
 					close(release)
@@ -122,17 +132,7 @@ var _ = Describe("Signal", func() {
 				"Should let NewHardShutdown surface the genuine failure instead of skipping it as a cancellation",
 				func() {
 					ctx, cancel := signal.Isolated()
-					release := make(chan struct{})
-					siblingReturned := make(chan struct{})
-					ctx.Go(func(ctx context.Context) error {
-						<-ctx.Done()
-						close(siblingReturned)
-						return ctx.Err()
-					})
-					ctx.Go(func(context.Context) error {
-						<-release
-						return errRoutineFailed
-					})
+					release, siblingReturned := goMaskedFailure(ctx)
 					go func() {
 						<-siblingReturned
 						close(release)
@@ -176,7 +176,7 @@ var _ = Describe("Signal", func() {
 				v <- 2
 				Eventually(c.Load).Should(Equal(int32(2)))
 				close(v)
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Eventually(ctx.Stopped()).Should(BeClosed())
 			})
 
@@ -233,7 +233,7 @@ var _ = Describe("Signal", func() {
 					c.Add(1)
 				}))
 				Eventually(c.Load).Should(Equal(int32(1)))
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Eventually(ctx.Stopped()).Should(BeClosed())
 			})
 		})
@@ -259,7 +259,7 @@ var _ = Describe("Signal", func() {
 			ctx, cancel := signal.Isolated()
 			defer cancel()
 			ctx.Go(immediatelyReturnNil)
-			Expect(ctx.Wait()).ToNot(HaveOccurred())
+			Expect(ctx.Wait()).To(Succeed())
 			Expect(ctx.Routines()).To(HaveLen(1))
 		})
 	})
@@ -268,7 +268,7 @@ var _ = Describe("Signal", func() {
 		It("Should send a value to the channel", func() {
 			v := make(chan int, 1)
 			Expect(signal.SendUnderContext(context.Background(), v, 1)).To(Succeed())
-			Expect(<-v).To(Equal(1))
+			Expect(v).To(Receive(Equal(1)))
 		})
 
 		It(
@@ -374,7 +374,7 @@ var _ = Describe("Signal", func() {
 					signal.RecoverWithoutErrOnPanic(),
 				)
 
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Expect(counter).To(Equal(101))
 			},
 		)
@@ -409,6 +409,34 @@ var _ = Describe("Signal", func() {
 			cancel()
 			wg.Wait()
 			Eventually(done).Should(BeClosed())
+		})
+
+		It("Should report a restarted routine as running", func() {
+			var (
+				attempts atomic.Int32
+				running  = make(chan struct{})
+			)
+			ctx, cancel := signal.Isolated()
+			ctx.Go(
+				func(ctx context.Context) error {
+					if attempts.Add(1) == 1 {
+						panic("panicking once")
+					}
+					close(running)
+					<-ctx.Done()
+					return ctx.Err()
+				},
+				signal.WithKey("retried"),
+				signal.WithRetryOnPanic(),
+				signal.WithBaseRetryInterval(time.Millisecond),
+			)
+			Eventually(running).Should(BeClosed())
+			Expect(ctx.Routines()).To(ConsistOf(And(
+				HaveField("Key", "retried"),
+				HaveField("State", signal.RoutineStateRunning),
+			)))
+			cancel()
+			Expect(ctx.Wait()).To(MatchError(context.Canceled))
 		})
 	})
 

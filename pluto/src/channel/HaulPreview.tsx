@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, query, type Synnax as Client } from "@synnaxlabs/client";
+import { type channel, query, type Synnax as Client } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { DataType } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { resolveIcon } from "@/channel/resolveIcon";
+import { resolveKindName } from "@/channel/resolveKindName";
 import { Telem } from "@/telem";
 
 export interface HaulPreviewProps {
@@ -24,9 +24,8 @@ export interface HaulPreviewProps {
 }
 
 const resolveKind = (ch: channel.Payload, index?: channel.Payload): ReactNode => {
-  if (ch.isIndex) return "Index";
-  if (channel.isCalculated(ch)) return "Calculated";
-  if (ch.virtual) return "Virtual";
+  const name = resolveKindName(ch);
+  if (name != null) return name;
   if (index == null) return null;
   const IndexIcon = resolveIcon(index);
   return <Haul.Fact icon={<IndexIcon />}>{index.name}</Haul.Fact>;
@@ -40,7 +39,7 @@ export const HaulPreview = ({
 }: HaulPreviewProps): ReactElement => {
   const Icon = resolveIcon(ch);
   const kind = resolveKind(ch, index);
-  const facts: ReactNode[] = [Telem.resolveDataTypeName(new DataType(ch.dataType))];
+  const facts: ReactNode[] = [Telem.resolveDataTypeName(ch.dataType)];
   if (kind != null) facts.push(kind);
   return <Haul.Preview icon={<Icon />} name={ch.name} facts={facts} count={count} />;
 };

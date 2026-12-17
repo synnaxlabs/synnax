@@ -39,9 +39,11 @@ panel for yourself. See [panels and tabs](/reference/visualize/panels).
 2. Click <Icon.Link /> (**Copy link**), or select **Copy link**.
 3. Send the link to your colleague.
 
-A link opens only in the Console app, when your colleague has the same Core added. A
-link to a visualization opens it as a tab in the project that your colleague has open.
-Synnax Desktop does not show **Copy link**, and a web browser cannot open a link.
+A link copied in the Console app opens in the Console app, when your colleague has the
+same Core added. A link copied in a web browser is the address of the Core's Console. It
+opens in a web browser after your colleague logs in to that Core. A link to a
+visualization opens it as a tab in the project that your colleague has open. Synnax
+Desktop does not show **Copy link**.
 
 <Divider.Divider x />
 
@@ -107,7 +109,7 @@ const stream = await client.projects.export(project.key, { encoding: "JSON" });
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
 
 const bundle = new Uint8Array(await readFile(file));
-const copy = await client.projects.import(bundle, { fileName: file });
+const copy = await client.projects.import(bundle, { filename: file });
 ```
 
 `export` returns the project as a stream of bytes. `import` creates a new project from
@@ -129,8 +131,16 @@ same file two times makes two copies. Files from older versions of the Console a
 import.
 
 <Note.Note variant="warning">
-  A file refers to channels by their keys, not their names. On a different Core, a key
-  can belong to a different channel, so an imported visualization can show the wrong
-  data. After you import a file on a different Core, check each channel of each
-  visualization.
+  A file names each channel by its path, such as `Plant.pt_01`. An import binds each
+  path to the channel at that path on this Core, and fails with a list of each path that
+  names no channel. A file names a channel by its key when the user who exported it
+  could not see that channel, and a file from Synnax 0.62 or older names every channel
+  by its key. On a different Core, a key can belong to a different channel.
 </Note.Note>
+
+When a `.json` file names a channel by its key, the Console opens a dialog before the
+import. The dialog lists each such channel with the channel that the key links to on
+this Core. Check **Remove** on a channel to import without it. The import leaves out
+each key that names no channel on this Core, but a task keeps an empty slot for it. A
+task keeps each linked channel, so edit the task after the import. A `.zip` project file
+imports with no dialog, so check each channel after you import such a file.

@@ -35,6 +35,7 @@ cc_test(
         "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/mem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

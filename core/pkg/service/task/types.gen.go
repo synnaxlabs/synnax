@@ -48,9 +48,6 @@ type PersistConfig = versions.PersistConfig
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
 type ReadConfig = versions.ReadConfig
 
-// WriteConfig carries the configuration fields shared by hardware control tasks.
-type WriteConfig = versions.WriteConfig
-
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = versions.ScanConfig
 

@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // TimeRangeToPB converts TimeRange to TimeRange.
@@ -212,6 +213,8 @@ func ReductionFromPB(pb *Reduction) (telem.Reduction, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Reduction: no variant set")
 	}
 	return r, nil
 }
@@ -267,5 +270,61 @@ func AggregationFromPB(v Aggregation) (telem.Aggregation, error) {
 		return telem.AggregationDecimate, nil
 	default:
 		return telem.Aggregation(""), errors.Newf("unrecognized Aggregation value: %v", v)
+	}
+}
+
+// NumericDataTypeToPB converts telem.NumericDataType to NumericDataType.
+func NumericDataTypeToPB(v telem.NumericDataType) (NumericDataType, error) {
+	switch v {
+	case telem.NumericDataTypeFloat64:
+		return NumericDataType_NUMERIC_DATA_TYPE_FLOAT_64, nil
+	case telem.NumericDataTypeFloat32:
+		return NumericDataType_NUMERIC_DATA_TYPE_FLOAT_32, nil
+	case telem.NumericDataTypeInt64:
+		return NumericDataType_NUMERIC_DATA_TYPE_INT_64, nil
+	case telem.NumericDataTypeInt32:
+		return NumericDataType_NUMERIC_DATA_TYPE_INT_32, nil
+	case telem.NumericDataTypeInt16:
+		return NumericDataType_NUMERIC_DATA_TYPE_INT_16, nil
+	case telem.NumericDataTypeInt8:
+		return NumericDataType_NUMERIC_DATA_TYPE_INT_8, nil
+	case telem.NumericDataTypeUint64:
+		return NumericDataType_NUMERIC_DATA_TYPE_UINT_64, nil
+	case telem.NumericDataTypeUint32:
+		return NumericDataType_NUMERIC_DATA_TYPE_UINT_32, nil
+	case telem.NumericDataTypeUint16:
+		return NumericDataType_NUMERIC_DATA_TYPE_UINT_16, nil
+	case telem.NumericDataTypeUint8:
+		return NumericDataType_NUMERIC_DATA_TYPE_UINT_8, nil
+	default:
+		return 0, errors.Newf("unrecognized telem.NumericDataType value: %v", v)
+	}
+}
+
+// NumericDataTypeFromPB converts NumericDataType to telem.NumericDataType.
+func NumericDataTypeFromPB(v NumericDataType) (telem.NumericDataType, error) {
+	switch v {
+	case NumericDataType_NUMERIC_DATA_TYPE_FLOAT_64:
+		return telem.NumericDataTypeFloat64, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_FLOAT_32:
+		return telem.NumericDataTypeFloat32, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_INT_64:
+		return telem.NumericDataTypeInt64, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_INT_32:
+		return telem.NumericDataTypeInt32, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_INT_16:
+		return telem.NumericDataTypeInt16, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_INT_8:
+		return telem.NumericDataTypeInt8, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_UINT_64:
+		return telem.NumericDataTypeUint64, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_UINT_32:
+		return telem.NumericDataTypeUint32, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_UINT_16:
+		return telem.NumericDataTypeUint16, nil
+	case NumericDataType_NUMERIC_DATA_TYPE_UINT_8:
+		return telem.NumericDataTypeUint8, nil
+	default:
+		return telem.NumericDataType(""), errors.Newf("unrecognized NumericDataType value: %v", v)
 	}
 }

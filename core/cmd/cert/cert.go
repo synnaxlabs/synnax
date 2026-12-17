@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package cert holds the commands that generate self-signed certificates for a Synnax
+// Core. The start command also uses it to make certificates at startup.
 package cert
 
 import (
@@ -37,6 +39,7 @@ func BuildCertFactoryConfig(
 		LoaderConfig:  BuildLoaderConfig(ins),
 		AllowKeyReuse: new(viper.GetBool(FlagAllowKeyReuse)),
 		KeySize:       viper.GetInt(FlagKeySize),
+		KeyAlgorithm:  cert.KeyAlgorithm(viper.GetString(FlagKeyAlgorithm)),
 		Hosts:         hosts,
 	}
 }

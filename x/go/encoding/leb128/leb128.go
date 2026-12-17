@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package leb128 writes signed and unsigned integers in the LEB128 variable-length
+// encoding. The Arc compiler uses it to emit WebAssembly.
 package leb128
 
 import "io"

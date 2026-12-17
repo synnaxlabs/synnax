@@ -23,6 +23,7 @@ import tempfile
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import parse_qs, urlparse
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -89,7 +90,7 @@ _INLINE_CHANNEL_PLACEHOLDER = re.compile(r"\{\{channel:([^}\"]+)\}\}")
 
 
 def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
-    """Substitute ``{{channel:<name>}}`` placeholders with live channel keys.
+    """Substitute ``{{channel:<path>}}`` placeholders with live channel keys.
 
     Fixtures must not pin numeric channel keys: built-in channels shift keys
     across Core versions as new ones are added.
@@ -97,7 +98,7 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
     :param client: The Synnax client to resolve names through.
     :param text: Raw fixture JSON text.
     :returns: The text with each placeholder replaced by the channel's key.
-    :raises NotFoundError: If a named channel does not exist.
+    :raises NotFoundError: If no channel is at a path.
     """
 
     def key(m: re.Match[str]) -> str:
@@ -106,6 +107,15 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
     return _INLINE_CHANNEL_PLACEHOLDER.sub(
         key, _QUOTED_CHANNEL_PLACEHOLDER.sub(key, text)
     )
+
+
+def escape_role_name(text: str) -> str:
+    """Escape text for a regex that matches a role name in get_by_role.
+
+    Playwright writes a role name pattern between slashes and does not escape a "/"
+    in it, so an unescaped "/" ends the pattern and makes the selector invalid.
+    """
+    return re.escape(text).replace("/", r"\/")
 
 
 def get_fixture_path(filename: str) -> str:
@@ -154,7 +164,7 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
             latest = client.read_latest(channel_name)
             if len(latest) > 0:
                 return to_float(latest[-1])
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             recent_range = sy.TimeRange(now - sy.TimeSpan.SECOND * 3, now)
             frame = client.read(recent_range, channel_name)
             if len(frame) > 0:
@@ -166,14 +176,37 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
         raise RuntimeError(f'Could not get value for channel "{channel_name}"') from e
 
 
-def create_time_index(client: sy.Synnax, name: str) -> sy.Channel:
-    """Create (or retrieve) a timestamp index channel."""
-    return client.channels.create(
-        name=name,
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        retrieve_if_name_exists=True,
+def _create(
+    client: sy.Synnax,
+    channels: list[sy.Channel],
+    group: sy.group.Key | None,
+) -> list[sy.Channel]:
+    """Create (or retrieve) channels, in the folder group when it is given."""
+    created: list[sy.Channel] = client.channels.create(
+        channels, retrieve_if_name_exists=True
     )
+    if group is None:
+        return created
+    # A name is unique in the Core, so a stored channel can sit in a different folder.
+    elsewhere = [ch for ch in created if ch.group != group]
+    if elsewhere:
+        client.channels.set_group([ch.key for ch in elsewhere], group)
+        for ch in elsewhere:
+            ch.group = group
+    return created
+
+
+def create_time_index(
+    client: sy.Synnax,
+    name: str,
+    *,
+    group: sy.group.Key | None = None,
+) -> sy.Channel:
+    """Create (or retrieve) a timestamp index channel, in the folder group if given."""
+    index = sy.Channel(
+        name=name, data_type=sy.DataType.TIMESTAMP, is_index=True, group=group
+    )
+    return _create(client, [index], group)[0]
 
 
 def create_virtual_channel(
@@ -181,29 +214,25 @@ def create_virtual_channel(
     name: str,
     *,
     data_type: sy.DataType = sy.DataType.FLOAT32,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
-    """Create (or retrieve) a virtual channel."""
-    return client.channels.create(
-        name=name,
-        data_type=data_type,
-        virtual=True,
-        retrieve_if_name_exists=True,
-    )
+    """Create (or retrieve) a virtual channel, in the folder group if given."""
+    channel = sy.Channel(name=name, data_type=data_type, virtual=True, group=group)
+    return _create(client, [channel], group)[0]
 
 
 def create_virtual_channels(
     client: sy.Synnax,
     specs: list[tuple[str, sy.DataType]],
+    *,
+    group: sy.group.Key | None = None,
 ) -> list[sy.Channel]:
-    """Create (or retrieve) many virtual channels in a single round-trip."""
+    """Create (or retrieve) many virtual channels, in the folder group if given."""
     channels = [
-        sy.Channel(name=name, data_type=data_type, virtual=True)
+        sy.Channel(name=name, data_type=data_type, virtual=True, group=group)
         for name, data_type in specs
     ]
-    created: list[sy.Channel] = client.channels.create(
-        channels, retrieve_if_name_exists=True
-    )
-    return created
+    return _create(client, channels, group)
 
 
 def create_indexed_channel(
@@ -212,14 +241,11 @@ def create_indexed_channel(
     *,
     data_type: sy.DataType,
     index_key: int,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
-    """Create (or retrieve) a data channel indexed to a time channel."""
-    return client.channels.create(
-        name=name,
-        data_type=data_type,
-        index=index_key,
-        retrieve_if_name_exists=True,
-    )
+    """Create (or retrieve) a channel on an index, in the folder group if given."""
+    channel = sy.Channel(name=name, data_type=data_type, index=index_key, group=group)
+    return _create(client, [channel], group)[0]
 
 
 def create_indexed_channels(
@@ -228,15 +254,14 @@ def create_indexed_channels(
     *,
     index_key: int,
     data_type: sy.DataType = sy.DataType.FLOAT32,
+    group: sy.group.Key | None = None,
 ) -> list[sy.Channel]:
-    """Create (or retrieve) many channels on one index in a single round-trip."""
+    """Create (or retrieve) many channels on one index, in the folder group if given."""
     channels = [
-        sy.Channel(name=name, data_type=data_type, index=index_key) for name in names
+        sy.Channel(name=name, data_type=data_type, index=index_key, group=group)
+        for name in names
     ]
-    created: list[sy.Channel] = client.channels.create(
-        channels, retrieve_if_name_exists=True
-    )
-    return created
+    return _create(client, channels, group)
 
 
 def create_indexed_pair(
@@ -244,39 +269,36 @@ def create_indexed_pair(
     name: str,
     *,
     data_type: sy.DataType = sy.DataType.FLOAT64,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
     """Create a time index channel and a data channel indexed to it.
 
     The index channel is named ``{name}_time``. Returns the data channel.
     """
-    idx = create_time_index(client, f"{name}_time")
-    return create_indexed_channel(client, name, data_type=data_type, index_key=idx.key)
-
-
-_LINK_PATTERN = re.compile(r"^synnax://cluster/([^/]+)/([^/]+)/([^/]+)$")
+    idx = create_time_index(client, f"{name}_time", group=group)
+    return create_indexed_channel(
+        client, name, data_type=data_type, index_key=idx.key, group=group
+    )
 
 
 def assert_link_format(
     link: str, *, resource_type: str, resource_id: str | None = None
 ) -> None:
-    """Assert that a synnax:// link matches the expected format.
+    """Assert that a web link from the browser Console names the expected resource.
+
+    A web link is the Console's address with the resource's type and key as the query
+    parameters ``type`` and ``key``.
 
     :param link: The link to validate.
     :param resource_type: The resource type (e.g., "lineplot", "log", "channel").
     :param resource_id: Optional specific resource ID to match. If None, validates as
         UUID.
     """
-    match = _LINK_PATTERN.match(link)
-    assert match, f"Link should match synnax://cluster/<uuid>/<type>/<id>, got: {link}"
-
-    cluster_id, actual_type, actual_id = match.groups()
-
-    try:
-        uuid.UUID(cluster_id)
-    except ValueError:
-        raise AssertionError(
-            f"Cluster ID should be a valid UUID, got: {cluster_id}"
-        ) from None
+    url = urlparse(link)
+    assert url.scheme in ("http", "https"), f"Link should be a web address: {link}"
+    params = parse_qs(url.query)
+    actual_type = params.get("type", [""])[0]
+    actual_id = params.get("key", [""])[0]
 
     assert actual_type == resource_type, (
         f"Resource type should be '{resource_type}', got: {actual_type}"

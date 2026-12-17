@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export { ContextMenu } from "@/feature/range/tree/ContextMenu";
+export { When } from "@/feature/range/tree/Item";
 export { itemHeight, Layout, LayoutSelect, ORDERS } from "@/feature/range/tree/Layout";
 export { childrenQuery, use, useExpanded } from "@/feature/range/tree/tree";

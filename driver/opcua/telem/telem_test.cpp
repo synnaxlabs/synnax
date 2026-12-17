@@ -33,7 +33,7 @@ TEST(TelemTest, testUAToDataType) {
     EXPECT_EQ(to_data_type(&UA_TYPES[UA_TYPES_BYTESTRING]), x::telem::BYTES_T);
     EXPECT_EQ(to_data_type(&UA_TYPES[UA_TYPES_DURATION]), x::telem::FLOAT64_T);
     EXPECT_EQ(to_data_type(&UA_TYPES[UA_TYPES_SERVERSTATE]), x::telem::INT32_T);
-    EXPECT_EQ(to_data_type(nullptr), x::telem::UNKNOWN_T);
+    EXPECT_FALSE(to_data_type(nullptr).has_value());
 }
 
 /// @brief it should convert telem data types to UA types.
@@ -53,7 +53,10 @@ TEST(TelemTest, testDataTypeToUA) {
     EXPECT_EQ(data_type_to_ua(x::telem::UINT8_T), &UA_TYPES[UA_TYPES_BYTE]);
     EXPECT_EQ(data_type_to_ua(x::telem::BOOLEAN_T), &UA_TYPES[UA_TYPES_BOOLEAN]);
     EXPECT_EQ(data_type_to_ua(x::telem::BYTES_T), &UA_TYPES[UA_TYPES_BYTESTRING]);
-    EXPECT_EQ(data_type_to_ua(x::telem::UNKNOWN_T), &UA_TYPES[UA_TYPES_VARIANT]);
+    EXPECT_EQ(
+        data_type_to_ua(x::telem::DataType("custom")),
+        &UA_TYPES[UA_TYPES_VARIANT]
+    );
 }
 
 /// @brief it should convert UA float arrays to telem series.
@@ -109,8 +112,8 @@ TEST(TelemTest, ToSampleDateTime) {
     UA_Variant_setScalar(&v, &t, &UA_TYPES[UA_TYPES_DATETIME]);
     const auto sample = ASSERT_NIL_P(to_sample(v, x::telem::TIMESTAMP_T));
     EXPECT_EQ(
-        std::get<x::telem::TimeStamp>(sample),
-        x::telem::TimeStamp(15 * x::telem::SECOND)
+        std::get<x::telem::Timestamp>(sample),
+        x::telem::Timestamp(15 * x::telem::SECOND)
     );
 }
 
@@ -188,7 +191,7 @@ TEST(TelemTest, StringSeriesToVariant) {
 
 /// @brief it should write a timestamp sample as an OPC UA DateTime.
 TEST(TelemTest, TimestampSeriesToVariant) {
-    x::telem::Series series(x::telem::TimeStamp(15 * x::telem::SECOND));
+    x::telem::Series series(x::telem::Timestamp(15 * x::telem::SECOND));
     auto variant = ASSERT_NIL_P(to_variant(series, nullptr));
     ASSERT_TRUE(UA_Variant_hasScalarType(&variant, &UA_TYPES[UA_TYPES_DATETIME]));
     EXPECT_EQ(
@@ -209,15 +212,11 @@ TEST(TelemTest, ToDataType) {
         to_data_type(UA_NODEID_NUMERIC(0, UA_NS0ID_UTCTIME)),
         x::telem::TIMESTAMP_T
     );
-    EXPECT_EQ(
-        to_data_type(UA_NODEID_NUMERIC(0, UA_NS0ID_BASEDATATYPE)),
-        x::telem::UNKNOWN_T
+    EXPECT_FALSE(to_data_type(UA_NODEID_NUMERIC(0, UA_NS0ID_BASEDATATYPE)).has_value());
+    EXPECT_FALSE(
+        to_data_type(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVERSTATUSDATATYPE)).has_value()
     );
-    EXPECT_EQ(
-        to_data_type(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVERSTATUSDATATYPE)),
-        x::telem::UNKNOWN_T
-    );
-    EXPECT_EQ(to_data_type(UA_NODEID_NUMERIC(2, 3001)), x::telem::UNKNOWN_T);
+    EXPECT_FALSE(to_data_type(UA_NODEID_NUMERIC(2, 3001)).has_value());
 }
 
 /// @brief it should read a Boolean node into a boolean sample.

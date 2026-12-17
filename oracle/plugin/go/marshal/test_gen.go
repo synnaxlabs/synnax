@@ -40,6 +40,10 @@ type testFileOutput struct {
 	SharedFixtures []sharedFixture
 	Tests          []testEntry
 	GenericTests   []genericTestEntry
+	// NeedsTypes is true when a test pins a stored name with types.Name.
+	NeedsTypes bool
+	// TypesAlias names the x/types import when another import takes the name types.
+	TypesAlias string
 }
 
 // sharedFixture is a package-level fixture var shared by every test case that
@@ -54,6 +58,9 @@ type genericTestEntry struct {
 	Receiver   string
 	TypeParams []typeParamData
 	Cases      []testCase
+	// StoredName is the name of the Gorp table that stores the type, or empty when the
+	// type is not a @go entry.
+	StoredName string
 }
 
 type testCase struct {
@@ -65,6 +72,9 @@ type testEntry struct {
 	GoName   string
 	Receiver string
 	Cases    []testCase
+	// StoredName is the name of the Gorp table that stores the type, or empty when the
+	// type is not a @go entry.
+	StoredName string
 }
 
 type valueMode int
@@ -146,6 +156,9 @@ func renderTestCodecFile(
 	if len(r.fo.Tests) == 0 && len(r.fo.GenericTests) == 0 {
 		return nil, nil
 	}
+	if r.fo.NeedsTypes && importsName(imports, "types") {
+		r.fo.TypesAlias = "xtypes"
+	}
 	tmpl, err := template.New("codec_test").Funcs(template.FuncMap{
 		"concreteGoType": concreteGoTypeForConstraint,
 		"tpNames":        tpNames,
@@ -159,6 +172,16 @@ func renderTestCodecFile(
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
 	return buf.Bytes(), nil
+}
+
+// importsName reports whether an import in imports binds name.
+func importsName(imports map[string]string, name string) bool {
+	for path, alias := range imports {
+		if alias == name || (alias == "" && filepath.Base(path) == name) {
+			return true
+		}
+	}
+	return false
 }
 
 // testFileRenderer accumulates the fixtures and test entries of one codec test file.
@@ -275,6 +298,26 @@ func (r *testFileRenderer) ensureShared(
 	return nil
 }
 
+// storedName returns the name that types.Name gives a @go entry type, which Gorp
+// stores as its key prefix, table name, and migration namespace. It returns "" for a
+// type that is not a @go entry. A generic entry needs a table name, since the Go name
+// of an instance holds its type arguments.
+func (r *testFileRenderer) storedName(e codecEntry) (string, error) {
+	if !domain.HasExprFromType(e.Type, "go", "entry") {
+		return "", nil
+	}
+	if table := domain.GetStringFromType(e.Type, "go", "entry"); table != "" {
+		r.fo.NeedsTypes = true
+		return table, nil
+	}
+	if form, ok := e.Type.Form.(resolution.StructForm); ok &&
+		len(nonDefaultedTypeParams(form)) > 0 {
+		return "", errors.Newf("generic @go entry %s needs a table name", e.GoName)
+	}
+	r.fo.NeedsTypes = true
+	return e.GoName, nil
+}
+
 func (r *testFileRenderer) addTests(e codecEntry) error {
 	recv := receiverName(e.GoName)
 	// In test files the receiver is used as a local variable, so it must not shadow the
@@ -282,8 +325,12 @@ func (r *testFileRenderer) addTests(e codecEntry) error {
 	if recv == r.packageName {
 		recv += "v"
 	}
+	storedName, err := r.storedName(e)
+	if err != nil {
+		return err
+	}
 	if uform, isUnion := e.Type.Form.(resolution.UnionForm); isUnion {
-		return r.addUnionTest(e, uform, recv)
+		return r.addUnionTest(e, uform, recv, storedName)
 	}
 	form, ok := e.Type.Form.(resolution.StructForm)
 	if !ok {
@@ -297,17 +344,18 @@ func (r *testFileRenderer) addTests(e codecEntry) error {
 		modes = append(modes, testMode{"empty collections", modeEmptyCollections})
 	}
 	if typeParams := nonDefaultedTypeParams(form); len(typeParams) > 0 {
-		return r.addGenericTest(e, form, recv, typeParams, modes)
+		return r.addGenericTest(e, form, recv, typeParams, modes, storedName)
 	}
-	return r.addStructTest(e, recv, modes)
+	return r.addStructTest(e, recv, modes, storedName)
 }
 
 func (r *testFileRenderer) addUnionTest(
 	e codecEntry,
 	uform resolution.UnionForm,
 	recv string,
+	storedName string,
 ) error {
-	te := testEntry{GoName: e.GoName, Receiver: recv}
+	te := testEntry{GoName: e.GoName, Receiver: recv, StoredName: storedName}
 	for _, v := range uform.Variants {
 		b := r.newBuilder(modeFullyPopulated)
 		valueExpr, err := b.unionExpr(e.Type, uform, v)
@@ -355,6 +403,7 @@ func (r *testFileRenderer) addGenericTest(
 	recv string,
 	typeParams []typeParamData,
 	modes []testMode,
+	storedName string,
 ) error {
 	typeArgMap := make(map[string]resolution.TypeRef)
 	for _, tp := range form.TypeParams {
@@ -378,7 +427,12 @@ func (r *testFileRenderer) addGenericTest(
 		)
 	}
 	concreteGoName := e.GoName + "[" + strings.Join(concreteTypeArgs, ", ") + "]"
-	gte := genericTestEntry{GoName: e.GoName, Receiver: recv, TypeParams: typeParams}
+	gte := genericTestEntry{
+		GoName:     e.GoName,
+		Receiver:   recv,
+		TypeParams: typeParams,
+		StoredName: storedName,
+	}
 	for _, m := range modes {
 		b := r.newBuilder(m.mode)
 		b.scope.owners = []string{e.Type.QualifiedName}
@@ -441,8 +495,9 @@ func (r *testFileRenderer) addStructTest(
 	e codecEntry,
 	recv string,
 	modes []testMode,
+	storedName string,
 ) error {
-	te := testEntry{GoName: e.GoName, Receiver: recv}
+	te := testEntry{GoName: e.GoName, Receiver: recv, StoredName: storedName}
 	for _, m := range modes {
 		if m.mode == modeFullyPopulated {
 			if varName, ok := r.sharedVars[e.Type.QualifiedName]; ok {
@@ -801,7 +856,12 @@ func (b *testValueBuilder) valueExpr(
 		return b.structExpr(actual, form, effectiveTypeArgs)
 	case resolution.BuiltinGenericForm:
 		if form.Name == "Array" && len(effectiveTypeArgs) > 0 {
-			return b.arrayExpr(effectiveTypeArgs[0])
+			prefix := "[]"
+			size, fixed := resolution.ArraySize(ref, b.table)
+			if fixed {
+				prefix = fmt.Sprintf("[%d]", size)
+			}
+			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed && size == 0)
 		}
 		if form.Name == "Map" && len(effectiveTypeArgs) >= 2 {
 			return b.mapExpr(effectiveTypeArgs[0], effectiveTypeArgs[1])
@@ -1189,7 +1249,14 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 	return "[" + strings.Join(rendered, ", ") + "]", nil
 }
 
-func (b *testValueBuilder) arrayExpr(elemRef resolution.TypeRef) (string, error) {
+// arrayExpr builds a literal of an array with one element, or with none when empty is
+// true. prefix is the array part of the type: [] for a slice, [N] for a fixed-size
+// array.
+func (b *testValueBuilder) arrayExpr(
+	prefix string,
+	elemRef resolution.TypeRef,
+	empty bool,
+) (string, error) {
 	elemType, ok := elemRef.Resolve(b.table)
 	if !ok {
 		return "nil", nil
@@ -1200,17 +1267,17 @@ func (b *testValueBuilder) arrayExpr(elemRef resolution.TypeRef) (string, error)
 	}
 	// A nil collection decodes as an allocated empty one, so the round-trippable zero
 	// of a collection field is the empty value, not nil.
-	if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
-		return fmt.Sprintf("[]%s{}", goType), nil
+	if empty || b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+		return fmt.Sprintf("%s%s{}", prefix, goType), nil
 	}
 	elemExpr, err := b.valueExpr(elemType, elemRef)
 	if err != nil {
 		return "", err
 	}
 	if strings.Contains(elemExpr, "\n") {
-		return b.formatComposite("[]"+goType, []string{elemExpr}), nil
+		return b.formatComposite(prefix+goType, []string{elemExpr}), nil
 	}
-	return fmt.Sprintf("[]%s{%s}", goType, elemExpr), nil
+	return fmt.Sprintf("%s%s{%s}", prefix, goType, elemExpr), nil
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {
@@ -1338,6 +1405,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+{{- if .NeedsTypes}}
+	{{if .TypesAlias}}{{.TypesAlias}} {{end}}"github.com/synnaxlabs/x/types"
+{{- end}}
 	"{{.PkgImport}}"
 {{- range sortedImports .ExtraImports}}
 	{{if .Alias}}{{.Alias}} {{end}}"{{.Path}}"
@@ -1369,6 +1439,12 @@ var _ = Describe("Codec", func() {
 			Entry("{{.Name}}", {{.ValueExpr}}),
 			{{- end}}
 		)
+		{{- if .StoredName}}
+		It("should keep the stored name", func() {
+			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[*{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
+		})
+		{{- end}}
 	})
 {{- end}}
 {{- range .GenericTests}}
@@ -1387,6 +1463,12 @@ var _ = Describe("Codec", func() {
 			Entry("{{.Name}}", {{.ValueExpr}}),
 			{{- end}}
 		)
+		{{- if .StoredName}}
+		It("should keep the stored name", func() {
+			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[*{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
+		})
+		{{- end}}
 	})
 {{- end}}
 })

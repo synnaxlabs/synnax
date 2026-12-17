@@ -60,33 +60,40 @@ func ownersOf(s refSlot) []gorp.Target { return s.Owners }
 var _ = Describe("Reference Locate", func() {
 	var (
 		db     *gorp.DB
-		panels *gorp.Table[string, refPanel]
+		panels *gorp.Table[string, *refPanel]
 		// locateLabels is the Locate of the label reference, which a spec can replace.
 		locateLabels func(p *refPanel, target string) []string
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refLabel]{
+		labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
 			DB:   db,
 			Name: "label",
 		}))
-		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 			DB:   db,
 			Name: "rack",
 		}))
 		Expect(labels.NewCreate().
-			Entries(&[]refLabel{{Key: "l1"}, {Key: "l2"}, {Key: "locked"}}).
+			Entries(&[]*refLabel{
+				{Key: "l1"},
+				{Key: "l2"},
+				{Key: "locked"},
+				{Key: "pinned"},
+			}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, db)).To(Succeed())
+		Expect(
+			racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, db),
+		).To(Succeed())
 		locateLabels = func(p *refPanel, target string) []string {
 			return locateIn(p, target, "labels", labelsOf)
 		}
-		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refPanel]{
+		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refPanel]{
 			DB:   db,
 			Name: "panel",
-			References: []gorp.Reference[string, refPanel]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refPanel, string]{
+			References: []gorp.Reference[string, *refPanel]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *refPanel, string]{
 					Name:     "slots.labels",
 					Table:    "label",
 					OnDelete: gorp.Restrict,
@@ -103,6 +110,12 @@ var _ = Describe("Reference Locate", func() {
 						return locateLabels(p, target)
 					},
 					Check: func(_ context.Context, _ gorp.Tx, _ *refPanel, l string) error {
+						if l == "pinned" {
+							return validate.PathedError(
+								errors.Wrap(validate.ErrValidation, "label is pinned"),
+								"slots", "0", "pin",
+							)
+						}
 						if l == "locked" {
 							return errors.Wrapf(
 								validate.ErrValidation,
@@ -113,7 +126,7 @@ var _ = Describe("Reference Locate", func() {
 						return nil
 					},
 				}),
-				gorp.NewTargetReference(gorp.TargetReferenceConfig[string, refPanel]{
+				gorp.NewTargetReference(gorp.TargetReferenceConfig[string, *refPanel]{
 					Name:     "slots.owners",
 					Tables:   []string{"rack"},
 					OnDelete: gorp.Restrict,
@@ -134,9 +147,9 @@ var _ = Describe("Reference Locate", func() {
 	})
 
 	DescribeTable("Should report a failed target at its position",
-		func(ctx SpecContext, held []refPanel, slots []refSlot, expected string) {
+		func(ctx SpecContext, held []*refPanel, slots []refSlot, expected string) {
 			for _, h := range held {
-				Expect(panels.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+				Expect(panels.NewCreate().Entry(h).Exec(ctx, db)).To(Succeed())
 			}
 			Expect(panels.NewCreate().
 				Entry(&refPanel{Key: "p", Slots: slots}).
@@ -153,7 +166,11 @@ var _ = Describe("Reference Locate", func() {
 			{Labels: []string{"l1"}},
 			{Labels: []string{"locked"}},
 		}, "slots.1.labels.0: label locked is locked: validation error"),
-		Entry("a unique key that another entry holds", []refPanel{
+		Entry("a key that Check refuses at its own path", nil, []refSlot{
+			{Labels: []string{"l1"}},
+			{Labels: []string{"pinned"}},
+		}, "slots.0.pin: label is pinned: validation error"),
+		Entry("a unique key that another entry holds", []*refPanel{
 			{Key: "q", Slots: []refSlot{{Labels: []string{"l2"}}}},
 		}, []refSlot{
 			{Labels: []string{"l1"}},

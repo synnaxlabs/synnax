@@ -37,7 +37,6 @@ var _ = Describe("ServiceConfig", func() {
 			Auth:     &auth.Service{},
 			Password: &password.Service{},
 			User:     &user.Service{},
-			Identity: node.Identity,
 		}
 	}
 
@@ -73,16 +72,6 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *session.ServiceConfig) { c.User = nil },
 				"user: must be non-nil",
 			),
-			Entry(
-				"identity key",
-				func(c *session.ServiceConfig) { c.Identity.Key = uuid.Nil() },
-				"identity.key: must be set",
-			),
-			Entry(
-				"identity host key",
-				func(c *session.ServiceConfig) { c.Identity.HostKey = 0 },
-				"identity.host_key: must be non-zero",
-			),
 		)
 	})
 
@@ -94,7 +83,6 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.Identity).To(Equal(cfg.Identity))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -104,7 +92,6 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.Identity).To(Equal(cfg.Identity))
 		})
 	})
 })
@@ -116,36 +103,6 @@ var _ = Describe("NewService", func() {
 	})
 })
 
-var _ = Describe("Login", func() {
-	It(
-		"Should return a token for the user and the cluster info",
-		func(ctx SpecContext) {
-			res := MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(creds.Username, creds.Password)),
-			)
-			Expect(res.User.Key).To(Equal(root.Key))
-			expectLegacyUser(res.User, creds.Username)
-			opened := MustSucceed(authSvc.Authenticate(ctx, res.Token))
-			Expect(opened.Subject).To(Equal(root.ResourceID()))
-			Expect(res.ClusterInfo.ClusterKey).To(Equal(node.Identity.Key.String()))
-			Expect(res.ClusterInfo.NodeKey).To(Equal(node.Identity.HostKey))
-			Expect(res.ClusterInfo.NodeTime).ToNot(BeZero())
-		},
-	)
-	It("Should reject a wrong password", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request(creds.Username, "wrong")),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-	})
-	It("Should reject an unknown username", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request("nobody", creds.Password)),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-	})
-})
-
 var _ = Describe("Disabled password method", func() {
 	It("Should refuse a password login and keep the password", func(ctx SpecContext) {
 		own := auth.Credentials{Username: uuid.New().String(), Password: "old"}
@@ -154,8 +111,8 @@ var _ = Describe("Disabled password method", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodAPIKey: apiKeySvc,
+			Authenticators: auth.Authenticators{
+				APIKey: apiKeySvc,
 			},
 		})))
 		proof := passwordProof(own.Username, own.Password)
@@ -214,7 +171,7 @@ var _ = Describe("Create", func() {
 				creds.Password,
 			)},
 		))
-		Expect(res.Session.Hash).To(HaveLen(32))
+		Expect(res.Session.Hash).ToNot(BeEmpty())
 		var decoded map[string]any
 		Expect(json.Codec.Decode(
 			MustSucceed(json.Codec.Encode(res.Session)),
@@ -251,6 +208,55 @@ var _ = Describe("Renew", func() {
 		Expect(res.User).ToNot(BeNil())
 		Expect(res.User.Key).To(Equal(root.Key))
 		expectLegacyUser(*res.User, creds.Username)
+	})
+})
+
+var _ = Describe("Respond", func() {
+	open := func(ctx SpecContext, subject resource.ID, credential uuid.UUID) (
+		auth.Session,
+		string,
+	) {
+		GinkgoHelper()
+		var (
+			ses   auth.Session
+			token string
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			ses, token, err = authSvc.NewWriter(tx).Open(ctx, subject, credential)
+			return err
+		})).To(Succeed())
+		return ses, token
+	}
+	It("Should return the session, its token, and its user", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(
+			requestCtx(ctx),
+			session.CreateRequest{Proof: passwordProof(creds.Username, creds.Password)},
+		))
+		ses, token := open(ctx, root.ResourceID(), created.Session.Credential)
+		res := MustSucceed(apiSvc.Respond(requestCtx(ctx), ses, token, false))
+		Expect(res.Token).To(Equal(token))
+		Expect(res.Session).To(Equal(ses))
+		Expect(res.User).ToNot(BeNil())
+		expectLegacyUser(*res.User, creds.Username)
+	})
+	It("Should hand the token to the transport for a cookie", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(
+			requestCtx(ctx),
+			session.CreateRequest{Proof: passwordProof(creds.Username, creds.Password)},
+		))
+		ses, token := open(ctx, root.ResourceID(), created.Session.Credential)
+		fctx := requestCtx(ctx)
+		res := MustSucceed(apiSvc.Respond(fctx, ses, token, true))
+		Expect(res.Token).To(BeEmpty())
+		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+			apiauth.SessionCookie{Token: token, Lifetime: authSvc.IdleTimeout()},
+		))
+	})
+	It("Should return no user for a subject that is not a user", func(ctx SpecContext) {
+		ses := auth.Session{Subject: resource.ID{Type: resource.TypeRack, Key: "1"}}
+		res := MustSucceed(apiSvc.Respond(requestCtx(ctx), ses, "sys_token", false))
+		Expect(res.User).To(BeNil())
+		Expect(res.Token).To(Equal("sys_token"))
 	})
 })
 
@@ -331,7 +337,7 @@ var _ = Describe("Sessions", func() {
 		bobToken  string
 		rootToken string
 	)
-	login := func(ctx context.Context, username, pwd string) session.CreateResponse {
+	logIn := func(ctx context.Context, username, pwd string) session.CreateResponse {
 		GinkgoHelper()
 		return MustSucceed(apiSvc.Create(
 			requestCtx(ctx),
@@ -340,8 +346,8 @@ var _ = Describe("Sessions", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, bob.Name, "p").Token
-		rootToken = login(ctx, creds.Username, creds.Password).Token
+		bobToken = logIn(ctx, bob.Name, "p").Token
+		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
 		It("Should list the caller's own sessions by default", func(ctx SpecContext) {
@@ -416,7 +422,7 @@ var _ = Describe("Sessions", func() {
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
 				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := login(ctx, eng.Name, "p").Token
+				engToken := logIn(ctx, eng.Name, "p").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(

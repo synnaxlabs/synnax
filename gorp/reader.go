@@ -30,11 +30,11 @@ import (
 type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
-	// snap is the underlying snapshot this Reader reads through.
-	snap Snapshot
+	snap     Snapshot
 }
 
-// WrapReader wraps the given Snapshot to provide a strongly typed Reader.
+// WrapReader wraps the given Snapshot to provide a strongly typed Reader. It panics
+// when E is not a pointer type.
 func WrapReader[K Key, E Entry[K]](snap Snapshot) Reader[K, E] {
 	return wrapReader[K, E](snap, nil)
 }
@@ -42,7 +42,9 @@ func WrapReader[K Key, E Entry[K]](snap Snapshot) Reader[K, E] {
 // wrapReader constructs a Reader that decodes keys under prefix. A nil prefix falls
 // back to the prefix of E's table.
 func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
+	// Only a table gives a prefix, and OpenTable checked its E.
 	if prefix == nil {
+		mustBePointer[E]()
 		prefix = key.Prefix[E]()
 	}
 	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
@@ -68,7 +70,7 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.snap.Decode(b, entry); err != nil {
+	if err := decode(r.snap, b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
@@ -76,10 +78,10 @@ func (r *Reader[K, E]) get(
 
 func (r *Reader[K, E]) has(key K) (bool, error) {
 	_, closer, err := r.snap.Get(r.keyCodec.Encode(key))
-	if errors.Is(err, query.ErrNotFound) {
-		return false, nil
-	}
 	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			err = nil
+		}
 		return false, err
 	}
 	return true, closer.Close()
@@ -87,9 +89,8 @@ func (r *Reader[K, E]) has(key K) (bool, error) {
 
 // IterOptions configures a Reader iterator.
 type IterOptions struct {
-	// prefix narrows the scan to keys starting with this byte prefix
-	// (appended to the entry-type prefix). Nil scans all entries of
-	// type E.
+	// prefix narrows the scan to keys starting with this byte prefix (appended to the
+	// entry-type prefix). Nil scans all entries of type E.
 	prefix []byte
 	// after starts the scan strictly past this encoded key. Nil starts at the first
 	// key.
@@ -116,7 +117,10 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 		}
 	}
 	base, err := r.snap.OpenIterator(bounds)
-	return &Iterator[E]{Iterator: base, decoder: r.snap}, err
+	if err != nil {
+		return nil, err
+	}
+	return &Iterator[E]{Iterator: base, decoder: r.snap}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the
@@ -130,10 +134,10 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 	return func(yield func(E) bool) {
 		for i.First(); i.Valid(); i.Next() {
 			v := i.Value()
-			if v == nil {
-				continue
+			if i.err != nil {
+				return
 			}
-			if !yield(*v) {
+			if !yield(v) {
 				return
 			}
 		}
@@ -145,30 +149,28 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 type Iterator[E any] struct {
 	// Iterator is the underlying byte-level iterator.
 	kv.Iterator
-	// err is the last decode error encountered by Value. Surfaced via
-	// Error().
+	// err is the last decode error encountered by Value. Surfaced via Error().
 	err error
-	// value is the reusable decode buffer; Value returns a pointer to
-	// this and overwrites it on each call.
+	// value is the reusable decode buffer that Value decodes into.
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
-func (k *Iterator[E]) Value() (entry *E) {
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. Value returns the zero E when the decode fails, and
+// Error returns the decode error. A pointer E points to a new value on each call.
+func (k *Iterator[E]) Value() E {
 	if k.value == nil {
 		k.value = new(E)
 	}
 	var zero E
 	*k.value = zero
-	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
+	if err := decode(k.decoder, k.Iterator.Value(), k.value); err != nil {
 		k.err = err
-		return nil
+		return zero
 	}
-	return k.value
+	return *k.value
 }
 
 // Error returns the error accumulated by the Iterator.
@@ -176,8 +178,8 @@ func (k *Iterator[E]) Error() error {
 	return errors.Join(k.err, k.Iterator.Error())
 }
 
-// Valid returns true if the current iterator Value is pointing
-// to a valid entry and the iterator has not accumulated an error.
+// Valid returns true if the current iterator Value is pointing to a valid entry and the
+// iterator has not accumulated an error.
 func (k *Iterator[E]) Valid() bool {
 	return k.err == nil && k.Iterator.Valid()
 }

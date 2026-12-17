@@ -23,6 +23,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -112,7 +113,7 @@ var _ = Describe("Codec", func() {
 						Index: "test_30",
 					},
 				},
-				NanFillEnabled: true,
+				NaNFillEnabled: true,
 			}),
 			Entry("zero values", v4.ReadConfig{
 				Key:                uuid.Nil(),
@@ -121,7 +122,7 @@ var _ = Describe("Codec", func() {
 				Device:             "",
 				Rate:               telem.Rate(0),
 				Endpoints:          []v4.ReadEndpoint{},
-				NanFillEnabled:     false,
+				NaNFillEnabled:     false,
 			}),
 			Entry("empty collections", v4.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -130,9 +131,13 @@ var _ = Describe("Codec", func() {
 				Device:             "test_4",
 				Rate:               telem.Rate(5.5),
 				Endpoints:          []v4.ReadEndpoint{},
-				NanFillEnabled:     true,
+				NaNFillEnabled:     true,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.ReadConfig]()).To(Equal("http_read_config"))
+			Expect(types.Name[*v4.ReadConfig]()).To(Equal("http_read_config"))
+		})
 	})
 	Describe("ReadEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -294,6 +299,10 @@ var _ = Describe("Codec", func() {
 				Endpoints: []v4.WriteEndpoint{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.WriteConfig]()).To(Equal("http_write_config"))
+			Expect(types.Name[*v4.WriteConfig]()).To(Equal("http_write_config"))
+		})
 	})
 	Describe("WriteEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -450,7 +459,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Index: "test_30",
 			},
 		},
-		NanFillEnabled: true,
+		NaNFillEnabled: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -746,7 +755,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Index: "test_30",
 				},
 			},
-			NanFillEnabled: true,
+			NaNFillEnabled: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -762,7 +771,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "",
 			Rate:               telem.Rate(0),
 			Endpoints:          []v4.ReadEndpoint{},
-			NanFillEnabled:     false,
+			NaNFillEnabled:     false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -778,7 +787,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "test_4",
 			Rate:               telem.Rate(5.5),
 			Endpoints:          []v4.ReadEndpoint{},
-			NanFillEnabled:     true,
+			NaNFillEnabled:     true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

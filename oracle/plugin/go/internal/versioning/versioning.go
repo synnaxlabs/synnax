@@ -267,9 +267,8 @@ func rewriteOutputPaths(
 				newDomains[k] = v
 			}
 		}
-		rewritten := typ
-		rewritten.Domains = newDomains
-		clone.Types = append(clone.Types, rewritten)
+		typ.Domains = newDomains
+		clone.Types = append(clone.Types, typ)
 	}
 	return clone
 }

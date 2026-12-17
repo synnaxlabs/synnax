@@ -1,0 +1,202 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import (
+	"cmp"
+	"iter"
+	"math"
+	"slices"
+
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// load sets c to the durable state s of a head, and publishes the visible state of each
+// key. It returns an error that wraps ErrRefused when a value of s breaks a rule, or
+// log.ErrUnknown for a segment format version that this binary does not read.
+func (c *core) load(s *Snapshot) error {
+	if s.Limits.Alignments > uint64(telem.LeadingDomain) {
+		return refuse(
+			"head has alignment number limit %d, above %d",
+			s.Limits.Alignments,
+			telem.LeadingDomain,
+		)
+	}
+	c.sequence, c.limits, c.reserved = s.Sequence, s.Limits, s.Limits
+	for _, ch := range s.Channels {
+		cs := c.channel(ch.Key)
+		for p := range ch.All() {
+			seg := *p
+			if err := c.checkSegment(ch.Key, seg); err != nil {
+				return err
+			}
+			// Both views add to their pointers, and the snapshot keeps them, so each
+			// view copies them at its first add.
+			seg.Pointers = seg.Pointers.clip()
+			sp := spanOf(seg.Pointers)
+			st := &segEntry{key: ch.Key, vis: seg, visSpan: sp, dur: durable{
+				created:  true,
+				sealed:   seg.Sealed,
+				length:   seg.Length,
+				tailCRC:  seg.TailCRC,
+				pointers: seg.Pointers,
+				span:     sp,
+			}}
+			c.addSegment(st)
+			cs.segs = append(cs.segs, st)
+		}
+		cs.respan()
+		if err := checkApart(ch); err != nil {
+			return err
+		}
+		cs.split()
+		cs.publish()
+	}
+	c.intents.Add(s.Intents...)
+	return nil
+}
+
+func (c *core) checkSegment(key uint32, seg Segment) error {
+	switch {
+	case seg.ID == 0 || seg.ID >= c.limits.Segments:
+		return refuse("head names segment %d, not from 1 to below the limit %d", seg.ID,
+			c.limits.Segments)
+	case c.segments[seg.ID] != nil:
+		return refuse("head names segment %d twice", seg.ID)
+	case seg.Sealed && seg.Pointers.Len() == 0:
+		return refuse("head names segment %d, sealed with no pointer", seg.ID)
+	case !c.versions.Contains(seg.Version):
+		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d", seg.ID,
+			seg.Version)
+	}
+	var end uint32
+	for _, p := range seg.Pointers.All() {
+		a := p.Alignment
+		if err := checkShape(seg.ID, key, p); err != nil {
+			return err
+		}
+		switch {
+		case p.Offset < end:
+			return refuse(
+				"segment %d has a pointer at %d, before the end %d of the one "+
+					"before",
+				seg.ID,
+				p.Offset,
+				end,
+			)
+		case a.DomainIndex() == 0 || uint64(a.DomainIndex()) >= c.limits.Alignments ||
+			uint64(a.SampleIndex())+uint64(p.Samples)-1 > math.MaxUint32:
+			return refuse("segment %d has a pointer with alignment %d of %d samples",
+				seg.ID, uint64(a), p.Samples)
+		case uint64(p.Offset)+uint64(p.Length) > uint64(seg.Length):
+			return refuse("segment %d has a pointer past its length %d", seg.ID,
+				seg.Length)
+		}
+		end = p.Offset + p.Length
+	}
+	return nil
+}
+
+// checkApart checks that the pointers of ch lie apart in time, across its segments.
+func checkApart(ch *Channel) error {
+	var all []Pointer
+	for seg := range ch.All() {
+		for _, p := range seg.Pointers.All() {
+			all = append(all, p)
+		}
+	}
+	slices.SortFunc(
+		all,
+		func(a, b Pointer) int { return cmp.Compare(a.First, b.First) },
+	)
+	for i := 1; i < len(all); i++ {
+		if all[i].First <= all[i-1].Last {
+			return refuse(
+				"key %d has pointers that overlap at %d",
+				ch.Key,
+				all[i].First,
+			)
+		}
+	}
+	return nil
+}
+
+// endReplay makes the visible view of every segment its durable view, and publishes
+// each key.
+func (c *core) endReplay() {
+	for _, s := range c.segments {
+		s.vis.Sealed, s.vis.Length, s.vis.TailCRC = s.dur.sealed, s.dur.length,
+			s.dur.tailCRC
+		s.vis.Pointers, s.visSpan = s.dur.pointers.clip(), s.dur.span
+	}
+	for _, ch := range c.channels {
+		ch.split()
+		ch.respan()
+		ch.publish()
+	}
+}
+
+// unsealed returns the segments that a durable Create made and no durable record
+// sealed, as State.Unsealed does.
+func (c *core) unsealed() iter.Seq2[uint32, Segment] {
+	var ids []uint64
+	for id, s := range c.segments {
+		if s.dur.created && !s.dur.sealed {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return func(yield func(uint32, Segment) bool) {
+		for _, id := range ids {
+			s := c.segments[id]
+			seg := s.vis
+			seg.Sealed, seg.Length, seg.TailCRC = false, s.dur.length, s.dur.tailCRC
+			seg.Pointers = Pointers{}
+			if !yield(s.key, seg) {
+				return
+			}
+		}
+	}
+}
+
+// snapshot returns the durable state. A segment that a durable Create made is in it,
+// with its durable length and pointers.
+func (c *core) snapshot() *Snapshot {
+	s := &Snapshot{Sequence: c.sequence, Limits: c.limits}
+	keys := make([]uint32, 0, len(c.channels))
+	for k := range c.channels {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		var segs []Segment
+		for _, seg := range c.channels[k].segs {
+			if !seg.dur.created {
+				continue
+			}
+			d := seg.vis
+			d.Sealed, d.Length, d.TailCRC = seg.dur.sealed, seg.dur.length,
+				seg.dur.tailCRC
+			d.Pointers = seg.dur.pointers
+			segs = append(segs, d)
+		}
+		if len(segs) > 0 {
+			s.Channels = append(s.Channels, NewChannel(k, segs...))
+		}
+	}
+	s.Intents = c.intents.Slice()
+	slices.Sort(s.Intents)
+	if len(s.Intents) == 0 {
+		s.Intents = nil
+	}
+	return s
+}

@@ -40,10 +40,17 @@ inline Rack Rack::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .embedded = parser.field<bool>("embedded", false),
         .status = parser.field<std::optional<Status>>("status"),
-        .integrations = parser.field<std::vector<std::string>>(
-            "integrations",
-            std::vector<std::string>{}
-        ),
+        .integrations =
+            [&] {
+                auto values = parser.field<std::vector<std::string>>(
+                    "integrations",
+                    std::vector<std::string>{}
+                );
+                std::erase_if(values, [](const std::string &v) {
+                    return !is_integration(v);
+                });
+                return values;
+            }(),
         .version = parser.field<std::optional<std::string>>("version"),
     };
 }
@@ -139,12 +146,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .racks = parser.field<std::vector<Rack>>("racks", std::vector<Rack>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["racks"] = x::json::to_array(this->racks);
+    j["seq"] = this->seq;
     return j;
 }
 

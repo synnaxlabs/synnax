@@ -39,22 +39,25 @@ const (
 type Stage int32
 
 const (
-	Stage_STAGE_TO_DO       Stage = 0
-	Stage_STAGE_IN_PROGRESS Stage = 1
-	Stage_STAGE_COMPLETED   Stage = 2
+	Stage_STAGE_UNSPECIFIED Stage = 0
+	Stage_STAGE_TO_DO       Stage = 1
+	Stage_STAGE_IN_PROGRESS Stage = 2
+	Stage_STAGE_COMPLETED   Stage = 3
 )
 
 // Enum value maps for Stage.
 var (
 	Stage_name = map[int32]string{
-		0: "STAGE_TO_DO",
-		1: "STAGE_IN_PROGRESS",
-		2: "STAGE_COMPLETED",
+		0: "STAGE_UNSPECIFIED",
+		1: "STAGE_TO_DO",
+		2: "STAGE_IN_PROGRESS",
+		3: "STAGE_COMPLETED",
 	}
 	Stage_value = map[string]int32{
-		"STAGE_TO_DO":       0,
-		"STAGE_IN_PROGRESS": 1,
-		"STAGE_COMPLETED":   2,
+		"STAGE_UNSPECIFIED": 0,
+		"STAGE_TO_DO":       1,
+		"STAGE_IN_PROGRESS": 2,
+		"STAGE_COMPLETED":   3,
 	}
 )
 
@@ -673,11 +676,12 @@ const file_core_pkg_service_ranger_pb_ranger_proto_rawDesc = "" +
 	"\a_nestedB\n" +
 	"\n" +
 	"\b_labeledB\t\n" +
-	"\a_recent*D\n" +
-	"\x05Stage\x12\x0f\n" +
-	"\vSTAGE_TO_DO\x10\x00\x12\x15\n" +
-	"\x11STAGE_IN_PROGRESS\x10\x01\x12\x13\n" +
-	"\x0fSTAGE_COMPLETED\x10\x02B\xbe\x01\n" +
+	"\a_recent*[\n" +
+	"\x05Stage\x12\x15\n" +
+	"\x11STAGE_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vSTAGE_TO_DO\x10\x01\x12\x15\n" +
+	"\x11STAGE_IN_PROGRESS\x10\x02\x12\x13\n" +
+	"\x0fSTAGE_COMPLETED\x10\x03B\xbe\x01\n" +
 	"\x15com.service.ranger.pbB\vRangerProtoP\x01Z2github.com/synnaxlabs/synnax/pkg/service/ranger/pb\xa2\x02\x03SRP\xaa\x02\x11Service.Ranger.Pb\xca\x02\x11Service\\Ranger\\Pb\xe2\x02\x1dService\\Ranger\\Pb\\GPBMetadata\xea\x02\x13Service::Ranger::Pbb\x06proto3"
 
 var (

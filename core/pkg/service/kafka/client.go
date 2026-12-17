@@ -12,115 +12,53 @@ package kafka
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
+	"time"
 
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kgo"
-	"github.com/twmb/franz-go/pkg/sasl/plain"
-	"github.com/twmb/franz-go/pkg/sasl/scram"
+	"github.com/twmb/franz-go/pkg/sasl"
 )
 
-// Make is the device make of a Kafka cluster.
+// Make is the make of a legacy Kafka cluster device.
 const Make = "kafka"
 
-// decodeProperties parses the connection properties of a Kafka cluster device. It
-// returns an error wrapping validate.ErrValidation when dev is not a Kafka cluster or
-// its properties are incomplete.
-func decodeProperties(dev device.Device) (Properties, error) {
-	if dev.Make != Make {
-		return Properties{}, errors.Wrapf(
-			validate.ErrValidation, "device %s is not a Kafka cluster", dev.Key,
-		)
-	}
-	var props Properties
-	if err := dev.Properties.Unmarshal(&props); err != nil {
-		return Properties{}, errors.Wrapf(
-			err, "parsing properties of device %s", dev.Key,
-		)
-	}
-	if err := validateProperties(props); err != nil {
-		return Properties{}, err
-	}
-	return props, nil
+// connection is how a client reaches a Kafka cluster.
+type connection struct {
+	// brokers are the addresses of the seed brokers.
+	brokers []string
+	// tls secures each broker connection, or is nil for plaintext.
+	tls *tls.Config
+	// sasl authenticates the client, or is nil when the cluster needs no
+	// authentication.
+	sasl sasl.Mechanism
 }
 
-// validateProperties checks that props can open a client.
-func validateProperties(props Properties) error {
-	v := validate.New("kafka.properties")
-	v.NotEmptySlice("brokers", props.Brokers)
-	for i, b := range props.Brokers {
-		v.Ternaryf("brokers", b == "", "broker %d must not be empty", i)
-	}
-	if props.CaCertificate != "" {
-		v.Ternary("ca_certificate", !props.Secure, "requires TLS")
-		v.Ternary(
-			"ca_certificate",
-			caPool(props.CaCertificate) == nil,
-			"must contain a PEM-encoded certificate",
-		)
-	}
-	return v.Error()
+// probeConnection is a connection that a connection test, a browse, or a sample uses.
+type probeConnection struct {
+	connection
+	// stageTimeout bounds one stage of a connection test, and the reach and metadata
+	// read of a browse or a sample.
+	stageTimeout time.Duration
+	// fetchTimeout bounds each fetch of the records of a browse or a sample.
+	fetchTimeout time.Duration
 }
 
-// caPool parses a PEM-encoded certificate authority into a pool, returning nil when
-// pem holds no certificate.
-func caPool(pem string) *x509.CertPool {
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM([]byte(pem)) {
-		return nil
+// open opens a client to the cluster of c. extra are appended to the connection
+// options, so a consumer or producer can add its own.
+func (c connection) open(extra ...kgo.Opt) (*kgo.Client, error) {
+	opts := []kgo.Opt{kgo.SeedBrokers(c.brokers...)}
+	if c.tls != nil {
+		opts = append(opts, kgo.DialTLSConfig(c.tls))
 	}
-	return pool
-}
-
-// tlsConfig returns the TLS settings of a client of props.
-func tlsConfig(props Properties) *tls.Config {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if props.CaCertificate != "" {
-		cfg.RootCAs = caPool(props.CaCertificate)
-	}
-	return cfg
-}
-
-// clientOpts translates props into franz-go client options.
-func clientOpts(props Properties) ([]kgo.Opt, error) {
-	opts := []kgo.Opt{kgo.SeedBrokers(props.Brokers...)}
-	if props.Secure {
-		opts = append(opts, kgo.DialTLSConfig(tlsConfig(props)))
-	}
-	switch v := props.Sasl.Variant.(type) {
-	case nil, NoneSASL:
-	case PlainSASL:
-		auth := plain.Auth{User: v.Username, Pass: v.Password}
-		opts = append(opts, kgo.SASL(auth.AsMechanism()))
-	case ScramSha256SASL:
-		auth := scram.Auth{User: v.Username, Pass: v.Password}
-		opts = append(opts, kgo.SASL(auth.AsSha256Mechanism()))
-	case ScramSha512SASL:
-		auth := scram.Auth{User: v.Username, Pass: v.Password}
-		opts = append(opts, kgo.SASL(auth.AsSha512Mechanism()))
-	default:
-		return nil, errors.Newf("unknown SASL mechanism %T", v)
-	}
-	return opts, nil
-}
-
-// openClient opens a client to the cluster in props, which must pass
-// validateProperties. extra are appended to the connection options, so a consumer or
-// producer can add its own.
-func openClient(props Properties, extra ...kgo.Opt) (*kgo.Client, error) {
-	opts, err := clientOpts(props)
-	if err != nil {
-		return nil, err
+	if c.sasl != nil {
+		opts = append(opts, kgo.SASL(c.sasl))
 	}
 	return kgo.NewClient(append(opts, extra...)...)
 }
 
-// ping opens a client to the cluster in props and checks that a broker answers
-// before ctx ends.
-func ping(ctx context.Context, props Properties) error {
-	cl, err := openClient(props)
+// ping opens a client to the cluster of conn and checks that a broker answers before
+// ctx ends.
+func ping(ctx context.Context, conn connection) error {
+	cl, err := conn.open()
 	if err != nil {
 		return err
 	}

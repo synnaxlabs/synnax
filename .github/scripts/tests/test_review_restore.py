@@ -69,8 +69,9 @@ class FakeGH:
                 "conclusion": "success",
             }
         ]
-        self.relays: list[str] = []
-        """The IDs of the relay runs for HEAD that are queued or running."""
+        self.relays: dict[str, str] = {}
+        """The relay runs for HEAD that are queued or running, by ID, with the status
+        of the review request job, empty before the run has jobs."""
         self.reviews: list[str] = []
         """The titles of the review runs that are queued or running."""
         self.writes: list[tuple[str, str, dict[str, Any]]] = []
@@ -90,9 +91,14 @@ class FakeGH:
             return lines(self.edits)
         if path.startswith(f"repos/{REPO}/commits/{HEAD}/check-runs?"):
             return lines(self.runs)
-        if path.startswith(f"repos/{REPO}/actions/workflows/relay.sedosaur.yaml/runs?"):
+        if path.startswith(
+            f"repos/{REPO}/actions/workflows/relay.pull-request.yaml/runs?"
+        ):
             assert f"head_sha={HEAD}" in path
             return "".join(f"{r}\n" for r in self.relays)
+        for run, status in self.relays.items():
+            if path == f"repos/{REPO}/actions/runs/{run}/jobs":
+                return f"{status}\n" if status else ""
         if path.startswith(
             f"repos/{REPO}/actions/workflows/review.sedosaur.yaml/runs?"
         ):
@@ -151,8 +157,21 @@ class TestRestore:
 
     def test_should_write_nothing_while_the_relay_waits(self, gh: FakeGH) -> None:
         gh.runs = []
-        gh.relays = ["11"]
+        gh.relays = {"11": "in_progress"}
         assert run(gh) == Outcome.PENDING
+        assert gh.written() is None
+
+    def test_should_write_nothing_before_the_relay_has_jobs(self, gh: FakeGH) -> None:
+        gh.runs = []
+        gh.relays = {"11": ""}
+        assert run(gh) == Outcome.PENDING
+        assert gh.written() is None
+
+    def test_should_fail_when_the_relay_skips_the_request(self, gh: FakeGH) -> None:
+        gh.runs = []
+        gh.relays = {"11": "completed"}
+        with pytest.raises(Unrestorable, match=f"no review of {HEAD} on the way"):
+            run(gh)
         assert gh.written() is None
 
     def test_should_write_nothing_while_a_review_is_queued(self, gh: FakeGH) -> None:
@@ -231,7 +250,7 @@ class TestMain:
         self, gh: FakeGH, capsys: pytest.CaptureFixture[str]
     ) -> None:
         gh.runs = []
-        gh.relays = ["11"]
+        gh.relays = {"11": "in_progress"}
         main(["restore"])
         assert capsys.readouterr().out == f"{Outcome.PENDING.value}\n"
         assert gh.written() is None

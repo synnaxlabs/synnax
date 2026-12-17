@@ -82,9 +82,11 @@ func (p *Plugin) processUnion(
 		if payload, ok := v.Type.Resolve(data.table); ok {
 			if v.Inline {
 				pform := resolution.MustForm[resolution.StructForm](payload)
-				for _, f := range append(slices.Clone(declared), pform.Fields...) {
+				fields := append(slices.Clone(declared), pform.Fields...)
+				for _, f := range fields {
 					s.Fields = append(s.Fields, p.processField(f, payload, data))
 				}
+				s.Checks = ruleChecks(variantChecked(form, pform, declared, data), data)
 			} else {
 				s.ParentTypes = append(s.ParentTypes, parentTypeData{
 					QualifiedName: p.resolveExtendsType(v.Type, payload, data),
@@ -99,4 +101,24 @@ func (p *Plugin) processUnion(
 		})
 	}
 	return serializers, dispatch
+}
+
+// variantChecked returns the fields that an inline variant checks: the base fields it
+// declares, and its own fields, each restated one with the rules of its base field.
+func variantChecked(
+	form resolution.UnionForm,
+	pform resolution.StructForm,
+	declared []resolution.Field,
+	data *templateData,
+) []resolution.Field {
+	bases := append(slices.Clone(form.Extends), pform.Extends...)
+	parents := resolution.InheritedFields(bases, data.table)
+	checked := slices.Clone(declared)
+	for _, f := range pform.Fields {
+		if pf, ok := parents[f.Name]; ok {
+			f = resolution.MergeOverrideField(pf, f)
+		}
+		checked = append(checked, f)
+	}
+	return checked
 }

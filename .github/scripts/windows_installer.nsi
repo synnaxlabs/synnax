@@ -107,7 +107,6 @@ Section "MainSection" SEC01
         ${EndIf}
         SetOutPath "$INSTDIR"
     ${Else}
-        ; Stop and remove existing service if present
         DetailPrint "Checking for existing service..."
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
         Pop $0
@@ -121,7 +120,6 @@ Section "MainSection" SEC01
         SetOutPath "$INSTDIR"
         File /oname=synnax-server.exe "synnax-server.exe"
 
-        # Install as service if selected
         ${If} $InstallService == ${BST_CHECKED}
             DetailPrint "Installing Synnax as Windows Service..."
 
@@ -135,7 +133,6 @@ Section "MainSection" SEC01
             ${If} $0 == 0
                 DetailPrint "Service installed successfully"
 
-                ; Start the service
                 DetailPrint "Starting Synnax service..."
                 nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service start'
                 Pop $0
@@ -147,13 +144,11 @@ Section "MainSection" SEC01
 
     Delete "$INSTDIR\synnax.bat"
 
-    # Create batch file alias
     FileOpen $0 "$INSTDIR\synnax.bat" w
     FileWrite $0 "@echo off$\r$\n"
     FileWrite $0 "synnax-server.exe %*$\r$\n"
     FileClose $0
 
-    # Create data directory
     CreateDirectory "$DataDir"
 
     # Add to system PATH using EnVar (requires EnVar.dll in x86-unicode folder)
@@ -179,7 +174,6 @@ Section "MainSection" SEC01
 SectionEnd
 
 Section "Uninstall"
-    ; Stop and uninstall service first
     DetailPrint "Stopping Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
     Pop $0
@@ -205,7 +199,6 @@ Section "Uninstall"
     Delete "$DESKTOP\Synnax.lnk"
     Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
-    ; Remove registry entries
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
     RMDir "$SMPROGRAMS\Synnax"

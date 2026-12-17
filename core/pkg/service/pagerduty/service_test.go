@@ -96,7 +96,7 @@ var _ = Describe("Service", func() {
 			Base: secret.Base{Name: "Routing key"},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 		})).To(Succeed())
 		return s.Base().Key
 	}
@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 			StartRun(db.Run)
 			old := v1.TaskConfig{Key: uuid.New(), RoutingKey: plainKey}
 			old.Alerts = []v1.Alert{{Key: "a", Status: "s"}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.TaskConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.TaskConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			svc := MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
@@ -157,11 +157,11 @@ var _ = Describe("Service", func() {
 				Base: secret.Base{Name: "Pump alerts routing key"},
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+				return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 			})).To(Succeed())
 			var cfg v2.TaskConfig
 			cfg.Key, cfg.RoutingKey = uuid.New(), new(s.Base().Key)
-			Expect(gorp.WrapWriter[uuid.UUID, v2.TaskConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.TaskConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
@@ -266,7 +266,11 @@ var _ = Describe("Service", func() {
 	Describe("Normalize", func() {
 		DescribeTable("Should store the routing key of an old shape as a secret",
 			func(ctx SpecContext, version imex.Version, blob msgpack.EncodedJSON) {
-				normalized := MustSucceed(svc.Alert.Normalize(ctx, db, version, blob))
+				normalized := MustSucceed(
+					MustSucceed(
+						svc.Alert.Decode(ctx, version, blob),
+					).Normalize(ctx, db),
+				)
 				Expect(normalized).To(HaveKeyWithValue("plain_routing_key", plainKey))
 				Expect(normalized).ToNot(HaveKey("routing_key"))
 				key := MustSucceed(tasks.Create(ctx, svc.Alert, normalized))

@@ -17,7 +17,7 @@
 namespace x::base64 {
 
 /// @brief error for input that is not canonical base64.
-const errors::Error INVALID = errors::SY.sub("base64.invalid");
+inline const errors::Error INVALID = errors::SY.sub("base64.invalid");
 
 /// @brief base64-encodes the input string.
 std::string encode(const std::string &input);

@@ -1,0 +1,366 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package checkpoint
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ErrDiskFull is the error that Prepare reports when the root holds 16 logs below the
+// next log.
+var ErrDiskFull = errors.New("disk full")
+
+// ErrCleanFailed marks the error that OnFailed gets when the clean after a head fails,
+// so heads, logs, and parts that no head needs can stay.
+var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
+
+// maxLogs is the most logs that the root keeps while heads fail.
+const maxLogs = 16
+
+// Config is the configuration of an owner.
+type Config struct {
+	// FS is the root of the database.
+	//
+	// [REQUIRED]
+	FS xfs.FS
+	// DB is the identity of the database.
+	//
+	// [OPTIONAL]
+	DB uint64
+	// LogSize is the size of each new log file.
+	//
+	// [REQUIRED]
+	LogSize int64
+	// OnPrepared reports that the file of a log is ready, or why it is not.
+	//
+	// [REQUIRED]
+	OnPrepared func(next uint64, err error)
+	// OnFailed gets the generation of each head that fails, and an error that names the
+	// failed step: the write of the head and its parts, or the removal of the heads,
+	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
+	// a failed removal the head stands, and the next switch tries the removal again.
+	// The clean against Live reports here too. It runs on the step of the owner, and
+	// must return at once.
+	//
+	// [REQUIRED]
+	OnFailed func(generation uint64, err error)
+	// Executor runs each step of the owner. It must run every function it gets.
+	//
+	// [REQUIRED]
+	Executor func(f func())
+	// SwitchInterval is how old the last head may get before the owner calls Switch, so
+	// that a log that fills slowly still switches. Zero turns it off.
+	//
+	// [OPTIONAL]
+	SwitchInterval time.Duration
+	// Clock times SwitchInterval. It is required when SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Clock xtime.Clock
+	// Switch asks the log to switch. It must return at once. It is required when
+	// SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Switch func()
+	// Parts are the parts that the head of recovery names, or nil for a new database.
+	//
+	// [OPTIONAL]
+	Parts *Index
+	// PartSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part. Zero means 8 MiB.
+	//
+	// [OPTIONAL]
+	PartSize int
+	// Live is the generation of the head that recovery opened. Before its first switch,
+	// the owner cleans the root against it, as each switch does, so a part that a crash
+	// left is gone before a switch writes a part of its identity. Zero means no such
+	// clean.
+	//
+	// [OPTIONAL]
+	Live uint64
+	// After closes once the owner may stop. After the context of Run is done, the
+	// owner runs the work that comes until After closes, then stops. A nil After stops
+	// the owner as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
+}
+
+// validate returns an error that wraps validate.ErrValidation when a field of c is not
+// set.
+func (c Config) validate() error {
+	v := validate.New()
+	v.NotNil("fs", c.FS)
+	v.Positive("log_size", c.LogSize)
+	v.NotNil("on_prepared", c.OnPrepared)
+	v.NotNil("on_failed", c.OnFailed)
+	v.NotNil("executor", c.Executor)
+	v.Ternary("switch_interval", c.SwitchInterval < 0, "must not be negative")
+	if c.SwitchInterval > 0 {
+		v.NotNil("clock", c.Clock)
+		v.NotNil("switch", c.Switch)
+	}
+	return v.Error()
+}
+
+// Owner owns the heads and log files. It makes the file of the next log when the log
+// asks, and writes the head of a log when the state hands it the snapshot of the
+// switch, then removes what the switch no longer needs. Each step runs on its executor,
+// and its calls return at once. An Owner is safe for concurrent use.
+type Owner struct {
+	cfg  Config
+	wake chan struct{}
+	mu   struct {
+		sync.Mutex
+		prepare []uint64
+		heads   []head
+		closed  bool
+		// timer calls Switch once the last head is SwitchInterval old.
+		timer xtime.Timer
+	}
+	stepped chan bool
+	// index holds the parts that the last head names. Only a step touches it.
+	index *Index
+	// cleaned is true once the clean against the head of recovery ran.
+	cleaned bool
+}
+
+// New returns an owner of cfg.
+func New(cfg Config) (*Owner, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	o := &Owner{
+		cfg:     cfg,
+		wake:    make(chan struct{}, 1),
+		stepped: make(chan bool, 1),
+		index:   cfg.Parts,
+	}
+	if o.index == nil {
+		o.index = &Index{}
+	}
+	if o.cfg.PartSize == 0 {
+		o.cfg.PartSize = defaultPartSize
+	}
+	if o.cfg.After == nil {
+		after := make(chan struct{})
+		close(after)
+		o.cfg.After = after
+	}
+	if o.cfg.Live != 0 {
+		// The first step cleans the root against the head of recovery.
+		o.signal()
+	}
+	return o, nil
+}
+
+func (o *Owner) signal() {
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Prepare queues the file of the log of generation next and the removal of a leftover
+// head of that generation. It reports the result to OnPrepared: an error that wraps
+// ErrDiskFull when the root holds maxLogs logs below next.
+func (o *Owner) Prepare(next uint64) {
+	o.mu.Lock()
+	o.mu.prepare = append(o.mu.prepare, next)
+	o.mu.Unlock()
+	o.signal()
+}
+
+type head struct {
+	generation uint64
+	snapshot   *state.Snapshot
+}
+
+// Head queues the head of the log of generation and then the removal of the heads,
+// logs, and parts that the switch no longer needs. The head holds s, the durable state
+// at the switch. A failed head leaves the older head and its logs in place, and goes to
+// OnFailed.
+func (o *Owner) Head(generation uint64, s *state.Snapshot) {
+	o.mu.Lock()
+	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
+	o.armLocked()
+	o.mu.Unlock()
+	o.signal()
+}
+
+// armLocked sets the timer to call Switch once SwitchInterval passes from now. The
+// caller holds o.mu.
+func (o *Owner) armLocked() {
+	if o.cfg.SwitchInterval <= 0 || o.mu.closed {
+		return
+	}
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+	}
+	at := o.cfg.Clock.Now().Add(o.cfg.SwitchInterval)
+	o.mu.timer = o.cfg.Clock.RunAt(at, o.cfg.Switch)
+}
+
+// disarm stops the timer.
+func (o *Owner) disarm() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+		o.mu.timer = nil
+	}
+}
+
+// Run runs one step of the owner each time work is queued. Once ctx is done, it goes on
+// until After closes, then runs the queued work and returns. While it runs, it calls
+// Switch once SwitchInterval passes from its start or from the last Head.
+func (o *Owner) Run(ctx context.Context) {
+	o.mu.Lock()
+	o.armLocked()
+	o.mu.Unlock()
+	defer o.disarm()
+	var after <-chan struct{}
+	done := ctx.Done()
+	for {
+		select {
+		case <-done:
+			done, after = nil, o.cfg.After
+			continue
+		case <-after:
+			o.mu.Lock()
+			o.mu.closed = true
+			o.mu.Unlock()
+		case <-o.wake:
+		}
+		o.cfg.Executor(o.run)
+		if <-o.stepped {
+			return
+		}
+	}
+}
+
+// run is one step: it prepares each queued log, then writes each queued head.
+func (o *Owner) run() {
+	o.mu.Lock()
+	prepare, heads, closed := o.mu.prepare, o.mu.heads, o.mu.closed
+	o.mu.prepare, o.mu.heads = nil, nil
+	o.mu.Unlock()
+	if !o.cleaned {
+		o.cleaned = true
+		if o.cfg.Live != 0 {
+			if err := clean(o.cfg.FS, o.cfg.Live, o.index.ids()); err != nil {
+				o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
+			}
+		}
+	}
+	for _, next := range prepare {
+		o.cfg.OnPrepared(next, o.prepare(next))
+	}
+	for _, h := range heads {
+		if err := o.write(h); err != nil {
+			o.cfg.OnFailed(h.generation, err)
+		}
+	}
+	o.stepped <- closed
+}
+
+const writeFailed = "failed to write the head of log %d"
+
+// cleanFailed marks err, the error of the clean after the head of generation, with
+// ErrCleanFailed.
+func cleanFailed(err error, generation uint64) error {
+	return errors.Mark(errors.Wrapf(
+		err,
+		"failed to remove the heads, logs, and parts that log %d no longer needs",
+		generation,
+	), ErrCleanFailed)
+}
+
+// write writes the parts that the switch of h needs, then the head, then cleans the
+// root. Its error names the step that failed. When a failed write leaves no head of the
+// attempt, write removes the parts of the attempt and syncs the root. A failed write
+// keeps the index of the last head.
+func (o *Owner) write(h head) error {
+	pl := o.plan(h.snapshot)
+	// The identities of a failed attempt stay used: its parts may stay on disk.
+	defer func() { o.index.limit = max(o.index.limit, pl.index.limit) }()
+	var written []uint64
+	for _, w := range pl.writes {
+		p, err := writePart(o.cfg.FS, o.cfg.DB, w.id, h.generation, w.channels)
+		if err != nil {
+			return errors.Wrapf(o.undo(written, err), writeFailed, h.generation)
+		}
+		written = append(written, w.id)
+		pl.index.parts = append(pl.index.parts, index(p, w.channels))
+	}
+	refs := make([]part, len(pl.index.parts))
+	for i, p := range pl.index.parts {
+		refs[i] = p.part
+	}
+	s := *h.snapshot
+	s.Limits.Parts = pl.index.limit
+	b := encodeHead(o.cfg.DB, h.generation, &s, pl.head, refs)
+	if gone, err := writeFile(o.cfg.FS, Name(h.generation), b); err != nil {
+		// A head that may stay names the parts.
+		if gone {
+			err = o.undo(written, err)
+		}
+		return errors.Wrapf(err, writeFailed, h.generation)
+	}
+	o.index = pl.index
+	if err := clean(o.cfg.FS, h.generation, o.index.ids()); err != nil {
+		return cleanFailed(err, h.generation)
+	}
+	return nil
+}
+
+// undo removes the parts of a failed switch, then syncs the root.
+func (o *Owner) undo(written []uint64, err error) error {
+	for _, id := range written {
+		err = errors.Join(err, o.cfg.FS.Remove(partName(id)))
+	}
+	return errors.Join(err, o.cfg.FS.SyncDir(""))
+}
+
+// prepare makes the file of the log of generation next, unless the root holds maxLogs
+// logs below next. Only a head removes logs.
+func (o *Owner) prepare(next uint64) error {
+	n, err := countLogs(o.cfg.FS, next)
+	if err != nil {
+		return err
+	}
+	if n >= maxLogs {
+		return errors.Wrapf(ErrDiskFull, "%d logs since the oldest head", n)
+	}
+	return prepareLog(o.cfg.FS, next, o.cfg.LogSize)
+}
+
+// countLogs returns the number of logs in fs below generation below.
+func countLogs(fs xfs.FS, below uint64) (int, error) {
+	entries, err := fs.List("")
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	for _, e := range entries {
+		if g, ok := generationOf(e.Name(), ".log"); ok && g < below {
+			n++
+		}
+	}
+	return n, nil
+}

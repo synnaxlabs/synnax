@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resolution holds the resolved form of Oracle schemas: types, fields, domains,
+// and the table that looks up types by qualified name. The analyzer fills the table and
+// the plugins read it.
 package resolution
 
 import (
@@ -112,9 +115,9 @@ func (t *Table) TypesWithDomain(domain string) []Type {
 	})
 }
 
-// StructTypes returns every generatable struct type. Synthetic structs
-// (inline union variant payloads) are excluded; resolve them via Get or
-// enumerate them with SyntheticStructTypes.
+// StructTypes returns every generatable struct type. Synthetic structs (inline union
+// variant payloads) are excluded; resolve them via Get or enumerate them with
+// SyntheticStructTypes.
 func (t *Table) StructTypes() []Type {
 	return lo.Filter(t.Types, func(typ Type, _ int) bool {
 		_, ok := typ.Form.(StructForm)
@@ -122,10 +125,10 @@ func (t *Table) StructTypes() []Type {
 	})
 }
 
-// SyntheticStructTypes returns analyzer-fabricated struct types (inline union
-// variant payloads). Most generators flatten these into the variant member;
-// the pb plugin generates standalone messages for them because protobuf's
-// oneof members must reference a named message.
+// SyntheticStructTypes returns analyzer-fabricated struct types (inline union variant
+// payloads). Most generators flatten these into the variant member; the pb plugin
+// generates standalone messages for them because protobuf's oneof members must
+// reference a named message.
 func (t *Table) SyntheticStructTypes() []Type {
 	return lo.Filter(t.Types, func(typ Type, _ int) bool {
 		_, ok := typ.Form.(StructForm)
@@ -193,7 +196,7 @@ func (t *Table) TopologicalSort(types []Type) []Type {
 		inDegree[qname] = len(dependencies[qname])
 	}
 
-	// Build initial queue in declaration order by iterating over original slice
+	// Iterate over the slice, not the map, to keep the declaration order.
 	var queue []string
 	for _, typ := range types {
 		if inDegree[typ.QualifiedName] == 0 {
@@ -230,9 +233,9 @@ func (t *Table) TopologicalSort(types []Type) []Type {
 		sortedSet.Add(qname)
 	}
 
-	// If there was a cycle, append remaining types in their original order.
-	// This ensures non-cyclic dependencies come first, and cyclic types
-	// are appended at the end in declaration order.
+	// If there was a cycle, append remaining types in their original order. This
+	// ensures non-cyclic dependencies come first, and cyclic types are appended at the
+	// end in declaration order.
 	if len(sorted) != len(types) {
 		for _, typ := range types {
 			if !sortedSet.Contains(typ.QualifiedName) {
@@ -259,11 +262,8 @@ func (t *Table) collectDependencies(typ Type) []string {
 			}
 			return
 		}
-		// Try to resolve the type - first by qualified name, then by looking up
-		// in the same namespace as the type we're collecting dependencies for
 		resolved, ok := t.Get(ref.Name)
 		if !ok {
-			// Try namespace-qualified lookup
 			resolved, ok = t.Lookup(typ.Namespace, ref.Name)
 		}
 		if ok {
