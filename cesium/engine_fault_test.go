@@ -324,8 +324,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		faults.logHold.Store(nil)
 		open(ctx)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-		var stamps []telem.TimeStamp
-		for _, s := range fr.Get(idx).Series {
+		series := fr.Get(idx).Series
+		stamps := make([]telem.TimeStamp, 0, len(series))
+		for _, s := range series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
 		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS}))

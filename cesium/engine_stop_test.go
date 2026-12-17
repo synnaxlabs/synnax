@@ -13,6 +13,7 @@ import (
 	"context"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -52,8 +53,8 @@ func (r *stepRecorder) exec(f func()) {
 func (r *stepRecorder) last(step string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := len(r.names) - 1; i >= 0; i-- {
-		if strings.HasSuffix(r.names[i], step) {
+	for i, name := range slices.Backward(r.names) {
+		if strings.HasSuffix(name, step) {
 			return i
 		}
 	}
