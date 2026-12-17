@@ -108,7 +108,7 @@ func (w Writer) Rotate(
 	}
 	now := w.svc.now()
 	k.Expires = w.svc.renewedExpiry(k, now)
-	k.Hash, k.Created = hash, now
+	k.Hash, k.Created = hash, auth.NextVersion(k.Created, now)
 	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
