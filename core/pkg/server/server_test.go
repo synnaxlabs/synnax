@@ -62,7 +62,7 @@ var _ = Describe("Server", func() {
 		}
 		stop(ctx)
 		for _, b := range branches {
-			Expect(b.closeErr).To(Succeed())
+			Expect(b.closeErr).ToNot(HaveOccurred())
 		}
 	})
 	It("Should end the run when a Branch fails", func(ctx SpecContext) {

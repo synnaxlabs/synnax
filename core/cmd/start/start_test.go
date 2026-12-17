@@ -10,15 +10,19 @@
 package start_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -54,6 +58,19 @@ var _ = Describe("Core", func() {
 
 	It("Should not be created with an invalid configuration", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should not start when its listener does not bind", func(ctx SpecContext) {
+		// The occupier holds the port on every interface, as the Core binds it.
+		occupier := MustSucceed(net.Listen("tcp", ":0"))
+		DeferCleanup(occupier.Close)
+		port := occupier.Addr().(*net.TCPAddr).Port
+		viper.Set(start.FlagMem, true)
+		viper.Set(
+			listener.FlagListen,
+			net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		)
+		Expect(newCore().Run(ctx)).To(MatchError(ContainSubstring("bind")))
 	})
 
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
