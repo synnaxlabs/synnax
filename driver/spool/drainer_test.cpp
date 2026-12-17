@@ -117,7 +117,7 @@ protected:
         x::telem::Frame frame;
         std::vector<std::uint32_t> dropped;
 
-        Spooled(x::telem::Frame frame, std::vector<std::uint32_t> dropped = {}):
+        Spooled(x::telem::Frame frame, std::vector<std::uint32_t> dropped):
             frame(std::move(frame)), dropped(std::move(dropped)) {}
 
         Spooled(const Spooled &other):
@@ -834,12 +834,15 @@ TEST_F(DrainerTest, OpensOnTheKeptChannelsWhenTheDroppedChannelsChange) {
         const auto t = start + i * x::telem::SECOND;
         const auto value = static_cast<float>(i);
         if (i == 2 || i == 3)
-            frames.push_back(
-                {pair_at(this->index, this->data, t, value, {this->index.key}),
-                 {this->data.key}}
+            frames.emplace_back(
+                pair_at(this->index, this->data, t, value, {this->index.key}),
+                std::vector{this->data.key}
             );
         else
-            frames.push_back({pair_at(this->index, this->data, t, value)});
+            frames.emplace_back(
+                pair_at(this->index, this->data, t, value),
+                std::vector<std::uint32_t>{}
+            );
     }
     this->write_spooled(this->header(this->cluster), frames);
     const auto drainer = this->drainer();
@@ -859,7 +862,7 @@ TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {
     this->write_spooled(
         this->header(this->cluster),
         {
-            {pair_at(this->index, this->data, start, 0)},
+            {pair_at(this->index, this->data, start, 0), {}},
             {pair_at(
                  this->index,
                  this->data,
@@ -868,7 +871,7 @@ TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {
                  {this->data.key}
              ),
              {this->index.key}},
-            {pair_at(this->index, this->data, start + 2 * x::telem::SECOND, 2)},
+            {pair_at(this->index, this->data, start + 2 * x::telem::SECOND, 2), {}},
         }
     );
     Drainer drainer({
@@ -919,7 +922,7 @@ TEST_F(DrainerTest, SendsTheOtherGroupsOfAFrameWithADroppedIndex) {
     this->write_spooled(
         header,
         {
-            {at(0)},
+            {at(0), {}},
             {at(1, without_index), drops_index},
             {at(2, {this->data.key}), drops_index},
             {at(3, without_index), drops_index},
