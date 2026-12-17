@@ -117,6 +117,28 @@ func newChannel(key uint32, segs []state.Segment) *state.Channel {
 	return state.NewChannel(key, segs...)
 }
 
+// tags returns a tag for each segment of the parts of x that is not dead.
+func (x *Index) tags() []state.Tag {
+	var tags []state.Tag
+	for _, p := range x.parts {
+		for i, seg := range p.segs {
+			if !p.dead(i) {
+				tags = append(tags, state.Tag{Part: p.ID, Segment: seg})
+			}
+		}
+	}
+	return tags
+}
+
+// refs returns the records of the parts of x that a head holds.
+func (x *Index) refs() []part {
+	refs := make([]part, len(x.parts))
+	for i, p := range x.parts {
+		refs[i] = p.part
+	}
+	return refs
+}
+
 // ids returns the identities of the parts of x.
 func (x *Index) ids() set.Set[uint64] {
 	ids := set.New[uint64]()

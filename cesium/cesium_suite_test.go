@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
@@ -49,6 +51,18 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// switchTwice moves clock a day on before each of two switches of the pointer log on
+// root, and waits for the head of each. The first switch seals a segment that no writer
+// holds past its bound, and the second moves its record to a part when the sealed
+// records pass the part size.
+func switchTwice(clock *timetestutil.Clock, root fs.FS) {
+	GinkgoHelper()
+	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
+		clock.Advance(25 * time.Hour)
+		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
+	}
 }
 
 // createWithIndex creates an index channel with key index and a data channel with key

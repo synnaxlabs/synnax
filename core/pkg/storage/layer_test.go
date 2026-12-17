@@ -269,6 +269,19 @@ var _ = Describe("storage", func() {
 			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
 		})
 
+	It("Should refuse a negative part size", func(ctx SpecContext) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			PointerLogEnabled: new(true),
+			PartSize:          -1,
+		})).Error().To(MatchError(
+			ContainSubstring("part_size: must be greater than or equal to 0"),
+		))
+	})
+
 	It("Should check the blocks of each data read of the pointer log when read checks "+
 		"are on", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
