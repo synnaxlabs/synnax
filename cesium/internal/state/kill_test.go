@@ -153,6 +153,25 @@ var _ = Describe("Kills", func() {
 		MustSucceed(s.Snapshot())
 		Expect(s.Channel(6).Oldest).To(Equal(uint64(2)))
 	})
+
+	It("Should give the range of the head to a key that a drop recreated before its "+
+		"snapshot, also when the head carries the kill of the drop", func() {
+		Expect(s.Durable(11, []log.Record{
+			&log.Drop{Key: 6},
+			&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 8},
+		})).To(Succeed())
+		drop := []state.Kill{{Key: 6, All: true, Generation: 4}}
+		Expect(s.Parted(
+			5,
+			nil,
+			[]state.PartRange{{Key: 6, Oldest: 3, Newest: 3}},
+			nil,
+			drop,
+			func(uint64) {},
+		)).To(Succeed())
+		Expect(kills()).To(Equal(drop))
+		Expect(s.Channel(6).Oldest).To(Equal(uint64(3)))
+	})
 })
 
 var _ = Describe("Head kills", func() {

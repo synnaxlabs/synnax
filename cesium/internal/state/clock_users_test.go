@@ -31,6 +31,10 @@ var _ = Describe("Clock users in parts", func() {
 		// before the step that uses it.
 		loads int
 		after func()
+		// stamps are the records of key 5 that Preload returns.
+		stamps []state.Segment
+		// load gives user and stamps.
+		load func(state.Needs) []state.Preload
 	)
 	// parted hands s the head of generation, whose part 7 holds user.
 	parted := func(generation uint64) {
@@ -45,10 +49,11 @@ var _ = Describe("Clock users in parts", func() {
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
 	}
-	// open opens a state whose steps use preload. Its key 6 holds segment 7, after
-	// user.
+	// open opens a state of a sample with edits whose steps use preload. Its key 6
+	// holds segment 7, after user.
 	open := func(
 		preload func([]state.Preload, state.Needs) ([]state.Preload, error),
+		edits ...func(*draft),
 	) {
 		GinkgoHelper()
 		a = &appended{}
@@ -59,10 +64,20 @@ var _ = Describe("Clock users in parts", func() {
 				ID: 7, Clock: 5, Version: 1, DataType: 4, Length: 4, TailCRC: 4,
 				Pointers: state.NewPointers(pointer(2, 0, 40, 40, 0, 4, 1)),
 			}}
+			for _, edit := range edits {
+				edit(d)
+			}
 		})))
 		a.s, a.seq = s, 9
 		run(s)
 		parted(5)
+	}
+	// openLoading opens a state as open does, with the Preload that load gives.
+	openLoading := func(edits ...func(*draft)) {
+		GinkgoHelper()
+		open(func(_ []state.Preload, needs state.Needs) ([]state.Preload, error) {
+			return load(needs), nil
+		}, edits...)
 	}
 	BeforeEach(func() {
 		user = state.Segment{
@@ -70,8 +85,8 @@ var _ = Describe("Clock users in parts", func() {
 			Length: 12, TailCRC: 3, Part: 7,
 			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
 		}
-		loads, after = 0, nil
-		open(func(_ []state.Preload, needs state.Needs) ([]state.Preload, error) {
+		loads, after, stamps = 0, nil, nil
+		load = func(needs state.Needs) []state.Preload {
 			loads++
 			Expect(needs.Users).To(Equal(needs.Keys))
 			pre := make([]state.Preload, len(needs.Keys))
@@ -84,6 +99,7 @@ var _ = Describe("Clock users in parts", func() {
 					UserParts: s.Parts(),
 				}
 				if key == 5 {
+					pre[i].Segments = stamps
 					pre[i].Users = []state.User{{Key: 6, Segment: user}}
 				} else {
 					pre[i].Segments = []state.Segment{user}
@@ -94,8 +110,9 @@ var _ = Describe("Clock users in parts", func() {
 				after = nil
 				f()
 			}
-			return pre, nil
-		})
+			return pre
+		}
+		openLoading()
 	})
 	// begin claims the stamps from 15 to 25 of keys for a delete.
 	begin := func(keys ...uint32) (*state.Delete, error) {
@@ -123,6 +140,30 @@ var _ = Describe("Clock users in parts", func() {
 	}
 
 	It("Should refuse a delete of stamps that a record in a part uses", func() {
+		d := MustSucceed(begin(5))
+		Expect(d.Log([]*log.Tombstone{clockCut()})).To(MatchError(ContainSubstring(
+			"tombstone of clock 5 from 15 to 25, which key 6 uses from 10 to 30",
+		)))
+	})
+
+	It("Should refuse a delete of stamps that a record in a part uses when the state "+
+		"holds no segment of the clock", func() {
+		openLoading(func(d *draft) { d.five, d.six = d.five[:1], nil })
+		stamps = segments(s.Channel(5))
+		Expect(s.Parted(
+			6,
+			[]state.Tag{{Part: 7, Segment: stamps[0]}},
+			[]state.PartRange{
+				{Key: 5, Oldest: 7, Newest: 7},
+				{Key: 6, Oldest: 7, Newest: 7},
+			},
+			[]state.Part{{ID: 7}},
+			nil,
+			func(uint64) {},
+		)).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(segments(s.Channel(5))).To(BeEmpty())
+		stamps[0].Part = 7
 		d := MustSucceed(begin(5))
 		Expect(d.Log([]*log.Tombstone{clockCut()})).To(MatchError(ContainSubstring(
 			"tombstone of clock 5 from 15 to 25, which key 6 uses from 10 to 30",

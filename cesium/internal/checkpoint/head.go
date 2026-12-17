@@ -75,7 +75,7 @@ var (
 		name:     "head",
 		kind:     kindHead,
 		sections: []int{1, 2, 3, 4, 5, 6, 7, 8, 9},
-		sizes:    [sectionCount + 1]uint32{0, 48, 1, 24, 24, 32, 36, 96, 4, 4},
+		sizes:    [sectionCount + 1]uint32{0, 48, 1, 24, 32, 32, 36, 96, 4, 4},
 		place:    place.Head,
 	}
 	partFormat = format{
@@ -129,13 +129,17 @@ func encodeHead(
 // channel is the key and the segment records of one channel of a checkpoint file, in
 // rising order of identity. In a head, oldest and newest are the identities of the
 // oldest and newest part that hold live records of the key, or 0 when no part does, and
-// partedSize is the size of the samples of those records.
+// partedSize is the size of the samples of those records. No sample of them comes after
+// partedLast, which is 0 when no part holds one. A part that the switch could not read
+// can widen the range, and partedSize also counts each record of it that a kill in the
+// head ends.
 type channel struct {
 	key            uint32
 	first          uint32
 	segs           []state.Segment
 	oldest, newest uint64
 	partedSize     telem.Size
+	partedLast     telem.TimeStamp
 }
 
 // fileChannels returns channels as the channels of a checkpoint file. Their segments
@@ -165,7 +169,7 @@ func stateChannels(channels []channel) []*state.Channel {
 	for i, c := range channels {
 		out[i] = state.NewChannel(c.key, c.segs...)
 		out[i].Oldest, out[i].Newest = c.oldest, c.newest
-		out[i].PartedSize = c.partedSize
+		out[i].PartedSize, out[i].PartedLast = c.partedSize, c.partedLast
 	}
 	return out
 }
@@ -294,7 +298,7 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 				partIndex(parts, c.oldest),
 				partIndex(parts, c.newest),
 			)
-			putLE64(b[cAt+16:], uint64(c.partedSize))
+			putLE64(b[cAt+16:], uint64(c.partedSize), uint64(c.partedLast))
 		} else {
 			putLE32(b[cAt:], c.key, segs)
 		}

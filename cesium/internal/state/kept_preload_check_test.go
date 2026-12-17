@@ -116,7 +116,7 @@ func (r *keptRig) preload(
 	r.reached.loads++
 	out := make([]state.Preload, 0, len(needs.Keys))
 	for _, key := range needs.Keys {
-		p := state.Preload{Key: key}
+		p := state.Preload{Key: key, Neighbors: slices.Contains(needs.Neighbors, key)}
 		if ch := r.s.Channel(key); ch != nil {
 			p.Parts, p.Kills = ch.Parts, ch.Kills
 			if ch.Oldest != 0 {

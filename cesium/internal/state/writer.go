@@ -313,7 +313,7 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 	}
 	if !w.cfg.Idle {
 		for _, key := range keys {
-			if released := s.deleting(key, start, end); released != nil {
+			if released := s.core.deleting(key, start, end); released != nil {
 				return released, nil
 			}
 		}
@@ -323,8 +323,8 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 
 // deleting returns the released channel of a delete claim on key that reaches start to
 // end, or nil.
-func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{} {
-	if ch := s.core.channels[key]; ch != nil {
+func (c *core) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{} {
+	if ch := c.channels[key]; ch != nil {
 		for _, o := range ch.claims {
 			if o.w == nil && o.reaches(start, end) {
 				return o.released
@@ -746,12 +746,15 @@ func (w *Writer) NewAlignment() (uint32, error) {
 	return uint32(r.number), nil
 }
 
-// Backfill names a record of a Commit and a channel of it that held a later sample.
+// Backfill names a record of a Commit and a channel that may hold a later sample.
 type Backfill struct {
 	// Commit is the index of the record in the commits of the call.
 	Commit int
 	// Key is the key of the channel.
 	Key uint32
+	// Uncertain means that only the upper bound in parts is later. Check the parts
+	// for a later sample before reporting a history change.
+	Uncertain bool
 }
 
 type commitRequest struct {
@@ -780,9 +783,9 @@ func (r *commitRequest) run(s *State) {
 // delete, or when the stamps that it needs of the clock reach the claim of a delete,
 // and another error when a record breaks a value rule.
 //
-// For each record, Commit returns the channels that already held a sample after its
-// last stamp, in the order of commits and of their slots. A later sample of the same
-// call does not count. The result is valid until the next Commit.
+// Commit returns the channels that may already hold a sample after each record, in
+// commit and slot order. Later samples of this call do not count. The result is valid
+// until the next Commit.
 func (w *Writer) Commit(
 	withheld []uint32,
 	commits ...*log.Commit,
@@ -1008,8 +1011,13 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
-			if s.core.channels[seg.key].visSpan.last > telem.TimeStamp(c.Last) {
-				r.backfills = append(r.backfills, Backfill{Commit: i, Key: seg.key})
+			ch, last := s.core.channels[seg.key], telem.TimeStamp(c.Last)
+			if ch.last() > last {
+				r.backfills = append(r.backfills, Backfill{
+					Commit:    i,
+					Key:       seg.key,
+					Uncertain: ch.visSpan.last <= last,
+				})
 			}
 		}
 	}
@@ -1447,8 +1455,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 		if ch == nil {
 			continue
 		}
-		pl, _ := w.pre.of(ch, first, last)
-		if _, ok := ch.overlaps(first, last, false, pl); ok {
+		if _, ok := w.pre.overlaps(ch, first, last); ok {
 			return false
 		}
 		for _, o := range ch.claims {
@@ -1590,7 +1597,7 @@ func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 		if to.cfg.Idle {
 			continue
 		}
-		if released := s.deleting(key, start, end); released != nil {
+		if released := s.core.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
 		if err := s.checkStored(w, key, start); err != nil {
@@ -1681,7 +1688,7 @@ func (s *State) claimFrom(w *Writer, first telem.TimeStamp) <-chan struct{} {
 		if !c.idle {
 			continue
 		}
-		if released := s.deleting(key, start, end); released != nil {
+		if released := s.core.deleting(key, start, end); released != nil {
 			return released
 		}
 	}
@@ -1746,7 +1753,7 @@ func (s *State) takeClock(
 		return nil, err
 	}
 	start, end := w.claimFrom(first)
-	if released := s.deleting(w.cfg.Clock, start, end); released != nil {
+	if released := s.core.deleting(w.cfg.Clock, start, end); released != nil {
 		return released, nil
 	}
 	held, err := s.checkKeyReach(w, w.cfg.Clock, start, end)

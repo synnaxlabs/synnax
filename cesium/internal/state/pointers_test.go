@@ -86,6 +86,26 @@ var _ = Describe("Pointers", func() {
 		Entry("after the last pointer", c.Last+1, c.Last+5),
 	)
 
+	DescribeTable(
+		"Should give the first pointer in time that ends at or after a stamp",
+		func(from telem.TimeStamp, want state.Pointer) {
+			// A backfill puts a pointer after later ones in the stream.
+			Expect(MustBeOk(state.NewPointers(b, c, a).Next(from))).To(Equal(want))
+		},
+		Entry("before the first pointer", a.First-5, a),
+		Entry("on a last stamp", a.Last, a),
+		Entry("between two pointers", a.Last+1, b),
+		Entry("inside a pointer", b.Last, b),
+		Entry("in the last pointer", c.Last, c),
+	)
+
+	It("Should give no pointer after the last stamp", func() {
+		_, ok := state.NewPointers(b, c, a).Next(c.Last + 1)
+		Expect(ok).To(BeFalse())
+		_, ok = state.NewPointers().Next(0)
+		Expect(ok).To(BeFalse())
+	})
+
 	It("Should keep its pointers when the slice it was made of changes", func() {
 		in := []state.Pointer{a, b, c}
 		ps := state.NewPointers(in...)

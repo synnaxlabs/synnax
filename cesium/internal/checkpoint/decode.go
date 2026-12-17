@@ -59,7 +59,7 @@ func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
 // decodeSectorOf decodes s, the first bytes up to a header sector of a file of size
 // bytes, as decodeSector does.
 func (f *format) decodeSectorOf(s []byte, size, file uint64) (Header, error) {
-	if allZero(s) {
+	if f.kind == kindHead && allZero(s) {
 		return Header{}, ErrIncomplete
 	}
 	if len(s) < sectorSize {
@@ -418,10 +418,11 @@ func (f *format) parseChannels(
 }
 
 // parseChannel returns the channel of the channel record r of key, without its
-// segments, and with the part range and the parted size that a head record holds. segs
-// reports whether the key has segment records. It returns an error when a head record
-// names parts that the head lacks or holds a parted size and names no part, or when the
-// key has neither segment records nor parts.
+// segments, and with the part range, the parted size, and the last stamp in parts that
+// a head record holds. segs reports whether the key has segment records. It returns an
+// error when a head record names parts that the head lacks, or holds a parted size or a
+// last stamp in parts but names no part, or when the key has neither segment records
+// nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
@@ -435,9 +436,14 @@ func (f *format) parseChannel(
 			return channel{}, err
 		}
 		c.partedSize = telem.Size(binary.LittleEndian.Uint64(r[16:]))
-		if c.oldest == 0 && c.partedSize != 0 {
-			return channel{}, f.corrupt("key %d has %d parted bytes and no part", key,
-				c.partedSize)
+		c.partedLast = telem.TimeStamp(binary.LittleEndian.Uint64(r[24:]))
+		if c.oldest == 0 && (c.partedSize != 0 || c.partedLast != 0) {
+			return channel{}, f.corrupt(
+				"key %d has %d parted bytes up to stamp %d and no part",
+				key,
+				c.partedSize,
+				c.partedLast,
+			)
 		}
 	}
 	if !segs && c.oldest == 0 {

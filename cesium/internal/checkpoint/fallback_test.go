@@ -59,7 +59,7 @@ var _ = Describe("Cleanup after fallback", func() {
 	load := func(g uint64) *checkpoint.Index {
 		GinkgoHelper()
 		h, s := MustSucceed2(checkpoint.Read(fs, g))
-		return MustSucceed(checkpoint.LoadParts(fs, h, s))
+		return checkpoint.NewIndex(h, s)
 	}
 	// cut returns the state after a delete of segment 2, with the kill that log 4
 	// holds.

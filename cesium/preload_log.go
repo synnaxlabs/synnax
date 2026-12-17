@@ -60,6 +60,11 @@ func (e *engine) preloadKey(
 ) (bool, error) {
 	p.Key, p.Parts, p.Kills, p.Segments = key, nil, nil, p.Segments[:0]
 	p.Next, p.UserParts, p.Users = 0, nil, p.Users[:0]
+	_, p.Neighbors = slices.BinarySearch(needs.Neighbors, key)
+	_, previous := slices.BinarySearch(needs.Previous, key)
+	p.AfterOnly = p.Neighbors && !previous
+	p.Earlier, p.Later = false, false
+	p.Before, p.After = state.Pointer{}, state.Pointer{}
 	if ch == nil {
 		return true, nil
 	}

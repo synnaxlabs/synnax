@@ -39,9 +39,8 @@ var _ = Describe("Part reads", func() {
 		mem fs.FS
 		db  *cesium.DB
 	)
-	// partFile is the first part, and sealed the time range of the samples of the
-	// sealed segment that it holds.
-	const partFile = "0000000000000001.part"
+	// sealed is the time range of the samples of the sealed segment that the part
+	// holds.
 	sealed := telem.TimeRange{Start: telem.SecondTS, End: 2 * telem.SecondTS}
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
@@ -80,11 +79,11 @@ var _ = Describe("Part reads", func() {
 			MustSucceed(f.ReadAt(b, 0))
 			Expect(f.Close()).To(Succeed())
 			Expect(mem.Remove(partFile)).To(Succeed())
-			// The read fails while the part is gone once the state tags the segment.
+			// The read fails while the part is gone once the state forgets the segment.
 			Eventually(func() error {
 				_, err := db.Read(ctx, sealed, 1)
 				return err
-			}).Should(MatchError(os.ErrNotExist))
+			}).Should(MatchError(place.ErrCorrupt))
 			f = MustSucceed(mem.Open(partFile, os.O_CREATE|os.O_RDWR))
 			MustSucceed(f.WriteAt(b, 0))
 			Expect(f.Close()).To(Succeed())
@@ -514,13 +513,13 @@ var _ = Describe("Part keep", func() {
 			switchTwice(clock, gate)
 			const part = "0000000000000001.part"
 			Expect(gate.Exists(part)).To(BeTrue())
-			// The state tags the segments on a step after the head, so wait until a
+			// The state forgets the segments on a step after the head, so wait until a
 			// read needs part 1. The failed open leaves nothing in the part cache.
 			Expect(gate.Rename(part, "held")).To(Succeed())
 			Eventually(func() error {
 				_, err := db.Read(ctx, telem.TimeRangeMax, 1)
 				return err
-			}).Should(MatchError(os.ErrNotExist))
+			}).Should(MatchError(place.ErrCorrupt))
 			Expect(gate.Rename("held", part)).To(Succeed())
 			type seek struct {
 				iter  *cesium.Iterator
@@ -875,8 +874,7 @@ var _ = Describe("Channel deletes over parts", func() {
 })
 
 var _ = Describe("Frozen part keep", func() {
-	// partFile holds the records of keys 1 and 2 until switch 5 drops it.
-	const partFile = "0000000000000001.part"
+	// Part 1 holds the records of keys 1 and 2 until switch 5 drops it.
 	stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 	var (
 		mem  fs.FS
@@ -928,7 +926,7 @@ var _ = Describe("Frozen part keep", func() {
 		Eventually(func() error {
 			_, err := db.Read(ctx, telem.TimeRangeMax, 2)
 			return err
-		}).Should(MatchError(os.ErrNotExist))
+		}).Should(MatchError(place.ErrCorrupt))
 		Expect(mem.Rename("held", partFile)).To(Succeed())
 		writeAt(2, 10*telem.SecondTS)
 		iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -1261,9 +1259,8 @@ var _ = Describe("A clock first found during a failed freeze", func() {
 })
 
 var _ = Describe("Claims over parts", func() {
-	// partFile holds the records of keys 1 and 2, whose samples sit at seconds 1 to 3,
+	// Part 1 holds the records of keys 1 and 2, whose samples sit at seconds 1 to 3,
 	// and of key 4, whose samples sit at seconds 5 and 100.
-	const partFile = "0000000000000001.part"
 	var (
 		mem   *gateFS
 		clock *timetestutil.Clock
@@ -1347,7 +1344,7 @@ var _ = Describe("Claims over parts", func() {
 		Eventually(func() error {
 			_, err := openAt(ctx, 2*telem.SecondTS, 1)
 			return err
-		}).Should(MatchError(os.ErrNotExist))
+		}).Should(MatchError(place.ErrCorrupt))
 	})
 
 	It("Should check the start of a writer against the records that parts hold, "+
@@ -1419,7 +1416,7 @@ var _ = Describe("Claims over parts", func() {
 			_, _, err := w.Commit(ctx, nil)
 			return errors.Join(err, w.Close(ctx))
 		}
-		Expect(commitAt()).To(MatchError(os.ErrNotExist))
+		Expect(commitAt()).To(MatchError(place.ErrCorrupt))
 		restore()
 		Expect(commitAt()).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -1459,14 +1456,16 @@ var _ = Describe("Claims over parts", func() {
 		commitData := func() error {
 			GinkgoHelper()
 			w := MustSucceed(openAt(ctx, telem.SecondTS, 3))
-			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			_, _, err := w.Write(ctx, telem.UnaryFrame(
 				cesium.ChannelKey(3),
 				telem.NewSeriesV[int64](1, 2, 3),
-			), nil))
-			_, _, err := w.Commit(ctx, nil)
+			), nil)
+			if err == nil {
+				_, _, err = w.Commit(ctx, nil)
+			}
 			return errors.Join(err, w.Close(ctx))
 		}
-		Expect(commitData()).To(MatchError(os.ErrNotExist))
+		Expect(commitData()).To(MatchError(place.ErrCorrupt))
 		restore()
 		Expect(commitData()).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, 3)).Get(3).Series).
@@ -1487,7 +1486,7 @@ var _ = Describe("Claims over parts", func() {
 			), nil)
 			return errors.Join(err, w.Close(ctx))
 		}
-		Expect(takeClock()).To(MatchError(os.ErrNotExist))
+		Expect(takeClock()).To(MatchError(place.ErrCorrupt))
 		restore()
 		Expect(takeClock()).To(refusal)
 	})
@@ -1514,7 +1513,7 @@ var _ = Describe("Claims over parts", func() {
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(from.Close(ctx)).To(Succeed())
 			})
-			Expect(db.Handoff(ctx, from, to)).To(MatchError(os.ErrNotExist))
+			Expect(db.Handoff(ctx, from, to)).To(MatchError(place.ErrCorrupt))
 			restore()
 			Expect(db.Handoff(ctx, from, to)).To(refusal)
 		})
@@ -1570,7 +1569,7 @@ var _ = Describe("Claims over parts", func() {
 			func() {
 				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
 				Eventually(errs).Should(Receive(SatisfyAll(
-					MatchError(os.ErrNotExist),
+					MatchError(place.ErrCorrupt),
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(4)()).To(BeFalse())
@@ -1586,7 +1585,7 @@ var _ = Describe("Claims over parts", func() {
 	) {
 		tr := telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS}
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).
-			To(MatchError(os.ErrNotExist))
+			To(MatchError(place.ErrCorrupt))
 		restore()
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2)).Get(2).Series).

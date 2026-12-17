@@ -286,12 +286,15 @@ func build(err error) status.Status[any] {
 		st.Key = partKey + "/" + id
 		st.Message = "Failed to read a storage part"
 		st.Description = fmt.Sprintf(
-			"Storage could not read part %s of its checkpoints. Each log switch "+
-				"tries again, and keeps the deletes of the data in the part until a "+
-				"read passes. Reads of that data can fail, and the Core cannot start "+
-				"until it reads the part, so repair the storage before a restart. "+
-				"This status stays until you delete it. %s",
+			"The Core works, but storage could not read part %s of its checkpoints, "+
+				"which holds samples from %s to %s. A read of a channel with samples "+
+				"in or around the part can fail, whatever its time range. The samples "+
+				"stay on disk. Each log switch tries the part again, and keeps the "+
+				"deletes of its samples until a read passes. Check the disk. This "+
+				"status stays until you delete it. %s",
 			id,
+			partErr.TimeRange.Start,
+			partErr.TimeRange.End,
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrMetaInvalid):

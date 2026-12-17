@@ -86,6 +86,21 @@ func (l Pointers) Reaching(first, last telem.TimeStamp) (Pointer, bool) {
 	return Pointer{}, false
 }
 
+// Next returns the first pointer of l in time that ends at or after from, and false
+// when there is none. The stream order of l need not be its time order.
+func (l Pointers) Next(from telem.TimeStamp) (Pointer, bool) {
+	var (
+		next  Pointer
+		found bool
+	)
+	for _, p := range l.All() {
+		if p.Last >= from && (!found || p.First < next.First) {
+			next, found = p, true
+		}
+	}
+	return next, found
+}
+
 func (l Pointers) equal(other Pointers) bool {
 	return l.some == other.some && l.last == other.last &&
 		slices.Equal(l.head, other.head)

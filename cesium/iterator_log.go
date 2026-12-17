@@ -218,29 +218,32 @@ func (v *logView) load() {
 	v.cur, v.loaded = count, true
 }
 
-// Before the first load, the published order can prove a miss without reading parts.
-// Leave the view unloaded so wider bounds still check the parts.
+// The retained and parted stamps together bound the gaps between consecutive samples.
+// Leave a miss unloaded so wider bounds still check the parts.
 func (v *logView) outside() bool {
-	parted := false
-	for _, ch := range v.next {
-		if ch != nil && ch.Oldest != 0 {
-			parted = true
-			break
-		}
-	}
-	if !parted {
+	if v.bounds.Start >= v.bounds.End {
 		return false
 	}
+	parted := false
 	for _, ch := range v.next[1 : len(v.keys)-len(v.extra)] {
 		if ch == nil {
 			continue
 		}
-		r, ok := ch.At(ch.SearchGE(v.bounds.Start))
-		if ok && r.TimeRange().OverlapsWith(v.bounds) {
+		parted = parted || ch.Oldest != 0
+		if ch.Last() < v.bounds.Start {
+			continue
+		}
+		if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
 			return false
 		}
+		if ch.Oldest != 0 {
+			if before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End); err != nil ||
+				!before {
+				return false
+			}
+		}
 	}
-	return true
+	return parted
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is
@@ -318,35 +321,35 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 		k.win = w
 	}
 	if invariants.Enabled {
-		// The state still holds a copy of each record that a part holds. The read does
-		// without them here, so each spec shows that the parts alone are enough.
-		v.next[i] = ch.WithRecords(nil)
 		checkWindow(ch, v.given(i).merge(), tr)
 	}
 }
 
-// checkWindow panics when m does not give the ranges of ch that overlap tr.
+// checkWindow panics when m lacks a pointer of ch that overlaps tr, or gives one from
+// the parts after the last stamp in parts of ch.
 func checkWindow(ch *state.Channel, m checkpoint.Merge, tr telem.TimeRange) {
-	got, gotOK := m.SeekGE(tr.Start)
-	for i := ch.SearchGE(tr.Start); ; i++ {
-		want, wantOK := ch.At(i)
-		gotOK = gotOK && got.Start < tr.End
-		wantOK = wantOK && want.Start < tr.End
-		if !gotOK && !wantOK {
-			return
+	want := ch.SearchGE(tr.Start)
+	for got, ok := m.SeekGE(tr.Start); ok && got.Start < tr.End; got, ok = m.Next(got) {
+		if held, found := ch.At(want); found && held.Pointer == got.Pointer {
+			want++
+			continue
 		}
-		if gotOK != wantOK || got.Segment.ID != want.Segment.ID ||
-			got.Pointer != want.Pointer || got.Start != want.Start {
+		if got.Pointer.Last > ch.PartedLast {
 			panic(errors.Newf(
-				"cesium: the parts of key %d give the range %+v (%t), not %+v (%t)",
+				"cesium: a part holds a sample of key %d at %d, after its last stamp "+
+					"in parts, %d",
 				ch.Key,
-				got,
-				gotOK,
-				want,
-				wantOK,
+				got.Pointer.Last,
+				ch.PartedLast,
 			))
 		}
-		got, gotOK = m.Next(got)
+	}
+	if held, ok := ch.At(want); ok && held.Pointer.First < tr.End {
+		panic(errors.Newf(
+			"cesium: a read of key %d lacks the pointer %+v that the state holds",
+			ch.Key,
+			held.Pointer,
+		))
 	}
 }
 

@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// load sets c to the durable state s of a head, with the kills that the head keeps,
-// gives each segment that tags name its part, and publishes the visible state of each
-// key. It returns an error that wraps ErrRefused when a value of s breaks a rule, or
-// log.ErrUnknown for a segment format version that this binary does not read.
-func (c *core) load(s *Snapshot, tags []Tag) error {
+// load sets c to the durable state s of a head, with the kills that the head keeps, and
+// publishes the visible state of each key. It returns an error that wraps ErrRefused
+// when a value of s breaks a rule, or log.ErrUnknown for a segment format version that
+// this binary does not read.
+func (c *core) load(s *Snapshot) error {
 	if s.Limits.Alignments > uint64(telem.LeadingDomain) {
 		return refuse(
 			"head has alignment number limit %d, above %d",
@@ -37,14 +37,17 @@ func (c *core) load(s *Snapshot, tags []Tag) error {
 		if k.All {
 			c.dropKills = append(c.dropKills, k)
 		} else {
-			// A snapshot leaves out a key with no segment, but not its kills.
+			// A snapshot leaves out a key with no segment and no part, but not its
+			// kills.
 			c.channel(k.Key).kill(k)
 		}
 	}
 	for _, ch := range s.Channels {
 		cs := c.channel(ch.Key)
+		cs.partedLast = ch.PartedLast
 		if ch.Oldest != 0 {
 			cs.oldest, cs.newest, cs.parts = ch.Oldest, ch.Newest, c.headParts()
+			cs.partedSize = ch.PartedSize
 		}
 		for p := range ch.All() {
 			seg := *p
@@ -59,10 +62,6 @@ func (c *core) load(s *Snapshot, tags []Tag) error {
 		if err := checkApart(ch); err != nil {
 			return err
 		}
-	}
-	for _, t := range tags {
-		seg := c.segments[t.Segment.ID]
-		c.channels[seg.key].tag(seg, t.Part)
 	}
 	for _, cs := range c.channels {
 		cs.split()
@@ -197,7 +196,8 @@ func (c *core) switchHead(generation uint64) *Snapshot {
 }
 
 // snapshot returns the durable state. A segment that a durable Create made is in it,
-// with its durable length and pointers.
+// with its durable length and pointers. A key that only parts hold is in it with no
+// segment, for its last stamp in parts.
 func (c *core) snapshot() *Snapshot {
 	s := &Snapshot{Sequence: c.sequence, Limits: c.limits, Parted: c.parted}
 	keys := make([]uint32, 0, len(c.channels))
@@ -206,8 +206,9 @@ func (c *core) snapshot() *Snapshot {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
+		entry := c.channels[k]
 		var segs []Segment
-		for _, seg := range c.channels[k].segs {
+		for _, seg := range entry.segs {
 			if !seg.dur.created {
 				continue
 			}
@@ -217,8 +218,10 @@ func (c *core) snapshot() *Snapshot {
 			d.Pointers = seg.dur.pointers
 			segs = append(segs, d)
 		}
-		if len(segs) > 0 {
-			s.Channels = append(s.Channels, NewChannel(k, segs...))
+		if len(segs) > 0 || entry.oldest != 0 {
+			ch := NewChannel(k, segs...)
+			ch.PartedLast = entry.partedLast
+			s.Channels = append(s.Channels, ch)
 		}
 	}
 	s.Intents = c.intents.Slice()

@@ -238,6 +238,11 @@ func (c *core) tombstone(t *log.Tombstone) error {
 		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
 		s.dur.pointers, s.dur.span = dur, spanOf(dur)
 	}
+	if telem.TimeStamp(t.End) > ch.partedLast {
+		// The range holds every sample of a part at or after its start.
+		before := max(telem.TimeStamp(t.Start), telem.TimeStampMin+1) - 1
+		ch.partedLast = min(ch.partedLast, before)
+	}
 	// Published Channels share the sealed views, so the cut views go in new arrays.
 	ch.split()
 	ch.respan()

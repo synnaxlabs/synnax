@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,23 +38,30 @@ var ErrWriteFailed = errors.New("failed to write a head")
 // so heads, logs, and parts that no head needs can stay.
 var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
 
-// ErrPartReadFailed marks the error that OnFailed gets when a switch cannot read the
-// records of a part. The head keeps the kills that the switch could not fold into the
-// part, and the next switch tries the fold again.
+// ErrPartReadFailed marks the error of a failed read of a part. When a switch cannot
+// read a part, OnFailed gets the error, the head keeps the kills that the switch could
+// not fold into the part, and the next switch tries the fold again.
 var ErrPartReadFailed = errors.New("failed to read the records of a part")
 
-// PartError is an error of a part whose records a switch could not read. It wraps
-// ErrPartReadFailed and the error of the read.
+// PartError is the error of a failed read of a part. It wraps ErrPartReadFailed and the
+// error of the read.
 type PartError struct {
 	// Err is the error of the read.
 	Err error
 	// ID is the identity of the part.
 	ID uint64
+	// TimeRange is the time range of the samples in the records of the part.
+	TimeRange telem.TimeRange
+}
+
+// partError returns the PartError of err, the error of a read of p.
+func partError(p part, err error) PartError {
+	return PartError{Err: err, ID: p.ID, TimeRange: p.First.Range(p.Last + 1)}
 }
 
 // Error implements error.
 func (e PartError) Error() string {
-	return fmt.Sprintf("part %d: %v: %v", e.ID, ErrPartReadFailed, e.Err)
+	return fmt.Sprintf("%s: %v: %v", PartName(e.ID), ErrPartReadFailed, e.Err)
 }
 
 // Unwrap returns ErrPartReadFailed and the error of the read.
@@ -414,20 +422,15 @@ func (o *Owner) write(h head) error {
 			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
 		}
 	}
-	pl, err := o.plan(h.snapshot)
+	pl, err := o.plan(h.generation, h.snapshot)
 	if err != nil {
 		return writeError(err, h.generation)
 	}
 	// The identities of a failed attempt stay used: its parts may stay on disk.
 	defer func() { o.index.limit = max(o.index.limit, pl.index.limit) }()
-	var written []uint64
-	for _, w := range pl.writes {
-		p, err := writePart(o.cfg.FS, o.cfg.DB, w.id, h.generation, w.channels)
-		if err != nil {
-			return writeError(o.undo(written, err), h.generation)
-		}
-		written = append(written, w.id)
-		pl.index.parts = append(pl.index.parts, index(p, w.channels))
+	written, err := o.writeParts(&pl, h.generation)
+	if err != nil {
+		return writeError(err, h.generation)
 	}
 	refs, ranges := pl.index.refs(), pl.index.rangesAfter(o.index, pl.grown)
 	pl.index.ranges = ranges
@@ -437,7 +440,7 @@ func (o *Owner) write(h head) error {
 		o.cfg.DB,
 		h.generation,
 		&s,
-		withRanges(pl.head, ranges),
+		withRanges(pl.head, ranges, s.Channels, pl.lasts),
 		refs,
 		pl.carried,
 	)
@@ -480,6 +483,21 @@ func (o *Owner) write(h head) error {
 		return cleanFailed(cleanErr, h.generation)
 	}
 	return nil
+}
+
+// writeParts writes the parts of pl for the switch of generation, adds them to the
+// index of pl, and returns their identities. On a failed write, it removes them.
+func (o *Owner) writeParts(pl *plan, generation uint64) ([]uint64, error) {
+	var written []uint64
+	for _, w := range pl.writes {
+		p, err := writePart(o.cfg.FS, o.cfg.DB, w.id, generation, w.channels)
+		if err != nil {
+			return nil, o.undo(written, err)
+		}
+		written = append(written, w.id)
+		pl.index.parts = append(pl.index.parts, index(p, w.channels))
+	}
+	return written, nil
 }
 
 // undo removes the parts of a failed switch, then syncs the root.

@@ -69,7 +69,7 @@ var _ = Describe("Head", func() {
 			To(Equal(place.Head(db, generation, chunks, 1).Sum(b[chunks:])))
 		Expect(binary.LittleEndian.Uint32(b[chunks:])).
 			To(Equal(place.Head(db, generation, 4096, 1).Sum(b[4096:chunks])))
-		sizes := []uint32{48, 1, 24, 24, 32, 36, 96, 4, 4}
+		sizes := []uint32{48, 1, 24, 32, 32, 36, 96, 4, 4}
 		counts := []uint64{0, 0, 0, 3, 5, 5, 0, 2, 2}
 		for kind := 1; kind <= 9; kind++ {
 			e := b[table+uint64(kind-1)*24:]
@@ -85,8 +85,8 @@ var _ = Describe("Head", func() {
 	It("Should write each record with the fields of the format in order", func() {
 		b := MustSucceed(encode(db, generation, sample(2)))
 		chans, _ := section(b, 4)
-		Expect(b[chans+24 : chans+48]).
-			To(Equal(le32(6, 2, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0)))
+		Expect(b[chans+32 : chans+64]).
+			To(Equal(le32(6, 2, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0, 0, 0)))
 		segs, _ := section(b, 5)
 		want := binary.LittleEndian.AppendUint64(nil, 12)
 		want = append(want, le32(5, 80, 0xABCD, 1)...)

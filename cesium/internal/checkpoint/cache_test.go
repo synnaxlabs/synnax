@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -473,7 +474,7 @@ var _ = Describe("Part cache", func() {
 			switchTo(4, withSealed(sealed(1, 10)))
 			Expect(droppedBy(4)).To(BeEmpty())
 			h, s := MustSucceed2(checkpoint.Read(fs, 2))
-			MustSucceed(checkpoint.LoadParts(fs, h, s))
+			loadParts(fs, h, s)
 			switchTo(5, withSealed(sealed(1, 10)))
 			Expect(droppedBy(5)).To(Equal([]uint64{1}))
 		})
@@ -576,6 +577,37 @@ var _ = Describe("Part cache", func() {
 				Expect(p.Next).To(Equal(telem.TimeStampMax))
 			})
 
+			It("Should find the nearest live pointers across parts outside a gap",
+				func() {
+					old := []state.Segment{sealed(1, 10), sealed(2, 15)}
+					switchTo(2, withSealed(old...))
+					old[0].Part, old[1].Part = 1, 1
+					switchTo(
+						3,
+						withSealed(old[0], old[1], sealed(3, 30), sealed(4, 25)),
+					)
+					mu.Lock()
+					ch := &state.Channel{Key: 5, Parts: heads[3], Oldest: 1, Newest: 2}
+					mu.Unlock()
+					pair := func() []telem.TimeStamp {
+						GinkgoHelper()
+						p := state.Preload{Neighbors: true}
+						Expect(c.Cache().Reaching(&p, ch, 19, 21, false)).To(BeTrue())
+						Expect(p.Segments).To(BeEmpty())
+						return []telem.TimeStamp{p.Before.Last, p.After.First}
+					}
+					Expect(pair()).To(Equal([]telem.TimeStamp{15, 25}))
+					ch.Kills = []state.Kill{
+						{Key: 5, Segment: 2, Generation: 2},
+						{Key: 5, Segment: 4, Generation: 3},
+					}
+					Expect(pair()).To(Equal([]telem.TimeStamp{10, 30}))
+					ch.Kills = nil
+					ch.Parts = slices.Clone(ch.Parts)
+					ch.Parts[0].Dead, ch.Parts[1].Dead = []byte{2}, []byte{2}
+					Expect(pair()).To(Equal([]telem.TimeStamp{10, 30}))
+				})
+
 			It("Should name the part of each record, which Range does not", func() {
 				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)))
 				got, _ := MustSucceed2(reaching(0, 100, nil, false))
@@ -612,7 +644,267 @@ var _ = Describe("Part cache", func() {
 				before, _ := MustSucceed2(load(0, 9, nil, true))
 				Expect(before.Next).To(Equal(telem.TimeStamp(10)))
 				Expect(reaching(30, 100, nil, false)).Error().
-					To(MatchError(os.ErrNotExist))
+					To(MatchError(place.ErrCorrupt))
+			})
+		})
+
+		Describe("Next", func() {
+			// next returns what Next returns for key 5 in the parts of the head of
+			// generation from part 1 on.
+			next := func(
+				generation uint64,
+				from telem.TimeStamp,
+				kills ...state.Kill,
+			) (state.Ref, bool, error) {
+				mu.Lock()
+				parts := heads[generation]
+				mu.Unlock()
+				newest := parts[len(parts)-1].ID
+				ch := &state.Channel{
+					Key: 5, Parts: parts, Oldest: 1, Newest: newest, Kills: kills,
+				}
+				return c.Cache().Next(ch, from, state.Ref{})
+			}
+			// span returns seg with one pointer from first to last.
+			span := func(seg state.Segment, first, last telem.TimeStamp) state.Segment {
+				p := seg.Pointers.At(0)
+				p.First, p.Last = first, last
+				seg.Pointers = state.NewPointers(p)
+				return seg
+			}
+
+			It("Should find the first live pointer in time over every part, with its "+
+				"record and its part", func() {
+				// Backfills leave stamps out of the order of identity and of part, and
+				// segment 2 has two pointers far apart.
+				two := span(sealed(2, 10), 10, 14)
+				two.Pointers = state.NewPointers(two.Pointers.At(0), state.Pointer{
+					First: 200, Last: 210, Alignment: telem.NewAlignment(2, 1),
+					Offset: 8, Length: 8, Samples: 1,
+				})
+				two.Length = 16
+				old := []state.Segment{span(sealed(1, 50), 50, 58), two, sealed(3, 90)}
+				late := []state.Segment{
+					span(sealed(4, 30), 30, 34),
+					sealed(5, 220),
+					sealed(6, 120),
+				}
+				switchTo(2, withSealed(old...))
+				for i := range old {
+					old[i].Part = 1
+				}
+				switchTo(3, withSealed(append(slices.Clone(old), late...)...))
+				for i := range late {
+					late[i].Part = 2
+				}
+				all := append(slices.Clone(old), late...)
+				kill := state.Kill{Key: 5, Segment: 4, Generation: 3}
+				for from := telem.TimeStamp(0); from <= 225; from++ {
+					for _, kills := range [][]state.Kill{nil, {kill}} {
+						var (
+							want  state.Ref
+							found bool
+						)
+						for _, seg := range all {
+							if len(kills) > 0 && seg.ID == kill.Segment {
+								continue
+							}
+							for _, ptr := range seg.Pointers.All() {
+								if ptr.Last >= from &&
+									(!found || ptr.First < want.Pointer.First) {
+									want = state.Ref{Segment: seg, Pointer: ptr}
+									found = true
+								}
+							}
+						}
+						got, ok := MustSucceed2(next(3, from, kills...))
+						Expect(ok).To(Equal(found), "from %d", from)
+						Expect(got).To(Equal(want), "from %d", from)
+					}
+				}
+			})
+
+			It("Should leave out a record that a dead mark of the head marks", func() {
+				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+				switchTo(3, withKills(withSealed(sealed(2, 20), sealed(3, 30)), 2, 1))
+				got, ok := MustSucceed2(next(2, 5))
+				Expect(ok).To(BeTrue())
+				Expect(got.Segment.ID).To(Equal(uint64(1)))
+				got, ok = MustSucceed2(next(3, 5))
+				Expect(ok).To(BeTrue())
+				Expect(got.Segment.ID).To(Equal(uint64(2)))
+			})
+
+			DescribeTable("Should skip a part when another key ties a retained stamp",
+				func(far, tie int) {
+					other := sealed(2, telem.TimeStamp(tie))
+					other.Clock = 6
+					head := withSealed(sealed(1, telem.TimeStamp(far)))
+					head.Channels = append(head.Channels, state.NewChannel(6, other))
+					switchTo(2, head)
+					Expect(fs.Remove(partFile)).To(Succeed())
+					left, right := sealed(3, 11), sealed(4, 14)
+					ch := state.NewChannel(5, left, right)
+					mu.Lock()
+					ch.Parts, ch.Oldest, ch.Newest = heads[2], 1, 1
+					mu.Unlock()
+					next := state.Ref{Segment: right, Pointer: right.Pointers.At(0)}
+					got, ok := MustSucceed2(c.Cache().Next(ch, 12, next))
+					Expect(ok).To(BeTrue())
+					Expect(got).To(Equal(next))
+					p := state.Preload{Neighbors: true}
+					Expect(c.Cache().Reaching(&p, ch, 12, 12, false)).To(BeTrue())
+					Expect(p.Segments).To(BeEmpty())
+					empty := &state.Channel{
+						Key:    5,
+						Oldest: 1,
+						Newest: 1,
+						Parts:  ch.Parts,
+					}
+					p = state.Preload{Neighbors: true}
+					Expect(c.Cache().Reaching(&p, empty, 12, 12, false)).Error().
+						To(MatchError(checkpoint.ErrPartReadFailed))
+					Expect(
+						c.Cache().Next(ch, telem.TimeStamp(far), state.Ref{}),
+					).Error().
+						To(MatchError(checkpoint.ErrPartReadFailed))
+				},
+				Entry("before the request", 3, 11),
+				Entry("after the request", 30, 14),
+			)
+
+			It("Should read no records of a part whose stamps end before from", func() {
+				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				_, ok := MustSucceed2(next(2, 31))
+				Expect(ok).To(BeFalse())
+				Expect(next(2, 30)).Error().To(SatisfyAll(
+					MatchError(checkpoint.ErrPartReadFailed),
+					MatchError(place.ErrCorrupt),
+				))
+			})
+
+			It("Should refuse a part that the cache does not name", func() {
+				switchTo(2, withSealed(sealed(1, 10)))
+				ch := &state.Channel{
+					Key: 5, Parts: []state.Part{{ID: 9}}, Oldest: 9, Newest: 9,
+				}
+				Expect(c.Cache().Next(ch, 0, state.Ref{})).Error().
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
+			})
+		})
+
+		Describe("Scan", func() {
+			type record struct {
+				key uint32
+				id  uint64
+			}
+			// scan returns the records that Scan yields for part 1 of the head of
+			// generation, where kills holds the kills of each key that it asks for.
+			scan := func(
+				generation uint64,
+				kills map[uint32][]state.Kill,
+			) ([]record, error) {
+				mu.Lock()
+				hp := heads[generation][0]
+				mu.Unlock()
+				var out []record
+				err := c.Cache().Scan(
+					hp,
+					func(key uint32) ([]state.Kill, bool) {
+						ks, ok := kills[key]
+						return ks, ok
+					},
+					func(key uint32, seg state.Segment) {
+						out = append(out, record{key, seg.ID})
+					},
+				)
+				return out, err
+			}
+			three := map[uint32][]state.Kill{1: nil, 2: nil, 3: nil}
+
+			It("Should yield each record of a part that spans chunks", func() {
+				s := wide(300, 10)
+				switchTo(2, s)
+				got := make(map[uint32][]state.Segment)
+				mu.Lock()
+				hp := heads[2][0]
+				mu.Unlock()
+				Expect(c.Cache().Scan(
+					hp,
+					func(uint32) ([]state.Kill, bool) { return nil, true },
+					func(key uint32, seg state.Segment) { got[key] = append(got[key], seg) },
+				),
+				).To(Succeed())
+				Expect(got).To(HaveLen(300))
+				for _, ch := range s.Channels {
+					Expect(got[ch.Key]).To(Equal(records(ch)))
+				}
+			})
+
+			It(
+				"Should leave out a record that a dead mark or a kill ends, and each "+
+					"key that the caller leaves out",
+				func() {
+					s := wide(3, 3)
+					switchTo(2, s)
+					s.Kills = []state.Kill{{Key: 1, Segment: 2, Generation: 2}}
+					switchTo(3, s)
+					Expect(scan(3, map[uint32][]state.Kill{
+						1: nil,
+						3: {{Key: 3, Segment: 7, Generation: 3}},
+					})).To(Equal([]record{{1, 1}, {1, 3}, {3, 8}, {3, 9}}))
+					Expect(scan(3, map[uint32][]state.Kill{
+						2: {{Key: 2, All: true, Generation: 2}},
+						// A part does not hold what a kill of a log before it ended.
+						3: {{Key: 3, All: true, Generation: 1}},
+					})).To(Equal([]record{{3, 7}, {3, 8}, {3, 9}}))
+				},
+			)
+
+			It("Should give the records of each key to Range after it", func() {
+				s := wide(3, 2)
+				switchTo(2, s)
+				Expect(scan(2, three)).To(HaveLen(6))
+				Expect(read(2, 1, 2)).To(Equal(records(s.Channels[1])))
+			})
+
+			DescribeTable(
+				"Should yield nothing of a part that it cannot read, and name the part",
+				func(damage func(), want, not types.GomegaMatcher) {
+					switchTo(2, wide(300, 10))
+					damage()
+					Expect(scan(2, three)).Error().To(SatisfyAll(
+						MatchError(checkpoint.ErrPartReadFailed),
+						MatchError(ContainSubstring(partFile)),
+						want,
+						Not(not),
+					))
+				},
+				Entry(
+					"one chunk fails its check",
+					func() { flip(fs, partFile, bodyStart+2*chunkSize+100) },
+					MatchError(place.ErrCorrupt),
+					MatchError(errRead),
+				),
+				Entry(
+					"the file is missing",
+					func() { Expect(fs.Remove(partFile)).To(Succeed()) },
+					MatchError(ContainSubstring("part 1 is missing")),
+					MatchError(errRead),
+				),
+				Entry(
+					"the disk fails the read",
+					func() { fs.failRead = partFile },
+					MatchError(errRead),
+					MatchError(place.ErrCorrupt),
+				),
+			)
+
+			It("Should refuse a part that the cache does not name", func() {
+				switchTo(2, wide(3, 2))
+				Expect(c.Cache().Scan(state.Part{ID: 9}, nil, nil)).
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
 			})
 		})
 
@@ -705,7 +997,7 @@ var _ = Describe("Part cache", func() {
 						return
 					}
 					Expect(used(2, 5, 30, 100, false)).Error().
-						To(MatchError(os.ErrNotExist))
+						To(MatchError(place.ErrCorrupt))
 				},
 			)
 
@@ -856,7 +1148,7 @@ var _ = Describe("Part cache", func() {
 			MustSucceed(read(2, 1, 1))
 			MustSucceed(read(2, 1, 2))
 			Expect(fs.Remove(partFile)).To(Succeed())
-			Expect(read(2, 1, 1)).Error().To(MatchError(os.ErrNotExist))
+			Expect(read(2, 1, 1)).Error().To(MatchError(place.ErrCorrupt))
 		})
 
 		It("Should serve concurrent readers while it drops entries", func() {

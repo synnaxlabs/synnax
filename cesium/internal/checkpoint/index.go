@@ -12,13 +12,9 @@ package checkpoint
 import (
 	"bytes"
 	"cmp"
-	"os"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -27,18 +23,18 @@ import (
 // moves them to a part.
 const defaultPartSize = 8 << 20
 
-// Index holds the parts that a head names, with the key table of each. A switch folds
-// kills into their dead marks, and reads through the cache the records that a fold or a
-// rewrite needs.
+// Index holds the parts that a head names, with the key table of each that a switch
+// read. A switch folds kills into their dead marks, and reads through the cache the
+// records that a fold or a rewrite needs.
 type Index struct {
 	parts []indexed
 	// ranges are the part ranges of the head whose parts x holds, in rising order of
-	// key. LoadParts or the switch of that head sets them.
+	// key.
 	ranges []state.PartRange
+	// generation is the generation of the log of that head.
+	generation uint64
 	// limit is the part identity limit.
 	limit uint64
-	// tags holds a tag of each segment that LoadParts added.
-	tags []state.Tag
 }
 
 // indexed is a part with its key table: the key of each of its channels, in rising
@@ -47,16 +43,22 @@ type indexed struct {
 	part
 	keys, firsts []uint32
 	count        int
+	// unread is true until a switch reads the key table. Until then, keys are the keys
+	// of which the part can hold a live record.
+	unread bool
 }
 
-// LoadParts reads each part that h names in the root fs, adds to s, the state that Read
-// returns for h, the segments of the parts that are live in it, and returns the index
-// of the parts. It returns an error that wraps place.ErrCorrupt when a part is missing
-// or fails its checks.
-func LoadParts(fs xfs.FS, h Header, s *state.Snapshot) (*Index, error) {
-	x := &Index{limit: s.Limits.Parts}
-	kills := killsByKey(s.Kills)
-	added := make(map[uint32][]state.Segment)
+// NewIndex returns the index of the parts that h names, where s is the state that Read
+// returns with h. It reads no part: the first switch that needs a key table reads it.
+func NewIndex(h Header, s *state.Snapshot) *Index {
+	x := &Index{
+		parts:      make([]indexed, len(h.parts)),
+		generation: h.Generation,
+		limit:      s.Limits.Parts,
+	}
+	for i, p := range h.parts {
+		x.parts[i] = indexed{part: p, unread: true}
+	}
 	for _, c := range s.Channels {
 		if c.Oldest != 0 {
 			x.ranges = append(x.ranges, state.PartRange{
@@ -67,34 +69,7 @@ func LoadParts(fs xfs.FS, h Header, s *state.Snapshot) (*Index, error) {
 			})
 		}
 	}
-	for _, p := range h.parts {
-		channels, err := readPart(fs, h.DB, p)
-		if errors.Is(err, os.ErrNotExist) {
-			err = errors.Wrapf(
-				place.ErrCorrupt,
-				"part %d that head %d names is missing",
-				p.ID,
-				h.Generation,
-			)
-		}
-		if err != nil {
-			return nil, err
-		}
-		ip := index(p, channels)
-		i := 0
-		for _, c := range channels {
-			for _, seg := range c.segs {
-				if live(p.Dead, i, p.Generation, seg.ID, kills[c.key]) {
-					added[c.key] = append(added[c.key], seg)
-					x.tags = append(x.tags, state.Tag{Part: p.ID, Segment: seg})
-				}
-				i++
-			}
-		}
-		x.parts = append(x.parts, ip)
-	}
-	merge(s, added)
-	return x, nil
+	return x
 }
 
 // index returns p with the key table of channels, the channels of p.
@@ -123,42 +98,18 @@ func killsByKey(kills []state.Kill) map[uint32][]state.Kill {
 	return byKey
 }
 
-// merge adds the segments of added, the segments of each key, to s.
-func merge(s *state.Snapshot, added map[uint32][]state.Segment) {
-	if len(added) == 0 {
-		return
+// read reads the key table of p through c, unless p has it. It returns a PartError.
+func (p *indexed) read(c *Cache) error {
+	if !p.unread {
+		return nil
 	}
-	for i, c := range s.Channels {
-		segs, ok := added[c.Key]
-		if !ok {
-			continue
-		}
-		delete(added, c.Key)
-		for seg := range c.All() {
-			segs = append(segs, *seg)
-		}
-		s.Channels[i] = newChannel(c.Key, segs)
-		s.Channels[i].Oldest, s.Channels[i].Newest = c.Oldest, c.Newest
+	keys, firsts, count, err := c.keyTable(p.ID)
+	if err != nil {
+		return err
 	}
-	for key, segs := range added {
-		s.Channels = append(s.Channels, newChannel(key, segs))
-	}
-	slices.SortFunc(s.Channels, func(a, b *state.Channel) int {
-		return cmp.Compare(a.Key, b.Key)
-	})
+	p.keys, p.firsts, p.count, p.unread = keys, firsts, count, false
+	return nil
 }
-
-// newChannel returns the state channel of key with segs, in any order.
-func newChannel(key uint32, segs []state.Segment) *state.Channel {
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	return state.NewChannel(key, segs...)
-}
-
-// Tags returns a tag for each segment that LoadParts added to its state.
-func (x *Index) Tags() []state.Tag { return x.tags }
 
 // bounds returns the indices of the first segment record of channel j of p and of the
 // record after its last.
@@ -176,17 +127,20 @@ func (p *indexed) channel(key uint32) (int, bool) {
 }
 
 // rangesAfter returns the part range of each key that live records of the parts of x
-// hold, in rising order of key, where grown is the change in the parted size of each
-// key since last. It returns the ranges of last when x holds the parts of last with the
-// same dead marks, since the ranges depend on those alone.
+// hold, in rising order of key, where grown has each key that a Drop ended since last
+// and the change in the parted size of each key. It returns the ranges of last when
+// grown is empty and x holds the parts of last, each as unread as it was and with the
+// same dead marks.
 func (x *Index) rangesAfter(
 	last *Index,
 	grown map[uint32]telem.Size,
 ) []state.PartRange {
-	if last.ranges != nil && slices.EqualFunc(
+	if len(grown) == 0 && slices.EqualFunc(
 		x.parts,
 		last.parts,
-		func(a, b indexed) bool { return a.ID == b.ID && bytes.Equal(a.Dead, b.Dead) },
+		func(a, b indexed) bool {
+			return a.ID == b.ID && a.unread == b.unread && bytes.Equal(a.Dead, b.Dead)
+		},
 	) {
 		return last.ranges
 	}
@@ -197,21 +151,29 @@ func (x *Index) rangesAfter(
 	return ranges
 }
 
-// size returns the parted size of key in the head whose parts x holds.
-func (x *Index) size(key uint32) telem.Size {
+// rangeOf returns the part range of key in the head whose parts x holds, and false when
+// no part holds a live record of key.
+func (x *Index) rangeOf(key uint32) (state.PartRange, bool) {
 	i, ok := slices.BinarySearchFunc(
 		x.ranges,
 		key,
 		func(r state.PartRange, key uint32) int { return cmp.Compare(r.Key, key) },
 	)
 	if !ok {
-		return 0
+		return state.PartRange{}, false
 	}
-	return x.ranges[i].Size
+	return x.ranges[i], true
+}
+
+// size returns the parted size of key in the head whose parts x holds.
+func (x *Index) size(key uint32) telem.Size {
+	r, _ := x.rangeOf(key)
+	return r.Size
 }
 
 // liveRanges returns the part range of each key that live records of the parts of x
-// hold, in rising order of key, without its size.
+// hold, or can hold in a part whose key table no switch read, in rising order of key,
+// without its size.
 func (x *Index) liveRanges() []state.PartRange {
 	// held holds one range per key of each part with a live record of the key, as a
 	// range of that part alone.
@@ -222,7 +184,7 @@ func (x *Index) liveRanges() []state.PartRange {
 	held := make([]state.PartRange, 0, n)
 	for _, p := range x.parts {
 		for j, key := range p.keys {
-			if lo, hi := p.bounds(j); !p.anyLive(lo, hi) {
+			if !p.unread && !p.anyLive(p.bounds(j)) {
 				continue
 			}
 			held = append(held, state.PartRange{Key: key, Oldest: p.ID, Newest: p.ID})
