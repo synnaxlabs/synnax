@@ -249,37 +249,38 @@ var _ = Describe("Calculation", func() {
 			})
 		})
 
-		It("Should refuse an input that names its output and sets a name", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
-					Output:     out.Key(),
-					Expression: "return 2",
-				},
-				Name: "made",
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.name")),
-			))
+		It("Should give a made output its description", func(ctx SpecContext) {
+			res := MustSucceed(createInput(ctx, apicalculation.Input{
+				Calculation: calculation.Calculation{Expression: "return 2"},
+				Name:        "made_" + uuid.New().String()[:8],
+				Description: "Twice one",
+			}))
+			output := retrieveChannel(ctx, res.Calculations[0].Output)
+			Expect(output.Description).To(Equal("Twice one"))
 		})
 
-		It("Should refuse an input that names its output and sets a group", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
+		DescribeTable(
+			"Should refuse an input that names its output and sets a field of "+
+				"one to make",
+			func(ctx SpecContext, field string, in apicalculation.Input) {
+				out := createVirtual(ctx)
+				in.Calculation = calculation.Calculation{
 					Output:     out.Key(),
 					Expression: "return 2",
-				},
-				Group: new(uuid.New()),
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.group")),
-			))
-		})
+				}
+				Expect(createInput(ctx, in)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("calculations.0."+field)),
+				))
+			},
+			Entry("name", "name", apicalculation.Input{Name: "made"}),
+			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
+			Entry(
+				"description",
+				"description",
+				apicalculation.Input{Description: "Twice one"},
+			),
+		)
 
 		It("Should refuse an input that names no output and no name", func(
 			ctx SpecContext,

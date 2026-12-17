@@ -327,7 +327,7 @@ const toCalculatedFormValues = (
   calculation: calc.key,
   name: ch.name,
   group: ch.group,
-  description: ch.payload.description ?? "",
+  description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
 });
@@ -402,16 +402,12 @@ const updateCalculatedForm = async ({
     const calc = await client.calculations.create({
       name: values.name,
       group: values.group,
+      description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
     });
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
-    if (values.description !== "")
-      await client.channels.dispatch(
-        calc.output,
-        channel.set({ path: ["description"], value: values.description }),
-      );
     return;
   }
   const edits = calculationEdits(stored, values);

@@ -90,6 +90,23 @@ class TestCalculationClient:
         )
         assert client.channels.retrieve(created.output).group == group.key
 
+    def test_create_with_name_and_description(self, client: sy.Synnax) -> None:
+        """Should give the output it makes the given description."""
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            expression="return 2",
+            description="Twice one",
+        )
+        assert client.channels.retrieve(created.output).description == "Twice one"
+
+    def test_create_rejects_output_and_description(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a description."""
+        out = _virtual(client)
+        with pytest.raises(sy.ValidationError, match="description"):
+            untyped(client.calculations.create)(
+                output=out.key, expression="return 2", description="Twice one"
+            )
+
     def test_create_rejects_output_and_name(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names an output and a name."""
         out = _virtual(client)

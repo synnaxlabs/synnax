@@ -104,6 +104,9 @@ type Input struct {
 	// Group is the group to place the made output in, or nil for the root. Set it only
 	// when the output of Calculation is 0.
 	Group *group.Key `json:"group" msgpack:"group"`
+	// Description is the description of the output to make. Set it only when the output
+	// of Calculation is 0.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // CreateRequest holds the calculations to create.
@@ -163,12 +166,18 @@ func (s *Service) Create(
 			_, err = w.CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: in.Name, Group: in.Group},
+				channel.Channel{
+					Name:        in.Name,
+					Group:       in.Group,
+					Description: in.Description,
+				},
 			)
 		case in.Name != "":
 			err = madeOutputError("name")
 		case in.Group != nil:
 			err = madeOutputError("group")
+		case in.Description != "":
+			err = madeOutputError("description")
 		default:
 			err = w.Create(ctx, &c)
 		}
