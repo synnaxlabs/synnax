@@ -325,9 +325,9 @@ TEST_P(ConnectionReuseTest, ReusesConnectionBetweenPolls) {
     req.tls.verification_disabled = true;
 
     Processor proc;
-    ASSERT_NIL(proc.execute(req).second);
+    ASSERT_NIL_P(proc.execute(req));
     std::this_thread::sleep_for(POLL_PERIOD.chrono());
-    ASSERT_NIL(proc.execute(req).second);
+    ASSERT_NIL_P(proc.execute(req));
     const auto received = server->received_requests();
     ASSERT_EQ(received.size(), 2);
     EXPECT_EQ(received[0].remote_port, received[1].remote_port);
@@ -354,11 +354,11 @@ TEST(ProcessorTest, KeepsIdleConnectionsWhilePollingAnotherDevice) {
 
     Processor proc;
     for (const auto &result: proc.execute(reqs))
-        ASSERT_NIL(result.second);
+        ASSERT_NIL_P(result);
     std::this_thread::sleep_for(POLL_PERIOD.chrono());
-    ASSERT_NIL(proc.execute(reqs[0]).second);
+    ASSERT_NIL_P(proc.execute(reqs[0]));
     for (const auto &result: proc.execute(reqs))
-        ASSERT_NIL(result.second);
+        ASSERT_NIL_P(result);
     for (std::size_t i = 0; i < servers.size(); i++) {
         const auto received = servers[i]->received_requests();
         ASSERT_EQ(received.size(), i == 0 ? 3U : 2U);
