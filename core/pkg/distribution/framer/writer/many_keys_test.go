@@ -274,7 +274,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				open(ctx, "holder", clockB, 200)
 				w := open(ctx, "w", append(clockA, clockB...), 100)
 				Expect(w.Write(interleaved(10))).To(BeFalse())
-				Expect(relayed(ctx).KeysSlice()).To(Equal(channel.Keys{
+				Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key{
 					clockA[0], clockA[2], clockA[1],
 				}))
 			})
@@ -289,7 +289,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 					telem.NewSeriesV[int64](2),
 				})
 				Expect(w.Write(fr)).To(BeTrue())
-				Expect(relayed(ctx).KeysSlice()).To(Equal(clockB))
+				Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key(clockB)))
 			})
 		})
 	}
