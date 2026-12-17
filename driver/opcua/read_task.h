@@ -531,15 +531,18 @@ protected:
         return this->cfg.indexes[i] == this->cfg.channels[i]->synnax_key;
     }
 
-    /// @brief raises the last time of each index channel that the task reads from the
+    /// @brief sets the last time of each index channel that the task reads from the
     /// server to the last one stored, once per start. The Core rejects a time at or
     /// before it.
     /// @returns a temporary error while the Core is unavailable, so the task waits.
     x::errors::Error load_last_times() {
         if (!this->load_start.has_value()) return x::errors::NIL;
         for (std::size_t i = 0; i < this->cfg.channels.size(); ++i) {
-            if (this->cfg.data_saving_disabled || !this->is_read_index(i)) continue;
             const auto &ch = this->cfg.channels[i]->ch;
+            // A virtual index stores nothing, and the Core refuses to read it.
+            if (this->cfg.data_saving_disabled || ch.is_virtual ||
+                !this->is_read_index(i))
+                continue;
             const auto [time, err] = common::last_stored(
                 this->client->telem,
                 ch.key,
@@ -641,6 +644,7 @@ public:
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->last_times.clear();
         this->load_start = x::telem::Timestamp::now();
         this->load_canceler = std::make_shared<freighter::Canceler>();
         auto [c, err] = this->connector.start();

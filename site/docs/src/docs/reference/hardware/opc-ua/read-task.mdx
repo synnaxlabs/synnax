@@ -407,7 +407,9 @@ channel. The task skips each sample until the timestamp is after the last one. S
 </Problem.Cause>
 <Problem.Fix>
 
-Check that the clock of the device runs and shows the correct time.
+Check that the clock of the device runs and shows the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and start the task
+again.
 
 </Problem.Fix>
 </Problem.Item>
