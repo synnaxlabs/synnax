@@ -751,16 +751,29 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock != 0 && !c.isNamed(s.Clock) {
-				c.addNamed(s.Clock)
+			if s.Clock == 0 {
+				continue
+			}
+			if len(c.named) <= namedSetSize {
+				if !slices.Contains(c.named, s.Clock) {
+					c.named = append(c.named, s.Clock)
+					if len(c.named) > namedSetSize {
+						c.indexNamed()
+					}
+				}
+			} else if !c.namedSet.Contains(s.Clock) {
+				c.named = append(c.named, s.Clock)
+				c.namedSet.Add(s.Clock)
 			}
 		} else if isOwnClock(key, s) {
 			c.ownClocks = append(c.ownClocks, rawI)
 		}
 	}
+	indexed := len(c.named) > namedSetSize
 	for _, rawI := range c.ownClocks {
 		key := src.RawKeyAt(rawI)
-		if c.isNamed(uint32(key)) {
+		if indexed && c.namedSet.Contains(uint32(key)) ||
+			!indexed && slices.Contains(c.named, uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}
@@ -769,24 +782,12 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	return diff
 }
 
-func (c *Codec) addNamed(clock uint32) {
-	c.named = append(c.named, clock)
-	switch {
-	case len(c.named) == namedSetSize+1:
-		if c.namedSet == nil {
-			c.namedSet = make(set.Set[uint32], len(c.named))
-		}
-		c.namedSet.Add(c.named...)
-	case len(c.named) > namedSetSize+1:
-		c.namedSet.Add(clock)
+// indexNamed adds named to namedSet.
+func (c *Codec) indexNamed() {
+	if c.namedSet == nil {
+		c.namedSet = make(set.Set[uint32], len(c.named))
 	}
-}
-
-func (c *Codec) isNamed(clock uint32) bool {
-	if len(c.named) > namedSetSize {
-		return c.namedSet.Contains(clock)
-	}
-	return slices.Contains(c.named, clock)
+	c.namedSet.Add(c.named...)
 }
 
 // checkLength returns an error when the length field of s, a sample count or a byte
