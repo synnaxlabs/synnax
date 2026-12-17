@@ -25,6 +25,12 @@ namespace {
 /// curl_multi_wakeup.
 const auto IDLE_POLL_TIMEOUT = static_cast<int>(x::telem::SECOND.milliseconds());
 
+/// @brief the most connections the pool keeps. Without a limit, curl closes a
+/// connection idle for more than one second once the pool holds more than twice the
+/// transfers in progress, so a device polled at 1 Hz or slower connects again each
+/// poll. curl still closes a connection idle for more than CURLOPT_MAXAGE_CONN.
+constexpr long MAX_CONNECTIONS = 256;
+
 const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
     "not sent, an earlier request to the device was unreachable"
@@ -187,6 +193,7 @@ Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
     curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
     this->multi = curl_multi_init();
+    curl_multi_setopt(this->multi, CURLMOPT_MAXCONNECTS, MAX_CONNECTIONS);
     this->io_thread = std::thread([this] { run(); });
 }
 
