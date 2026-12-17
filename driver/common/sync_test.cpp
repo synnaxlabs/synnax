@@ -319,7 +319,7 @@ TEST(Sync, CreatesHardwareBesideRefusedHardware) {
     store->refused = {"02B"};
     const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
     ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
-    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model");
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model.");
     ASSERT_EQ(store->stored.size(), 2);
     ASSERT_TRUE(sync->get("01A").has_value());
     ASSERT_FALSE(sync->get("02B").has_value());
@@ -339,7 +339,7 @@ TEST(Sync, SkipsUnchangedRefusedHardware) {
     const auto creates = store->creates;
     const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
     ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
-    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model");
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model.");
     ASSERT_EQ(store->creates, creates);
     ASSERT_EQ(store->stored.size(), 2);
 }
@@ -409,6 +409,19 @@ TEST(Sync, RetriesBatchRefusedForCoreState) {
     store->create_err = x::errors::NIL;
     ASSERT_NIL(sync->sync({found("01A"), found("02B")}));
     ASSERT_EQ(store->stored.size(), 2);
+}
+
+/// @brief it should name each refused hardware in its own sentence.
+TEST(Sync, NamesEachRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"01A", "02B"};
+    const auto err = sync->sync({found("01A"), found("02B")});
+    ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The Core refused to create NI 9205 (01A): invalid model. The Core refused "
+        "to create NI 9205 (02B): invalid model."
+    );
 }
 
 /// @brief it should not mark hardware refused when its own create fails for now after

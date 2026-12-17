@@ -170,12 +170,15 @@ class Sync {
         D resource;
     };
 
-    /// @brief returns the error that a scan reports for a refused resource.
+    /// @brief returns the error that a scan reports for a refused resource, as one
+    /// sentence.
     static x::errors::Error refused_error(const std::string &match, const Refusal &r) {
+        auto reason = r.err.data();
+        if (!reason.empty() && reason.back() != '.') reason += '.';
         return {
             r.err,
             "The Core refused to create " + r.resource.name + " (" + match +
-                "): " + r.err.data(),
+                "): " + reason,
         };
     }
 
