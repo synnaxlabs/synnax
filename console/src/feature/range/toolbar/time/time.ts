@@ -31,9 +31,11 @@ export const formatSpan = (from: CrudeTimeStamp, to: CrudeTimeStamp): string => 
 
 /** The time of day for a start today, and the date for an earlier one. */
 export const formatStart = (at: CrudeTimeStamp, now: CrudeTimeStamp): string => {
-  if (Telem.Text.describeDay(at, now) === "Today")
-    return Telem.Text.formatTime(at, TimeSpan.MINUTE);
-  return Telem.Text.formatDate(at, now);
+  const start = new TimeStamp(at);
+  const current = new TimeStamp(now);
+  if (Telem.Text.describeDay(start, current) === "Today")
+    return Telem.Text.formatTime(start, TimeSpan.MINUTE);
+  return Telem.Text.formatDate(start, current);
 };
 
 /** "Just now", "12m ago", "3h ago", "2d ago", then the date. */
