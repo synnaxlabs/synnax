@@ -12,6 +12,7 @@ package fs_test
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,7 +29,8 @@ var _ = Describe("CreatePrivateDir", func() {
 	It("Should fail when a parent of the path is a file", func() {
 		file := filepath.Join(GinkgoT().TempDir(), "synnax")
 		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
-		Expect(xfs.CreatePrivateDir(filepath.Join(file, "logs", "core"))).
-			ToNot(Succeed())
+		Expect(xfs.CreatePrivateDir(filepath.Join(file, "logs", "core"))).To(
+			MatchError(&os.PathError{Op: "mkdir", Path: file, Err: syscall.ENOTDIR}),
+		)
 	})
 })
