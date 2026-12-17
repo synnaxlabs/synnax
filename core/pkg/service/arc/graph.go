@@ -45,14 +45,13 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 		symbol.WithParserConfig(parser.Config{AllowDashedNames: s.allowDashedNames()}),
 	)
 	raw, convErr := graph.ToText(ctx, src.Graph, root)
-	if convErr != nil && !errors.Is(convErr, graph.ErrNoText) {
-		return convErr
-	}
-	if convErr != nil {
+	if errors.Is(convErr, graph.ErrNoText) {
 		var err error
 		if raw, err = commented(src.Graph); err != nil {
 			return err
 		}
+	} else if convErr != nil {
+		return convErr
 	}
 	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(raw)}}}
 	a.SetBase(b)
@@ -76,8 +75,8 @@ func commented(g graph.Graph) (string, error) {
 	return b.String(), nil
 }
 
-// pathResolver names the channel of a key by its path, so that text reads a channel in
-// a folder.
+// pathResolver resolves a key to the symbol of the path of its channel, so that text
+// reads a channel in a folder.
 type pathResolver struct {
 	symbol.Resolver
 	channels *channel.Service
@@ -88,12 +87,8 @@ func (r pathResolver) ResolveKey(
 	ctx context.Context,
 	key uint32,
 ) (*symbol.Symbol, error) {
-	sym, err := r.Resolver.ResolveKey(ctx, key)
-	if err != nil {
-		return nil, err
-	}
 	var ch channel.Channel
-	if err = r.channels.NewRetrieve().
+	if err := r.channels.NewRetrieve().
 		Where(channel.MatchKeys(channel.Key(key))).
 		Entry(&ch).
 		Exec(ctx, r.snap); err != nil {
@@ -103,6 +98,5 @@ func (r pathResolver) ResolveKey(
 	if err != nil {
 		return nil, err
 	}
-	sym.Name = channel.PathTexts(paths)[0]
-	return sym, nil
+	return r.Resolve(ctx, channel.PathTexts(paths)[0])
 }

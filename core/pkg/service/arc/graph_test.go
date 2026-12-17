@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -74,6 +75,28 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(convert(ctx, &a)).To(Succeed())
 		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
 	})
+
+	It("Should return a lookup error that is not about a missing channel",
+		func(ctx SpecContext) {
+			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+				Edges: graph.Edges{{Edge: ir.Edge{
+					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+					Kind:   ir.EdgeKindContinuous,
+				}}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"a": {"type": "on", "channel": float64(ch.Key())},
+					"b": {"type": "write", "channel": float64(ch.Key())},
+				},
+			})
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ConvertGraph(canceled, tx, &a)
+			})).To(MatchError(context.Canceled))
+		})
 
 	It("Should keep a graph that reads a channel that does not exist as a comment",
 		func(ctx SpecContext) {
