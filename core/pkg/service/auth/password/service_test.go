@@ -281,6 +281,31 @@ var _ = Describe("Service", func() {
 			Entry("pbkdf2 with bad parameters", "$pbkdf2-sha256$i=x$AAAA$AAAA"),
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
+		DescribeTable(
+			"Should reject a wrong password and keep the hash of each algorithm",
+			func(ctx SpecContext, stored func() []byte) {
+				bob := subject()
+				name := uuid.New().String()
+				hash := stored()
+				createHash(ctx, db, bob, name, hash)
+				Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(storedHash(ctx, svc, bob)).To(Equal(hash))
+			},
+			Entry("PBKDF2 with HMAC-SHA-512", func() []byte {
+				return pbkdf2SHA512("p", 1)
+			}),
+			Entry(
+				"PBKDF2 with HMAC-SHA-256",
+				func() []byte { return pbkdf2SHA256("p") },
+			),
+			Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+			Entry("bcrypt", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+				)
+			}),
+		)
 	})
 	It("Should keep a PBKDF2 hash from a Core with FIPS", func(ctx SpecContext) {
 		bob := subject()

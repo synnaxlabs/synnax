@@ -87,6 +87,24 @@ type argon2idVerifier struct{}
 
 const argon2idTag = "$argon2id$"
 
+// argon2idHash hashes plaintext with Argon2id, one thread, and a 32-byte output.
+func argon2idHash(plaintext string, memory, time uint32) ([]byte, error) {
+	s, err := salt()
+	if err != nil {
+		return nil, err
+	}
+	key := argon2.IDKey([]byte(plaintext), s, time, memory, 1, 32)
+	return fmt.Appendf(nil,
+		"%sv=%d$m=%d,t=%d,p=1$%s$%s",
+		argon2idTag,
+		argon2.Version,
+		memory,
+		time,
+		b64.EncodeToString(s),
+		b64.EncodeToString(key),
+	), nil
+}
+
 // argon2idParams reads the memory, time, and threads of an Argon2id hash.
 func argon2idParams(params string) (memory, time uint32, threads uint8, err error) {
 	if _, err = fmt.Sscanf(
@@ -226,15 +244,39 @@ func (bcryptVerifier) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte("$2"))
 }
 
+// pad is a hash that a failed login checks when the stored hash has another algorithm.
+type pad struct {
+	verifier
+	dummy []byte
+}
+
 // hashers makes new hashes with PBKDF2 and HMAC-SHA-512 in both modes. It accepts only
 // PBKDF2 hashes when fips is on. With weak on, new hashes take one iteration.
-func hashers(fips, weak bool) (current hasher, accepted []verifier) {
+//
+// pads holds a dummy hash for the current algorithm and, without fips, one for Argon2id
+// at the parameters of earlier releases. A failed login checks each pad whose
+// algorithm the stored hash does not have, so it costs one check of each.
+func hashers(
+	fips, weak bool,
+) (current hasher, accepted []verifier, pads []pad, err error) {
 	p := owaspPBKDF2SHA512
+	memory, time := uint32(19*1024), uint32(2)
 	if weak {
 		p.iterations = 1
+		memory, time = 8, 1
 	}
+	dummy, err := p.hash("dummy")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pads = []pad{{verifier: p, dummy: dummy}}
 	if fips {
-		return p, []verifier{p, owaspPBKDF2SHA256}
+		return p, []verifier{p, owaspPBKDF2SHA256}, pads, nil
 	}
-	return p, []verifier{p, owaspPBKDF2SHA256, argon2idVerifier{}, bcryptVerifier{}}
+	if dummy, err = argon2idHash("dummy", memory, time); err != nil {
+		return nil, nil, nil, err
+	}
+	pads = append(pads, pad{verifier: argon2idVerifier{}, dummy: dummy})
+	accepted = []verifier{p, owaspPBKDF2SHA256, argon2idVerifier{}, bcryptVerifier{}}
+	return p, accepted, pads, nil
 }

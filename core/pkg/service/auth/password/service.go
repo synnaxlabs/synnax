@@ -58,7 +58,8 @@ type ServiceConfig struct {
 	WeakHashes *bool
 	// MaxConcurrentHashes is the most password checks that run at once. A check
 	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. A check of an Argon2id hash holds about 19 MiB.
+	// new one. Without FIPS, a failed check also checks an Argon2id hash, which holds
+	// about 19 MiB.
 	//
 	// [OPTIONAL] - Defaults to the number of CPUs.
 	MaxConcurrentHashes int
@@ -109,9 +110,9 @@ type Service struct {
 	indexes  indexes
 	current  hasher
 	accepted []verifier
-	// dummy is a hash of the current algorithm that a login with an unknown username
-	// checks, so that it takes as long as a login with a known one.
-	dummy []byte
+	// pads are the dummy hashes that a failed login checks, so that it takes as long
+	// for an unknown username as for a known one, whatever the stored algorithm.
+	pads  []pad
 	slots chan struct{}
 }
 
@@ -136,8 +137,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		indexes: newIndexes(),
 		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
 	}
-	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
-	if s.dummy, err = s.current.hash("dummy"); err != nil {
+	if s.current, s.accepted, s.pads, err = hashers(
+		*cfg.FIPS,
+		*cfg.WeakHashes,
+	); err != nil {
 		return nil, err
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
@@ -227,7 +230,7 @@ func (s *Service) verify(
 	if !found {
 		return Password{}, nil, nil, errors.Combine(
 			auth.ErrInvalidCredentials,
-			s.checkDummy(creds.Password),
+			s.checkPads(nil, creds.Password),
 		)
 	}
 	plain, err := s.open(p)
@@ -261,34 +264,36 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	}
 }
 
-// check verifies creds against hash. When hash is not current and the check fails, it
-// also checks the dummy hash, so that a failed login takes at least as long as one with
-// an unknown username.
+// check verifies creds against hash. When the check fails, it also checks the pads, so
+// that a failed login costs the same for any stored algorithm.
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {
 		return nil, errors.Combine(errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"the stored hash uses an algorithm this Core does not accept",
-		), s.checkDummy(creds.Password))
+		), s.checkPads(nil, creds.Password))
 	}
 	if err := h.verify(hash, creds.Password); err != nil {
-		if h != s.current {
-			err = errors.Combine(err, s.checkDummy(creds.Password))
-		}
-		return nil, err
+		return nil, errors.Combine(err, s.checkPads(h, creds.Password))
 	}
 	return h, nil
 }
 
-// checkDummy runs the current algorithm on the dummy hash. It returns an error only
-// when the check fails for a reason other than a wrong password.
-func (s *Service) checkDummy(plaintext string) error {
-	err := s.current.verify(s.dummy, plaintext)
-	if errors.Is(err, auth.ErrInvalidCredentials) {
-		return nil
+// checkPads checks the dummy hash of each pad whose algorithm is not checked, the
+// algorithm of the stored hash or nil when there is none. It returns an error only
+// when a check fails for a reason other than a wrong password.
+func (s *Service) checkPads(checked verifier, plaintext string) error {
+	for _, p := range s.pads {
+		if p.verifier == checked {
+			continue
+		}
+		err := p.verify(p.dummy, plaintext)
+		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 // seal encrypts hash for the password with key.
