@@ -2111,6 +2111,31 @@ jobs:
           path: ${{ runner.temp }}/green
           retention-days: 30
 
+  # codecov.yaml holds the Codecov statuses until this job, so they count every upload.
+  # OK ends after every other job. A cancelled run sends none, because its next run will.
+  coverage:
+    name: Coverage
+    needs: ok
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the curl settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Send the Codecov statuses
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: true
+          run_command: send-notifications
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   # GitHub sends no event to the default branch for a failed run of a pull request.
   # A held head waits for a person, so it is no work for the shepherd.
   shepherd:

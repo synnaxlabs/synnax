@@ -7,6 +7,13 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# wait_for_ci reads only commit statuses, not the check runs of GitHub Actions, so it
+# does not wait for the test jobs. The Coverage job in ci.yaml sends the statuses after
+# every upload of the run.
+codecov:
+  notify:
+    manual_trigger: true
+
 coverage:
   status:
     project: off
