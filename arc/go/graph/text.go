@@ -608,22 +608,30 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	return ch.Name, true
 }
 
-// names reports whether name, in text, resolves to the channel key. A name in a
-// folder resolves only to a top-level channel, and a module or function can capture
-// it.
+// names reports whether name, a channel name or path in text, resolves to the channel
+// key. A bare name resolves only to a top-level channel, and a module or function can
+// capture it.
 func (w *textWriter) names(name string, key uint32) bool {
-	if token(name) != parser.ArcLexerIDENTIFIER || w.imports.Contains(name) ||
-		w.isFunction(name) {
+	head, tail, _ := strings.Cut(name, ".")
+	if w.imports.Contains(head) || w.isFunction(head) {
 		return false
 	}
-	sym, err := w.root.Resolve(w.ctx, name)
-	if err != nil {
-		if !missing(err) && w.err == nil {
-			w.err = err
+	reads, err := w.root.ReadsPath(w.ctx, name)
+	if err == nil && reads {
+		var sym *symbol.Symbol
+		sym, err = w.root.ResolveName(
+			w.ctx,
+			parser.Name{Head: head, Tail: tail},
+			symbol.WithoutUsageTracking,
+		)
+		if err == nil {
+			return uint32(sym.ID) == key
 		}
-		return false
 	}
-	return sym.Kind == symbol.KindChannel && uint32(sym.ID) == key
+	if err != nil && w.err == nil {
+		w.err = err
+	}
+	return false
 }
 
 // literal returns the Arc literal of the value v of a param of type t.

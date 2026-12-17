@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	graphtestutil "github.com/synnaxlabs/arc/graph/testutil"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -528,6 +530,38 @@ var _ = Describe("ToText", func() {
 				},
 			),
 			"function id param k has a default with no text form",
+		),
+	)
+
+	DescribeTable("Should write a channel name that the root reads",
+		func(ctx SpecContext, ch symbol.Symbol, cfg parser.Config) {
+			ch.Kind, ch.Type, ch.ID = symbol.KindChannel, types.Chan(types.F32()), 20
+			root := symbol.NewRoot(
+				textChannels.With(ch),
+				stl.NewSymbols(),
+				symbol.WithParserConfig(cfg),
+			)
+			g := flow(
+				[]graph.Edge{edge("a", "output", "b", "input")},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 20}},
+				nodeSpec{key: "b", typ: "write", cfg: map[string]any{"channel": 2}},
+			)
+			text := MustSucceed(graph.ToText(ctx, g, root))
+			Expect(text).To(Equal(ch.Name + " -> valve\n"))
+			Expect(arc.CompileText(
+				ctx,
+				arc.Text{Raw: text},
+				root,
+				arc.WithAllowDashedNames(cfg.AllowDashedNames),
+			)).Error().ToNot(HaveOccurred())
+		},
+		Entry("the path of a channel in a folder",
+			symbol.Symbol{Name: "tanks.sensor"},
+			parser.Config{},
+		),
+		Entry("a dashed name, when the root allows one",
+			symbol.Symbol{Name: "my-sensor"},
+			parser.Config{AllowDashedNames: true},
 		),
 	)
 

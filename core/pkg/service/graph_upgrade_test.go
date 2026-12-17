@@ -32,13 +32,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// storeGraphArc stores, as a v0.62 Core left it, an Arc that holds g, with a task that
-// starts on its own and runs it. It returns the keys of the Arc and the task.
+// storeGraphArc stores, as a v0.62 Core left it, an Arc that holds g, with a task of
+// each name that starts on its own and runs it. It returns the keys of the Arc and the
+// tasks.
 func storeGraphArc(
 	ctx context.Context,
 	n testutil.Node,
 	g graph.Graph,
-) (svcarc.Key, task.Key) {
+	tasks ...string,
+) (svcarc.Key, []task.Key) {
 	GinkgoHelper()
 	storeArcs(ctx, n, nil, nil)
 	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
@@ -59,65 +61,87 @@ func storeGraphArc(
 		Close()).To(Succeed())
 	chain := taskversions.NewMigrations(taskversions.MigrationsConfig{})
 	markTaskChain(ctx, n.DB, chain[len(chain)-1].Key())
-	cfg := arctask.Config{ArcKey: a.Base().Key}
-	cfg.Key, cfg.AutoStart = uuid.New(), true
-	Expect(gorp.WrapWriter[uuid.UUID, *arctask.Config](n.DB).Set(ctx, &cfg)).
-		To(Succeed())
-	Expect(gorp.WrapWriter[task.Key, *task.Task](n.DB).Set(ctx, &task.Task{
-		Key:  cfg.Key,
-		Name: "Pressure task",
-		Type: arctask.Type,
-	})).To(Succeed())
-	return a.Base().Key, cfg.Key
+	keys := make([]task.Key, len(tasks))
+	for i, name := range tasks {
+		cfg := arctask.Config{ArcKey: a.Base().Key}
+		cfg.Key, cfg.AutoStart = uuid.New(), true
+		Expect(gorp.WrapWriter[uuid.UUID, *arctask.Config](n.DB).Set(ctx, &cfg)).
+			To(Succeed())
+		Expect(gorp.WrapWriter[task.Key, *task.Task](n.DB).Set(ctx, &task.Task{
+			Key:  cfg.Key,
+			Name: name,
+			Type: arctask.Type,
+		})).To(Succeed())
+		keys[i] = cfg.Key
+	}
+	return a.Base().Key, keys
+}
+
+// autoStarts reports whether the Arc task with key starts on its own.
+func autoStarts(ctx context.Context, n testutil.Node, key task.Key) bool {
+	GinkgoHelper()
+	var cfg arctask.Config
+	Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *arctask.Config]().
+		Where(gorp.MatchKeys[uuid.UUID, *arctask.Config](key)), &cfg).
+		Exec(ctx, n.DB)).To(Succeed())
+	return cfg.AutoStart
+}
+
+// unconverted is a graph with no text form.
+var unconverted = graph.Graph{
+	Nodes:  graph.Nodes{{Key: "a"}},
+	Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
 }
 
 var _ = Describe("Graph upgrade", func() {
 	It("Should write a graph Arc as text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
-		key, tk := storeGraphArc(ctx, n, graph.Graph{Functions: ir.Functions{{
+		key, tks := storeGraphArc(ctx, n, graph.Graph{Functions: ir.Functions{{
 			Key:     "f",
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			Body:    ir.Body{Raw: "{ return 1.0 }"},
-		}}})
+		}}}, "Pressure task")
 		l := MustOpenContext(layer.Open(ctx, n))
 		raw := sourceOf(ctx, n, key)
 		Expect(raw).To(HavePrefix("func f() f64"))
 		Expect(graphBodies(raw)).To(Equal([]string{"{ return 1.0 }"}))
-		var cfg arctask.Config
-		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *arctask.Config]().
-			Where(gorp.MatchKeys[uuid.UUID, *arctask.Config](tk)), &cfg).
-			Exec(ctx, n.DB)).To(Succeed())
-		Expect(cfg.AutoStart).To(BeTrue())
-		Expect(taskStatuses(ctx, l.Status, n, tk)).To(BeEmpty())
+		Expect(autoStarts(ctx, n, tks[0])).To(BeTrue())
+		Expect(taskStatuses(ctx, l.Status, n, tks[0])).To(BeEmpty())
 	})
 
-	It("Should keep a graph with no text form as a comment, and stop its task",
-		func(ctx SpecContext) {
-			n := testutil.NewNode(ctx)
-			storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
-			key, tk := storeGraphArc(ctx, n, graph.Graph{
-				Nodes:  graph.Nodes{{Key: "a"}},
-				Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
-			})
-			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceOf(ctx, n, key)).To(
-				HavePrefix("// This Arc was a graph with no text form."),
-			)
-			var cfg arctask.Config
-			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *arctask.Config]().
-				Where(gorp.MatchKeys[uuid.UUID, *arctask.Config](tk)), &cfg).
-				Exec(ctx, n.DB)).To(Succeed())
-			Expect(cfg.AutoStart).To(BeFalse())
-			stats := taskStatuses(ctx, l.Status, n, tk)
+	It("Should keep a graph with no text form as a comment, and stop each of its "+
+		"tasks", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+		key, tks := storeGraphArc(ctx, n, unconverted, "Pressure task", "Vent task")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).To(
+			HavePrefix("// This Arc was a graph with no text form."),
+		)
+		for i, name := range []string{"Pressure task", "Vent task"} {
+			Expect(autoStarts(ctx, n, tks[i])).To(BeFalse())
+			stats := taskStatuses(ctx, l.Status, n, tks[i])
 			Expect(stats).To(HaveLen(1))
-			Expect(stats[0].Name).To(Equal("Pressure task"))
+			Expect(stats[0].Name).To(Equal(name))
 			Expect(stats[0].Variant).To(Equal(status.VariantError))
 			Expect(stats[0].Message).To(Equal("Graph Arc not converted"))
 			Expect(
 				stats[0].Description,
 			).To(ContainSubstring("node a (select) has no edges"))
 			Expect(stats[0].Details.Running).To(BeFalse())
+		}
+	})
+
+	It("Should keep a graph with no text form and no task as a comment",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+			key, _ := storeGraphArc(ctx, n, unconverted)
+			MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(
+				HavePrefix("// This Arc was a graph with no text form."),
+			)
 		})
 })
 

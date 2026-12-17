@@ -1,0 +1,102 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	"encoding/json"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// graphArc returns an Arc that holds g.
+func graphArc(g graph.Graph) arc.Arc {
+	return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+		Name:   "graph",
+		Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+	}}}
+}
+
+// rawOf returns the text that a holds.
+func rawOf(a arc.Arc) string {
+	GinkgoHelper()
+	src, ok := a.Base().Source.Variant.(arc.TextSource)
+	Expect(ok).To(BeTrue())
+	return src.Text.Materialize().Raw
+}
+
+var _ = Describe("ConvertGraph", func() {
+	convert := func(ctx SpecContext, a *arc.Arc) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.ConvertGraph(ctx, tx, a)
+		})
+	}
+
+	It("Should not change an Arc that holds text", func(ctx SpecContext) {
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Source: arc.Source{Variant: arc.TextSource{}},
+		}}}
+		Expect(convert(ctx, &a)).To(Succeed())
+		Expect(a.Base().Source.Variant).To(Equal(arc.TextSource{}))
+	})
+
+	It("Should write the path of a channel in a folder", func(ctx SpecContext) {
+		folder := channeltestutil.UniqueChannelName()
+		src := createIn(ctx, folder, channeltestutil.UniqueChannelName())
+		dst := createIn(ctx, "", channeltestutil.UniqueChannelName())
+		a := graphArc(graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+			Edges: graph.Edges{{Edge: ir.Edge{
+				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+				Kind:   ir.EdgeKindContinuous,
+			}}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": {"type": "on", "channel": float64(src.Key())},
+				"b": {"type": "write", "channel": float64(dst.Key())},
+			},
+		})
+		Expect(convert(ctx, &a)).To(Succeed())
+		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
+	})
+
+	It("Should keep a graph with no text form as a comment", func(ctx SpecContext) {
+		g := graph.Graph{
+			Functions: ir.Functions{{
+				Key:  "f",
+				Body: ir.Body{Raw: "{ return 1 < 2 && 3 > 2 }"},
+			}},
+			Nodes:  graph.Nodes{{Key: "a"}},
+			Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
+		}
+		a := graphArc(g)
+		Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
+		raw := rawOf(a)
+		Expect(raw).To(ContainSubstring("{ return 1 < 2 && 3 > 2 }"))
+		lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+		Expect(lines[0]).To(HavePrefix("// This Arc was a graph"))
+		var kept graph.Graph
+		Expect(json.Unmarshal([]byte(strings.Join(lo.Map(
+			lines[1:],
+			func(l string, _ int) string { return strings.TrimPrefix(l, "// ") },
+		), "\n")), &kept)).To(Succeed())
+		Expect(kept.Functions[0].Body.Raw).To(Equal(g.Functions[0].Body.Raw))
+		Expect(kept.Inputs).To(HaveKey("a"))
+	})
+})
