@@ -136,6 +136,11 @@ class Frame:
             self.series = channels.series
         elif is_dataframe(channels):
             self.channels = list(channels.columns)
+            for i in range(len(self.channels)):
+                column = channels.iloc[:, i]
+                # Series checks an object column, where None can be a JSON value.
+                if column.dtype != object:
+                    check_no_missing(column)
             self.series = [Series(data=channels[k]) for k in self.channels]
         elif isinstance(channels, Mapping):
             self.channels = list(channels.keys())

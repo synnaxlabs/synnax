@@ -22,14 +22,17 @@ from freighter import (
 )
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
-from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
+from synnax.framer.adapter import (
+    ReadFrameAdapter,
+    WriteFrameAdapter,
+    channels_of_write,
+)
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
     CrudeFrame,
     Frame,
     FramePayload,
     K,
-    columns_of,
     is_dataframe,
 )
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
@@ -353,6 +356,15 @@ class Client:
     def write(
         self,
         start: CrudeTimestamp,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        strict: bool = False,
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        start: CrudeTimestamp,
         channels: channel.Params,
         series: CrudeSeries | list[CrudeSeries],
         *,
@@ -379,12 +391,14 @@ class Client:
         a frame, a mapping, or a DataFrame that holds both.
         :param series: The data of channels, when channels holds no data.
         :param time: The time of each sample, for a write of one channel. Other writes
-        hold "time" in their data.
+        hold "time" in their data, which is always the time of the samples, never a
+        channel of that name.
         :param arrival_timed: When True, the Core stamps the samples when they arrive,
         so the write holds no time.
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
-        :raises ValidationError: If time is given for a write of more than one channel.
+        :raises ValidationError: If time is given for a write of more than one channel,
+        or if "time" is the time of no channel in the write.
         :raises ValueError: If a cell of a DataFrame is missing.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
@@ -396,7 +410,7 @@ class Client:
             timed = {"time": time, channels: series}
         with self.open_writer(
             start=start,
-            channels=columns_of(channels),
+            channels=channels_of_write(channels),
             arrival_timed=arrival_timed,
             strict=strict,
             mode=WriterMode.PERSIST,

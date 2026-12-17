@@ -25,7 +25,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { ValidationError } from "@/errors";
-import type { ChannelRetriever } from "@/framer/adapter";
+import { type ChannelRetriever, channelsOfWrite } from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -171,7 +171,8 @@ export class Client {
 
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
-   * and closes before it returns, so the samples land on disk.
+   * and closes before it returns, so the samples land on disk. `time` in the data holds
+   * the time of the samples, never a channel of that name.
    *
    * @param start - The timestamp of the first sample.
    * @param channels - A channel or a list of channels, with the data after it, or a
@@ -199,7 +200,7 @@ export class Client {
       );
     const w = await this.openWriter({
       start,
-      channels: isRecord ? Object.keys(channels) : channels,
+      channels: channelsOfWrite(isRecord ? Object.keys(channels) : channels),
       arrivalTimed,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,

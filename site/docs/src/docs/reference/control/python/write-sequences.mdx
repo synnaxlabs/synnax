@@ -73,8 +73,8 @@ with client.control.acquire(
 
 - `name` identifies the sequence to other writers, such as in a schematic control
   legend.
-- `write` lists the channels the sequence commands. The controller also writes their
-  index channels.
+- `write` lists the channels the sequence commands. The controller also takes control of
+  their index channels, and the Core stamps each command.
 - `read` lists the channels the sequence uses in its conditions.
 - `write_authorities` sets the [control authority](/reference/control/authority) on the
   `write` channels. The default is 255, which an operator cannot take from the sequence.

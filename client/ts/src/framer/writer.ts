@@ -158,6 +158,8 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  // The keys that the time of the channels is under, in the reply to an open.
+  clocks: channel.keyZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -252,10 +254,11 @@ export class Writer {
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    await writer.execute({
+    const { clocks } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
+    adapter.setClocks(clocks ?? []);
     return writer;
   }
 
@@ -277,8 +280,11 @@ export class Writer {
    * Writes data to the channels of the writer.
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
-   * data must follow these rules:
+   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
+   * `time` holds the time of the samples. It goes to the index channel of each channel
+   * in the write, except an index channel that the write holds. When the writer opened
+   * on a channel named `time`, `time` is that channel. The data must follow these
+   * rules:
    *
    *    1. An index channel and each of its data channels have the same number of
    *       samples, and each channel of the writer that shares the index is in the
@@ -288,6 +294,7 @@ export class Writer {
    *    3. The values of an index channel increase monotonically.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {ValidationError} if `time` is the time of no channel in the write.
    * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,
    * before the write.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
