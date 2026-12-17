@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package fprint provides an analyzer that forbids dropping the error of fmt.Fprint,
+// fmt.Fprintf, and fmt.Fprintln.
 package fprint
 
 import (
@@ -26,7 +28,8 @@ var Analyzer = &analysis.Analyzer{
 
 A write to a file, a network connection, or a pipe can fail. Check the error, or write
 through a writer that keeps the first error. A write to a *strings.Builder or a
-*bytes.Buffer cannot fail, so the analyzer skips a writer whose Write method is theirs.`,
+*bytes.Buffer cannot fail, so the analyzer skips a writer whose Write method is one of
+theirs.`,
 	Run: run,
 }
 
