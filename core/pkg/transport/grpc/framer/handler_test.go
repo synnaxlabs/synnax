@@ -345,6 +345,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("authorized", true),
 			Entry("unauthorized", false),
 		)
+
+		It("Should send the clocks of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandOpen,
+				Clocks:  channel.Keys{3, 7},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
 	})
 
 	Describe("Iterator", func() {
