@@ -23,7 +23,8 @@ export interface UseCreateProps {
 
 /**
  * Returns a function that creates a line plot and resolves to the tab that shows it, or
- * to undefined when the Core refuses the create. It opens no tab.
+ * to undefined when the Core refuses the create. It opens no tab. It throws at once
+ * when it has no project to create the plot in.
  */
 export const useCreateTab = ({ project }: Pick<UseCreateProps, "project"> = {}): ((
   params?: Partial<lineplot.New>,
@@ -31,18 +32,22 @@ export const useCreateTab = ({ project }: Pick<UseCreateProps, "project"> = {}):
   const getActiveProject = Session.Project.useGetSelected();
   const { capture } = Analytics.use();
   const { updateAsync } = LinePlot.useCreate();
-  return async ({ key = uuid.create(), ...params } = {}) => {
-    const created = await updateAsync({
+  const create = async (
+    key: lineplot.Key,
+    data: LinePlot.CreateParams,
+  ): Promise<panel.NewTab | undefined> => {
+    if (!(await updateAsync(data))) return undefined;
+    capture("plot_created", {});
+    return { variant: "resource", resource: lineplot.resourceID(key) };
+  };
+  return ({ key = uuid.create(), ...params } = {}) =>
+    create(key, {
       name: "Line plot",
       ranges: [Session.Range.RECENT_REF],
       ...params,
       key,
       project: project ?? getActiveProject(),
     });
-    if (!created) return undefined;
-    capture("plot_created", {});
-    return { variant: "resource", resource: lineplot.resourceID(key) };
-  };
 };
 
 export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
@@ -52,9 +57,11 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
   const createTab = useCreateTab({ project });
   const handleError = Status.useErrorHandler();
   // A refused create must not leave a tab for a line plot that does not exist.
-  return (params) =>
+  return (params) => {
+    const created = createTab(params);
     handleError(async () => {
-      const tab = await createTab(params);
+      const tab = await created;
       if (tab != null) openTab({ ...tab, key: tabKey });
     }, "Failed to open line plot");
+  };
 };
