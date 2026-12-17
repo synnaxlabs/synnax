@@ -309,18 +309,25 @@ static void sort_by_time(Series &data, Series &times, std::vector<size_t> order)
     data = std::move(sorted_data);
 }
 
-/// @brief moves each timestamp that does not exceed the one before it to 1ns after that
-/// one.
-/// @returns the last timestamp it moved, or zero when it moved none.
-static x::telem::Timestamp break_ties(x::telem::Series &times) {
-    auto last = x::telem::Timestamp(0);
-    for (size_t i = 1; i < times.size(); i++) {
-        const auto prev = times.at<int64_t>(static_cast<int>(i - 1));
-        if (times.at<int64_t>(static_cast<int>(i)) > prev) continue;
-        last = x::telem::Timestamp(prev + 1);
-        times.set(static_cast<int>(i), last);
+x::telem::Timestamp
+State::break_ties(const types::ChannelKey idx, const x::telem::Timestamp made) {
+    auto moved = x::telem::Timestamp(0);
+    const auto &times = this->writes[idx];
+    if (times == nullptr) return moved;
+    auto &last = this->last_stamps[idx];
+    for (size_t i = 0; i < times->size(); i++) {
+        const auto stamp = times->at<x::telem::Timestamp>(static_cast<int>(i));
+        const auto supplied = stamp != made;
+        auto flushed = stamp;
+        if (stamp < last.next && (!supplied || stamp >= last.supplied)) {
+            flushed = last.next;
+            moved = flushed;
+            times->set(static_cast<int>(i), flushed);
+        }
+        if (supplied) last.supplied = stamp;
+        last.next = flushed + 1;
     }
-    return last;
+    return moved;
 }
 
 x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
@@ -328,6 +335,8 @@ x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
     for (const auto key: this->active_write_keys)
         if (const auto idx = this->index_of(key); idx != 0) this->writers[idx]++;
     auto highest = x::telem::Timestamp(0);
+    for (const auto &[idx, n]: this->writers)
+        if (n > 1) highest = std::max(highest, this->break_ties(idx, NO_STAMP));
     // A later iteration can grow active_write_keys, so index by position.
     const auto count = this->active_write_keys.size();
     for (size_t k = 0; k < count; k++) {
@@ -338,17 +347,7 @@ x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
                                                   : this->stamp_group(key, idx, now);
         if (last > highest) highest = last;
     }
-    for (const auto &[idx, n]: this->writers)
-        if (n > 1) this->record_last_stamp(idx);
     return highest;
-}
-
-void State::record_last_stamp(const types::ChannelKey idx) {
-    const auto it = this->writes.find(idx);
-    if (it == this->writes.end() || it->second == nullptr) return;
-    auto &last = this->last_stamps[idx];
-    for (size_t i = 0; i < it->second->size(); i++)
-        last = std::max(last, it->second->at<int64_t>(static_cast<int>(i)));
 }
 
 x::telem::Timestamp State::stamp_alone(
@@ -359,14 +358,12 @@ x::telem::Timestamp State::stamp_alone(
     auto &data = this->writes[key];
     auto &times = this->writes[idx];
     std::vector<size_t> order;
-    auto highest = x::telem::Timestamp(0);
+    auto highest = NO_STAMP;
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
         if (times == nullptr || times->empty()) this->active_write_keys.push_back(idx);
         const size_t stamped = times == nullptr ? 0 : times->size();
         const auto n = body->size();
-        highest = x::telem::Timestamp(
-            std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
-        );
+        highest = std::max(now, this->last_stamps[idx].next);
         auto stamps = x::mem::make_local_shared<x::telem::Series>(
             x::telem::TIMESTAMP_T,
             n
@@ -384,10 +381,7 @@ x::telem::Timestamp State::stamp_alone(
         }
     }
     sort_by_time(data, times, std::move(order));
-    if (times == nullptr || times->empty()) return highest;
-    highest = std::max(highest, break_ties(*times));
-    this->last_stamps[idx] = times->at<int64_t>(-1);
-    return highest;
+    return std::max(highest, this->break_ties(idx, highest));
 }
 
 x::telem::Timestamp State::stamp_group(
@@ -404,9 +398,8 @@ x::telem::Timestamp State::stamp_group(
     if (has_data(this->writes, idx) || data == nullptr || data->empty())
         return x::telem::Timestamp(0);
     const auto n = data->size();
-    const auto start = x::telem::Timestamp(
-        std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
-    );
+    auto &last_stamp = this->last_stamps[idx];
+    const auto start = std::max(now, last_stamp.next);
     const auto last = x::telem::Timestamp(
         start.nanoseconds() + static_cast<int64_t>(n) - 1
     );
@@ -414,6 +407,7 @@ x::telem::Timestamp State::stamp_group(
     stamps->write_linspace(start, last, n, true);
     stamps->alignment = data->alignment;
     stamps->time_range = data->time_range;
+    last_stamp.next = last + 1;
     this->writes[idx] = std::move(stamps);
     this->active_write_keys.push_back(idx);
     return last;

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -66,6 +67,20 @@ class State {
         size_t stamped;
     };
 
+    /// @brief the timestamp of an index that has none yet. It is below every
+    /// timestamp that a program writes.
+    static constexpr auto NO_STAMP = x::telem::Timestamp(
+        std::numeric_limits<std::int64_t>::min()
+    );
+
+    /// @brief holds what flush_into wrote to an index in earlier cycles: next, 1ns
+    /// after the last timestamp, and supplied, the last one that the program supplied.
+    /// Each is NO_STAMP until the index has one.
+    struct LastStamp {
+        x::telem::Timestamp supplied = NO_STAMP;
+        x::telem::Timestamp next = NO_STAMP;
+    };
+
     std::unordered_map<types::ChannelKey, types::ChannelKey> indexes;
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
@@ -77,8 +92,8 @@ class State {
     /// @brief records where body writes fall among each channel's timestamped writes.
     std::unordered_map<types::ChannelKey, std::vector<Position>> positions;
     std::vector<types::ChannelKey> active_write_keys;
-    /// @brief holds the last timestamp flushed to each index.
-    std::unordered_map<types::ChannelKey, int64_t> last_stamps;
+    /// @brief holds the last timestamp of each index.
+    std::unordered_map<types::ChannelKey, LastStamp> last_stamps;
     /// @brief counts the channels that wrote to each index this cycle.
     std::unordered_map<types::ChannelKey, size_t> writers;
     /// @brief the first body write error since the last take_write_error.
@@ -151,9 +166,13 @@ class State {
     x::telem::Timestamp
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::Timestamp now);
 
-    /// @brief raises the last stamp of idx to the highest timestamp written to idx this
-    /// cycle.
-    void record_last_stamp(types::ChannelKey idx);
+    /// @brief moves each timestamp written to idx this cycle that repeats to 1ns after
+    /// the one before it. The first one follows the last timestamp of idx. A timestamp
+    /// below the last one that the program supplied stays as it is.
+    /// @param made the timestamp that the body writes to idx got this cycle, or
+    /// NO_STAMP when they got none. A timestamp equal to it does not count as supplied.
+    /// @returns the last timestamp it moved, or zero when it moved none.
+    x::telem::Timestamp break_ties(types::ChannelKey idx, x::telem::Timestamp made);
 
 public:
     /// @brief buffers value, a sample of dt, as a body write to key, converted to the
@@ -220,10 +239,12 @@ public:
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
     /// intermediate allocations. A channel alone on its index gets its samples in time
-    /// order. Its body writes take the later of now and 1ns after the last timestamp of
-    /// the index. Samples with equal timestamps keep the order the program wrote them
-    /// in, and each moves 1ns after the one before it. Channels that share an index are
-    /// stamped from that same time, and only when none of them supplied timestamps.
+    /// order, and samples with equal timestamps keep the order the program wrote them
+    /// in. Its body writes take the later of now and 1ns after the last timestamp of
+    /// the index. Channels that share an index are stamped from that same time, and
+    /// only when none of them supplied timestamps. A timestamp that repeats, in this
+    /// cycle or a later one, moves 1ns after the one before it. One that falls below
+    /// the last one that the program supplied stays as it is.
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
