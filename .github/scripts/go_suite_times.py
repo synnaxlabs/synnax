@@ -14,12 +14,14 @@ a module in `.github/go-suite-times` from the times that CI recorded.
 `<suite>\\t<seconds>`, with the suite path relative to the module directory.
 
 `rebuild` downloads the `suite-times-<module>-*` artifacts of the newest successful
-merge group runs of CI. Each artifact holds the `build-<shard>.tsv` file of
-go_build_suites.py and the `run-<shard>.tsv` file of `record`. The new file holds the
-median build and run seconds of each suite that a run recorded. A suite with no record
-of one of the two keeps its time from the old file. A suite that no run recorded drops
-out. Nothing runs `rebuild` on a schedule: a person runs it now and then, from the
-repository root, and opens a pull request with the new file:
+merge group runs of CI that hold them, 30 by default. Most merge groups skip the Go
+tests and hold none, so it reads older runs until it has enough. Each artifact holds
+the `build-<shard>.tsv` file of go_build_suites.py and the `run-<shard>.tsv` file of
+`record`. The new file holds the median build and run seconds of each suite that a run
+recorded. A suite with no record of one of the two keeps its time from the old file. A
+suite that no run recorded drops out. Nothing runs `rebuild` on a schedule: a person
+runs it now and then, from the repository root, and opens a pull request with the new
+file:
 
     python3 .github/scripts/go_suite_times.py rebuild
 
@@ -41,6 +43,10 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS.parent / "go-suite-times"
+# The message of gh run download for a run with no artifact that matches.
+NO_ARTIFACTS = "no valid artifacts found"
+# Most merge groups skip the Core tests, so the list holds more runs than it needs.
+SEARCH = 10
 
 Times = dict[str, tuple[float, float]]
 
@@ -127,7 +133,7 @@ Downloader = Callable[[int, str, Path], bool]
 
 
 def list_runs(limit: int) -> list[int]:
-    """Returns the IDs of the newest successful merge group runs of CI."""
+    """Returns the IDs of the newest successful merge group runs of CI, newest first."""
     out = subprocess.run(
         [
             "gh",
@@ -147,28 +153,39 @@ def list_runs(limit: int) -> list[int]:
 
 
 def download(run: int, pattern: str, folder: Path) -> bool:
+    """Downloads the artifacts of a run that match pattern into folder, and returns
+    whether the run has any. A run with no match is normal: a merge group that
+    changes no Go code skips the Go tests."""
     script = SCRIPTS / "download_run_artifacts.sh"
     done = subprocess.run(
         [str(script), str(run), pattern, str(folder)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
     )
-    if done.returncode != 0:
-        print(f"Run {run}: {done.stderr.strip()}", file=sys.stderr)
-    return done.returncode == 0
+    if done.returncode == 0:
+        return True
+    if NO_ARTIFACTS not in done.stdout:
+        print(f"Run {run}: {done.stdout.strip()}", file=sys.stderr)
+    return False
 
 
 def fetch(
     module: str, limit: int, lister: Lister, downloader: Downloader
 ) -> tuple[list[dict[str, float]], list[dict[str, float]]]:
+    """Returns the build and run times of the newest `limit` runs that recorded the
+    times of module."""
     builds: list[dict[str, float]] = []
     runs: list[dict[str, float]] = []
+    found = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for run in lister(limit):
+        for run in lister(limit * SEARCH):
+            if found == limit:
+                break
             folder = Path(tmp) / str(run)
             if not downloader(run, f"suite-times-{module}-*", folder):
                 continue
+            found += 1
             b, r = read_run(folder)
             if b:
                 builds.append(b)

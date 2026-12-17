@@ -95,18 +95,59 @@ class TestDump:
         assert json.loads(text) == {"./a": [1.3, 2.0]}
 
 
+def fake_download(tmp_path: Path, code: int, output: str) -> Path:
+    """Writes a download_run_artifacts.sh that prints output and exits with code."""
+    script = tmp_path / "download_run_artifacts.sh"
+    script.write_text(f"#!/bin/sh\necho '{output}'\nexit {code}\n")
+    script.chmod(0o755)
+    return tmp_path
+
+
+class TestDownload:
+    def test_returns_true_when_the_run_has_artifacts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", fake_download(tmp_path, 0, "ok"))
+        assert go_suite_times.download(1, "p", tmp_path / "out")
+
+    def test_prints_the_reason_of_a_failed_download(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        scripts = fake_download(tmp_path, 1, "::error::HTTP 403")
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", scripts)
+        assert not go_suite_times.download(7, "p", tmp_path / "out")
+        assert capsys.readouterr().err == "Run 7: ::error::HTTP 403\n"
+
+    def test_prints_nothing_for_a_run_with_no_artifacts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        output = "no valid artifacts found to download"
+        scripts = fake_download(tmp_path, 1, output)
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", scripts)
+        assert not go_suite_times.download(7, "p", tmp_path / "out")
+        assert capsys.readouterr().err == ""
+
+
 class FakeArtifacts:
     """Serves the artifacts of each run, and has none for the runs it does not hold."""
 
     def __init__(self, runs: dict[int, dict[str, str]]) -> None:
         self.runs = runs
         self.patterns: list[str] = []
+        self.downloaded: list[int] = []
 
     def list(self, limit: int) -> list[int]:
         return list(self.runs)[:limit]
 
     def download(self, run: int, pattern: str, folder: Path) -> bool:
         self.patterns.append(pattern)
+        self.downloaded.append(run)
         files = self.runs[run]
         if not files:
             return False
@@ -143,6 +184,16 @@ class TestMain:
         assert go_suite_times.main(args, fake.list, fake.download) == 0
         assert out.read_text() == '{\n  "./a": [15.0, 1.5]\n}\n'
         assert fake.patterns == ["suite-times-core-*"] * 3
+
+    def test_rebuild_reads_older_runs_until_enough_hold_the_times(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "core.json"
+        files = {"build-1.tsv": "./a\t10.0\n", "run-1.tsv": "./a\t1.0\n"}
+        fake = FakeArtifacts({1: {}, 2: {}, 3: files, 4: files, 5: files})
+        args = ["rebuild", "--runs=2", f"--out={out}"]
+        assert go_suite_times.main(args, fake.list, fake.download) == 0
+        assert fake.downloaded == [1, 2, 3, 4]
 
     def test_rebuild_fails_and_keeps_the_file_when_no_run_has_times(
         self, tmp_path: Path
