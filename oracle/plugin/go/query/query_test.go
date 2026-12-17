@@ -888,10 +888,37 @@ var _ = Describe("Go Query Plugin", func() {
 				ExpectContent(resp, "retrieve.gen.go").
 					ToBeValidGoSource().
 					ToContain(
-						"return slices.Contains(e.Ports[:], v), nil",
+						"elems := e.Ports\n\t\t\treturn slices.Contains(elems[:], v), nil",
 						"return e.Spares != nil && slices.Contains((*e.Spares)[:], v), nil",
 					)
 			})
+
+			It(
+				"Should copy a union's fixed-size array base field before it slices it",
+				func() {
+					source := `
+					@go output "core/pkg/service/view"
+
+					Base struct {
+						key   uuid @key
+						ports string[4] @filter
+					}
+
+					View union on type extends Base {
+						first {
+							size int32
+						}
+						@retrieve
+					}
+				`
+					resp := MustGenerate(source, "view", loader, p)
+					ExpectContent(resp, "retrieve.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"elems := e.Base().Ports\n\t\t\treturn slices.Contains(elems[:], v), nil",
+						)
+				},
+			)
 
 			It("Should generate a unique index that skips an absent value", func() {
 				source := `

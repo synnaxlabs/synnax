@@ -215,6 +215,9 @@ type filterInfo struct {
 	// Elems reads the elements of a slice or fixed-size array field as a slice, after
 	// Guard holds. It is set only when IsSlice.
 	Elems string
+	// IsArrayValue is true when the field is a required fixed-size array. Elems then
+	// slices a local copy, since a union's Base() returns an unaddressable value.
+	IsArrayValue bool
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.
 	Guard string
@@ -993,11 +996,17 @@ func (c *fieldCollector) addFilterOrIndex(
 		}
 	}
 	if filter != nil {
-		var elems string
+		var (
+			elems        string
+			isArrayValue bool
+		)
 		if filter.Kind == matcher.Element {
 			elems = filter.Value()
 			if field.Type.ArraySize != nil {
-				if filter.Pointer {
+				isArrayValue = !filter.Pointer
+				if isArrayValue {
+					elems = "elems"
+				} else {
 					elems = "(" + elems + ")"
 				}
 				elems += "[:]"
@@ -1017,6 +1026,7 @@ func (c *fieldCollector) addFilterOrIndex(
 			IndexTextual:   indexTextual,
 			Value:          filter.Value(),
 			Elems:          elems,
+			IsArrayValue:   isArrayValue,
 			Guard:          filter.Guard(),
 			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
@@ -1767,6 +1777,9 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
+{{- if .IsArrayValue}}
+			elems := {{.Value}}
+{{- end}}
 			return {{.Guard}}slices.Contains({{.Elems}}, v), nil
 		})
 	}
