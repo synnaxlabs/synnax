@@ -170,6 +170,33 @@ const tabKeys = async (panelKey: panel.Key): Promise<string[]> => {
   });
 };
 
+/**
+ * Picks a file that links two channels into a new project, and checks Remove all in its
+ * change dialog. Returns the project and the first channel.
+ */
+const pickAndRemoveAll = async (): Promise<{
+  proj: project.Project;
+  a: channel.Channel;
+}> => {
+  const proj = await createProject();
+  const folder = await createFolder();
+  const a = await createChannel(folder);
+  const b = await createChannel(folder);
+  await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([a.key, b.key]) }]);
+  await findImportDialog("Keys.json");
+  const linked = await findGroupOf("Channels linked by key");
+  fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
+  await waitFor(() =>
+    expect(
+      within(linked)
+        .getAllByRole("checkbox")
+        .filter((box) => !(box as HTMLInputElement).checked),
+    ).toHaveLength(0),
+  );
+  await waitForImport();
+  return { proj, a };
+};
+
 describe("import through the change dialog", () => {
   it("should import an exported file with no dialog", async () => {
     const proj = await createProject();
@@ -281,24 +308,7 @@ describe("import through the change dialog", () => {
   });
 
   it("should remove every channel with Remove all", async () => {
-    const proj = await createProject();
-    const folder = await createFolder();
-    const a = await createChannel(folder);
-    const b = await createChannel(folder);
-    await pickFiles(client, proj, [
-      { name: "Keys.json", text: logFile([a.key, b.key]) },
-    ]);
-    await findImportDialog("Keys.json");
-    const linked = await findGroupOf("Channels linked by key");
-    fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
-    await waitFor(() =>
-      expect(
-        within(linked)
-          .getAllByRole("checkbox")
-          .filter((box) => !(box as HTMLInputElement).checked),
-      ).toHaveLength(0),
-    );
-    await waitForImport();
+    const { proj } = await pickAndRemoveAll();
     fireEvent.click(findLastButton("Import"));
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[]]));
   });
@@ -567,24 +577,7 @@ describe("import through the change dialog, under faults", () => {
   });
 
   it("should keep Remove all after another Console renames a channel", async () => {
-    const proj = await createProject();
-    const folder = await createFolder();
-    const a = await createChannel(folder);
-    const b = await createChannel(folder);
-    await pickFiles(client, proj, [
-      { name: "Keys.json", text: logFile([a.key, b.key]) },
-    ]);
-    await findImportDialog("Keys.json");
-    const linked = await findGroupOf("Channels linked by key");
-    fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
-    await waitFor(() =>
-      expect(
-        within(linked)
-          .getAllByRole("checkbox")
-          .filter((box) => !(box as HTMLInputElement).checked),
-      ).toHaveLength(0),
-    );
-    await waitForImport();
+    const { proj, a } = await pickAndRemoveAll();
     const rename = impact.renameChannel(a.key, uniqueName("ch"));
     const { token } = await other.impact.plan(rename);
     await other.impact.apply(rename, { token });

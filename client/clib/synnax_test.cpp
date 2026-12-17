@@ -176,7 +176,7 @@ TEST(ClibClient, testConnectsToLocalCluster) {
 /// @brief it should copy each string, so the caller may free its buffer at once.
 TEST(ClibClient, OpensAfterCallerFreesStrings) {
     const auto options = new_test_options();
-    auto password = std::make_unique<std::string>("seldon");
+    auto password = std::make_unique<std::string>(test_client_config().password);
     ASSERT_EQ(
         synnax_options_set_password(options.get(), password->c_str(), nullptr),
         OK
@@ -284,6 +284,14 @@ TEST(ClibClient, OpenReadsInsecureFromEnvironment) {
     const auto options = new_options();
     ASSERT_EQ(synnax_options_set_host(options.get(), cfg.host.c_str(), nullptr), OK);
     ASSERT_EQ(synnax_options_set_port(options.get(), cfg.port, nullptr), OK);
+    ASSERT_EQ(
+        synnax_options_set_username(options.get(), cfg.username.c_str(), nullptr),
+        OK
+    );
+    ASSERT_EQ(
+        synnax_options_set_password(options.get(), cfg.password.c_str(), nullptr),
+        OK
+    );
     SynnaxError err;
     SynnaxClient *client = nullptr;
     ASSERT_EQ(synnax_client_open(options.get(), &client, &err), OK) << err.message;

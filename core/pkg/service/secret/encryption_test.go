@@ -153,20 +153,30 @@ var _ = Describe("OpenCipher", func() {
 				"the secrets key does not match the key that encrypted",
 			)))
 	})
-	Describe("CheckEncryptionKey", func() {
-		It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-		})
-		It("Should reject a key that did not encrypt the stored secrets", func(
-			ctx SpecContext,
-		) {
-			secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
-			Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
-				To(MatchError(ContainSubstring(
-					"the secrets key does not match the key that encrypted",
-				)))
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-		})
+})
+
+var _ = Describe("CheckEncryptionKey", func() {
+	var (
+		db *gorp.DB
+		k  secret.EncryptionKey
+	)
+	BeforeEach(func() {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+	})
+	It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should reject a key that did not encrypt the stored secrets", func(
+		ctx SpecContext,
+	) {
+		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
+		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })

@@ -132,7 +132,7 @@ AES-256-GCM, as NIST SP 800-63B-4 recommends. Argon2id inside PBKDF2 would run a
 algorithm that is not approved on a real password.
 
 - **Key**: A random data key of its own, stored encrypted under the secrets key, as
-  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:138`). The
+  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:152`). The
   password's key is the associated data.
 - **Limit**: The secrets key is in the data folder by default, so a copy of the whole
   folder has only PBKDF2. The docs tell customers to move it with `--secrets-key-file`.

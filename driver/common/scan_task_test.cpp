@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -28,6 +29,11 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+/// @brief how long a spec waits for the statuses of a scan task.
+constexpr auto TIMEOUT = std::chrono::seconds(4);
+/// @brief how often a spec checks the statuses of a scan task while it waits.
+constexpr auto INTERVAL = std::chrono::milliseconds(1);
+
 /// @brief returns a scan config that scans at rate.
 synnax::task::ScanConfig
 scan_config(const x::telem::Rate rate, const bool disabled = false) {
@@ -591,12 +597,7 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
     );
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].message, "Failed to scan for devices");
@@ -616,12 +617,7 @@ TEST(TestScanTask, CancelledScanSendsNoWarning) {
     );
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        2,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 2, TIMEOUT, INTERVAL);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
 }
@@ -642,12 +638,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
     );
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].details.data, first);
@@ -666,12 +657,7 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        4,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 4, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[2].message, "Answered");
     EXPECT_EQ(ctx->snapshot()[3].variant, synnax::status::VARIANT_WARNING);
@@ -687,12 +673,7 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].message, "Answered");
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);

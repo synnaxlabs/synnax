@@ -83,8 +83,9 @@ The Core uses two keys:
   a warning when the file's own entries give access to other accounts. A Core in memory
   with no key set uses a new random key at each start.
 
-Keep a safe copy of the secrets key. Without it, the Core cannot read its secrets. The
-status of this use is post-quantum.
+The secrets key also encrypts the data key of the [password hashes](#users-and-logins).
+Keep a safe copy of the secrets key. Without it, the Core cannot read its secrets and
+cannot log anyone in. The status of this use is post-quantum.
 
 By default, the secrets key is in the data folder, so a copy of the folder also holds
 the key. Such a copy keeps only the PBKDF2 protection of the passwords. To keep the

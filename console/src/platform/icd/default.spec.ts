@@ -111,6 +111,8 @@ describe("ICD.parseDefault", () => {
     ["timestamp", "soon", "Enter a date."],
     // A read fills only from a constant, so the text never spells a generated default.
     ["timestamp", "now", "Enter a date."],
+    ["timestamp", "2026", "Enter a date."],
+    ["timestamp", "1781000060000000003", "Enter a date."],
     ["uuid", "pump", "Enter a UUID."],
     ["uuid", "Random", "Enter a UUID."],
     ["json", "{", "Enter JSON."],
