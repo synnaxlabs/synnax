@@ -651,6 +651,29 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
+			"Should join the gt and max rules of a hand-written type in one check",
+			func() {
+				source := `
+				@ts output "out"
+
+				Gain float64 {
+					@ts hand
+					@ts include "out/gain"
+					@validate gt 0
+					@validate max 100
+				}
+
+				Config struct {
+					gain Gain
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("gain: gainZ.check(z.gt(0), z.lte(100))")
+			},
+		)
+
+		It(
 			"Should keep an integer overridden to number a safe integer",
 			func() {
 				source := `

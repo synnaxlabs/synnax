@@ -11,6 +11,7 @@ package calculation_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	channelv2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -1454,6 +1457,44 @@ var _ = Describe("Writer", func() {
 				Migrations: []gorp.Migration{svc.PrimaryMigration()},
 			})).To(Succeed())
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+		})
+
+		It("Should keep no duration for a staged duration of 0 or less", func(
+			ctx SpecContext,
+		) {
+			out := createVirtual(ctx, "out")
+			blob := MustSucceed(json.Marshal(channelv2.StagedCalculation{
+				Expression: "return 3",
+				Operations: []channelv1.Operation{
+					{Type: channelv1.OperationTypeMin},
+					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
+					{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
+				},
+			}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return tx.Set(
+					ctx,
+					[]byte(channelv2.CalculationKVPrefix+out.Key().String()),
+					blob,
+				)
+			})).To(Succeed())
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        node.DB,
+				Namespace: "duration_spec",
+				Migrations: []gorp.Migration{svc.Migration(
+					statuses,
+					func(channel.Key) bool { return true },
+				)},
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Operations).To(Equal(
+				[]calculation.Operation{
+					{Variant: calculation.MinOperation{}},
+					{Variant: calculation.MaxOperation{}},
+					{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(telem.Second)},
+					}},
+				},
+			))
 		})
 
 		DescribeTable("Should refuse a save whose context ended with the error of the "+
