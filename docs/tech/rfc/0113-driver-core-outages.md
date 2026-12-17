@@ -101,8 +101,11 @@ do not reach Core streamers. A Core error on either writer closes both.
 - **Order across tasks**: When another task, running or stopped, spooled earlier frames
   of a channel, the backlog writer commits, closes, and waits for them, with the task
   status "Waiting for frames from another task". It then opens again at its next frame,
-  so its claim and the stored data leave the gap free for those frames. The live writer
-  never waits.
+  so its claim and the stored data leave the gap free for those frames. When the drainer
+  keeps its earliest mark on the channels for `held_wait`, as when it cannot send a
+  segment, the backlog stops waiting for the drainer and sends past its marks until the
+  backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
+  live writer never waits.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
