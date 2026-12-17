@@ -58,6 +58,13 @@ var _ = Describe("Listener", func() {
 			Expect(configs[0].Cert.Key).To(BeEmpty())
 		})
 
+		It("Should parse an unset flag as an empty address", func() {
+			viper.Reset()
+			configs := MustSucceed(listener.Parse())
+			Expect(configs).To(HaveLen(1))
+			Expect(configs[0].Address).To(Equal(net.Address{}))
+		})
+
 		It("Should parse a bracketed IPv6 address", func() {
 			viper.Set(listener.FlagListen, "[::1]:9091")
 			configs := MustSucceed(listener.Parse())
