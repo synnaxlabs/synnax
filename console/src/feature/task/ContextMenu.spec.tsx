@@ -63,6 +63,20 @@ describe("Task.ContextMenu", () => {
     });
   });
 
+  it("should copy the whole task as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const t = await createTask({ sampleRate: 10, channels: [] });
+    await renderMenu(<Task.ContextMenu keys={[t.key]} />);
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      key: t.key,
+      name: t.name,
+      type: NI.Task.ANALOG_READ_TYPE,
+      config: { sample_rate: 10, channels: [] },
+    });
+  });
+
   it("should be the menu of the Arc for the task of an Arc", async () => {
     const { task: t } = await createBoundArc(client);
     const onRename = vi.fn();

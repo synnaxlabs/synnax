@@ -28,6 +28,7 @@ import { Framer } from "@/platform/framer";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
+import { Tree } from "@/platform/tree";
 
 /** An item of the task menu that a surface can replace with its own. */
 export type MenuItemKey = "edit" | "plot";
@@ -51,6 +52,11 @@ const hasDataSaving = (
   config != null && typeof config === "object" && "dataSavingDisabled" in config;
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
+
+const toResource = Tree.toResource("task");
+
+const retrieve: Tree.Retrieve = async (client, key) =>
+  (await client.tasks.retrieve({ key })).payload;
 
 const isArcItem = (key: MenuItemKey): key is PlatformArc.MenuItemKey => key === "edit";
 
@@ -223,6 +229,10 @@ const TaskMenu = ({
             onClick={() =>
               handleLink({ name: single.name, resourceID: task.resourceID(single.key) })
             }
+          />
+          <Tree.CopyJSONContextMenuItem
+            resource={toResource(single)}
+            retrieve={retrieve}
           />
           <Menu.CopyItem
             itemKey="copyConfig"
