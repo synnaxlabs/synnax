@@ -101,9 +101,7 @@ class _OutageEffects(OutageCase):
             self.core.channels.create(
                 name=name, data_type=sy.DataType.UINT16, index=index.key
             )
-        self.core.channels.create(
-            name=CALC, data_type=sy.DataType.UINT16, expression=f"return {RAW} * 2"
-        )
+        self.core.calculations.create(name=CALC, expression=f"return {RAW} * 2")
 
     def _set_raw(self, value: int) -> None:
         set_sim_register(RAW_REGISTER, value)
