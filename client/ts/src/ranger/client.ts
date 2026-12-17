@@ -338,10 +338,12 @@ export class Client extends query.Retriever<
     const listener = dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ);
     // The Core derives hasChildren only on read, so a range that a create or a move
     // places under a parent marks the parent here. A move or a delete can take the last
-    // child from a parent, so either reads the marked ranges again.
+    // child from a parent, so either reads the marked ranges again. The read runs off
+    // the stream, so it does not hold back later changes.
+    const readParents = () => void this.readParents().catch(cache.onError);
     cache.listen({
       ...listener,
-      onChange: async (frames) => {
+      onChange: (frames) => {
         listener.onChange(frames);
         let moved = false;
         frames.forEach(({ actions: acts }) =>
@@ -351,14 +353,14 @@ export class Client extends query.Retriever<
             if (actions.changesField(action, ["parent"])) moved = true;
           }),
         );
-        if (moved) await this.readParents();
+        if (moved) readParents();
       },
     });
     cache.listen({
       channel: DELETE_CHANNEL_NAME,
       records: "ranges",
       schema: keyZ,
-      onChange: async () => await this.readParents(),
+      onChange: readParents,
     });
     const single = cache.queries<Key, Range, Key, Range>({
       name: "range",
