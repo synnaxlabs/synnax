@@ -65,12 +65,14 @@ one into the other in their head reads the wrong data, and nothing warns them.
 `schemas/synnax/project.oracle` gains `time_zone string?`, an IANA name. A new project
 has none. The Core checks the name with `x/go/tz` (`Database.Load`, `x/go/tz/tz.go:61`)
 on every create and set, and rejects an unknown name with a validation error. `Load`
-ignores case, so the Core stores the canonical name (`loc.String()`), not the string the
-client sent: `america/chicago` is stored as `America/Chicago`. A blank or
-whitespace-only name is an error. Clearing the zone is a Remove that sets it to nil, and
-the Core skips the check for it. A `tz.Database` is not safe for concurrent use, so each
-check opens its own (`tz.Open`, `x/go/tz/tz.go:55`); all of them share one decoded
-index.
+ignores case, so the Core also rejects a name that differs from its canonical form
+(`loc.String()`): `america/chicago` is an error, and `America/Chicago` is stored. A
+rejection is simpler than a rewrite, because `Writer.Apply` broadcasts the client's own
+actions (`core/pkg/service/project/writer.go:95`), so a rewritten value would differ
+from what every client cache reduces. A blank or whitespace-only name is an error.
+Clearing the zone is a Remove that sets it to nil, and the Core skips the check for it.
+A `tz.Database` is not safe for concurrent use, so each check opens its own (`tz.Open`,
+`x/go/tz/tz.go:55`); all of them share one decoded index.
 
 The zone is a plain string, not an Oracle enum: the IANA list changes with each release
 of the zone database, and the Core already embeds that list. Project v4 adds the field
@@ -120,8 +122,12 @@ project table opens and migrates first (`core/pkg/service/layer.go:1111` and `:1
 which is the same order that `OwnersMigration` relies on
 (`core/pkg/service/log/versions/v3`). A single imported log file migrates through
 `versions/imex` with no vote: it joins a project that already has a zone or none. A
-project bundle from an older Core has v6 logs and no zone in its manifest, so its import
-runs the same vote on its logs.
+project bundle from an older Core has no zone in its manifest, and `imp.Decode` drops
+the log fields before `Import` runs (`core/pkg/service/project/bundle/bundle.go:581`).
+So the bundle code counts the zones from the raw log envelopes (`m.env`) before
+`imp.Decode`, with the same rule as the upgrade vote, and gives the result to `Create`.
+Legacy bundles, which import through `importLegacy`, vote the same way, since their
+members pass through the same decode.
 
 In a project whose logs used both zones, the logs on the losing side show different
 clock times after the upgrade. The stored data does not change. The release notes say
