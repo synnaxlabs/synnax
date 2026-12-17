@@ -268,7 +268,7 @@ const task = await client.tasks.create({
         edgeNode: "Line1",
         device: "Pump1",
         tag: "setpoint",
-        channel: cmd.key,
+        command: { type: "channel", channel: cmd.key },
         tagType: "double",
       },
     ],
