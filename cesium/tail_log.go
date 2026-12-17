@@ -259,7 +259,7 @@ func (e *engine) sampleBoundary(
 	k uint32,
 	from int64,
 ) (uint32, int64, error) {
-	h := e.budget.Open(e.fs, dataFileName(key, seg.ID, seg.File))
+	h := e.budget.Open(e.dataFS(seg.File), dataFileName(key, seg.ID, seg.File))
 	s := e.committed(key, *seg)
 	n, off, err := s.Cut(h, int64(p.Offset), p.Samples, k, from)
 	if err = errors.Join(err, h.Close()); err != nil {
@@ -277,7 +277,10 @@ func (e *engine) repairStamp(
 			if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
 				continue
 			}
-			h := e.budget.Open(e.fs, dataFileName(ch.Key, seg.ID, seg.File))
+			h := e.budget.Open(
+				e.dataFS(seg.File),
+				dataFileName(ch.Key, seg.ID, seg.File),
+			)
 			s := e.committed(ch.Key, *seg)
 			stamp, err := s.Stamp(
 				segment.NewReader(nil),

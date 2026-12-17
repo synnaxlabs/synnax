@@ -642,7 +642,7 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 	size, ok := f.sizes[p.file]
 	if !ok {
 		var err error
-		if size, err = r.size(fileName(f.key, p.file)); err != nil {
+		if size, err = r.size(f.key, p.file); err != nil {
 			return p, err
 		}
 		f.sizes[p.file] = size
@@ -664,11 +664,28 @@ func decodePointer(b []byte) pointer {
 	}
 }
 
-// size returns the length of the old data file name. A missing file has length zero.
-func (r *reader) size(name string) (int64, error) {
+// size returns the length of old data file n of key, as OldFS opens it. A missing file
+// has length zero. Where an old compaction also left N.domain_temp, it reads N.domain
+// at its stored offsets and warns, since the old pointers can match either file.
+func (r *reader) size(key uint32, n uint16) (int64, error) {
+	name := fileName(key, n)
 	info, err := r.FS.Stat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		if info, err = r.FS.Stat(name + TempSuffix); errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+	} else if err == nil {
+		if both, err := r.FS.Exists(name + TempSuffix); err != nil {
+			return 0, err
+		} else if both {
+			r.w.warn(
+				key,
+				"read a data file that an old compaction did not finish; its values "+
+					"can be wrong",
+				zap.String("file", name),
+				zap.String("copy", name+TempSuffix),
+			)
+		}
 	}
 	if err != nil {
 		return 0, err
@@ -716,8 +733,9 @@ func (r *reader) unreadFiles() []UnreadFile {
 	return files
 }
 
-// handle reads old data files of fs, and keeps the last file it read open until the
-// next one or close. It adds each cut to w. A handle serves one goroutine.
+// handle reads old data files of fs as OldFS opens them, and keeps the last file it
+// read open until the next one or close. It adds each cut to w. A handle serves one
+// goroutine.
 type handle struct {
 	fs xfs.FS
 	w  *warnings
@@ -778,7 +796,7 @@ func (h *handle) read(key uint32, file uint16, off int64, n int) ([]byte, error)
 		if err := h.close(); err != nil {
 			return nil, err
 		}
-		f, err := h.fs.Open(fileName(key, file), os.O_RDONLY)
+		f, err := OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}
