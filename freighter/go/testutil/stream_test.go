@@ -254,6 +254,14 @@ var _ = Describe("Address", func() {
 		Expect(net.StreamServer("").Address()).ToNot(BeEmpty())
 	})
 
+	It("Should return an error when no server hosts the target", func(
+		ctx SpecContext,
+	) {
+		net := testutil.NewNetwork[testutil.Request, testutil.Response]()
+		Expect(net.StreamClient().Stream(ctx, "localhost:99")).Error().
+			To(MatchError(ContainSubstring("target localhost:99 not found")))
+	})
+
 	It("Should be empty for a server that is not on a network", func() {
 		server, _ := testutil.NewStreamPair[testutil.Request, testutil.Response]()
 		Expect(server.Address()).To(BeEmpty())

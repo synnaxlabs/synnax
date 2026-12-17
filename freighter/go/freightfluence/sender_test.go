@@ -273,6 +273,14 @@ var _ = Describe("Sender", func() {
 			}
 		})
 		AfterEach(func() { cancel() })
+		Describe("MapTargetedSender", func() {
+			It("Should return an error when no sender exists at the target", func(
+				ctx SpecContext,
+			) {
+				Expect(clientSender.Send(ctx, "localhost:99", 1)).
+					To(MatchError(ContainSubstring("target localhost:99 not found")))
+			})
+		})
 		Describe("BatchSwitchSender", func() {
 			It("Should route values to the correct stream", func() {
 				sender := &freightfluence.BatchSwitchSender[int, int]{}
