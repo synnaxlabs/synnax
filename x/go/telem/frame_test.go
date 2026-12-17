@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type AltKey int32
@@ -945,6 +946,18 @@ var _ = Describe("Frame", func() {
 			Expect(decoded.Count()).To(Equal(0))
 			Expect(decoded.Len()).To(Equal(int64(0)))
 		})
+
+		DescribeTable(
+			"Should return a validation error when the key and series counts differ",
+			func(data string) {
+				var decoded telem.Frame[int32]
+				Expect(json.Codec.Decode([]byte(data), &decoded)).
+					To(MatchError(validate.ErrValidation))
+				Expect(decoded.Empty()).To(BeTrue())
+			},
+			Entry("more keys", `{"keys":[1,2],"series":[]}`),
+			Entry("more series", `{"keys":[],"series":[{"data_type":"int64"}]}`),
+		)
 	})
 
 	Describe("Len", func() {

@@ -110,6 +110,80 @@ const parse = (spec: schematic.symbol.Spec): Document =>
   new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
 
 describe("Exchangers", () => {
+  it.each([
+    ["heat_exchanger_m", 4],
+    ["heat_exchanger_straight_tube", 4],
+    ["heat_exchanger_floating_head", 4],
+    ["heat_exchanger_plate", 4],
+    ["heat_exchanger_plate_fin", 6],
+    ["heat_exchanger_kettle", 5],
+    ["heat_exchanger_jacketed", 4],
+    ["heat_exchanger_pipe_in_pipe", 4],
+    ["heat_exchanger_air_cooled", 2],
+    ["heat_exchanger_ambient_vaporizer", 2],
+  ] as const)("should fit each opening of %s independently", (name, count) => {
+    const part = Exchangers.SIZED[name];
+    const base = specOf(name);
+    expect(part.draw()).toBe(base);
+    const keys = base.handles.slice(0, count).map((h) => h.key);
+    for (const scale of [0.35, 1, 2]) {
+      const tubes = new Map<string, number>(
+        keys.map((key, i) => [key, Tube.WIDTHS[i % 4]]),
+      );
+      const sized = part.draw(tubes, scale);
+      expect(sized.drawing.markup).not.toMatch(/NaN|Infinity/);
+      expect(sized.states).toEqual(base.states);
+      for (const key of keys) {
+        const changed = new Map(tubes).set(key, tubes.get(key) === 20 ? 6 : 20);
+        expect(part.draw(changed, scale).drawing.markup).not.toBe(sized.drawing.markup);
+      }
+      expect(part.draw(tubes, scale)).toBe(sized);
+    }
+  });
+
+  it.each([
+    "heat_exchanger_plate_fin",
+    "heat_exchanger_kettle",
+    "heat_exchanger_plate",
+  ] as const)("should keep adjacent pipes on %s clear at small scales", (name) => {
+    const scale = 0.35;
+    const tubes = new Map(specOf(name).handles.map(({ key }) => [key, 20]));
+    const spec = Exchangers.SIZED[name].draw(tubes, scale);
+    const { width, height } = Node.Region.measure(spec.drawing.markup)!;
+    for (const a of spec.handles)
+      for (const b of spec.handles) {
+        if (a === b || a.orientation !== b.orientation) continue;
+        const gap =
+          scale *
+          Math.hypot(
+            width * (a.position.x - b.position.x),
+            height * (a.position.y - b.position.y),
+          );
+        expect(gap).toBeGreaterThan(20);
+      }
+  });
+
+  it("should size the two banks of plate fin headers in handle order", () => {
+    const widths = [6, 10, 14, 20, 14, 10];
+    const scale = 1.5;
+    const spec = Exchangers.SIZED.heat_exchanger_plate_fin.draw(
+      new Map(widths.map((width, i) => [String(i + 1), width])),
+      scale,
+    );
+    const wall = parse(spec).querySelector(
+      `.pluto-exchanger__wall[stroke-width="${Tube.WALL}"]`,
+    )!;
+    const paths = wall.getAttribute("d")!.split("M").slice(1);
+    expect(paths).toHaveLength(widths.length);
+    // The drawing visits each pair from left to right, top first.
+    paths.forEach((path, i) => {
+      const index = Math.floor(i / 2) + (i % 2) * 3;
+      const start = parseFloat(path);
+      const end = parseFloat(path.split("L").at(-1)!);
+      expect(Math.abs(start - end) * scale + Tube.WALL).toBeCloseTo(widths[index], 1);
+    });
+  });
+
   it.each(Tube.WIDTHS)("should wind an independent coil with %i px tubing", (width) => {
     const tubeSize = Tube.WIDTHS.indexOf(width) + 1;
     const spec = Exchangers.coil(
@@ -328,7 +402,7 @@ describe("Exchangers", () => {
       expect(sized.draw()).toBe(spec);
       const resized = sized.draw(new Map([["1", 20]]), 2);
       expect(resized.handles).toEqual(spec.handles);
-      if (name !== "heat_exchanger_general") expect(resized).toBe(spec);
+      expect(resized).not.toBe(spec);
     });
 
     it("should keep its center where the middle of its old box was", () => {

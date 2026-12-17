@@ -9,10 +9,10 @@
 
 authority 0
 
-start_sim_cmd => main
+start_sim_cmd => main()
 
 
-sequence main {
+sequence main() {
     stage listen {
         ox_pt_1 > 200 and ox_pt_2 > 200 => next
         ox_tc_1 -> stable_for(duration=1s) => next

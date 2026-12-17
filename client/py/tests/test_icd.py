@@ -574,6 +574,22 @@ class TestICD:
         assert retrieved.name == "Renamed"
         assert retrieved.messages == ic.messages
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should rename an ICD and remove a message in one dispatch."""
+        ic = client.icds.create(create_icd())
+        client.icds.dispatch(
+            ic.key,
+            [
+                sy.icd.set(sy.icd.SetPayload(path=["name"], value="Edited")),
+                sy.icd.remove(
+                    sy.icd.RemovePayload(path=["messages"], key=str(ic.messages[0].key))
+                ),
+            ],
+        )
+        retrieved = client.icds.retrieve(key=ic.key)
+        assert retrieved.name == "Edited"
+        assert retrieved.messages == ic.messages[1:]
+
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete an ICD."""
         ic = client.icds.create(create_icd())
