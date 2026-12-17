@@ -3448,6 +3448,125 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 		})
 
+		Context("optional fields that a path action can clear", func() {
+			const source = `
+				import "schemas/x/patch"
+
+				@ts output "out"
+
+				Bind struct {
+					host string?
+					port uint16?
+				}
+
+				TLS struct {
+					cert string?
+				}
+
+				Transport union on type {
+					plain {}
+					tls extends TLS {}
+				}
+
+				Doc struct {
+					bind      Bind {
+						@patch
+					}
+					binds     Bind[] {
+						@patch
+					}
+					transport Transport {
+						@patch
+					}
+					group     string? {
+						@patch
+					}
+					note      string?
+
+					action Set = patch.Set
+				}
+
+				RetrieveRequest struct {
+					search string?
+				}
+			`
+
+			BeforeEach(func() {
+				loader.Add("schemas/x/patch", "Set struct {\n\tpath string[]\n}")
+			})
+
+			It("Should parse null as absent in each type that a @patch field holds",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"host: zod.nullToUndefined(z.string()),",
+						"port: zod.nullToUndefined(zod.uint16),",
+						"cert: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should parse null as absent in an optional @patch field of a document",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should find a document whose Set action extends patch.Set", func() {
+				resp := MustGenerate(`
+					import "schemas/x/patch"
+
+					@ts output "out"
+
+					Doc struct {
+						group string? {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"group: zod.nullToUndefined(z.string()),",
+				)
+			})
+
+			It("Should parse null as absent in a struct with @patch on the type",
+				func() {
+					resp := MustGenerate(`
+						@ts output "out"
+
+						BaseConfig struct {
+							device string?
+						}
+
+						ReadConfig struct extends BaseConfig {
+							index string?
+
+							@patch
+						}
+					`, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"device: zod.nullToUndefined(z.string()),",
+						"index: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should refuse null in an optional field that no path action edits",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"note: z.string().optional(),",
+						"search: z.string().optional(),",
+					)
+				},
+			)
+		})
+
 		Context("struct with map field", func() {
 			It("Should generate record type for map field", func() {
 				source := `
