@@ -331,6 +331,20 @@ TEST(CertificateTest, CheckKeyAfterOtherBlocks) {
     ));
 }
 
+/// @brief it should reject a key when the certificate holds no DER, or the key block
+/// has no footer.
+TEST(CertificateTest, CheckKeyMalformed) {
+    ASSERT_OCCURRED_AS(Certificate().check_key(testutil::KEY), KEY_INVALID);
+    const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
+    const auto err = cert.check_key(
+        "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n"
+        "-----END EC PARAMETERS-----\n-----BEGIN PRIVATE KEY-----\nAAAA\n"
+    );
+    ASSERT_MATCHES(err, KEY_INVALID);
+    ASSERT_TRUE(err.data().starts_with("Failed to parse the private key: "))
+        << err.data();
+}
+
 /// @brief it should reject the private key of another certificate.
 TEST(CertificateTest, CheckKeyMismatched) {
     const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
