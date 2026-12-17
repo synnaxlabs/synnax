@@ -102,14 +102,14 @@ func legacyHashes(b *testing.B) map[string][]byte {
 	}
 	return map[string][]byte{
 		"argon2id": fmt.Appendf(nil,
-			"=%d=19456,t=2,p=1$%s$%s",
+			"$argon2id$v=%d$m=19456,t=2,p=1$%s$%s",
 			argon2.Version,
 			encode(salt),
 			encode(argon2.IDKey([]byte("secret"), salt, 2, 19*1024, 1, 32)),
 		),
 		"bcrypt": bcryptHash,
 		"pbkdf2-sha256": fmt.Appendf(nil,
-			"-sha256=600000$%s$%s",
+			"$pbkdf2-sha256$i=600000$%s$%s",
 			encode(salt),
 			encode(sha256Key),
 		),
