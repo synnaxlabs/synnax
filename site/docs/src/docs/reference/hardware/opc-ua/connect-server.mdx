@@ -293,7 +293,8 @@ connect. The description shows the reason.
 
 The Driver failed to connect three times in a row, so it waits 5 seconds before it tries
 again. Each further failure doubles the wait, up to 30 seconds. A successful connection
-resets it.
+resets it. A write task with a command that waits does not wait for a server that is
+off: it tries again about once each second.
 
 </Problem.Cause>
 <Problem.Fix>

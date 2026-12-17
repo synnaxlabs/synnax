@@ -132,6 +132,28 @@ inline x::breaker::Config unlimited_retry_config(const std::string &name) {
     };
 }
 
+/// @brief the longest time from the arrival of a command at the Driver to the start of
+/// its write. After a temporary hardware error, a write task sends the newest command
+/// of each channel again until it gets this old, then drops it, so that an old command
+/// never moves hardware after an outage.
+inline const x::telem::TimeSpan MAX_COMMAND_AGE = 5 * x::telem::SECOND;
+
+/// @brief returns a breaker configuration for a write task, which retries at most 1 s
+/// apart. A command then gets several tries within MAX_COMMAND_AGE, and hardware that
+/// returns gets the newest command within about 1 s.
+inline x::breaker::Config write_retry_config(
+    const std::string &name,
+    const int max_retries = x::breaker::RETRY_INFINITELY
+) {
+    return x::breaker::Config{
+        .name = name,
+        .base_interval = 250 * x::telem::MILLISECOND,
+        .max_retries = max_retries,
+        .scale = 1.5f,
+        .max_interval = x::telem::SECOND,
+    };
+}
+
 /// @brief converts a data_saving_disabled boolean to the appropriate WriterMode.
 inline synnax::framer::WriterMode
 data_saving_writer_mode(const bool data_saving_disabled) {

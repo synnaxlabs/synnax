@@ -368,6 +368,11 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     this->cv.notify_all();
     if (sent) this->set_state();
 
+    // The text names the endpoint and not the channel, so it counts for each channel of
+    // the write.
+    if (!refused.empty())
+        for (const auto &[channel, _]: frame)
+            this->refuse(channel);
     if (!refused.empty())
         this->warn({
             .message = "Skipped invalid command",
@@ -404,18 +409,21 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (commands_err) return {common::ConfigureResult{}, commands_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
+    const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
         commands,
         processor,
         std::move(requests),
-        std::move(writers)
+        std::move(writers),
+        retry_cfg
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
         task,
         ctx,
         x::breaker::Config{.name = task.name},
-        std::move(sink)
+        std::move(sink),
+        retry_cfg.window
     );
 
     return {

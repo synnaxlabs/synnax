@@ -261,7 +261,7 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::defer::defer stop([&sink] { ASSERT_NIL(sink.stop()); });
@@ -285,19 +285,14 @@ TEST_F(SerialWriteTask, CompletesFrameOfFailedFirstMessage) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
     props.path = link.path.string();
+    const auto v_ch = bus::testutil::channel(2, x::telem::FLOAT64_T, 0);
+    const auto w_ch = bus::testutil::channel(3, x::telem::FLOAT64_T, 0);
     bus::Sink sink(
         this->acquire(props),
         ASSERT_NIL_P(
-            bus::Sender::create(
-                {target},
-                {ic},
-                {{2, bus::testutil::channel(2, x::telem::FLOAT64_T, 0)},
-                 {3, bus::testutil::channel(3, x::telem::FLOAT64_T, 0)}},
-                {},
-                false
-            )
+            bus::Sender::create({target}, {ic}, {{2, v_ch}, {3, w_ch}}, {}, false)
         ),
-        std::vector<synnax::channel::Key>{2, 3}
+        {v_ch, w_ch}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::defer::defer stop([&sink] { ASSERT_NIL(sink.stop()); });
@@ -319,7 +314,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::telem::Frame fr(2, x::telem::Series(4.5));

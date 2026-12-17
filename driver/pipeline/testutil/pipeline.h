@@ -461,6 +461,12 @@ public:
     // Counts how many times the pipeline reported missed commands.
     std::atomic<int> misses{0};
 
+    // Stores the channels of each drop that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> drops;
+
+    // Stores the channels of each skip that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> skips;
+
     // Counts how many times the pipeline reported a wait for the Core.
     std::atomic<int> core_waits{0};
 
@@ -478,6 +484,14 @@ public:
         writes(writes), write_errors(write_errors) {}
 
     void missed() override { ++this->misses; }
+
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        this->drops.push_back(channels);
+    }
+
+    void skipped(const std::vector<synnax::channel::Key> &channels) override {
+        this->skips.push_back(channels);
+    }
 
     x::errors::Error write(x::telem::Frame &frame) override {
         if (frame.empty()) return x::errors::NIL;

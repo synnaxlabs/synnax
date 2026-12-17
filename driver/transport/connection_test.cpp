@@ -356,6 +356,28 @@ TEST(Connection, DoubleBackoffUpToMax) {
     }
 }
 
+/// @brief it should wait longer between opens while the device rejects them than while
+/// the device is off.
+TEST(Connection, WaitLongerAfterRejection) {
+    const auto device = std::make_shared<Device>();
+    const x::errors::Error rejected(REJECTED_ERROR, "wrong password");
+    device->failures = {rejected, rejected, rejected, GONE, GONE};
+    ManualClock clock;
+    Connection conn({
+        .open = opener(device),
+        .min_backoff = 4 * x::telem::SECOND,
+        .max_backoff = x::telem::SECOND,
+        .max_rejected_backoff = 10 * x::telem::SECOND,
+        .now = clock.func(),
+    });
+    for (const auto wait: {4, 8, 10, 1, 1}) {
+        ASSERT_OCCURRED_AS_P(conn.lock().transport(), UNREACHABLE_ERROR);
+        EXPECT_EQ(conn.retry_at(), clock.time + (wait * x::telem::SECOND).chrono());
+        clock.advance(wait * x::telem::SECOND);
+    }
+    ASSERT_NIL_P(conn.lock().transport());
+}
+
 /// @brief it should keep doubling the backoff while each open fails at once, and reset
 /// it after a turn that uses the transport without failing.
 TEST(Connection, ResetBackoffAfterHealthyTurn) {

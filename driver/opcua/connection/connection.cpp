@@ -285,7 +285,19 @@ bool rejected_by_server(const UA_StatusCode status) {
            name.starts_with("BadCertificate");
 }
 
+/// @brief sets the bool in the context of the client once the server opens a channel.
+void record_channel(
+    UA_Client *client,
+    const UA_SecureChannelState channel,
+    UA_SessionState,
+    UA_StatusCode
+) {
+    auto *opened = static_cast<bool *>(UA_Client_getContext(client));
+    if (opened != nullptr && channel == UA_SECURECHANNELSTATE_OPEN) *opened = true;
+}
+
 /// @brief connects the client and names the side that refused a secure channel.
+/// @returns errors::NOT_OPENED when the attempt ended before the server opened one.
 x::errors::Error connect_client(UA_Client *client, const std::string &endpoint) {
     auto *v = verifier(client);
     if (v != nullptr) {
@@ -297,10 +309,16 @@ x::errors::Error connect_client(UA_Client *client, const std::string &endpoint) 
     // Pool.
     auto *config = UA_Client_getConfig(client);
     config->noReconnect = false;
+    bool opened = false;
+    config->clientContext = &opened;
+    config->stateCallback = record_channel;
     const auto status = UA_Client_connect(client, endpoint.c_str());
+    config->clientContext = nullptr;
     config->noReconnect = true;
-    if (v == nullptr || status == UA_STATUSCODE_GOOD)
-        return errors::parse_connect(status);
+    auto err = errors::parse_connect(status);
+    if (!opened && err.matches(errors::UNREACHABLE))
+        err = {errors::NOT_OPENED.sub(UA_StatusCode_name(status)), err.data()};
+    if (v == nullptr || status == UA_STATUSCODE_GOOD) return err;
     if (v->rejection) return v->rejection;
     if (rejected_by_server(status))
         return {
@@ -312,7 +330,7 @@ x::errors::Error connect_client(UA_Client *client, const std::string &endpoint) 
                 ". Approve it in the server's trusted certificates, then connect again." +
                 v->key_size_warning
         };
-    return errors::parse_connect(status);
+    return err;
 }
 }
 

@@ -168,7 +168,7 @@ inline std::unique_ptr<common::WriteTask> write_task(
         std::make_unique<Sink>(
             std::move(acquire),
             std::move(sender),
-            std::vector<synnax::channel::Key>{key}
+            std::vector{synnax::channel::Channel{.key = key}}
         ),
         std::make_shared<pipeline::testutil::WriterFactory>(),
         pipeline::testutil::simple_streamer_factory(
