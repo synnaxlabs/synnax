@@ -639,6 +639,13 @@ go_bench:
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - arc/go/ir/**/!(*_test).go
+  - arc/go/runtime/node/**/!(*_test).go
+  - arc/go/runtime/scheduler/**/!(*_test).go
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
   - core/**/retrieve.gen.go
   - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*bench_test.go
@@ -663,6 +670,7 @@ go_bench:
   - gorp/go.mod
   - gorp/go.sum
   - x/go/encoding/orc/**/!(*_test).go
+  - x/go/telem/**/!(*_test).go
   - x/go/types/**/!(*_test).go
 
 core_image:
