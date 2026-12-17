@@ -1045,9 +1045,7 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   [Symbol.iterator](): Iterator<T> {
-    if (this.dataType.isVariable) {
-      if (this.dataType.equals(DataType.BYTES))
-        return new BytesSeriesIterator(this) as Iterator<T>;
+    if (this.dataType.isVariable && !this.dataType.equals(DataType.BYTES)) {
       const s = new StringSeriesIterator(this);
       if (this.dataType.equals(DataType.JSON))
         return new JSONSeriesIterator(s) as Iterator<T>;
@@ -1056,7 +1054,7 @@ export class Series<T extends TelemValue = TelemValue> {
     if (this.dataType.equals(DataType.UUID))
       return new UUIDSeriesIterator(this) as Iterator<T>;
 
-    return new FixedSeriesIterator(this) as Iterator<T>;
+    return new SampleSeriesIterator<T>(this);
   }
 
   /**
@@ -1274,21 +1272,6 @@ class StringSeriesIterator implements Iterator<string> {
   }
 }
 
-class BytesSeriesIterator implements Iterator<Uint8Array> {
-  private readonly series: Series;
-  private index: number;
-
-  constructor(series: Series) {
-    this.series = series;
-    this.index = 0;
-  }
-
-  next(): IteratorResult<Uint8Array> {
-    if (this.index >= this.series.length) return { done: true, value: undefined };
-    return { done: false, value: this.series.at(this.index++, true) as Uint8Array };
-  }
-}
-
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
 
@@ -1326,20 +1309,17 @@ class UUIDSeriesIterator implements Iterator<string> {
   }
 }
 
-class FixedSeriesIterator implements Iterator<numeric.Value> {
-  series: Series;
+class SampleSeriesIterator<T extends TelemValue> implements Iterator<T> {
+  series: Series<T>;
   index: number;
-  constructor(series: Series) {
+  constructor(series: Series<T>) {
     this.series = series;
     this.index = 0;
   }
 
-  next(): IteratorResult<numeric.Value> {
+  next(): IteratorResult<T> {
     if (this.index >= this.series.length) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: this.series.at(this.index++, true) as numeric.Value,
-    };
+    return { done: false, value: this.series.at(this.index++, true) };
   }
 }
 
