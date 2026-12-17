@@ -14,6 +14,8 @@
 # writes with RUNNER_PREFIX and RUNNER_LABELS. GITHUB_PAT comes from
 # /etc/github-runner.env. A runner GitHub lists keeps its registration, so it can take a
 # job GitHub bound to it. One whose registration the scaler deleted registers again.
+# With --labels, it only sets the labels of a runner GitHub lists, and runs nothing, so
+# an agent deploy can change the labels of a runner that is up or busy.
 
 set -euo pipefail
 
@@ -32,6 +34,23 @@ listing=$(curl -fsS "${github[@]}" "$api?name=$name")
 listed=$(sed -n 's/.*"total_count": *\([0-9]*\).*/\1/p' <<< "$listing")
 : "${listed:?no runner count in the GitHub response}"
 
+# Sets the pool's labels in place, which a new registration would do but would strand a
+# job GitHub bound to this one. GitHub sets the default labels itself.
+set_labels() {
+    local id custom
+    id=$(grep -o '"id": *[0-9]*' <<< "$listing" | sed -n '1s/[^0-9]//gp')
+    custom=$(tr ',' '\n' <<< "$RUNNER_LABELS" \
+        | grep -viE '^(self-hosted|linux|windows|x64)$' \
+        | sed 's/.*/"&"/' | paste -sd, -)
+    curl -fsS -X PUT "${github[@]}" "$api/$id/labels" \
+        -d "{\"labels\":[$custom]}" > /dev/null
+}
+
+if [[ ${1:-} == --labels ]]; then
+    if ((listed > 0)); then set_labels; fi
+    exit 0
+fi
+
 # A job the runner shutdown cut short never ran its Stop containers step, so its Core
 # service container still holds host port 9090. Without Docker, no container is left.
 if command -v docker > /dev/null; then
@@ -41,14 +60,7 @@ fi
 
 cd /home/ubuntu/actions-runner
 if [[ -f .runner || -f .runner_migrated ]] && ((listed > 0)); then
-    # Sets the pool's labels in place, which a new registration would do but would
-    # strand a job GitHub bound to this one. GitHub sets the default labels itself.
-    id=$(grep -o '"id": *[0-9]*' <<< "$listing" | sed -n '1s/[^0-9]//gp')
-    custom=$(tr ',' '\n' <<< "$RUNNER_LABELS" \
-        | grep -viE '^(self-hosted|linux|windows|x64)$' \
-        | sed 's/.*/"&"/' | paste -sd, -)
-    curl -fsS -X PUT "${github[@]}" "$api/$id/labels" \
-        -d "{\"labels\":[$custom]}" > /dev/null
+    set_labels
     exec ./run.sh
 fi
 token=$(curl -fsS -X POST "${github[@]}" "$api/registration-token" \

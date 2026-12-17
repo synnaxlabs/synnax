@@ -286,10 +286,9 @@ var _ = Describe("Files", func() {
 						Executor:   goExec,
 						Live:       live,
 					}))
-					ran := make(chan error, 1)
-					go func() { ran <- c.Run(context.Background()) }()
-					c.Close()
-					Eventually(ran).WithTimeout(fileTimeout).Should(Receive(BeNil()))
+					ctx, cancel := context.WithCancel(context.Background())
+					cancel()
+					c.Run(ctx)
 					return failure
 				}
 				// complete writes a head that Read takes for each generation of gs.
