@@ -73,16 +73,20 @@ func (c *clock) sure(k int) bool {
 
 // joined reports whether no stamp is missing between pointer k of c and the one before
 // it, as after a roll. Where one of the two is not sure, their bytes must also follow
-// each other, and the last stamp of a file must be 1 ns before the end.
+// each other, or k must start a roll: the pointer before it ends 1 ns after its last
+// stamp, and k is in another file, at offset 0 of the next one or with a first stamp
+// above that last stamp. A roll can go on in any file that is not full.
 func (c *clock) joined(k int) bool {
 	p, q := c.ptrs[k-1], c.ptrs[k]
 	if c.end(k-1) == 0 || c.end(k) == 0 || c.uncounted[k-1] || c.loose[k] ||
 		p.end != q.start {
 		return false
 	}
+	rolled := q.file != p.file && c.last[k-1] == p.end-1 &&
+		(q.file == p.file+1 && q.offset == 0 || c.count(k) > 0 && c.first[k] > c.last[k-1])
 	return c.sure(k-1) && c.sure(k) ||
 		q.file == p.file && q.offset == p.offset+c.end(k-1)*stampSize ||
-		q.file == p.file+1 && q.offset == 0 && c.last[k-1] == p.end-1
+		rolled
 }
 
 // within returns the positions of the pointers that share time with tr.
