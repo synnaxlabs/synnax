@@ -1259,6 +1259,31 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should count the CJC register of a thermocouple in the samples of one
+/// read.
+TEST(TestReadTaskConfigParse, testReadSizeCountsCJCRegisters) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    auto j = basic_read_task_config(dev.key.to_string());
+    for (auto &ch: j["channels"]) {
+        const auto sy_ch = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("read_size"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+        ch["channel"] = sy_ch.key;
+    }
+    // Three channels and one CJC register: three registers fit, four do not.
+    j["sample_rate"] = 30'000'000;
+    j["stream_rate"] = 1;
+    auto p = x::json::Parser(j);
+    ReadTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "sample_rate");
+}
+
 /// @brief it should refuse a read task config that names no device.
 TEST(TestReadTaskConfigParse, testRefusesConfigWithoutDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());

@@ -172,14 +172,25 @@ func (s *Symbol) IsComputed() bool {
 
 // IsTemplate reports whether s is a named stage or sequence at the top level of a
 // program or a module. Each use of its name is a copy of it.
-func (s *Symbol) IsTemplate() bool {
+func (s *Symbol) IsTemplate() bool { return s.isNamedBody() && s.Parent == s.Root() }
+
+// isNamedBody reports whether s is a stage or sequence that its source gives a name.
+func (s *Symbol) isNamedBody() bool {
 	decl, ok := s.AST.(interface{ IDENTIFIER() antlr.TerminalNode })
-	return ok && s.isBody() && s.Parent == s.Root() && decl.IDENTIFIER() != nil
+	return ok && s.isBody() && decl.IDENTIFIER() != nil
 }
 
-// IsParameterized reports whether s is a sequence or a top-level stage with parameters.
-func (s *Symbol) IsParameterized() bool {
-	return s.isBody() && len(s.Type.Inputs) > 0
+// NamesBodyCopy reports whether s names a copy of a stage or sequence.
+func (s *Symbol) NamesBodyCopy() bool {
+	return s.Kind == KindVariable && s.Target != nil
+}
+
+// CopyOrigin returns the variable that declares the copy of a body that s names.
+func (s *Symbol) CopyOrigin() *Symbol {
+	if s.Origin != nil {
+		return s.Origin
+	}
+	return s
 }
 
 // IsSequenceInput reports whether s is a parameter of a sequence or a top-level stage.
@@ -291,9 +302,11 @@ type Symbol struct {
 	// Channels tracks which Synnax channels this symbol's AST node reads
 	// from and writes to. Populated for function symbols.
 	Channels types.Channels
-	// Target is the aliased symbol for KindModuleAlias. Member resolution on
-	// an alias indirects through Target.
+	// Target is the aliased symbol for KindModuleAlias, which member resolution goes
+	// through. For a variable, it is the stage or sequence that it names a copy of.
 	Target *Symbol
+	// Origin is the variable whose copy of a body this variable names, if not its own.
+	Origin *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
 	// other Kinds leave it false because nothing reads it and writing to
@@ -815,9 +828,9 @@ func (s *Symbol) resolve(
 
 // ResolveName resolves the name that a value site in Arc source holds. A name that a
 // call follows resolves as ResolveCallee does. A dotted name that no call follows is
-// the member of an imported module or the channel at that path, and fails when it is
-// both. A dotted name with a keyword segment is a member only. Any other name resolves
-// as ResolveMember does.
+// the channel at that path, or a member of an imported module or of the body that a
+// variable names, and fails when it is both. A dotted name with a keyword segment is a
+// member only. Any other name resolves as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,
@@ -843,14 +856,18 @@ func (s *Symbol) resolvePath(
 	opts resolveOpts,
 ) (*Symbol, error) {
 	var (
-		member    *Symbol
-		memberErr error
-		channel   *Symbol
-		path      = n.String()
-		module    = s.findModule(n.Head)
-		keyword   = n.KeywordSegment()
+		member  *Symbol
+		channel *Symbol
+		path    = n.String()
+		module  = s.findModule(n.Head)
+		keyword = n.KeywordSegment()
 	)
-	if module != nil && !strings.Contains(n.Tail, ".") {
+	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
+	switch {
+	case memberErr != nil:
+	case variable != nil && tail != "":
+		member = variable.Target.BodyMember(tail)
+	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
 	if !keyword {
@@ -862,9 +879,16 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		return nil, codes.PathClash.Mark(&pathClashError{Path: path, Module: n.Head})
+		clash := &pathClashError{Path: path, Module: n.Head}
+		if variable != nil {
+			clash = &pathClashError{
+				Path:     path,
+				Variable: strings.TrimSuffix(path, "."+tail),
+			}
+		}
+		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
-		if !opts.suppressUsage {
+		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
 		return member, nil
@@ -932,16 +956,28 @@ func (s *Symbol) readsPath(
 
 // PathHint returns the hint for the channel at the dotted name path when ReadsPath
 // rejects path at s. When the parser config of the root cannot lex a segment, it is the
-// hint of parser.UnreadableHint. Otherwise an imported module holds a member at path,
-// and the hint offers a rename of the first folder of path.
-func (s *Symbol) PathHint(path string) string {
+// hint of parser.UnreadableHint. Otherwise a variable or an imported module holds a
+// member at path, and the hint offers a rename of the variable or of the first folder.
+func (s *Symbol) PathHint(ctx context.Context, path string) string {
 	if hint, unreadable := parser.UnreadableHint(
 		path,
 		s.Root().parserConfig,
 	); unreadable {
 		return hint
 	}
-	folder, _, _ := strings.Cut(path, ".")
+	folder, tail, _ := strings.Cut(path, ".")
+	variable, member, err := s.copyVariable(
+		ctx,
+		parser.Name{Head: folder, Tail: tail},
+		resolveOpts{suppressUsage: true},
+	)
+	if err == nil && variable != nil && member != "" &&
+		variable.Target.BodyMember(member) != nil {
+		return fmt.Sprintf(
+			"a variable holds a member at the path. rename the variable %q",
+			strings.TrimSuffix(path, "."+member),
+		)
+	}
 	return fmt.Sprintf(
 		"an imported module holds a member at the path. rename the folder %q",
 		folder,
@@ -949,22 +985,111 @@ func (s *Symbol) PathHint(path string) string {
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
-// a name a module, and only the children of s and its ancestors count, so a lookup
-// never reaches a global resolver.
+// a name a module.
 func (s *Symbol) findModule(name string) *Symbol {
+	return s.findDeclared(name, func(c *Symbol) bool {
+		return c.Kind == KindModuleAlias
+	})
+}
+
+// findDeclared returns the symbol named name that accepts takes, in s or an ancestor.
+func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 	for scope := s; scope != nil; scope = scope.Parent {
 		for _, child := range scope.children {
-			if child.Name == name && child.Kind == KindModuleAlias {
+			if child.Name == name && accepts(child) {
 				return child
 			}
 		}
 		if r, ok := scope.globalResolver.(scopeResolver); ok {
-			if module := r.scope.findModule(name); module != nil {
-				return module
+			if found := r.scope.findDeclared(name, accepts); found != nil {
+				return found
 			}
 		}
 	}
 	return nil
+}
+
+// bodyCopy returns the variable named name that names a copy of a body, or nil.
+func (s *Symbol) bodyCopy(name string) *Symbol {
+	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
+}
+
+// CopyVariable returns the variable of a copy of a body that starts n, and the rest.
+func (s *Symbol) CopyVariable(
+	ctx context.Context,
+	n parser.Name,
+	options ...ResolveOption,
+) (*Symbol, string, error) {
+	var opts resolveOpts
+	for _, o := range options {
+		o(&opts)
+	}
+	return s.copyVariable(ctx, n, opts)
+}
+
+func (s *Symbol) copyVariable(
+	ctx context.Context,
+	n parser.Name,
+	opts resolveOpts,
+) (*Symbol, string, error) {
+	if variable := s.bodyCopy(n.Head); variable != nil {
+		return variable.CopyOrigin(), n.Tail, nil
+	}
+	module := s.findModule(n.Head)
+	if module == nil || module.Target == nil || n.Tail == "" {
+		return nil, "", nil
+	}
+	name, path, _ := strings.Cut(n.Tail, ".")
+	if member := module.Target.FindChild(name); member == nil ||
+		!member.NamesBodyCopy() {
+		return nil, "", nil
+	}
+	variable, err := module.Resolve(ctx, name)
+	if err != nil {
+		return variable, path, err
+	}
+	if !opts.suppressUsage {
+		module.Used = true
+	}
+	return variable.CopyOrigin(), path, nil
+}
+
+// BodyMembers returns the named stages and sequences that the body s holds.
+func (s *Symbol) BodyMembers() []*Symbol {
+	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
+}
+
+// namedBody returns the named stage or sequence called name that s holds, or nil.
+func (s *Symbol) namedBody(name string) *Symbol {
+	return s.findChild(
+		func(c *Symbol) bool { return c.Name == name && c.isNamedBody() },
+	)
+}
+
+// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+func (s *Symbol) BodyMember(path string) *Symbol {
+	for segment := range strings.SplitSeq(path, ".") {
+		if s = s.namedBody(segment); s == nil {
+			return nil
+		}
+	}
+	return s
+}
+
+// StageHolder returns the first stage that path goes into under s and the path to it.
+func (s *Symbol) StageHolder(path string) (*Symbol, string) {
+	if path == "" || s.BodyMember(path) == nil {
+		return nil, ""
+	}
+	var to []string
+	for segment := range strings.SplitSeq(path, ".") {
+		if s.Kind == KindStage {
+			return s, strings.Join(to, ".")
+		}
+		s = s.namedBody(segment)
+		to = append(to, segment)
+	}
+	return nil, ""
 }
 
 // ResolveChannelKey finds the channel with key that s or an ancestor holds, or that a
