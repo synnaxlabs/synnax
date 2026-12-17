@@ -11,12 +11,14 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -198,6 +200,20 @@ var _ = Describe("Writer groups", func() {
 		))
 	})
 
+	It("Should refuse a key in two groups", func(ctx SpecContext) {
+		cfg := group(index, data)
+		cfg.Groups = append(cfg.Groups, cesium.Group{
+			Index: data,
+			Keys:  []cesium.ChannelKey{data},
+		})
+		Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(fmt.Sprintf(
+				"groups.1.keys: channel %d is in an earlier group", data,
+			)),
+		))
+	})
+
 	Describe("Several groups", func() {
 		var index2, data2 cesium.ChannelKey
 		BeforeEach(func(ctx SpecContext) {
@@ -355,12 +371,6 @@ var _ = Describe("Writer groups", func() {
 			}
 			clock, clock2 := open(index), open(index2)
 			Expect(clock.Sync(ctx)).To(Succeed())
-			// A sync of the log covers every record before it, so only stamps that
-			// clock2 commits after it need a sync.
-			mustWrite(ctx, clock2, telem.UnaryFrame(
-				index2, telem.NewSeriesSecondsTSV(11),
-			))
-			MustSucceed2(clock2.Commit(ctx, nil))
 			var synced []cesium.ChannelKey
 			groupOf := func(clock *cesium.Writer, index, key cesium.ChannelKey) cesium.Group {
 				return cesium.Group{
@@ -383,7 +393,7 @@ var _ = Describe("Writer groups", func() {
 				[]cesium.ChannelKey{data, data2},
 				[]telem.Series{
 					telem.NewSeriesV[int64](1),
-					telem.NewSeriesV[int64](-1, -2),
+					telem.NewSeriesV[int64](-1),
 				},
 			))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -392,8 +402,7 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
 			Expect(clock2.Close(ctx)).To(Succeed())
-			Expect(read(ctx, data2)).
-				To(Equal(telem.NewSeriesV[int64](-1, -2).Data))
+			Expect(read(ctx, data2)).To(Equal(telem.NewSeriesV[int64](-1).Data))
 		})
 
 		It("Should refuse a handoff", func(ctx SpecContext) {
@@ -404,7 +413,56 @@ var _ = Describe("Writer groups", func() {
 			Expect(db.Handoff(ctx, from, to)).
 				To(beMarked(cesium.ErrHandoffRefused))
 			Expect(to.Close(ctx)).To(Succeed())
+			mustWrite(ctx, from, frame(10, 30, 1))
+			MustSucceed2(from.Commit(ctx, nil))
 			Expect(from.Close(ctx)).To(Succeed())
+			Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1).Data))
+			Expect(read(ctx, data2)).To(Equal(telem.NewSeriesV[int64](-1).Data))
+		})
+
+		It("Should keep the commit of a group before one whose commit fails", func(
+			ctx SpecContext,
+		) {
+			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: both().Groups[1:],
+				Start:  20 * telem.SecondTS,
+			}))
+			cfg := both()
+			cfg.Bounded = true
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			mustWrite(ctx, w, frame(10, 30, 1))
+			held := MatchError(func(err error) bool {
+				_, ok := errors.AsType[cesium.HeldError](err)
+				return ok
+			}, "a held refusal")
+			Expect(w.Commit(ctx, nil)).Error().To(held)
+			Expect(w.Close(ctx)).To(held)
+			Expect(read(ctx, index)).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
+			Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1).Data))
+			empty(ctx, index2, data2)
+			Expect(holder.Close(ctx)).To(Succeed())
+		})
+
+		It("Should end the domain of each group whose index is not skipped", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			// domains writes a frame, and returns the alignment domain of each group.
+			domains := func(at telem.TimeStamp) (uint32, uint32) {
+				GinkgoHelper()
+				written := mustWrite(ctx, w, frame(at, at, 1))
+				return written.Get(index).Series[0].Alignment.DomainIndex(),
+					written.Get(index2).Series[0].Alignment.DomainIndex()
+			}
+			first, second := domains(10)
+			Expect(w.EndDomain(ctx, skipping(index))).To(BeTrue())
+			kept, ended := domains(11)
+			Expect(kept).To(Equal(first))
+			Expect(ended).ToNot(Equal(second))
+			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+			last, _ := domains(12)
+			Expect(last).ToNot(Equal(first))
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 	})
 })
