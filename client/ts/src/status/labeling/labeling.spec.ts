@@ -14,9 +14,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { query } from "@/query";
-import { type LabelEdit, LabelEdits } from "@/status/labels";
-import { create } from "@/status/status";
-import type { Key, Status } from "@/status/types.gen";
+import { status } from "@/status";
+import { labeling } from "@/status/labeling";
 
 /** A change stream that delivers nothing until it drops. */
 class DroppingStreamer implements framer.Streamer {
@@ -55,7 +54,7 @@ class DroppingStreamer implements framer.Streamer {
 }
 
 interface Sent {
-  edit: LabelEdit;
+  edit: labeling.Edit;
   done: PromiseWithResolvers<void>;
 }
 
@@ -66,9 +65,9 @@ const createEdits = (openStreamer: framer.StreamOpener | null = null) => {
     onError: vi.fn(),
   });
   onTestFinished(async () => await cache.close());
-  const store = cache.createTable<Key, Status>({ name: "statuses" });
+  const store = cache.createTable<status.Key, status.Status>({ name: "statuses" });
   const sent: Sent[] = [];
-  const edits = new LabelEdits({
+  const edits = new labeling.Edits({
     store,
     cache,
     send: async (_, edit) => {
@@ -77,18 +76,21 @@ const createEdits = (openStreamer: framer.StreamOpener | null = null) => {
       await done.promise;
     },
   });
-  const status = create({ variant: "info", message: "started" }) as Status;
-  store.set(status.key, status);
-  const labelsOf = (): string[] | undefined => store.get(status.key)?.labels;
-  return { cache, store, sent, edits, status, labelsOf };
+  const initial = status.create({
+    variant: "info",
+    message: "started",
+  }) as status.Status;
+  store.set(initial.key, initial);
+  const labelsOf = (): string[] | undefined => store.get(initial.key)?.labels;
+  return { cache, store, sent, edits, initial, labelsOf };
 };
 
-describe("LabelEdits", () => {
+describe("labeling.Edits", () => {
   it("should drop only a rejected edit and still send the edits after it", async () => {
-    const { sent, edits, status, labelsOf } = createEdits();
+    const { sent, edits, initial, labelsOf } = createEdits();
     const [l1, l2] = [uuid.create(), uuid.create()];
-    const first = edits.edit(status.key, { added: [l1], removed: [] });
-    const second = edits.edit(status.key, { added: [l2], removed: [] });
+    const first = edits.edit(initial.key, { added: [l1], removed: [] });
+    const second = edits.edit(initial.key, { added: [l2], removed: [] });
     expect(labelsOf()).toEqual([l1, l2]);
     await expect.poll(() => sent.length).toBe(1);
     sent[0].done.reject(new Error("access denied"));
@@ -102,20 +104,20 @@ describe("LabelEdits", () => {
   });
 
   it("should release a status when the stream is down as its edit returns", async () => {
-    const { store, sent, edits, status, labelsOf } = createEdits();
+    const { store, sent, edits, initial, labelsOf } = createEdits();
     const label = uuid.create();
-    const editing = edits.edit(status.key, { added: [label], removed: [] });
+    const editing = edits.edit(initial.key, { added: [label], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
     sent[0].done.resolve();
     await editing;
     expect(labelsOf()).toEqual([label]);
-    store.set(status.key, status);
+    store.set(initial.key, initial);
     expect(labelsOf()).toEqual([]);
   });
 
   it("should release a held status when the stream drops", async () => {
     const streamers: DroppingStreamer[] = [];
-    const { cache, store, sent, edits, status, labelsOf } = createEdits(async () => {
+    const { cache, store, sent, edits, initial, labelsOf } = createEdits(async () => {
       const s = new DroppingStreamer();
       streamers.push(s);
       return s;
@@ -123,27 +125,27 @@ describe("LabelEdits", () => {
     await cache.ensureStreaming();
     expect(cache.live).toBe(true);
     const label = uuid.create();
-    const editing = edits.edit(status.key, { added: [label], removed: [] });
+    const editing = edits.edit(initial.key, { added: [label], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
     sent[0].done.resolve();
     await editing;
     // The stream is live, so the status shows the edit until an echo holds it.
-    store.set(status.key, status);
+    store.set(initial.key, initial);
     expect(labelsOf()).toEqual([label]);
     const down = Promise.withResolvers<void>();
     cache.onStreamDown(() => down.resolve());
     streamers[0].drop();
     await down.promise;
     expect(labelsOf()).toEqual([label]);
-    store.set(status.key, status);
+    store.set(initial.key, initial);
     expect(labelsOf()).toEqual([]);
   });
 
   it("should keep a status deleted while its edit is in flight", async () => {
-    const { store, sent, edits, status, labelsOf } = createEdits();
-    const editing = edits.edit(status.key, { added: [uuid.create()], removed: [] });
+    const { store, sent, edits, initial, labelsOf } = createEdits();
+    const editing = edits.edit(initial.key, { added: [uuid.create()], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
-    store.delete(status.key);
+    store.delete(initial.key);
     sent[0].done.resolve();
     await editing;
     expect(labelsOf()).toBeUndefined();

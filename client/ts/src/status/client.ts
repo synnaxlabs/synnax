@@ -31,7 +31,7 @@ import {
   remove,
   set,
 } from "@/status/actions.gen";
-import { LabelEdits } from "@/status/labels";
+import { labeling } from "@/status/labeling";
 import { DELETE_CHANNEL_NAME, SET_CHANNEL_NAME } from "@/status/payload";
 import {
   type Key,
@@ -110,7 +110,7 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Status>;
   private readonly cfg: ClientConfig;
   private readonly owners: query.LookupIndex<Key, Status, string>;
-  private readonly labelEdits: LabelEdits;
+  private readonly labelEdits: labeling.Edits;
   private readonly writeHandlers = new Set<
     (status: Status, origin: WriteOrigin) => void
   >();
@@ -154,7 +154,7 @@ export class Client extends query.Retriever<
     this.cfg = cfg;
     this.store = store;
     this.owners = owners;
-    this.labelEdits = new LabelEdits({
+    this.labelEdits = new labeling.Edits({
       store,
       cache,
       send: async (key, { added, removed }) =>

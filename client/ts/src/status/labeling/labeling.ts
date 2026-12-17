@@ -14,7 +14,7 @@ import type { query } from "@/query";
 import type { Key, Status } from "@/status/types.gen";
 
 /** The labels that one edit adds to a status and removes from it. */
-export interface LabelEdit {
+export interface Edit {
   added: label.Key[];
   removed: label.Key[];
 }
@@ -23,22 +23,22 @@ interface Held {
   /** The last status written under the edits, from the Core or from this client. */
   base: Status;
   /** The edits that the base may not hold yet, in the order they were made. */
-  edits: LabelEdit[];
+  edits: Edit[];
   /** The number of edits sent or waiting to send. */
   inFlight: number;
 }
 
-const applyEdit = (labels: label.Key[], { added, removed }: LabelEdit): label.Key[] =>
+const applyEdit = (labels: label.Key[], { added, removed }: Edit): label.Key[] =>
   unique.unique([...labels, ...added]).filter((k) => !removed.includes(k));
 
-const holdsEdit = (labels: label.Key[], { added, removed }: LabelEdit): boolean =>
+const holdsEdit = (labels: label.Key[], { added, removed }: Edit): boolean =>
   added.every((k) => labels.includes(k)) && removed.every((k) => !labels.includes(k));
 
-export interface LabelEditsConfig {
+export interface EditsConfig {
   store: query.Table<Key, Status>;
   cache: query.Cache;
   /** Sends one edit to the Core. */
-  send: (key: Key, edit: LabelEdit) => Promise<void>;
+  send: (key: Key, edit: Edit) => Promise<void>;
 }
 
 /**
@@ -47,15 +47,15 @@ export interface LabelEditsConfig {
  * writes while its edits are held is the base that the edits apply to, so an echo of an
  * older edit cannot hide a newer one, and other fields of the status still change.
  */
-export class LabelEdits {
+export class Edits {
   private readonly store: query.Table<Key, Status>;
   private readonly cache: query.Cache;
-  private readonly send: (key: Key, edit: LabelEdit) => Promise<void>;
+  private readonly send: (key: Key, edit: Edit) => Promise<void>;
   private readonly held = new Map<Key, Held>();
   private readonly queues = new Map<Key, Promise<void>>();
   private writing = false;
 
-  constructor({ store, cache, send }: LabelEditsConfig) {
+  constructor({ store, cache, send }: EditsConfig) {
     this.store = store;
     this.cache = cache;
     this.send = send;
@@ -82,7 +82,7 @@ export class LabelEdits {
    */
   async edit(
     key: Key,
-    edit: LabelEdit,
+    edit: Edit,
     onOptimistic?: () => Promise<void> | void,
   ): Promise<void> {
     const h = this.hold(key);
