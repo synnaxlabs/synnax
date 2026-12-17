@@ -103,6 +103,16 @@ const readDouble = (command: string, start: number): [number, string] => {
 
 const OPERATORS = "|;&<>";
 
+// A POSIX shell, cmd, and PowerShell join a line that ends in \, ^, and ` to the next.
+const CONTINUATIONS = "\\^`";
+
+/** @returns the index after the line end at i, or 0 if no line end is at i. */
+const continuesLine = (command: string, i: number): number => {
+  if (command.charAt(i) === "\n") return i + 1;
+  if (command.startsWith("\r\n", i)) return i + 2;
+  return 0;
+};
+
 /**
  * @returns whether the & at i joins the parts of a word, as in an unquoted URL query
  * (`?id=0&on=true`), and does not end the command.
@@ -125,14 +135,12 @@ const tokenize = (command: string): [string[], string] => {
   while (i < command.length) {
     const c = command.charAt(i);
     const next = command.charAt(i + 1);
-    if (c === "\\")
-      if (next === "\n") i += 2;
-      else if (next === "\r" && command.charAt(i + 2) === "\n") i += 3;
-      else {
-        word = (word ?? "") + next;
-        i += 2;
-      }
-    else if (c === "'") {
+    const lineEnd = continuesLine(command, i + 1);
+    if (lineEnd > 0 && CONTINUATIONS.includes(c)) i = lineEnd;
+    else if (c === "\\") {
+      word = (word ?? "") + next;
+      i += 2;
+    } else if (c === "'") {
       const end = command.indexOf("'", i + 1);
       if (end < 0) throw new Error("The command has a quote that does not close");
       word = (word ?? "") + command.slice(i + 1, end);
@@ -271,15 +279,13 @@ const isMethod = (value: string): value is http.Method =>
   (http.METHODS as readonly string[]).includes(value);
 
 /** @returns whether word names the curl program, as `curl.exe` and `/bin/curl` do. */
-export const isProgram = (word: string): boolean => /(^|\/)curl(\.exe)?$/.test(word);
-
-const hasHeader = (headers: http.Header[], name: string): boolean =>
-  headers.some((h) => h.name.toLowerCase() === name.toLowerCase());
+export const isProgram = (word: string): boolean => /(^|\/)curl(\.exe)?$/i.test(word);
 
 /**
  * Parses a curl command, as device docs give it, into the request that it sends. The
- * command can span lines joined by a backslash, and can quote words as a POSIX shell
- * does.
+ * command can span lines joined by a backslash, a caret, or a backtick, and can quote
+ * words as a POSIX shell does. The headers include those that curl adds, such as the
+ * Content-Type of a body, unless a -H gives or removes them.
  * @throws {Error} if the command is not a curl command, has an option that it cannot
  * read, reads a file, or has no URL or more than one.
  */
@@ -294,6 +300,13 @@ export const parseCommand = (command: string): Command => {
   let get = false;
   const urls: string[] = [];
   const headers: http.Header[] = [];
+  // Names of the headers that -H gives or removes, in lower case.
+  const given = new Set<string>();
+  // Headers that options other than -H imply, by name in lower case. A -H wins.
+  const implied = new Map<string, http.Header>();
+  const imply = (name: string, value: string) =>
+    implied.set(name.toLowerCase(), { name, value });
+  let form = false;
   const data: string[] = [];
   let user: string | undefined;
   const apply = (option: ValueOption, value: string) => {
@@ -302,33 +315,41 @@ export const parseCommand = (command: string): Command => {
         method = value.toUpperCase();
         break;
       case "header": {
+        if (value.startsWith("@"))
+          throw new Error(
+            `The command reads headers from the file \`${value.slice(1)}\``,
+          );
         const colon = value.indexOf(":");
         if (colon < 0) {
-          if (value.endsWith(";"))
-            headers.push({ name: value.slice(0, -1).trim(), value: "" });
+          if (!value.endsWith(";")) break;
+          const name = value.slice(0, -1).trim();
+          given.add(name.toLowerCase());
+          headers.push({ name, value: "" });
           break;
         }
+        const name = value.slice(0, colon).trim();
         const header = value.slice(colon + 1).trim();
+        given.add(name.toLowerCase());
         // curl removes a header that the command gives with no value.
-        if (header !== "")
-          headers.push({ name: value.slice(0, colon).trim(), value: header });
+        if (header !== "") headers.push({ name, value: header });
         break;
       }
       case "data":
         data.push(fromFile(value));
+        form = true;
         break;
       case "data-raw":
         data.push(value);
+        form = true;
         break;
       case "data-urlencode":
         data.push(urlEncoded(value));
+        form = true;
         break;
       case "json":
         data.push(fromFile(value));
-        if (!hasHeader(headers, "Content-Type"))
-          headers.push({ name: "Content-Type", value: "application/json" });
-        if (!hasHeader(headers, "Accept"))
-          headers.push({ name: "Accept", value: "application/json" });
+        imply("Content-Type", "application/json");
+        imply("Accept", "application/json");
         break;
       case "user":
         user = value;
@@ -337,16 +358,18 @@ export const parseCommand = (command: string): Command => {
         urls.push(value);
         break;
       case "user-agent":
-        headers.push({ name: "User-Agent", value });
+        imply("User-Agent", value);
         break;
       case "referer":
-        headers.push({ name: "Referer", value });
+        imply("Referer", value);
         break;
-      case "cookie":
+      case "cookie": {
         if (!value.includes("="))
           throw new Error(`The command reads cookies from the file \`${value}\``);
-        headers.push({ name: "Cookie", value });
+        const prev = implied.get("cookie")?.value;
+        imply("Cookie", prev == null ? value : `${prev}; ${value}`);
         break;
+      }
       case "ignored":
         break;
     }
@@ -408,7 +431,9 @@ export const parseCommand = (command: string): Command => {
   if (get && body !== "") {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
-  }
+  } else if (form && !implied.has("content-type"))
+    imply("Content-Type", "application/x-www-form-urlencoded");
+  for (const [name, header] of implied) if (!given.has(name)) headers.push(header);
   // curl sends POST when the command gives any data option, even an empty one.
   if (method == null)
     if (head) method = "HEAD";
@@ -446,7 +471,7 @@ export const formatCommand = ({
   first.push(quote(url));
   const lines = [first.join(" ")];
   for (const { name, value } of headers)
-    lines.push(`-H ${quote(value === "" ? `${name};` : `${name}: ${value}`)}`);
+    lines.push(`-H ${quote(value.trim() === "" ? `${name};` : `${name}: ${value}`)}`);
   if (user != null) lines.push(`-u ${quote(user)}`);
   if (body !== "") lines.push(`--data-raw ${quote(body)}`);
   return lines.join(" \\\n  ");
