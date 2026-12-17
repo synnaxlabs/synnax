@@ -52,6 +52,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/errors",
         "//x/cpp/pb",
