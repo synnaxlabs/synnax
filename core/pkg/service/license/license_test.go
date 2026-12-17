@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -927,23 +928,30 @@ var _ = Describe("License", func() {
 			MustSucceed(svc.Activate(ctx, sign(lic)))
 		})
 		It("should hash each hardware address under both schemes", func() {
-			var expected []string
-			for _, iface := range MustSucceed(net.Interfaces()) {
+			ifaces := MustSucceed(net.Interfaces())
+			addrs := make([]string, 0, len(ifaces))
+			for _, iface := range ifaces {
 				if iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
 					len(iface.HardwareAddr) == 0 {
 					continue
 				}
-				addr := iface.HardwareAddr.String()
-				salt := []byte("synnax-license-fingerprint")
-				argon := argon2.IDKey([]byte(addr), salt, 1, 4*1024, 1, 32)
-				derived := MustSucceed(pbkdf2.Key(sha512.New, addr, salt, 220_000, 32))
-				expected = append(
-					expected,
-					hex.EncodeToString(argon),
-					"2:"+hex.EncodeToString(derived),
-				)
+				addrs = append(addrs, iface.HardwareAddr.String())
 			}
-			Expect(svc.Retrieve().Fingerprint).To(ConsistOf(lo.Uniq(expected)))
+			slices.Sort(addrs)
+			addrs = slices.Compact(addrs)
+			salt := []byte("synnax-license-fingerprint")
+			argon := make([]string, 0, len(addrs))
+			derived := make([]string, 0, len(addrs))
+			for _, addr := range addrs {
+				argon = append(argon, hex.EncodeToString(
+					argon2.IDKey([]byte(addr), salt, 1, 4*1024, 1, 32),
+				))
+				derived = append(derived, "2:"+hex.EncodeToString(
+					MustSucceed(pbkdf2.Key(sha512.New, addr, salt, 220_000, 32)),
+				))
+			}
+			Expect(svc.Retrieve().Fingerprint).
+				To(Equal(license.Fingerprint(slices.Concat(argon, derived))))
 		})
 		It(
 			"should accept a scheme 2 license key bound to this machine",

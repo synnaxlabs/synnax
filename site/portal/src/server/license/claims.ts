@@ -23,14 +23,21 @@ export interface BuildArgs {
   license: schema.License;
   /** Machine fingerprints to bind the license key to. Empty for a floating key. */
   fingerprint: string[];
+  /** scheme is the key's fingerprint scheme. Defaults to the one the fingerprint asks. */
+  scheme?: number;
   now: Date;
 }
 
 const seconds = (date: Date): number => Math.floor(date.getTime() / 1000);
 
 /** build assembles the claim set a Core verifies from a stored license. */
-export const build = ({ license, fingerprint, now }: BuildArgs): client.License => {
-  const { scheme, hashes } = bind(fingerprint);
+export const build = ({
+  license,
+  fingerprint,
+  scheme: keyScheme,
+  now,
+}: BuildArgs): client.License => {
+  const { scheme, hashes } = bind(fingerprint, keyScheme);
   return {
     jti: license.key,
     iat: seconds(now),

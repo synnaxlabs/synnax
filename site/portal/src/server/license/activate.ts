@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { unique } from "@synnaxlabs/x";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import { schema, type Store } from "@/server/db";
 import { badRequest, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
 import { type Denial, DENIAL_MESSAGES, deny } from "@/server/license/deny";
+import { refresh, scheme } from "@/server/license/fingerprint";
 import { sign, type Signer } from "@/server/license/sign";
 
 /**
@@ -70,8 +70,7 @@ export type Result =
 
 /**
  * activate grants or refreshes a seat for a machine and signs its license key. A held
- * seat gains the hashes it lacks, so it still matches when the Core later sends only
- * one scheme. The seat check and the ledger write run in one transaction under a row
+ * seat stores the request's hashes, as {@link refresh} returns them. The seat check and the ledger write run in one transaction under a row
  * lock on the license, so concurrent requests cannot oversubscribe it. A denial is
  * recorded as an event and returned, not thrown.
  */
@@ -121,10 +120,7 @@ export const activate = async (
             .set({
               lastSeen: now,
               name,
-              fingerprint: unique.unique([
-                ...decision.existing.fingerprint,
-                ...fingerprint,
-              ]),
+              fingerprint: refresh(decision.existing.fingerprint, fingerprint),
             })
             .where(eq(schema.activation.key, decision.existing.key))
             .returning();
@@ -173,7 +169,12 @@ export const reissue = async (
   if (!decision.ok) throw badRequest(DENIAL_MESSAGES[decision.reason]);
   const signed = await sign(
     signer,
-    build({ license: row.license, fingerprint: row.activation.fingerprint, now }),
+    build({
+      license: row.license,
+      fingerprint: row.activation.fingerprint,
+      scheme: await lastScheme(store, row.activation),
+      now,
+    }),
   );
   await store.query
     .update(schema.activation)
@@ -189,6 +190,31 @@ export const reissue = async (
     detail: {},
   });
   return { license: row.license, key: signed };
+};
+
+/**
+ * lastScheme returns the scheme of the key the machine's Core got at its last
+ * activation. A seat stores the hashes of both schemes after a request with one, so
+ * the stored hashes alone do not show it.
+ */
+const lastScheme = async (
+  store: Store,
+  activation: schema.Activation,
+): Promise<number> => {
+  const [last] = await store.query
+    .select({ detail: schema.event.detail })
+    .from(schema.event)
+    .where(
+      and(
+        eq(schema.event.license, activation.license),
+        eq(schema.event.activation, activation.key),
+        eq(schema.event.kind, "activate"),
+      ),
+    )
+    .orderBy(desc(schema.event.key))
+    .limit(1);
+  const sent = (last?.detail as { fingerprint?: string[] } | undefined)?.fingerprint;
+  return scheme(sent ?? activation.fingerprint);
 };
 
 export interface ReleaseArgs {

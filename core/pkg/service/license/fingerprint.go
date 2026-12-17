@@ -29,8 +29,7 @@ const (
 	// Fingerprint as bare hex.
 	schemeArgon2id uint8 = 1
 	// schemePBKDF2 hashes each hardware address with PBKDF2 and HMAC-SHA-512. Its
-	// hashes
-	// appear in a Fingerprint as hex after the prefix "2:".
+	// hashes appear in a Fingerprint as hex after the prefix "2:".
 	schemePBKDF2 uint8 = 2
 )
 
@@ -64,10 +63,10 @@ func readFingerprint() (Fingerprint, error) {
 	return hashAddresses(slices.Compact(addrs))
 }
 
-// hashAddresses returns the fingerprint of the given hardware addresses under each
-// scheme: the sorted hashes of the first scheme, then those of the second. Both
-// schemes make recovering an address from its hash slow, since the space of addresses
-// is small.
+// hashAddresses returns the fingerprint of the given hardware addresses: their hashes
+// under the first scheme, then under the second, both in the order of addrs. The
+// portal pairs the two schemes of an adapter by this order. Both schemes make
+// recovering an address from its hash slow, since the space of addresses is small.
 func hashAddresses(addrs []string) (Fingerprint, error) {
 	var (
 		wg      sync.WaitGroup
@@ -99,9 +98,7 @@ func hashAddresses(addrs []string) (Fingerprint, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	slices.Sort(argon)
-	slices.Sort(derived)
-	return append(argon, derived...), nil
+	return slices.Concat(argon, derived), nil
 }
 
 // token is how a hash of the given scheme appears in a Fingerprint.

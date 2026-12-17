@@ -32,6 +32,7 @@ export const LICENSE: schema.License = {
 export const HASH_A = "a".repeat(64);
 export const HASH_B = "b".repeat(64);
 export const HASH_C = "c".repeat(64);
+export const HASH_D = "d".repeat(64);
 
 export const activationOf = (
   fingerprint: string[],
