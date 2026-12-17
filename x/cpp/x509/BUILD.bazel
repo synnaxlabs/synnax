@@ -35,6 +35,5 @@ cc_test(
         "//x/cpp/testutil",
         "//x/cpp/x509/testutil",
         "@googletest//:gtest_main",
-        "@openssl//:crypto",
     ],
 )

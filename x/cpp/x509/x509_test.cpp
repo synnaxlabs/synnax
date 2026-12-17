@@ -17,10 +17,6 @@
 #include "x/cpp/x509/testutil/testutil.h"
 #include "x/cpp/x509/x509.h"
 
-#include "openssl/evp.h"
-#include "openssl/pem.h"
-#include "openssl/x509.h"
-
 namespace x::x509 {
 namespace {
 /// @brief a certificate whose subject holds a NumericString.
@@ -35,49 +31,88 @@ hhkSnCbERKf/xM8CIQDFBenaYI7T9bTTfwDAo6a/4katmokiJn5czkoG/d7M6Q==
 -----END CERTIFICATE-----
 )";
 
-/// @brief a self-signed RSA-2048 certificate for CN=rsa and its PEM private key.
-struct RSAIdentity {
-    std::string cert;
-    std::string key;
-};
+/// @brief a self-signed RSA-2048 certificate for CN=rsa, valid from 2026 to 2036.
+const std::string CERT_RSA = R"(-----BEGIN CERTIFICATE-----
+MIIC3DCCAcSgAwIBAgIUJRY+bG4FzdPD01RKRSlIwheCiTUwDQYJKoZIhvcNAQEL
+BQAwDjEMMAoGA1UEAwwDcnNhMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAw
+MFowDjEMMAoGA1UEAwwDcnNhMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKC
+AQEAqnFyiFn5TCLCs4SFa8RDrD0f9rc0Rj1NGpOoliut8bQI7q7iNxVdZl+cYEsX
+cjbeB1iTMIrWIPT+S9+br0s8eU8oMDBzExfG/6Irsn63SQ01rTEiascNa0L2HB42
+vwPBesXRKf4fM5qOy71ZDHlS4lOp4tzDSB9L1U/y2w0TtQISVqlneB0YHOi7iSOb
+HWdND8UsitfIk+d1unE/PztoqYH5OscNmk5hSOr6Ysr4i90n8Q5wtfJmWu3hY93G
+wIKjaJ7IFuWNXhMZqZZ6Qa61KhNx+DaaJItjb1tNr4PayRJsbJ+75fDNR9NJ+nll
+IUAf17vaoDeMZbsqEL7/oRKT3QIDAQABozIwMDAdBgNVHQ4EFgQUQc7dcDgOeOJ5
+EG6tD57kAOdH/3UwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEA
+EQve5bzsOZVifrUUPCpemiiFDFvcqqLZ9Bl88Win3VWw8o58uaK2YMqDqKlLl6yf
+E5C6Nozks5JtzX4LmKyp7OTUXQDLa+oUdjO1KRVadBLf/cdVnvAe95CJ+X7tjsGa
++jq7KlQVZa9Nehh2DLQBOVMoyObYWMVvmZWSvYxKLoJLGKyEfnBqdDSE59lIQYAN
+ipm5d2Zj24KwgsOMyVAltVA0huJI51PvizfsTlxW5BWPg659BCcDJoDX0n+nNMN1
+kjFccRkQPWjP9sT5PBr90udoMUoeKIPljD/plR2thJC1kjuRxjG0E7i4M1oQYlM7
++l5Thc22sc1+j1WO7jBFMA==
+-----END CERTIFICATE-----
+)";
 
-/// @returns a new RSAIdentity, valid for a day.
-RSAIdentity create_rsa_identity() {
-    EVP_PKEY *pk = EVP_RSA_gen(2048);
-    X509 *crt = X509_new();
-    X509_set_version(crt, X509_VERSION_3);
-    ASN1_INTEGER_set(X509_get_serialNumber(crt), 1);
-    X509_NAME *name = X509_get_subject_name(crt);
-    X509_NAME_add_entry_by_txt(
-        name,
-        "CN",
-        MBSTRING_ASC,
-        reinterpret_cast<const unsigned char *>("rsa"),
-        -1,
-        -1,
-        0
-    );
-    X509_set_issuer_name(crt, name);
-    X509_gmtime_adj(X509_getm_notBefore(crt), 0);
-    X509_gmtime_adj(X509_getm_notAfter(crt), 86400);
-    X509_set_pubkey(crt, pk);
-    X509_sign(crt, pk, EVP_sha256());
-    BIO *cert_bio = BIO_new(BIO_s_mem());
-    PEM_write_bio_X509(cert_bio, crt);
-    BIO *key_bio = BIO_new(BIO_s_mem());
-    PEM_write_bio_PrivateKey(key_bio, pk, nullptr, nullptr, 0, nullptr, nullptr);
-    char *data = nullptr;
-    RSAIdentity id;
-    const long cert_len = BIO_get_mem_data(cert_bio, &data);
-    id.cert.assign(data, static_cast<size_t>(cert_len));
-    const long key_len = BIO_get_mem_data(key_bio, &data);
-    id.key.assign(data, static_cast<size_t>(key_len));
-    BIO_free(key_bio);
-    BIO_free(cert_bio);
-    X509_free(crt);
-    EVP_PKEY_free(pk);
-    return id;
-}
+/// @brief the private key of CERT_RSA.
+const std::string KEY_RSA = R"(-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCqcXKIWflMIsKz
+hIVrxEOsPR/2tzRGPU0ak6iWK63xtAjuruI3FV1mX5xgSxdyNt4HWJMwitYg9P5L
+35uvSzx5TygwMHMTF8b/oiuyfrdJDTWtMSJqxw1rQvYcHja/A8F6xdEp/h8zmo7L
+vVkMeVLiU6ni3MNIH0vVT/LbDRO1AhJWqWd4HRgc6LuJI5sdZ00PxSyK18iT53W6
+cT8/O2ipgfk6xw2aTmFI6vpiyviL3SfxDnC18mZa7eFj3cbAgqNonsgW5Y1eExmp
+lnpBrrUqE3H4Npoki2NvW02vg9rJEmxsn7vl8M1H00n6eWUhQB/Xu9qgN4xluyoQ
+vv+hEpPdAgMBAAECggEAB8aPKnTevUA+UHRBcsFZMpiQE1axfGoIt3RFb6LK5Hwj
+IC7VER0MNFxn3n8hsOTOsj6yaeq1JBT1+PFYwXsVy8iQFWRQcgfwQyWoOq3MBmAj
+TIuX5CknWpC+eFmEg9uHAYClLylxtCf4tbpYpdhvFVyQ8B5dv+koy311n23asho0
+xmar76FdPpJYq6h5tYj0YG7Z8pRAvTgC+t8rSf0ZdAP3yafuJiPvyPLvrabJSYwu
+lZcEQ5HQxw0hfu0A9HaZR7Fq6UIJBCdcnN3qbflnMSSzFY99QZgcdZJ90dGUL4S5
+8MMT8T2W8PdS5aj6YiM13dTylIyt2/ddburuNcKuQQKBgQDh061lmV+D2a8Nnhy0
+gP5Whri7fRG4xegM4QfPd0/SkQHBrA7CaQlWQHd7KAc8T5nW++/n7qSFP2P5iJUA
+0coNVJ1jOZN/Tocx4QTugOmM6VmMoebAZ0BV1s86aabD9Wj+X+aMdowJKPGjhHDG
+fk8RAxTp38ySPDPmKftOFLw7sQKBgQDBN2QhzJ0jYXxcLjrKw9fasPs/+KQ63h3O
+bU6Ja6b/XqSBH72RWNroz2XUOK/byP1IAOsRwv/CldXb7sxR1k4OoShV7Ncb5gmj
+pB2i6k/1FpdRfinvQh3bHyctFnqsC3ZXXmhUai0lYG4Rpasuu4iUIJDHoF9DVT8D
+7tD0U9Wh7QKBgFpWnJH9Nfl/1ohjDOakh5pDkJjoInPBL+AfEUnMV/FLMuGwG8Nn
+02Veqq1oyOQ2j7sx07n7fHMVdb/4BGtsgSCuDbwI51lRJ8IrWxayGTvWiY05ox6q
+71CnewTKCP1xKgxAfvEH52MuruOT8q1lD+olSnN4pNSHItfbSX3ly5sxAoGBAL01
+sxbuOsuVAaV7mBNMKat9OO3yXVFQhjvKCujDxSu60LmqDYeyTd1CjGOAh6Zhcrb6
+PziLjs5M0LqpZOiXRqVI6CkM37HwWWwooOUTM+28i75AIGyugHI+VazvoH2uU9tH
+Fj/kIgXCIsehRrti5mK4aU80G1XiuuztBy7ckg4ZAoGACAuphhI1qNcnVp85S394
+9U64JVj4lVh3pk56O0JOlbnig8k3Kq6tyybavlXEIz/uQwJD2Yo3O7ctnVCYMKnW
+jVmp2dy83kcJTeJumsGn3l1D+xXWeYAgb7Di+UiAMaMeynGl+tWnECPFYlVs6sC8
+724zObEdzU+xl7yzNOy1QcA=
+-----END PRIVATE KEY-----
+)";
+
+/// @brief an RSA-2048 private key that does not match CERT_RSA.
+const std::string KEY_RSA_OTHER = R"(-----BEGIN PRIVATE KEY-----
+MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDjSoqHrVFIY5CZ
+0xYmlbNcH1pgZViDrf9P8uiE/goSy4VtLV27d+0BkYnRz9yh/VGn5/LarhJFa8lF
+PcFdWfJXZCYqwgH4sTvcdSWHSWDWcU/SR82H4TG3A8Z/rNUu/Ufa1TOjKtOwdYak
+MvSho+S7CtLw0aq1znbUW++us3oxt/3rA9VmgSoBdEsltJRbdeIFH+alHWXMlA9i
+OiYzFGmJIufVZP0PrRGDje0K/FqGlRmWI0Bxbitx+bCtSVy84HtZtnGX02OaXa3c
+1Tlp3ST0xCOv3IJG9R/HgQxT+vSyrJZVcdJDtPR4URmcadamKyZgoll/35ICI6fa
+t4A0/HnrAgMBAAECggEAKx6ME1tFDVeeKiCKlj1WLobgLWNsnGaZBgDOLdTH8nLb
+2C+AFb2Vn/ONUtl9QNn+8LynLOdTHgppv5IMqfoTaJLeTsRJfXWaJqOuv/Cix2vt
+ubXXfwyw0siLktMmCmkQhapmxnCsglB5f5MPJ88g6H8QL5GHMkB9+KGMYfc4mk+y
+30NrR5l4DgJBFCOuty/uCI9LZhoxLWZZQBzrKIRg/LAxBTseWXyQ5TfZAYST/qlf
+HnAthPgcOyWo0i8EShjs9/i2luWJZ5+tYiAJ9ZkQ6zAe9f1kM8e7kQDq+twj0Qt2
+u6krrgy/19HmB64fGgjcu3cYXePFmGFQT4qoKIh/OQKBgQD9qi7xYI/JwY+ltD23
+0FyA4c5U5yEA14+svLMnBmnk8hgt8+icdpKjr0Ox9zsR1WkL0lothlTHBTLtLtJ1
+1mGPmW2d9d0ZQM+lR5Otg9UpTRqJezfKddu6loqubL0EhtHbD5+FHPIycgjaLAjs
+2YhIU5IvIN3qh+OYcsjCrydxhQKBgQDlYjPc5ghxvdaKQX5hRYLRcsUk1N7Hl+WM
+VSOZ/AVFFoNe/HoZtqw4tedkdM5T42ewH6yT5LQFlJRxAyGrL5uU0hoIqS/LCUq5
+NhQkmquARbFXXfYGgndHu1xfLzkwPqXMXDSH7q8zA0LA1maUgseAoDSX5D5tTn9h
+xTpqhORgrwKBgQDX3GzaJ4v06uys3DbxJzSw0HdfNNiW+Nlg66ug+ApBM+tzn25B
+R33+IPWAip0PzgX4c2cd+oRGYJw3znJ2qJqZMr1fgIxIIykQw1pefCN3ZA/DEsIl
+XipAHD+jsxEeuwP2YNMk2b8ZQoVZ88McmvkoY0WxKUzvefgqEPPbCGaOaQKBgFPH
+Cioj2fGw5CqawQ3F1YGp6VcKaFN9ptkaP2Z+JW6WSmTm0bGShlQwG9MU1kbNR5GL
+//wEC7v+CDk+a42aVbiFA/0lzc7aFfCPT8wOsZSn352JM9Is1GPeil45YSm9t9Br
+3MPI6TQ4fKjxpYWYPkU8Pfk745EImn2bCzrcTo0BAoGBAO9yl6frCE7NxsK3EydG
+bVoIK6i0Agz2cWVhDCqX8unBYrnGGb7kv6LALU/pJVqh+m9aAUK8HUWahccuzIBG
+llN4dpzgFXFKoRtH+hlPGZVCIFPiVpI3BvTzmWrkQ1P6jMjBprloTGu8I7r2h+fc
+wqW8d69hkGKmKYxUSJlAiL5B
+-----END PRIVATE KEY-----
+)";
 
 /// @brief testutil::KEY, encrypted with the password "secret".
 const std::string KEY_ENCRYPTED = R"(-----BEGIN ENCRYPTED PRIVATE KEY-----
@@ -390,22 +425,22 @@ TEST(CertificateTest, NumericStringName) {
 /// @brief it should read a certificate renamed to a PrintableString that Go refuses,
 /// and match its key.
 TEST(CertificateTest, PrintableNamedMatchesKey) {
-    const auto id = create_rsa_identity();
     const auto cert = ASSERT_NIL_P(
-        Certificate::parse(testutil::create_printable_named(id.cert, id.key, "PLC_01"))
+        Certificate::parse(
+            testutil::create_printable_named(CERT_RSA, KEY_RSA, "PLC_01")
+        )
     );
     ASSERT_EQ(cert.subject(), "CN=PLC_01");
     ASSERT_EQ(cert.key_bits(), 2048);
-    ASSERT_NIL(cert.check_key(id.key));
+    ASSERT_NIL(cert.check_key(KEY_RSA));
 }
 
 /// @brief it should read a certificate that OpenSSL refuses as the Core does, and
 /// match its key.
 TEST(CertificateTest, RefusedCertificateMatchesKey) {
-    const auto id = create_rsa_identity();
-    const auto original = ASSERT_NIL_P(Certificate::parse(id.cert));
+    const auto original = ASSERT_NIL_P(Certificate::parse(CERT_RSA));
     const auto cert = ASSERT_NIL_P(
-        Certificate::parse(testutil::create_invalid_utf8_named(id.cert, id.key))
+        Certificate::parse(testutil::create_invalid_utf8_named(CERT_RSA, KEY_RSA))
     );
     ASSERT_EQ(cert.subject(), "");
     ASSERT_EQ(cert.issuer(), "");
@@ -413,9 +448,8 @@ TEST(CertificateTest, RefusedCertificateMatchesKey) {
     ASSERT_EQ(cert.key_bits(), 2048);
     ASSERT_EQ(cert.not_before(), original.not_before());
     ASSERT_EQ(cert.not_after(), original.not_after());
-    ASSERT_NIL(cert.check_key(id.key));
-    const auto other = create_rsa_identity();
-    ASSERT_OCCURRED_AS(cert.check_key(other.key), KEY_INVALID);
+    ASSERT_NIL(cert.check_key(KEY_RSA));
+    ASSERT_OCCURRED_AS(cert.check_key(KEY_RSA_OTHER), KEY_INVALID);
 }
 
 /// @brief it should report the validity period.
