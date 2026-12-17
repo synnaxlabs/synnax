@@ -274,7 +274,8 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   const wide = WIDE.test(value);
   // A value takes at least one column for each code unit.
   const fitsIn = (cols: number): boolean =>
-    value.length <= cols && (!wide || startsOf(value, cols).length === 1);
+    value.length === 0 ||
+    (value.length <= cols && (!wide || startsOf(value, cols).length === 1));
   const rowsOf = (cols: number): { rows: number; starts?: number[] } => {
     if (fitsIn(cols)) return { rows: 1 };
     const starts = wrapStarts(lines, entry, value, cols);

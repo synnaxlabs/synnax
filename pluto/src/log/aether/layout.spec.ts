@@ -100,6 +100,16 @@ describe("layout", () => {
       }
     });
 
+    it("should keep an empty value on one row beside a prefix wider than the log", () => {
+      const lines: Lines = {
+        ...createLines([""], 16),
+        channelNamesHidden: false,
+        displayNames: { "1": "n".repeat(30) },
+        namePadding: { "1": "" },
+      };
+      expect(layoutRows(lines, 1, 0)).toHaveLength(1);
+    });
+
     it("should wrap the new value of an entry again", () => {
       const lines = createLines(["alpha beta gamma delta"], 16);
       expect(rowsOf(lines)).toHaveLength(2);
