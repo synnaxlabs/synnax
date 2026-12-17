@@ -76,15 +76,13 @@ import (
 
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
 // layer's handlers and middleware to them. The frame codec resolves channel keys
-// through the API layer's channel service. Frame reads open their iterators under the
-// router's context, so a streamed body can outlive its request.
+// through the API layer's channel service.
 func Bind(layer *api.Layer, router *http.Router) {
-	ctx := router.Context()
 	framerServerOption := framer.WithCodec(
 		layer.Channel,
 		router.StreamMessageSizeLimit(),
 	)
-	csvEncoder := framer.NewCSVEncoder(ctx)
+	csvEncoder := framer.NewCSVEncoder()
 	layer.BindTo(api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
@@ -274,9 +272,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/read",
 			http.WithResponseEncoders(
-				framer.NewFrameEncoder(ctx, layer.Errors()),
+				framer.NewFrameEncoder(layer.Errors()),
 				csvEncoder,
-				framer.NewTDMSEncoder(ctx),
+				framer.NewTDMSEncoder(),
 			),
 			// CSV is decimal text and compresses by 70% or more. Frame and TDMS
 			// bodies are binary samples: gzip shrinks them by under 10% and costs more
@@ -375,7 +373,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ProjectExport: unary[project.ExportRequest, project.ExportResponse](
 			router,
 			"/api/v1/project/export",
-			http.WithResponseEncoders(zip.Codec),
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ProjectImport: unary[project.ImportRequest, project.ImportResponse](
 			router,
@@ -421,7 +419,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SchematicSymbolExportGroup: unary[symbol.ExportGroupRequest, symbol.ExportGroupResponse](
 			router,
 			"/api/v1/schematic/symbol/group/export",
-			http.WithResponseEncoders(zip.Codec),
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		SchematicSymbolImportGroup: unary[symbol.ImportGroupRequest, symbol.ImportGroupResponse](
 			router,
@@ -1100,7 +1098,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ImExExport: unary[imex.ExportRequest, imex.ExportResponse](
 			router,
 			"/api/v1/imex/export",
-			http.WithResponseEncoders(imex.JSONCodec),
+			http.WithResponseEncoders(http.NewEncoder(imex.JSONCodec)),
 		),
 	})
 }

@@ -33,7 +33,6 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 	branches := func(ctx context.Context) []server.Branch {
 		GinkgoHelper()
 		router := MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(

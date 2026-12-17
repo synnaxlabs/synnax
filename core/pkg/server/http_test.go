@@ -44,7 +44,6 @@ var _ = Describe("HTTP", func() {
 	) *server.SecureHTTPBranch {
 		GinkgoHelper()
 		router = MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(

@@ -80,7 +80,7 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 		Errors:       errs,
 	}))
 	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
+		fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
 	)
 	thttp.Bind(layer, router)
 	DeferCleanup(router.Stop)
@@ -135,7 +135,7 @@ var _ = Describe("HTTP", func() {
 		BeforeEach(func() {
 			errs := api.NewErrorCodec()
 			app = MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
 			)
 			thttp.Bind(apiLayer, app)
 			DeferCleanup(app.Stop)
@@ -612,7 +612,7 @@ var _ = Describe("HTTP", func() {
 				Errors:       errs,
 			}))
 			app = MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
 			)
 			thttp.Bind(layer, app)
 			DeferCleanup(app.Stop)

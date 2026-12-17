@@ -11,7 +11,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -105,7 +104,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	exec = bind.Write(binder, apiLayer.Batch.Exec)
 	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
+		fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
 	)
 	thttp.Bind(apiLayer, router)
 	app = router
