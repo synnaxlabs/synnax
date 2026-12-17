@@ -40,8 +40,8 @@ const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
 /// @brief the key exchange groups that TLS credentials offer, most preferred first.
-/// BoringSSL sends key shares for the first group and the first classical group, so a
-/// Core that accepts only MLKEM1024 asks for it in one more round trip.
+/// OpenSSL sends a key share for the first group only, so a Core that accepts only
+/// MLKEM1024 asks for it in one more round trip.
 const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
     GRPC_TLS_GROUP_X25519_MLKEM768,
     GRPC_TLS_GROUP_MLKEM1024,

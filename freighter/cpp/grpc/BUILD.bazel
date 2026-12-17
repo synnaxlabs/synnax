@@ -101,3 +101,14 @@ cc_binary(
         "@google_benchmark//:benchmark_main",
     ],
 )
+
+# Measures the handshake and record cipher cost of the TLS library under gRPC.
+cc_binary(
+    name = "tls_bench",
+    srcs = ["tls_bench.cpp"],
+    deps = [
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
