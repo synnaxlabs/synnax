@@ -238,11 +238,13 @@ TEST(testTLS, insecureClientFailsAgainstTLSServer) {
     );
 }
 
-/// @brief a secure pool cannot reach a plaintext server.
+/// @brief a secure pool fails against a plaintext server with NO_TLS.
 TEST(testTLS, secureClientFailsAgainstPlaintextServer) {
     const testutil::Server server;
     const auto creds = ASSERT_NIL_P(ssl_credentials(CERT_PATH));
-    ASSERT_OCCURRED_AS_P(send_with(creds, server.target), UNREACHABLE);
+    const auto err = send_with(creds, server.target).second;
+    ASSERT_OCCURRED_AS(err, NO_TLS);
+    ASSERT_OCCURRED_AS(err, UNREACHABLE);
 }
 
 /// @brief with no CA, the credentials trust the file that the gRPC variable names.

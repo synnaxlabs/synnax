@@ -16,7 +16,8 @@ on:
     inputs:
       artifact:
         description:
-          The prefix of the build.core.cross.yaml artifact names, followed by the GOOS
+          The prefix of the build.core.cross.yaml artifact names, followed by
+          GOOS-GOARCH
         required: true
         type: string
       full:
@@ -78,11 +79,11 @@ jobs:
       - name: Name the paths
         run: |
           exe=""
-          goos=linux
-          if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-          if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
+          platform=linux-amd64
+          if [ "$RUNNER_OS" = macOS ]; then platform=darwin-arm64; fi
+          if [ "$RUNNER_OS" = Windows ]; then platform=windows-amd64 exe=.exe; fi
           {
-            echo "GOOS=$goos"
+            echo "PLATFORM=$platform"
             echo "CORE=$RUNNER_TEMP/synnax$exe"
             echo "CERTS=$RUNNER_TEMP/certs"
             echo "CA=$RUNNER_TEMP/certs/ca.crt"
@@ -94,7 +95,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: ${{ inputs.artifact }}${{ env.GOOS }}
+          name: ${{ inputs.artifact }}${{ env.PLATFORM }}
           path: ${{ runner.temp }}
 
       - name: Set up Go

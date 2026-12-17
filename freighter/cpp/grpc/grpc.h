@@ -91,6 +91,9 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (msg.contains("---")) return x::errors::Error(msg);
     switch (status.error_code()) {
         case ::grpc::StatusCode::UNAVAILABLE:
+            // BoringSSL reads the first bytes of a reply that is not TLS as a record
+            // of an unknown version.
+            if (msg.contains("WRONG_VERSION_NUMBER")) return {NO_TLS, msg};
             return {UNREACHABLE, msg};
         case ::grpc::StatusCode::DEADLINE_EXCEEDED:
             return {TIMEOUT, msg};

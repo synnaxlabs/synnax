@@ -223,7 +223,8 @@ var singleRefExpressions = set.New("on_delete", "kind", "direction")
 var flagRefExpressions = set.New("unique", "acyclic")
 
 // extractRef returns the reference that field of typ holds. inElem is true when a
-// detach can drop the array element or map entry that holds field.
+// detach can drop the array element or map entry that holds field, or reset the union
+// that holds it to its default.
 func extractRef(
 	typ resolution.Type,
 	field resolution.Field,
