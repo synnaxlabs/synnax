@@ -3004,7 +3004,7 @@ func handTypeRules(ref resolution.TypeRef, table *resolution.Table) *validation.
 	if i < 0 {
 		return &validation.Rules{}
 	}
-	return validation.LangTypeRules(chain[i:], "ts")
+	return validation.TypeRules(chain[i:])
 }
 
 func (p *Plugin) applyValidation(

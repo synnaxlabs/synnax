@@ -2355,6 +2355,20 @@ Node union on variant {
 			Entry("on a number", `
 				User struct { age int32 { @ts validate pattern "^1" } }
 			`, "test.User.age has a pattern rule, but only a string can"),
+			Entry("on a hand-written TypeScript type", `
+				Name string {
+					@ts hand
+					@ts include "out/name"
+					@ts validate pattern "^a"
+				}
+			`, "test.Name has a @ts pattern rule, but its schema is hand-written"),
+			Entry("on a field of a hand-written TypeScript type", `
+				Name string {
+					@ts hand
+					@ts include "out/name"
+				}
+				User struct { name Name { @ts validate pattern "^a" } }
+			`, "test.User.name has a @ts pattern rule, but its schema is hand-written"),
 			Entry("in a generic struct", `
 				User struct<T> {
 					name string { @py validate pattern "^a$" }

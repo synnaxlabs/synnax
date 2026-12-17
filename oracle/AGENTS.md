@@ -351,7 +351,8 @@ class unless the `-` ends the class. Write a code point as an Oracle string esca
 such as `payload.Pointer`, a pattern applies to every field of that type. One field can
 set a pattern for each language. The analyzer rejects a field or type with both a
 portable and a language pattern, and a language pattern on a field or type whose type
-already sets one for that language.
+already sets one for that language, or a `@ts` pattern on a value whose TypeScript
+schema is hand-written.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such

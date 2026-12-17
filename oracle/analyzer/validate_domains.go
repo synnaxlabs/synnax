@@ -831,6 +831,15 @@ func matchProblems(
 	if lang == "go" {
 		return nil
 	}
+	// A hand-written Zod schema skips the string rules of a generated one.
+	if lang == "ts" && slices.ContainsFunc(
+		validation.TypeChain(ref, table),
+		func(t resolution.Type) bool { return omit.IsSkipped(t, "ts") },
+	) {
+		return []string{
+			name + " has a @ts pattern rule, but its schema is hand-written",
+		}
+	}
 	if syntax := patternSyntax(m.Pattern, true); syntax != "" {
 		return []string{fmt.Sprintf(
 			"%s has a pattern rule with %s, which Go, JavaScript, and Rust do not "+
