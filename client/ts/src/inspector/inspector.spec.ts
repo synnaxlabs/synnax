@@ -68,7 +68,7 @@ const createVisit = () => {
     push: (frame: framer.Frame) => stream.push(frame),
     miss: () => missed!(),
     drop: () => stream.drop(),
-    visit: () => inspector.open(config, 1, notify),
+    visit: () => inspector.createTools(config).inspectChannel(1, notify),
   };
 };
 
@@ -104,26 +104,30 @@ describe("Channel inspection", () => {
     expect(names).not.toHaveBeenCalled();
   });
 
-  it("revokes before notification and ignores a late name after a link change", async () => {
-    const { visit, links, names, notify } = createVisit();
-    const h = visit();
-    await expect.poll(() => h.current).toBeDefined();
-    const held = Promise.withResolvers<resource.Resource[]>();
-    names.mockReturnValueOnce(held.promise);
-    const pending = h.refresh(task);
-    await expect.poll(() => names.mock.calls.length).toBe(2);
-    links.notify();
-    await expect.poll(() => h.current).toBeDefined();
-    const next = h.current;
-    held.resolve([]);
-    expect(await pending).toBeUndefined();
-    expect(h.current).toBe(next);
-    const observe = vi.fn();
-    notify.mockImplementationOnce(() => observe(h.current));
-    links.notify();
-    expect(observe).toHaveBeenCalledWith(undefined);
-    expect(h.current).toBeUndefined();
-  });
+  it.each(["link", "holder"])(
+    "ignores a late name after a %s change",
+    async (event) => {
+      const { visit, links, names, notify, changes } = createVisit();
+      const h = visit();
+      await expect.poll(() => h.current).toBeDefined();
+      const held = Promise.withResolvers<resource.Resource[]>();
+      names.mockReturnValueOnce(held.promise);
+      const pending = h.refresh(task);
+      await expect.poll(() => names.mock.calls.length).toBe(2);
+      if (event === "link") links.notify();
+      else changes.notify([holder.key]);
+      await expect.poll(() => h.current).toBeDefined();
+      const next = h.current;
+      held.resolve([]);
+      expect(await pending).toBeUndefined();
+      expect(h.current).toBe(next);
+      const observe = vi.fn();
+      notify.mockImplementationOnce(() => observe(h.current));
+      links.notify();
+      expect(observe).toHaveBeenCalledWith(undefined);
+      expect(h.current).toBeUndefined();
+    },
+  );
 
   it("reports observer errors without losing a refresh", async () => {
     const { visit, onError, notify } = createVisit();
@@ -460,7 +464,7 @@ describe("Pluto tools", () => {
         });
       },
     };
-    const tools = inspector.createTools(config, unary);
+    const tools = inspector.createTools({ ...config, ...inspector.lookups(unary) });
     const h = tools.inspectChannel(1, notify);
     await expect.poll(() => h.current).toMatchObject({ variant: "used" });
     expect(requests).toHaveLength(0);
@@ -534,7 +538,7 @@ describe("The channel client binding", () => {
     expect(requests.shift()).toEqual({ where: { builtin: { eq: true } } });
     const first = { where: { key: { eq: 1 }, used: { eq: true } }, includeUses: true };
     const second = { where: { key: { eq: 1 }, used: { eq: false } } };
-    const h = inspector.open(config, 1, notify);
+    const h = inspector.createTools(config).inspectChannel(1, notify);
     await expect.poll(() => h.current).toMatchObject({ variant: "unused" });
     expect(requests).toEqual([first, second]);
     const link = (key: number) =>
@@ -553,7 +557,7 @@ describe("The channel client binding", () => {
     link(1);
     await expect.poll(() => h.current).toMatchObject({ variant: "unused" });
     h.close();
-    const next = inspector.open(config, 1, notify);
+    const next = inspector.createTools(config).inspectChannel(1, notify);
     await expect.poll(() => next.current).toMatchObject({ variant: "unused" });
     expect(requests).toEqual([first, second, first, first, second, first, second]);
   });

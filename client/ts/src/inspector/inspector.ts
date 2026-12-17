@@ -60,7 +60,7 @@ export interface Config {
   ) => Promise<Pick<channel.Payload, "key" | "calculation"> | undefined>;
 }
 
-export const open = (
+const open = (
   { cache, closing, bind, resources, calculation, output }: Config,
   key: channel.Key,
   onChange: () => void,
@@ -210,30 +210,29 @@ export const open = (
   };
 };
 
-export const createTools = (
-  config: Pick<Config, "cache" | "closing" | "bind" | "resources">,
+export const createTools = (config: Config): Tools => ({
+  inspectChannel: (key, notify) => open(config, key, notify),
+});
+
+export const lookups = (
   unary: UnaryClient,
-): Tools => {
-  const inputs: Config = {
-    ...config,
-    calculation: async (key) => {
-      const res = await unary.send(
-        "/calculation/retrieve",
-        { where: { key: { eq: key } } },
-        calculation.retrieveRequestZ,
-        calculation.retrieveResponseZ,
-      );
-      return res.calculations[0];
-    },
-    output: async (key) => {
-      const res = await unary.send(
-        "/channel/retrieve",
-        { where: { key: { eq: key } } },
-        channel.retrieveRequestZ,
-        channel.retrieveResponseZ,
-      );
-      return res.channels[0];
-    },
-  };
-  return { inspectChannel: (key, notify) => open(inputs, key, notify) };
-};
+): Pick<Config, "calculation" | "output"> => ({
+  calculation: async (key) => {
+    const res = await unary.send(
+      "/calculation/retrieve",
+      { where: { key: { eq: key } } },
+      calculation.retrieveRequestZ,
+      calculation.retrieveResponseZ,
+    );
+    return res.calculations[0];
+  },
+  output: async (key) => {
+    const res = await unary.send(
+      "/channel/retrieve",
+      { where: { key: { eq: key } } },
+      channel.retrieveRequestZ,
+      channel.retrieveResponseZ,
+    );
+    return res.channels[0];
+  },
+});

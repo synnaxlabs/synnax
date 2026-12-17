@@ -690,15 +690,13 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       groups: this.groups,
     });
-    this.forPluto = inspector.createTools(
-      {
-        cache,
-        closing: this.closing.signal,
-        bind: (key, changed) => this.channels[binding.selection](key, changed),
-        resources: this.resources[binding.resources],
-      },
-      unary,
-    );
+    this.forPluto = inspector.createTools({
+      cache,
+      closing: this.closing.signal,
+      bind: (key, changed) => this.channels[binding.selection](key, changed),
+      resources: this.resources[binding.resources],
+      ...inspector.lookups(unary),
+    });
     this.calculations = new calculation.Client({
       unary,
       cache,
