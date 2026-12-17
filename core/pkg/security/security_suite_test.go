@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// A build with GOFIPS140 set, such as core/go.sh test, turns FIPS mode on by default.
+// This keeps the normal mode of a Core release. A spec sets fips140=on explicitly.
+//
+//go:debug fips140=off
 package security_test
 
 import (

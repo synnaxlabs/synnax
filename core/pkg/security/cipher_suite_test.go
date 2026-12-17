@@ -120,6 +120,17 @@ var _ = Describe("Cipher suite", func() {
 			Expect(negotiate(cnsa2Addr())).To(Equal(tls.TLS_AES_256_GCM_SHA384))
 		})
 
+		// A server reads its list for clients without AES hardware when the client
+		// lists ChaCha20 first.
+		It("Should negotiate AES-256 with a client that lists ChaCha20 first", func() {
+			offer(
+				tls.TLS_CHACHA20_POLY1305_SHA256,
+				tls.TLS_AES_128_GCM_SHA256,
+				tls.TLS_AES_256_GCM_SHA384,
+			)
+			Expect(negotiate(cnsa2Addr())).To(Equal(tls.TLS_AES_256_GCM_SHA384))
+		})
+
 		It("Should refuse a client that offers no AES-256 suite", func() {
 			offer(tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256)
 			Expect(negotiate(cnsa2Addr())).Error().
