@@ -100,6 +100,8 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
       await startDrag();
       const trigger = await findDialogTrigger();
       expect(dropHighlight(trigger)).toBe("light");
+      fireEvent.dragEnter(trigger);
+      await waitFor(() => expect(dropHighlight(trigger)).toBe("strong"));
       await act(async () => fireDragEvent(trigger, "drop", CURSOR));
       await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
       expect((await findDialogTrigger()).textContent).toContain(server.name);
