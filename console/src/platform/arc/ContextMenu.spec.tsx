@@ -21,8 +21,11 @@ import {
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { createConsoleWrapper, createTestStore, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
+const CORE = createCore("test");
 const roles = new RoleClients(client);
 
 // Only the keys reach the menu, as from a surface that holds no Arc.
@@ -61,6 +64,22 @@ describe("Arc.ContextMenu", () => {
       key: a.key,
       name: a.name,
     });
+  });
+
+  it("should copy a link to the Arc", async () => {
+    const writeText = stubClipboardWriteText();
+    const a = await createArc();
+    const store = await createTestStore({
+      preloadedState: createCoreState([CORE], CORE.key),
+    });
+    const { wrapper } = await createConsoleWrapper({ client, store });
+    await renderSuspended(<Arc.ContextMenu keys={[a.key]} />, { wrapper });
+    fireEvent.click(await screen.findByText("Copy link"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining(`?type=arc&key=${a.key}`),
+      ),
+    );
   });
 
   it("should leave out Copy as JSON for several Arcs", async () => {
