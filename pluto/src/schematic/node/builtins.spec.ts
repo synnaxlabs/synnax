@@ -680,6 +680,25 @@ describe("Schematic.Node.changeBuiltin", () => {
     expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
   });
 
+  it.each(["vent", "flange", "t_junction"])(
+    "resets inherited scale when changing to %s",
+    (name) => {
+      const valve = createConfig("gate_valve", { scale: 1.5 });
+      expect(Node.changeBuiltin(valve, name).scale).toBe(1);
+      expect(
+        Node.changeConfig(valve, { variant: "symbol", spec: { type: "builtin", name } })
+          .scale,
+      ).toBe(1);
+      expect(Node.changeBuiltin(valve, "globe_valve").scale).toBe(1.5);
+      expect(valve.scale).toBe(1.5);
+    },
+  );
+
+  it("keeps a saved fitting scale when the symbol stays the same", () => {
+    const vent = createConfig("vent", { scale: 1.5 });
+    expect(Node.changeBuiltin(vent, "vent").scale).toBe(1.5);
+  });
+
   it("should keep only the dimensions the new built-in uses", () => {
     const original = createConfig("two_impeller_agitator", {
       shaftLength: 65,

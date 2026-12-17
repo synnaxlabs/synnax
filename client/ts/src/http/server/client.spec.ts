@@ -19,6 +19,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -271,6 +272,7 @@ describe("HTTP server", async () => {
         await createRead("/api/sensorData", "/sensorData/maxTemp"),
         await createRead("/api/sensor_data", "/sensor_data/max_temp"),
       ];
+      await waitForStreamLive(other.connection);
       await client.http.servers.dispatch(
         s.key,
         http.server.set({ path: ["reads"], value: reads }),
@@ -389,9 +391,7 @@ describe("HTTP server", async () => {
       const name = token();
       const s = await create(name);
       const types: resource.Type[] = ["http_server"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.http.servers.dispatch(
         s.key,
         http.server.set({ path: ["name"], value: `${name} renamed` }),
