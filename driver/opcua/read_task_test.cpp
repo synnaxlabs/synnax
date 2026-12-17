@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -20,12 +21,15 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
+#include "driver/common/last_stored.h"
+#include "driver/errors/errors.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/read_task.h"
 #include "driver/opcua/testutil/server.h"
@@ -718,6 +722,224 @@ TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
     EXPECT_TRUE(res.warning.description.ends_with(" " + stalled))
         << res.warning.description;
     ASSERT_NIL(bad->stop());
+}
+
+/// @brief it should not warn about a block that gives an index some new times, and
+/// warn once a block gives it none.
+TEST_F(TestReadTask, testDoesNotWarnAboutBlockThatOverlapsLastOne) {
+    const auto base = UA_DateTime_fromUnixTime(1700000000);
+    const auto at = [&](const int seconds) { return base + seconds * UA_DATETIME_SEC; };
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({at(0), at(1), at(2), at(3), at(4)})
+    );
+    auto p = x::json::Parser(this->times_cfg(
+        "NS=1;S=TestDoubleArray",
+        "NS=1;S=TestDoubleArray",
+        {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
+    ));
+    ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource source(
+        this->ctx->client,
+        this->conn_pool,
+        this->reader,
+        std::move(cfg),
+        x::telem::NANOSECOND
+    );
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    const auto expect = [&](const std::size_t count, const std::string &warning) {
+        x::telem::Frame fr;
+        const auto res = source.read(breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), count);
+        EXPECT_EQ(res.warning.message, warning);
+    };
+    expect(5, "");
+    this->set_times({at(4), at(5), at(6), at(7), at(8)});
+    expect(4, "");
+    expect(0, "Index timestamps not increasing");
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should keep the last time of an index as it was when a bad value skips a
+/// reading, so a good reading with the same times is written.
+TEST_F(TestReadTask, testKeepsLastTimeWhenBadValueSkipsReading) {
+    const auto base = UA_DateTime_fromUnixTime(1700000000);
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({base, base + 1, base + 2, base + 3, base + 4})
+    );
+    const auto set_values = [&](const std::size_t count) {
+        std::vector<UA_Double> values(count, 1.0);
+        UA_Variant value;
+        UA_Variant_setArray(
+            &value,
+            values.data(),
+            values.size(),
+            &UA_TYPES[UA_TYPES_DOUBLE]
+        );
+        ASSERT_EQ(
+            UA_Client_writeValueAttribute(
+                this->time_client.get(),
+                UA_NODEID_STRING(1, const_cast<char *>("TestDoubleArray")),
+                &value
+            ),
+            UA_STATUSCODE_GOOD
+        );
+    };
+    auto p = x::json::Parser(this->times_cfg(
+        "NS=1;S=TestDoubleArray",
+        "NS=1;S=TestTimes",
+        {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
+    ));
+    ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NO_FATAL_FAILURE(set_values(testutil::DOUBLE_ARRAY_SIZE - 1));
+    const auto res = source.read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_FALSE(fr.contains(this->index_channel.key));
+    ASSERT_NO_FATAL_FAILURE(set_values(testutil::DOUBLE_ARRAY_SIZE));
+    ASSERT_NIL(source.read(breaker, fr).error);
+    EXPECT_EQ(
+        samples<double>(fr, this->double_channel.key).size(),
+        testutil::DOUBLE_ARRAY_SIZE
+    );
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should keep the last time of an index as it was when a read fails after
+/// its first sample, since the task writes no sample of that read.
+TEST_F(TestReadTask, testKeepsLastTimeWhenReadFails) {
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
+    );
+    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    cfg["sample_rate"] = 0.02;
+    cfg["stream_rate"] = 0.01;
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    ASSERT_TRUE(breaker.start());
+    auto failed = std::async(std::launch::async, [&] {
+        x::telem::Frame fr;
+        return source->read(breaker, fr).error;
+    });
+    // The read takes its first sample at once, then waits on the breaker.
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    this->time_server->stop();
+    breaker.stop();
+    ASSERT_MATCHES(failed.get(), errors::UNREACHABLE);
+    ASSERT_TRUE(this->time_server->start_and_wait());
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    EXPECT_EQ(
+        samples<x::telem::Timestamp>(fr, this->index_channel.key),
+        std::vector{x::telem::Timestamp(1'700'000'000 * x::telem::SECOND.nanoseconds())}
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should drop a time that an earlier task stored, so a restarted task
+/// writes the next time without an error from the Core.
+TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
+    const auto first = UA_DateTime_fromUnixTime(1700000000);
+    ASSERT_NO_FATAL_FAILURE(this->start_time_server({first}));
+    const auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    const x::telem::Timestamp stamp(1'700'000'000 * x::telem::SECOND.nanoseconds());
+    const auto &telem = this->ctx->client->telem;
+    x::breaker::Breaker breaker;
+    const auto forward = [&](UnaryReadTaskSource &source,
+                             synnax::framer::Writer &writer,
+                             const std::vector<x::telem::Timestamp> &times) {
+        x::telem::Frame fr;
+        ASSERT_NIL(source.read(breaker, fr).error);
+        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+    };
+    {
+        const auto source = this->create_source(cfg);
+        ASSERT_NIL(source->start("start_cmd", this->cancel));
+        auto writer = ASSERT_NIL_P(telem.open_writer(source->writer_config()));
+        ASSERT_NO_FATAL_FAILURE(forward(*source, writer, {stamp}));
+        ASSERT_NIL(writer.close());
+        ASSERT_NIL(source->stop());
+    }
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    auto writer = ASSERT_NIL_P(telem.open_writer(source->writer_config()));
+    ASSERT_NO_FATAL_FAILURE(forward(*source, writer, {}));
+    this->set_times({first + UA_DATETIME_SEC});
+    ASSERT_NO_FATAL_FAILURE(forward(*source, writer, {stamp + x::telem::SECOND}));
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(source->stop());
+    const auto last = ASSERT_NIL_P(common::last_stored(telem, this->index_channel.key));
+    EXPECT_EQ(last, stamp + x::telem::SECOND);
+}
+
+/// @brief it should wait for a Core that is down before it reads a time from the
+/// server, unless the task stores nothing.
+TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
+    );
+    CorePipe pipe(test_client_config().port);
+    auto client_cfg = test_client_config();
+    client_cfg.host = "127.0.0.1";
+    client_cfg.port = pipe.port;
+    this->ctx->client = std::make_shared<synnax::Synnax>(client_cfg);
+    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    const auto source = this->create_source(cfg);
+    cfg["data_saving_disabled"] = true;
+    const auto unsaved = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    ASSERT_NIL(unsaved->start("start_cmd", this->cancel));
+    pipe.pause();
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(unsaved->read(breaker, fr).error);
+    const auto err = source->read(breaker, fr).error;
+    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
+    EXPECT_TRUE(err.data().starts_with(
+        "failed to read the last timestamp stored in " + this->index_channel.name
+    )) << err.data();
+    pipe.resume();
+    ASSERT_EVENTUALLY_NIL(source->read(breaker, fr).error);
+    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
+    ASSERT_NIL(source->stop());
+    ASSERT_NIL(unsaved->stop());
+}
+
+/// @brief it should end a read that waits on a Core that hangs when the task stops.
+TEST_F(TestReadTask, testInterruptEndsLoadOfLastTimes) {
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
+    );
+    CorePipe pipe(test_client_config().port);
+    auto client_cfg = test_client_config();
+    client_cfg.host = "127.0.0.1";
+    client_cfg.port = pipe.port;
+    this->ctx->client = std::make_shared<synnax::Synnax>(client_cfg);
+    const auto source = this->create_source(
+        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+    );
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    pipe.stall();
+    x::breaker::Breaker breaker;
+    auto read = std::async(std::launch::async, [&] {
+        x::telem::Frame fr;
+        return source->read(breaker, fr).error;
+    });
+    ASSERT_EVENTUALLY_GE(pipe.lost() + pipe.held(), 1);
+    source->interrupt();
+    ASSERT_MATCHES(read.get(), driver::errors::NOMINAL_SHUTDOWN_ERROR);
+    ASSERT_NIL(source->stop());
 }
 
 /// @brief it should skip every channel on the index of a missing node, and name the

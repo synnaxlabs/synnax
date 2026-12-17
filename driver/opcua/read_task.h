@@ -27,8 +27,10 @@
 #include "open62541/common.h"
 #include "open62541/types.h"
 
+#include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -37,6 +39,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/last_stored.h"
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -259,8 +262,8 @@ public:
         this->problems.push_back(problem);
     }
 
-    /// @brief records a sample that the index channel name dropped.
-    /// @param since the time since the arrival of the last one that it took.
+    /// @brief records that the index channel name took no time from a reading.
+    /// @param since how long ago the last time that it took arrived.
     void add_drop(const std::string &name, const x::telem::TimeSpan since) {
         if (since >= this->stall_delay) this->stalled.insert(name);
     }
@@ -297,6 +300,7 @@ inline std::optional<x::telem::SampleValue> nan(const x::telem::DataType &dt) {
 class BaseReadTaskSource : public common::Source {
 protected:
     const ReadTaskConfig cfg;
+    std::shared_ptr<synnax::Synnax> client;
     device::Connector connector;
     connection::Pool::Connection connection;
     /// @brief the error of the connection attempt at start, which the first read
@@ -324,12 +328,16 @@ protected:
     /// @brief the last time that an index channel took from the server.
     struct LastTime {
         x::telem::Timestamp time;
-        /// @brief when the read that gave time arrived.
+        /// @brief when the read that gave time arrived, or when the task started for a
+        /// time that the Core held.
         x::telem::Timestamp arrived;
     };
     /// @brief the last time of each index channel that the task reads from the server.
-    /// A stop keeps it, so a restart never writes a time again.
     std::map<synnax::channel::Key, LastTime> last_times;
+    /// @brief when the task started, until load_last_times succeeds.
+    std::optional<x::telem::Timestamp> load_start;
+    /// @brief ends load_last_times when the task stops.
+    std::shared_ptr<freighter::Canceler> load_canceler;
     const x::telem::TimeSpan stall_warning_delay;
 
     /// @brief reads the channels on conn from now on, with the namespace indexes of its
@@ -523,29 +531,60 @@ protected:
         return this->cfg.indexes[i] == this->cfg.channels[i]->synnax_key;
     }
 
-    /// @brief takes time, which arrived at arrival, as the next time of index channel
-    /// i.
-    /// @returns false when time is at or before the last one, which the Core rejects.
-    /// Adds the drop to q.
-    bool advance(
-        const std::size_t i,
-        const x::telem::Timestamp time,
-        const x::telem::Timestamp arrival,
-        Quality &q
-    ) {
-        const auto &ch = this->cfg.channels[i]->ch;
-        const auto [it, first] = this->last_times.try_emplace(
-            ch.key,
-            LastTime{.time = time, .arrived = arrival}
-        );
-        if (first) return true;
-        auto &last = it->second;
-        if (time > last.time) {
-            last = {.time = time, .arrived = arrival};
-            return true;
+    /// @brief raises the last time of each index channel that the task reads from the
+    /// server to the last one stored, once per start. The Core rejects a time at or
+    /// before it.
+    /// @returns a temporary error while the Core is unavailable, so the task waits.
+    x::errors::Error load_last_times() {
+        if (!this->load_start.has_value()) return x::errors::NIL;
+        for (std::size_t i = 0; i < this->cfg.channels.size(); ++i) {
+            if (this->cfg.data_saving_disabled || !this->is_read_index(i)) continue;
+            const auto &ch = this->cfg.channels[i]->ch;
+            const auto [time, err] = common::last_stored(
+                this->client->telem,
+                ch.key,
+                this->load_canceler
+            );
+            if (err.matches(x::errors::CANCELLED))
+                return driver::errors::NOMINAL_SHUTDOWN_ERROR;
+            if (err) {
+                const auto kind = synnax::errors::classify(err);
+                const bool retry = kind == synnax::errors::Kind::TRANSIENT ||
+                                   kind == synnax::errors::Kind::INTERRUPTED;
+                return x::errors::Error(
+                    retry ? driver::errors::TEMPORARY_HARDWARE_ERROR : err,
+                    "failed to read the last timestamp stored in " + ch.name + ": " +
+                        err.data()
+                );
+            }
+            if (time.has_value())
+                this->advance(ch.key, time.value(), this->load_start.value());
         }
-        q.add_drop(ch.name, arrival - last.arrived);
-        return false;
+        this->load_start.reset();
+        return x::errors::NIL;
+    }
+
+    /// @brief takes time, which arrived at arrival, as the next time of index.
+    /// @returns false when time is at or before the last one, which the Core rejects.
+    bool advance(
+        const synnax::channel::Key index,
+        const x::telem::Timestamp time,
+        const x::telem::Timestamp arrival
+    ) {
+        const LastTime next{.time = time, .arrived = arrival};
+        const auto [it, first] = this->last_times.try_emplace(index, next);
+        if (first) return true;
+        if (time <= it->second.time) return false;
+        it->second = next;
+        return true;
+    }
+
+    /// @brief adds to q that index channel i took no time from a reading that arrived
+    /// at arrival.
+    void
+    add_drop(const std::size_t i, const x::telem::Timestamp arrival, Quality &q) const {
+        const auto &ch = this->cfg.channels[i]->ch;
+        q.add_drop(ch.name, arrival - this->last_times.at(ch.key).arrived);
     }
 
     /// @brief reads the value of every channel. Connects first when the task has no
@@ -582,8 +621,9 @@ protected:
         const x::telem::TimeSpan stall_warning_delay
     ):
         cfg(std::move(cfg)),
+        client(std::move(client)),
         connector(
-            std::move(client),
+            this->client,
             std::move(pool),
             std::move(reader),
             this->cfg.device_key,
@@ -601,6 +641,8 @@ public:
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->load_start = x::telem::Timestamp::now();
+        this->load_canceler = std::make_shared<freighter::Canceler>();
         auto [c, err] = this->connector.start();
         if (!err) err = this->use(std::move(c));
         if (err.matches(driver::errors::TEMPORARY_HARDWARE_ERROR)) {
@@ -609,6 +651,8 @@ public:
         }
         return err;
     }
+
+    void interrupt() override { this->load_canceler->cancel(); }
 
     x::errors::Error stop() override {
         this->connection = connection::Pool::Connection(nullptr, nullptr, "");
@@ -671,6 +715,7 @@ public:
     common::ReadResult
     read(x::breaker::Breaker &breaker, ::x::telem::Frame &fr) override {
         common::ReadResult res;
+        if (res.error = this->load_last_times(); res.error) return res;
         this->timer.wait(breaker);
         auto [ua_res, read_err] = this->read_values();
         const auto end = x::telem::Timestamp::now();
@@ -717,15 +762,15 @@ public:
             std::vector<int> positions;
             for (int j = 0; j < static_cast<int>(this->array_size); ++j)
                 if (this->advance(
-                        i,
-                        values[i]->at<x::telem::Timestamp>(j),
-                        end,
-                        quality
+                        idx,
+                        values[i].value().at<x::telem::Timestamp>(j),
+                        end
                     ))
                     positions.push_back(j);
-            if (positions.empty())
+            if (positions.empty()) {
                 skipped.insert(idx);
-            else if (positions.size() < this->array_size)
+                this->add_drop(i, end, quality);
+            } else if (positions.size() < this->array_size)
                 taken.emplace(idx, std::move(positions));
         }
         for (std::size_t i = 0; i < values.size(); ++i) {
@@ -803,7 +848,9 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
             const auto idx = this->cfg.indexes[i];
             if (!this->is_read_index(i) || skipped.contains(idx)) continue;
             const auto time = x::telem::cast<x::telem::Timestamp>(values[i].value());
-            if (!this->advance(i, time, ts, q)) skipped.insert(idx);
+            if (this->advance(idx, time, ts)) continue;
+            skipped.insert(idx);
+            this->add_drop(i, ts, q);
         }
         for (std::size_t i = 0; i < values.size(); ++i)
             if (!skipped.contains(this->cfg.indexes[i]))
@@ -838,15 +885,21 @@ public:
     common::ReadResult
     read(x::breaker::Breaker &breaker, ::x::telem::Frame &fr) override {
         common::ReadResult res;
+        if (res.error = this->load_last_times(); res.error) return res;
         for (auto &s: this->samples)
             s.clear();
         for (auto &[_, s]: this->stamps)
             s.clear();
         Quality quality(this->stall_warning_delay);
+        const auto written = this->last_times;
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
             const auto start = ::x::telem::Timestamp::now();
             auto [ua_res, read_err] = this->read_values();
-            if (res.error = read_err; res.error) return res;
+            if (res.error = read_err; res.error) {
+                // The task writes no sample of a read that fails.
+                this->last_times = written;
+                return res;
+            }
             const auto end = ::x::telem::Timestamp::now();
             this->collect(ua_res, ::x::telem::Timestamp::midpoint(start, end), quality);
             this->timer.wait(breaker);
