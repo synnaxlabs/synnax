@@ -288,7 +288,13 @@ func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 // Get gets all series in the frame matching the given key.
 func (f Frame[K]) Get(key K) MultiSeries {
-	series := make([]Series, 0, len(f.keys))
+	var n int
+	for i, k := range f.keys {
+		if k == key && !f.ShouldExcludeRaw(i) {
+			n++
+		}
+	}
+	series := make([]Series, 0, n)
 	for i, k := range f.keys {
 		if k == key && !f.ShouldExcludeRaw(i) {
 			series = append(series, f.series[i])
@@ -400,14 +406,24 @@ func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 // series of each key that a kept series names as its clock, unless untimed holds the
 // key of the kept series. It returns a shallow copy of the filtered frame.
 func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
-	var buf [8]uint32
-	clocks := buf[:0]
+	var (
+		buf    [setSize]uint32
+		clocks = buf[:0]
+		many   set.Set[uint32]
+	)
 	for i, k := range f.keys {
 		if f.ShouldExcludeRaw(i) || !keys.Contains(k) || untimed.Contains(k) {
 			continue
 		}
-		if c := f.series[i].Clock; c != 0 && !slices.Contains(clocks, c) {
-			clocks = append(clocks, c)
+		c := f.series[i].Clock
+		if c == 0 || hasClock(clocks, many, c) {
+			continue
+		}
+		clocks = append(clocks, c)
+		if many != nil {
+			many.Add(c)
+		} else if len(clocks) > setSize {
+			many = set.New(clocks...)
 		}
 	}
 	if len(clocks) == 0 {
@@ -417,7 +433,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	if len(f.keys) < f.mask.Cap() {
 		f.mask.enabled = true
 		for i, k := range f.keys {
-			if !keys.Contains(k) && !slices.Contains(clocks, uint32(k)) {
+			if !keys.Contains(k) && !hasClock(clocks, many, uint32(k)) {
 				f.mask.Mask128 = f.mask.Set(i, true)
 			}
 		}
@@ -428,7 +444,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 		fSeries = make([]Series, 0, len(f.keys))
 	)
 	for k, s := range f.Entries() {
-		if keys.Contains(k) || slices.Contains(clocks, uint32(k)) {
+		if keys.Contains(k) || hasClock(clocks, many, uint32(k)) {
 			fKeys = append(fKeys, k)
 			fSeries = append(fSeries, s)
 		}
@@ -436,9 +452,23 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
-// notContains is defined statically so that it doesn't accidentally escape to the heap,
-// applying more pressure on GC.
+// hasClock reports whether c is in clocks, using many when it is not nil.
+func hasClock(clocks []uint32, many set.Set[uint32], c uint32) bool {
+	if many != nil {
+		return many.Contains(c)
+	}
+	return slices.Contains(clocks, c)
+}
+
+// notContains and notInSet are defined statically so that they don't accidentally
+// escape to the heap, applying more pressure on GC.
 func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
+
+func notInSet[T comparable](s set.Set[T], e T) bool { return !s.Contains(e) }
+
+// setSize is the count of keys past which a filter finds keys in a set. A scan of a few
+// keys costs less than a hash.
+const setSize = 8
 
 // ExcludeKeys filters the frame to include any keys that are NOT in the given slice,
 // returning a shallow copy of the filtered frame.
@@ -446,7 +476,10 @@ func (f Frame[K]) ExcludeKeys(keys []K) Frame[K] {
 	if len(keys) == 0 {
 		return f
 	}
-	return f.filter(keys, len(f.keys), notContains)
+	if len(keys) <= setSize || len(f.keys) <= setSize {
+		return f.filter(keys, len(f.keys), notContains)
+	}
+	return f.filter(set.New(keys...), len(f.keys), notInSet)
 }
 
 func (f Frame[K]) filter[S any](src S, count int, keep func(S, K) bool) Frame[K] {

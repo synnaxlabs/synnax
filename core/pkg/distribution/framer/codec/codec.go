@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/bit"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -192,9 +193,15 @@ type Codec struct {
 	all      channel.Keys
 	// named holds the clocks that the requested series of the frame being encoded
 	// name, and ownClocks the raw indices of its unrequested own-clock series.
+	// namedSet holds named once named is longer than namedSetSize.
 	named     []uint32
+	namedSet  set.Set[uint32]
 	ownClocks []int
 }
+
+// namedSetSize is the count of named clocks past which the codec finds them in a set. A
+// scan of a few clocks costs less than a hash.
+const namedSetSize = 8
 
 // Option configures a Codec.
 type Option func(*Codec)
@@ -731,6 +738,7 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		diff frameDiff
 	)
 	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
+	clear(c.namedSet)
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
 			continue
@@ -741,8 +749,8 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock != 0 && !slices.Contains(c.named, s.Clock) {
-				c.named = append(c.named, s.Clock)
+			if s.Clock != 0 && !c.isNamed(s.Clock) {
+				c.addNamed(s.Clock)
 			}
 		} else if isOwnClock(key, s) {
 			c.ownClocks = append(c.ownClocks, rawI)
@@ -750,13 +758,33 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	}
 	for _, rawI := range c.ownClocks {
 		key := src.RawKeyAt(rawI)
-		if slices.Contains(c.named, uint32(key)) {
+		if c.isNamed(uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}
 	}
 	c.encodeSorter.sort()
 	return diff
+}
+
+func (c *Codec) addNamed(clock uint32) {
+	c.named = append(c.named, clock)
+	switch {
+	case len(c.named) == namedSetSize+1:
+		if c.namedSet == nil {
+			c.namedSet = make(set.Set[uint32], len(c.named))
+		}
+		c.namedSet.Add(c.named...)
+	case len(c.named) > namedSetSize+1:
+		c.namedSet.Add(clock)
+	}
+}
+
+func (c *Codec) isNamed(clock uint32) bool {
+	if len(c.named) > namedSetSize {
+		return c.namedSet.Contains(clock)
+	}
+	return slices.Contains(c.named, clock)
 }
 
 // checkLength returns an error when the length field of s, a sample count or a byte

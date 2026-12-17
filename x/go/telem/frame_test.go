@@ -504,6 +504,51 @@ var _ = Describe("Frame", func() {
 			}))
 		})
 
+		It("Should exclude many keys from a frame of many keys", func() {
+			keys := make([]int32, 20)
+			series := make([]telem.Series, 20)
+			for i := range int32(20) {
+				keys[i] = i % 10
+				series[i] = telem.NewSeriesV(i)
+			}
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(
+				[]int32{0, 1, 2, 2, 3, 4, 5, 6, 7, 40, 50},
+			)
+			Expect(filtered.KeysSlice()).To(Equal([]int32{8, 9, 8, 9}))
+			Expect(filtered.SeriesSlice()).To(Equal([]telem.Series{
+				telem.NewSeriesV[int32](8),
+				telem.NewSeriesV[int32](9),
+				telem.NewSeriesV[int32](18),
+				telem.NewSeriesV[int32](19),
+			}))
+		})
+
+		It("Should exclude many keys from a frame of few keys", func() {
+			fr := telem.MultiFrame(
+				[]int32{1, 2, 3},
+				[]telem.Series{
+					telem.NewSeriesV[int32](1),
+					telem.NewSeriesV[int32](2),
+					telem.NewSeriesV[int32](3),
+				},
+			)
+			filtered := fr.ExcludeKeys([]int32{2, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+			Expect(filtered.KeysSlice()).To(Equal([]int32{1, 3}))
+		})
+
+		It("Should keep every key when no excluded key is in the frame", func() {
+			keys := make([]int32, 10)
+			series := make([]telem.Series, 10)
+			for i := range int32(10) {
+				keys[i] = i
+				series[i] = telem.NewSeriesV(i)
+			}
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(
+				[]int32{20, 21, 22, 23, 24, 25, 26, 27, 28},
+			)
+			Expect(filtered.KeysSlice()).To(Equal(keys))
+		})
+
 		It("Should respect masking when excluding keys", func() {
 			fr := telem.MultiFrame(
 				[]int32{1, 2, 3, 4, 5},
@@ -718,6 +763,10 @@ var _ = Describe("Frame", func() {
 
 			series := fr.Get(3)
 			Expect(series.Series).To(BeEmpty())
+		})
+
+		It("Should return no series from an empty frame", func() {
+			Expect(telem.Frame[int32]{}.Get(1).Series).To(BeEmpty())
 		})
 	})
 
