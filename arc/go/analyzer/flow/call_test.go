@@ -294,15 +294,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => a
 			pressure > 80.0 => a
 		`),
-		Entry("a flow above the variable that it names", `
-			start => a
-			a := main(50.0, valve_a)
-		`),
-		Entry("a variable above the variable that it names", `
-			b := a
-			a := main(50.0, valve_a)
-			start => b
-		`),
 		Entry("a variable that names the copy of a second variable", `
 			a := main(50.0, valve_a)
 			b := a
@@ -335,6 +326,60 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			a := outer()
 			start => a.phase.hold
+		`),
+	)
+
+	It("Should report a member of a variable above its declaration", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, `
+			start => a.press
+			a := main(50.0, valve_a)
+		`)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		d := (*ctx.Diagnostics)[0]
+		Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
+		Expect(d.Message).To(Equal("a.press does not exist"))
+	})
+
+	DescribeTable("Should report a use of a variable above its declaration",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.SymbolUndefined.Code))
+			Expect(d.Message).To(Equal("undefined symbol: a"))
+		},
+		Entry("a flow that starts it", `
+			start => a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that names its copy", `
+			b := a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that declares its sequence", `
+			start => a
+			a := sequence {
+				stage press {
+				}
+			}
+		`),
+		Entry("an argument of a call", `
+			stage watch(target sequence) {
+				target
+			}
+			start => watch(a)
+			a := main(50.0, valve_a)
+		`),
+		Entry("a stage declared above it", `
+			stage watch(target sequence) {
+				target
+			}
+			stage holder() {
+				watch(a)
+			}
+			a := main(50.0, valve_a)
 		`),
 	)
 

@@ -157,10 +157,6 @@ type shellBuilder struct {
 	varNodes map[*symbol.Symbol]varEntry
 	// rootNodes hold always-live nodes: registers, derefs, and dispatchers.
 	rootNodes []*ir.Node
-	// bodyCopies holds the copy of a body that each call owns for an argument.
-	bodyCopies ir.Members
-	// pending holds each start of a copy of a body that is lowered after the line.
-	pending []pendingStart
 	// declaring holds each declaration whose copy of a body is being lowered.
 	declaring set.Set[declaration]
 	// edges accumulates every walk-emitted edge, flushed into the program.
@@ -182,12 +178,6 @@ type draft struct {
 	body  *symbol.Symbol
 	scope ir.Scope
 	shell *shellBuilder
-}
-
-// pendingStart is a start of the copy of a body that variable names.
-type pendingStart struct {
-	variable   *symbol.Symbol
-	activation ir.Activation
 }
 
 // varEntry holds a variable's runtime nodes: every reassignment writes the
@@ -613,11 +603,6 @@ func (s *shellBuilder) applyTransitionIntent(
 		switch {
 		case e.frame != nil:
 			e.frame.starts = append(e.frame.starts, start)
-		case e.key == "":
-			s.pending = append(
-				s.pending,
-				pendingStart{variable: intent.variable, activation: a},
-			)
 		case len(a.Path) > 0:
 			s.starts = append(s.starts, start)
 		default:
@@ -651,16 +636,6 @@ func (s *shellBuilder) startBound(ref *bodyRef) transitionIntent {
 		return s.startVariable(ref.variable)
 	}
 	return startMember(ref.variable, ref.path)
-}
-
-// startPending registers each start of a copy of a body lowered after the line.
-func (s *shellBuilder) startPending() {
-	for _, p := range s.pending {
-		if e := s.varNodes[p.variable]; e.key != "" {
-			s.activations[e.key] = append(s.activations[e.key], p.activation)
-		}
-	}
-	s.pending = nil
 }
 
 // nodeResult describes an IR node produced by a flow-node analysis. args are
@@ -1354,7 +1329,7 @@ func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
 		check.Edges = append(check.Edges, d.shell.edges...)
 		members = append(members, appendRootNodes(
 			&check,
-			append(ir.Members{{Scope: &d.scope}}, d.shell.bodyCopies...),
+			ir.Members{{Scope: &d.scope}},
 			d.shell.rootNodes,
 		)...)
 		maps.Copy(s.sources, d.shell.sources)
@@ -2809,8 +2784,6 @@ func analyzeUnit(
 	if !ok {
 		return unit{ir: i}, aCtx.Diagnostics
 	}
-	rootMembers = append(rootMembers, shell.bodyCopies...)
-	shell.startPending()
 
 	// Anonymous bodies live as members of their enclosing scope; their flat IR
 	// still registers in the program's global node and edge lists.
@@ -2862,6 +2835,7 @@ func analyzeUnit(
 	return unit{
 		ir:       i,
 		varNodes: shell.varNodes,
+		members:  shell.members,
 		names:    shell.names,
 		lines:    shell.lines,
 		places:   shell.places,
@@ -2899,6 +2873,7 @@ func loadedDeps(root *symbol.Symbol, i *ir.IR, shell *shellBuilder) []*unit {
 	deps := l.loaded()
 	for _, u := range deps {
 		maps.Copy(shell.varNodes, u.varNodes)
+		maps.Copy(shell.members, u.members)
 		maps.Copy(shell.names, u.names)
 		maps.Copy(shell.lines, u.lines)
 		maps.Copy(shell.places, u.places)
@@ -3024,9 +2999,6 @@ func appendDispatcherFunctions(
 	finishDispatchers(aCtx, disps, kg, shell)
 }
 
-// bindActivations stamps each deferred activation of a stage or sequence that a flow
-// starts onto the matching scope member under s, and adds the key of each bound
-// scope to bound.
 // raiseStarts moves each start at a member from a scope that no trigger starts to gate,
 // the nearest scope above it that a trigger starts. path goes from gate to s.
 func raiseStarts(s, gate *ir.Scope, path []string) {
@@ -3058,6 +3030,9 @@ func raiseStarts(s, gate *ir.Scope, path []string) {
 	}
 }
 
+// bindActivations stamps each deferred activation of a stage or sequence that a flow
+// starts onto the matching scope member under s, and adds the key of each bound
+// scope to bound.
 func bindActivations(
 	s *ir.Scope,
 	activations map[string][]ir.Activation,

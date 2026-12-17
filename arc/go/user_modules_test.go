@@ -803,6 +803,28 @@ export sequence s() { stage a { 1 -> seq_out } }
 		Expect(last(out, seqOut).Unmarshal[uint8]()).To(Equal([]uint8{1}))
 	})
 
+	It("Should go to a variable of an exported sequence by its path", func(
+		ctx SpecContext,
+	) {
+		h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => m.run
+trig == 2 => m.run.abort
+`, map[string]string{"m": `
+stage vent() { 2 -> seq_out }
+sequence main() {
+    abort := vent()
+    stage hold { 1 -> seq_out }
+}
+export run := main()
+`}, resolver, digests...)
+		defer h.Close(ctx)
+		frames := pulses(ctx, h, 1, 2)
+		Expect(last(frames[0], seqOut).Unmarshal[uint8]()).To(Equal([]uint8{1}))
+		Expect(last(frames[1], seqOut).Unmarshal[uint8]()).To(Equal([]uint8{2}))
+	})
+
 	Describe("Sequences and stages with parameters", func() {
 		written := func(fr telem.Frame[uint32], key uint32) bool {
 			return len(fr.Get(key).Series) > 0

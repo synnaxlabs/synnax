@@ -10751,23 +10751,6 @@ var _ = Describe("Sequence", func() {
 			},
 		)
 
-		DescribeTable(
-			"Should start the copy of a body from a flow before the declaration",
-			func(ctx SpecContext, source string, valve uint8) {
-				h := open(ctx, fill+source)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(valve))
-			},
-			Entry("at the top", `
-				gate == 1 => a
-				a := fill(10, valve_a)`, uint8(1)),
-			Entry("at a stage", `
-				gate == 1 => a.close
-				a := fill(10, valve_a)`, uint8(0)),
-		)
-
 		It("Should keep apart two variables of one name that two stages declare", func(
 			ctx SpecContext,
 		) {
@@ -11649,14 +11632,6 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, startB)
 				out, _ = h.Flush()
 				Expect(lastF32(out, outA)).To(Equal(float32(2)))
-			})
-
-			It("Should use the variable above its declaration", func(ctx SpecContext) {
-				h := open(ctx, `
-				start_a == 1 => a`+tour)
-				trigger(h, ctx, startA)
-				out, _ := h.Flush()
-				Expect(lastF32(out, outA)).To(Equal(float32(1)))
 			})
 
 			It("Should go to a variable that the sequence declares", func(

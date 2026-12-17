@@ -484,10 +484,6 @@ stage own_holder() {
 }
 pb_start => own_holder()
 
-// ──── a line before the declaration of its variable ────
-pb_early_go => early_dose
-early_dose := dose(10, pb_early_level, pb_early_opened, pb_early_at)
-
 // ──── two stages of twin_main that each declare a variable p ────
 sequence twin_main() {
     stage one {
@@ -558,7 +554,6 @@ pb_start => named_seq_var
 pb_start => named_stage_var
 
 // ──── variables that declare a sequence and a stage ────
-pb_decl_start => decl_seq
 decl_seq := sequence {
     decl_stage := stage {
         3 -> pb_decl_at
@@ -572,6 +567,7 @@ decl_seq := sequence {
         pb_decl_back => decl_stage
     }
 }
+pb_decl_start => decl_seq
 
 // ──── a line that starts a new copy at a stage of a sequence ────
 sequence part_seq(at chan f32, base f32) {
@@ -691,12 +687,10 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_tour_three": BOOL,
     "pb_own_go": BOOL,
     "pb_own_level": F32,
-    "pb_early_go": BOOL,
     "pb_decl_start": BOOL,
     "pb_decl_go": BOOL,
     "pb_decl_back": BOOL,
     "pb_part_go": BOOL,
-    "pb_early_level": F32,
     "pb_twin_go": BOOL,
     "pb_twin_level": F32,
     "pb_back_go": BOOL,
@@ -801,8 +795,6 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_own_alive": F32,
     "pb_own_opened": BOOL,
     "pb_own_at": F32,
-    "pb_early_opened": BOOL,
-    "pb_early_at": F32,
     "pb_twin_opened_a": BOOL,
     "pb_twin_at_a": F32,
     "pb_twin_opened_b": BOOL,
@@ -902,33 +894,31 @@ class ParameterizedBodies(ArcCase):
         sequence goes ahead over a stage and goes back, and stays in its active stage.
     22. A stage declares a variable, and a line of the stage names it. The copy of
         the sequence starts, and the stage runs on.
-    23. A line names a variable before the declaration of the variable. The line
-        starts the copy of the sequence.
-    24. Two stages of one sequence each declare a variable of the same name. A line
+    23. Two stages of one sequence each declare a variable of the same name. A line
         of the first stage starts only the copy of the sequence of its own variable.
-    25. A line names an earlier stage of the copy of a sequence of a variable while
+    24. A line names an earlier stage of the copy of a sequence of a variable while
         the copy is at a later stage. The copy of the sequence goes back to that
         stage, and the stage starts with its member.
-    26. A variable of a sequence and a variable of a stage each have the name of a
+    25. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
-    27. A variable of a sequence and a variable of a stage each name a copy that a
+    26. A variable of a sequence and a variable of a stage each name a copy that a
         call with named arguments declares, in an order that is not the order of
         the parameters. Each copy gets the value of the argument with its name.
-    28. A call passes a stage of its sequence to a stage parameter. A line of the
+    27. A call passes a stage of its sequence to a stage parameter. A line of the
         called stage names the parameter, and the sequence goes to that stage.
-    29. Two calls of one stage each pass a variable of one sequence to a sequence
+    28. Two calls of one stage each pass a variable of one sequence to a sequence
         parameter. A line that names a stage of the parameter starts the copy of
         the sequence of that variable at the stage, and the stage that holds the
         line runs on. The copy of the other variable does not start.
-    30. A call passes a variable that a line starts to a sequence parameter. A line
+    29. A call passes a variable that a line starts to a sequence parameter. A line
         that names a stage of the parameter moves the copy of the sequence of the
         variable to that stage.
-    31. A call passes a variable of a sequence with no parameters. A line that names
+    30. A call passes a variable of a sequence with no parameters. A line that names
         the parameter starts the copy of the sequence from its first stage.
-    32. A stage names a sequence parameter alone on a line. The copy of the
+    31. A stage names a sequence parameter alone on a line. The copy of the
         sequence runs in place.
-    33. A call passes its sequence parameter to a second stage. A line of the second
+    32. A call passes its sequence parameter to a second stage. A line of the second
         stage starts the copy of the sequence that the first call got.
     """
 
@@ -1017,7 +1007,6 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_at_a_stage()
         self._verify_go_to_any_stage()
         self._verify_variable_in_a_stage()
-        self._verify_line_before_the_declaration()
         self._verify_two_variables_of_one_name()
         self._verify_start_in_an_earlier_stage()
         self._verify_folder_with_the_name_of_a_variable()
@@ -1332,17 +1321,6 @@ class ParameterizedBodies(ArcCase):
         self.writer.write("pb_own_level", 15.0)
         self.wait_for_eq("pb_own_at", 2)
         self.wait_for_eq("pb_own_alive", 15)
-
-    def _verify_line_before_the_declaration(self) -> None:
-        if self.read_tlm("pb_early_at") is not None:
-            self.fail("The copy of early_dose ran before pb_early_go")
-        self.log("Writing pb_early_go=1 to start early_dose")
-        self.writer.write("pb_early_go", 1)
-        self.wait_for_eq("pb_early_opened", 1)
-        self.wait_for_eq("pb_early_at", 1)
-        self.log("Writing pb_early_level=15 for the copy of early_dose to go to close")
-        self.writer.write("pb_early_level", 15.0)
-        self.wait_for_eq("pb_early_at", 2)
 
     def _verify_two_variables_of_one_name(self) -> None:
         self.log("Writing pb_twin_go=1 for stage one to start its own p")

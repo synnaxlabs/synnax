@@ -37,6 +37,7 @@ func DeclareBodyVariables(src string, cfgs ...parser.Config) string {
 				continue
 			}
 			name := tokens[i+1]
+			// SY-7905: migration fix needs to happen, for a use above the variable.
 			out.WriteString(string(runes[copied:tok.GetStart()]))
 			out.WriteString(name.GetText() + " := " + tok.GetText())
 			// A comment between the keyword and the name stays after the keyword.

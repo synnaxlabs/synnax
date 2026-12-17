@@ -112,10 +112,7 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 			"a variable names a whole stage or sequence. Use " + name + " in the line",
 		))
 	}
-	// CollectBodyCopies declares a variable at the top level.
-	if ctx.Scope != ctx.Scope.Root() {
-		addBodyCopy(ctx, local, body, origin)
-	}
+	addBodyCopy(ctx, local, body, origin)
 	return true
 }
 
@@ -128,50 +125,8 @@ func declareBodyVariable(
 	if decl.IDENTIFIER() != nil {
 		return
 	}
-	body, err := ctx.Scope.GetChildByParserRule(decl)
-	// CollectBodyCopies declares a variable at the top level.
-	if err == nil && ctx.Scope != ctx.Scope.Root() {
+	if body, err := ctx.Scope.GetChildByParserRule(decl); err == nil {
 		addBodyCopy(ctx, declared, body, nil)
-	}
-}
-
-// CollectBodyCopies declares each top-level variable that names a copy of a body.
-func CollectBodyCopies(ctx context.Context[parser.IProgramContext]) {
-	var locals []parser.ILocalVariableContext
-	for _, item := range ctx.AST.AllTopLevelItem() {
-		decl := item.VariableDeclaration()
-		if decl == nil {
-			continue
-		}
-		if body := parser.VariableBody(decl); body != nil {
-			if scope, err := ctx.Scope.GetChildByParserRule(body); err == nil {
-				addBodyCopy(ctx, decl.LocalVariable(), scope, nil)
-			}
-			continue
-		}
-		if local := decl.LocalVariable(); local != nil && local.Type_() == nil {
-			locals = append(locals, local)
-		}
-	}
-	// A variable can name the copy of a variable below it, so a pass can find more.
-	for declared := true; declared; {
-		declared = false
-		locals = slices.DeleteFunc(
-			locals,
-			func(local parser.ILocalVariableContext) bool {
-				body, _, _ := flow.CopiedBody(ctx, local.Expression())
-				origin, _ := copyOrigin(ctx, local.Expression(), body)
-				if body == nil && origin == nil {
-					origin, _, _ = calledCopy(ctx, local.Expression())
-				}
-				if body == nil && origin == nil {
-					return false
-				}
-				addBodyCopy(ctx, local, body, origin)
-				declared = true
-				return true
-			},
-		)
 	}
 }
 

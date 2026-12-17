@@ -11516,16 +11516,6 @@ start => holder()`}))
 		Entry("not when only a call gets it", "start => next"),
 	)
 
-	It("Should start the copy of a body from a flow before the declaration", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, declaration+`
-			start => a
-			a := main(50.0, valve)
-		`)
-		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
-	})
-
 	It(
 		"Should give each variable of one name that two stages declare its own scope",
 		func(
@@ -12589,13 +12579,13 @@ start => holder()`}))
 				stage hold(q stage) {
 					q
 				}
-				stage mid() {
-					wrap(l)
-				}
 				stage leaf() {
 					1.0 -> valve
 				}
 				l := leaf()
+				stage mid() {
+					wrap(l)
+				}
 				m := mid()
 				start => wrap(m)
 			`)

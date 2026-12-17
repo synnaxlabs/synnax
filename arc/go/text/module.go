@@ -44,6 +44,8 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
+	// members maps the key of a copy of a body to the variables that it declares.
+	members map[string]map[*symbol.Symbol]varEntry
 	// names, lines, and places hold what the status labels of the scopes need.
 	names  map[string]*symbol.Symbol
 	lines  map[string]int
