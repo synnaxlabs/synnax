@@ -17,3 +17,13 @@ import { loadLanguage } from "@/input/time/suggest";
  * Call it from a setup file or a describe block.
  */
 export const preloadTimeLanguage = (): void => beforeAll(loadLanguage);
+
+/**
+ * Loads mathjs before the tests of the calling suite. A numeric input loads it on the
+ * first expression or unit it commits, and a cold load can outlast a wait for the
+ * committed value. Call it from a setup file or a describe block.
+ */
+export const preloadMath = (): void =>
+  beforeAll(async () => {
+    await import("mathjs");
+  });
