@@ -12,8 +12,8 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { aether, canvas, lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
+import { type bounds, id, TimeStamp, type xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   type ComponentType,
@@ -22,6 +22,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { vi } from "vitest";
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
@@ -64,6 +65,39 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   "range-provider": leafStub("range-provider"),
   [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
 };
+
+/**
+ * Returns STUB_REGISTRY with a plot whose x1 axis holds the time span x1 across the
+ * home view at each conversion of positions to values.
+ */
+export const createXBoundsRegistry = (x1: bounds.Bounds): aether.ComponentRegistry => ({
+  ...STUB_REGISTRY,
+  LinePlot: class extends aether.Composite<
+    typeof stubStateZ,
+    object,
+    aether.Component,
+    typeof etherLineplot.linePlotMethodsZ
+  > {
+    static readonly TYPE = "LinePlot";
+    override schema = stubStateZ;
+    override methods = etherLineplot.linePlotMethodsZ;
+    getXBounds(): etherLineplot.AxesBounds {
+      return { x1 };
+    }
+    getXPositions(): etherLineplot.AxesBounds {
+      return {};
+    }
+    getBreakChange(): null {
+      return null;
+    }
+    getSeams(): number[] {
+      return [];
+    }
+    pick(): null {
+      return null;
+    }
+  },
+});
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
@@ -124,6 +158,41 @@ export const pickNamedColor = async (
   if (swatch == null) throw new Error("no color swatch rendered");
   fireEvent.click(swatch);
   fireEvent.click(await screen.findByRole("button", { name }));
+};
+
+/** Opens the context menu of the plot in container. */
+export const openPlotContextMenu = (container: HTMLElement): void => {
+  const plot = container.querySelector<HTMLElement>(".pluto-line-plot");
+  if (plot == null) throw new Error("no line plot rendered");
+  fireEvent.contextMenu(plot);
+};
+
+/**
+ * Drags a selection with Alt held across the viewport of the plot in container. A drag
+ * sends its moves once per frame, so the frames run on fake timers.
+ */
+export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void => {
+  const mask = container.querySelector<HTMLElement>(".pluto-viewport-mask__container");
+  if (mask == null) throw new Error("no viewport rendered");
+  const pointer = (at: xy.XY, button: number) => ({
+    pointerId: 1,
+    isPrimary: true,
+    button,
+    altKey: true,
+    clientX: at.x,
+    clientY: at.y,
+  });
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.pointerDown(mask, pointer(from, 0));
+    fireEvent.pointerMove(mask, pointer(to, -1));
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    fireEvent.pointerUp(mask, pointer(to, 0));
+  } finally {
+    vi.useRealTimers();
+  }
 };
 
 /**
