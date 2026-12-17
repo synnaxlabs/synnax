@@ -143,11 +143,13 @@ const Probe = ({ plotKey }: { plotKey: string }): ReactElement => {
   const { channels } = LinePlot.useYAxis({ key: plotKey, axisKey: "y1" });
   const ranges = LinePlot.useRanges({ key: plotKey });
   const x1 = LinePlot.useXAxisChannel({ key: plotKey, axisKey: "x1" });
+  const { kind } = LinePlot.useXAxis({ key: plotKey, axisKey: "x1" });
   const { undo } = LinePlot.useUndo({ key: plotKey });
   return (
     <>
       <button onClick={undo}>Undo</button>
       <div data-testid="x1">{x1}</div>
+      <div data-testid="x1-kind">{kind.type}</div>
       <div data-testid="y1">{channels.join(",")}</div>
       <div data-testid="ranges">
         {ranges.map((r) => (r.variant === "key" ? r.key : "")).join(",")}
@@ -400,10 +402,11 @@ describe("LinePlot", () => {
 
     const components = (): aether.Component[] => roots.flatMap(all);
 
-    // setRelative sets x1 to relative time and then sets lines, as a change of x1
-    // drops each line whose channel is on no y axis.
-    const setRelative = async (
+    // setX sets the x1 channel and kind and then sets lines, as a change of x1 drops
+    // each line whose channel is on no y axis.
+    const setX = async (
       key: string,
+      payload: lineplotClient.SetXChannelPayload,
       lines: lineplotClient.Line[] = [],
     ): Promise<void> => {
       const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
@@ -411,20 +414,26 @@ describe("LinePlot", () => {
         await result.current.dispatchAsync({
           key,
           actions: [
-            lineplotClient.setXChannel({ kind: { type: "time", mode: "relative" } }),
+            lineplotClient.setXChannel(payload),
             ...lines.map((line) => lineplotClient.setLine({ line })),
           ],
         });
       });
     };
 
+    const setRelative = async (
+      key: string,
+      lines: lineplotClient.Line[] = [],
+    ): Promise<void> => setX(key, { kind: { type: "time", mode: "relative" } }, lines);
+
     // renderTraces renders a plot of RANGES with one stored line for each label, and
     // returns its key and a function that renders the plot again with more props.
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
-      { relative = true, labels = ["pressure"] } = {},
+      { relative = true, labels = ["pressure"], xChannel = false } = {},
     ): Promise<{
       key: string;
+      x?: channel.Key;
       update: (next: Partial<LinePlot.LinePlotProps>) => void;
     }> => {
       const index = await client.channels.create({
@@ -442,8 +451,17 @@ describe("LinePlot", () => {
           return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
         }),
       );
-      const key = await createPlot(relative ? [] : lines);
+      const key = await createPlot(relative || xChannel ? [] : lines);
+      let x: channel.Key | undefined;
       if (relative) await setRelative(key, lines);
+      else if (xChannel) {
+        ({ key: x } = await client.channels.create({
+          name: id.create(),
+          dataType: "float32",
+          index: index.key,
+        }));
+        await setX(key, { channel: x, kind: { type: "value" } }, lines);
+      }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
         <GLHost>
           <LinePlot.Scope.Provider value={key}>
@@ -452,7 +470,7 @@ describe("LinePlot", () => {
         </GLHost>
       );
       const { rerender } = render(plot(props), { wrapper });
-      return { key, update: (next) => rerender(plot({ ...props, ...next })) };
+      return { key, x, update: (next) => rerender(plot({ ...props, ...next })) };
     };
 
     const traces = (): Map<string, line.Line> =>
@@ -479,6 +497,13 @@ describe("LinePlot", () => {
       await renderTraces();
       const { x, y } = await waitFor(() => trace("line/r1").state);
       expect(x).toEqual(telem.timeOf(y.props));
+    });
+
+    it("should draw a line with an x channel against the data of that channel", async () => {
+      const { x } = await renderTraces({}, { relative: false, xChannel: true });
+      const { x: xTelem, y } = await waitFor(() => trace("line").state);
+      expect(xTelem).not.toEqual(telem.timeOf(y.props));
+      expect(xTelem.props).toMatchObject({ channel: x, xChannel: x });
     });
 
     it("should group the traces of a stored line on an absolute axis", async () => {
@@ -1832,6 +1857,26 @@ describe("LinePlot", () => {
         );
         expect(getByTestId("y1").textContent).toBe("");
         expect(lastDropped()).toEqual([first.key]);
+      });
+
+      it("should fetch an uncached channel dropped on an X axis", async () => {
+        // A second client creates the channel, so the cache of the plot's client does
+        // not hold it.
+        const other = createTestClient();
+        const uncached = await other.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        });
+        const { drop, xAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(uncached.key),
+        ]);
+        await drop(xAxis);
+        expect(lastDropped()).toEqual([uncached.key]);
+        await waitFor(() =>
+          expect(getByTestId("x1").textContent).toBe(String(uncached.key)),
+        );
+        expect(getByTestId("x1-kind").textContent).toBe("value");
       });
 
       it("should not set the channel of an X axis when the plot is not editable", async () => {

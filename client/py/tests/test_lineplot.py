@@ -162,6 +162,15 @@ class TestClient:
         client.line_plots.set_x_channel(p.key)
         assert client.line_plots.retrieve(key=p.key).channels.x1 is None
 
+    def test_set_x_channel_not_found(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should raise a NotFoundError for a channel that does not exist."""
+        p = client.line_plots.create(name="Missing", project=project.key)
+        with pytest.raises(sy.NotFoundError):
+            client.line_plots.set_x_channel(p.key, 1 << 30)
+        assert client.line_plots.retrieve(key=p.key).channels.x1 is None
+
     def test_set_x_channel_keeps_time_mode(
         self, client: sy.Synnax, project: sy.Project
     ) -> None:
