@@ -381,21 +381,22 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			})
 
 			if pointerLog {
-				It("Should relay the samples past the stamps of a clock after the "+
-					"series of the other clocks", func(ctx SpecContext) {
-					Expect(db.Write(ctx, 10*telem.SecondTS, telem.UnaryFrame(
-						uint32(clockA[0]),
-						telem.NewSeriesSecondsTSV(10, 11),
-					))).To(Succeed())
-					Eventually(ctx, db.writes.Outlet()).Should(Receive())
+				It("Should relay the pieces of a series on two runs of stamps after "+
+					"the series of the other clocks", func(ctx SpecContext) {
+					for _, stamps := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
+						Expect(db.Write(ctx, stamps[0]*telem.SecondTS, telem.UnaryFrame(
+							uint32(clockA[0]),
+							telem.NewSeriesSecondsTSV(stamps...),
+						))).To(Succeed())
+					}
 					w := open(ctx, "w", append(clockA[1:2], clockB...), 100)
 					fr := frame.NewMulti(
 						append(channel.Keys{clockA[1]}, clockB...),
 						[]telem.Series{
-							telem.NewSeriesV[int64](1, 2, 3),
-							telem.NewSeriesSecondsTSV(10, 11, 12),
-							telem.NewSeriesV[int64](4, 5, 6),
-							telem.NewSeriesV[int64](7, 8, 9),
+							telem.NewSeriesV[int64](1, 2, 3, 4),
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							telem.NewSeriesV[int64](4, 5, 6, 7),
+							telem.NewSeriesV[int64](7, 8, 9, 10),
 						},
 					)
 					Expect(w.Write(fr)).To(BeTrue())
@@ -404,7 +405,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 						clockA[1], clockB[0], clockB[1], clockB[2], clockA[1],
 					}))
 					Expect(out.SeriesSlice()[0].Len()).To(Equal(int64(2)))
-					Expect(out.SeriesSlice()[4].Len()).To(Equal(int64(1)))
+					Expect(out.SeriesSlice()[4].Len()).To(Equal(int64(2)))
 				})
 			}
 
