@@ -109,6 +109,8 @@ type Service struct {
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
 // list. See ServiceConfig for the fields to set.
+// The caller runs Writer.SyncAllKinds once after the service opens, so the x1 kind of
+// each stored plot matches its channel.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -139,13 +141,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
-		return nil, err
-	}
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		// A plot from before the x1 kind keeps its bounds, as they hold for its
-		// channel.
-		return s.NewWriter(tx).syncKinds(ctx, false)
-	}); !ok(err, nil) {
 		return nil, err
 	}
 	if err = cfg.ImEx.RegisterImportExporter(s); !ok(err, nil) {

@@ -51,6 +51,27 @@ func openChannels(
 	return node.DB, keys, channelSvc
 }
 
+// openSynced opens a line plot service on db and syncs the x1 kind of every plot, as
+// the Core does at start, with changed as the channels whose data types changed.
+func openSynced(
+	ctx SpecContext,
+	db *gorp.DB,
+	chs *channel.Service,
+	changed ...channel.Key,
+) {
+	GinkgoHelper()
+	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+		DB:      db,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Ranger:  rangerSvc,
+		Channel: chs,
+	}))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).SyncAllKinds(ctx, changed...)
+	})).To(Succeed())
+}
+
 var _ = Describe("Stored v7 line plots", func() {
 	It(
 		"Should keep key references to ranges the Core does not hold",
@@ -171,13 +192,7 @@ var _ = Describe("Stored v7 line plots", func() {
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-			DB:      db,
-			ImEx:    imex.NewService(),
-			Color:   colorSvc,
-			Ranger:  rangerSvc,
-			Channel: chs,
-		}))
+		openSynced(ctx, db, chs)
 		var got lineplot.LinePlot
 		Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
 			Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](stored.Key)), &got).
@@ -218,13 +233,7 @@ var _ = Describe("Stored v7 line plots", func() {
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-			DB:      db,
-			ImEx:    imex.NewService(),
-			Color:   colorSvc,
-			Ranger:  rangerSvc,
-			Channel: chs,
-		}))
+		openSynced(ctx, db, chs)
 		var got lineplot.LinePlot
 		Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
 			Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](stored.Key)), &got).
@@ -237,5 +246,50 @@ var _ = Describe("Stored v7 line plots", func() {
 		Expect(got.Axes.X1.Bounds).To(Equal(&spatial.ClosedBounds{Lower: 1, Upper: 2}))
 		Expect(got.Axes.X1.ManualBounds).
 			To(Equal(lineplot.ManualBounds{Lower: true, Upper: true}))
+	})
+
+	It("Should reset the bounds of a plot whose x1 channel changed data type", func(
+		ctx SpecContext,
+	) {
+		db, keys, chs := openChannels(ctx, 2)
+		changed, kept := keys[0], keys[1]
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "LinePlot",
+			Migrations: versions.Migrations,
+		})).To(Succeed())
+		store := func(x channel.Key) lineplot.LinePlot {
+			GinkgoHelper()
+			p := lineplot.LinePlot{
+				Key:      uuid.New(),
+				Name:     "plot",
+				Channels: lineplot.Channels{X1: &x},
+			}
+			p.Axes.SetDefaults()
+			p.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+			p.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
+			Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
+				Entry(&p).
+				Exec(ctx, db)).To(Succeed())
+			return p
+		}
+		changedPlot, keptPlot := store(changed), store(kept)
+		openSynced(ctx, db, chs, changed)
+		get := func(key lineplot.Key) lineplot.LinePlot {
+			GinkgoHelper()
+			var got lineplot.LinePlot
+			Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
+				Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](key)), &got).
+				Exec(ctx, db)).To(Succeed())
+			return got
+		}
+		value := lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
+		got := get(changedPlot.Key)
+		Expect(got.Axes.X1.Kind).To(Equal(value))
+		Expect(got.Axes.X1.Bounds).To(BeNil())
+		Expect(got.Axes.X1.ManualBounds).To(Equal(lineplot.ManualBounds{}))
+		got = get(keptPlot.Key)
+		Expect(got.Axes.X1.Kind).To(Equal(value))
+		Expect(got.Axes.X1.Bounds).To(Equal(&spatial.ClosedBounds{Lower: 1, Upper: 2}))
 	})
 })

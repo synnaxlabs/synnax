@@ -116,19 +116,31 @@ func (w Writer) synced(
 	return lp, true, nil
 }
 
-// SyncKinds sets the x1 kind of each line plot whose x1 channel is among keys, or of
-// every line plot when keys is empty, to match the data type of the channel, and
-// resets the x1 bounds of each plot whose kind changes. A missing x1 channel becomes no
-// channel. SyncKinds runs none of the other checks of a write, so a plot that an older
-// rule allowed still syncs.
+// SyncKinds sets the x1 kind of each line plot whose x1 channel is among keys to match
+// the data type of the channel, and resets the x1 bounds of each plot whose kind
+// changes. A missing x1 channel becomes no channel. SyncKinds runs none of the other
+// checks of a write, so a plot that an older rule allowed still syncs.
 func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
-	return w.syncKinds(ctx, true, keys...)
+	return w.syncKinds(ctx, keys, func(channel.Key) bool { return true })
 }
 
+// SyncAllKinds sets the x1 kind of every line plot to match the data type of its x1
+// channel, as SyncKinds does. It resets the x1 bounds of a plot whose kind changes only
+// when its x1 channel is among changed, the channels whose data types changed while no
+// line plot service ran. Any other plot keeps its bounds, as they hold for its channel.
+func (w Writer) SyncAllKinds(ctx context.Context, changed ...channel.Key) error {
+	return w.syncKinds(ctx, nil, func(key channel.Key) bool {
+		return slices.Contains(changed, key)
+	})
+}
+
+// syncKinds syncs the x1 kind of each line plot whose x1 channel is among keys, or of
+// every line plot when keys is empty. It resets the x1 bounds of a plot whose kind
+// changes when resetBounds holds for its x1 channel.
 func (w Writer) syncKinds(
 	ctx context.Context,
-	resetBounds bool,
-	keys ...channel.Key,
+	keys []channel.Key,
+	resetBounds func(channel.Key) bool,
 ) error {
 	var plots []*LinePlot
 	if err := w.table.NewRetrieve().
@@ -143,7 +155,8 @@ func (w Writer) syncKinds(
 		return err
 	}
 	for _, p := range plots {
-		next, changed, err := w.synced(ctx, *p, resetBounds)
+		reset := p.Channels.X1 != nil && resetBounds(*p.Channels.X1)
+		next, changed, err := w.synced(ctx, *p, reset)
 		if err != nil {
 			return err
 		}

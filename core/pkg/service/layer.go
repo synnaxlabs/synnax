@@ -1156,12 +1156,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.LinePlot) {
 		return nil, err
 	}
-	if missed := linePlots.set(l.LinePlot); len(missed) > 0 {
-		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.LinePlot.NewWriter(tx).SyncKinds(ctx, missed...)
-		}); err != nil {
-			return nil, err
-		}
+	missed := linePlots.set(l.LinePlot)
+	if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return l.LinePlot.NewWriter(tx).SyncAllKinds(ctx, missed...)
+	}); err != nil {
+		return nil, err
 	}
 	if l.ICD, err = icd.OpenService(ctx, icd.ServiceConfig{
 		Instrumentation: cfg.Child("icd"),
