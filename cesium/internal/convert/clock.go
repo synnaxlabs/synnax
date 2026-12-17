@@ -306,6 +306,7 @@ func (h *handle) emptyLate(c *clock, k int, prev telem.TimeStamp) {
 			"stamp before it, with the data that it times",
 		zap.String("file", fileName(c.key, p.file)),
 		zap.Uint32("offset", p.offset),
+		zap.Uint32("stamps", c.count(k)),
 		zap.Stringer("start", p.start),
 		zap.Stringer("end", p.end),
 		zap.Stringer("last", prev),

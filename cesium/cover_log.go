@@ -343,7 +343,7 @@ func (e *engine) takeFailed() []ChannelKey {
 // unlink closes the read handles of each segment of dead, which free took, and removes
 // its file once no other segment names it. It tries every removal, then ends the unlink
 // of each segment, and returns the keys whose directory is due. The orphan pass of the
-// next Open removes a file that unlink fails to remove.
+// next Open removes a segment file that unlink fails to remove. An old data file stays.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	var err error
 	for _, d := range dead {

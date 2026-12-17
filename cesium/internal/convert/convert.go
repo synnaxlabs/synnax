@@ -489,10 +489,13 @@ func (r *reader) channel(
 			meta.ErrInvalid,
 		)
 	case telem.CodeOf(s.Channel.DataType) == telem.DataTypeCodeUnknown:
-		return channel.Channel{}, "", false, errors.Newf(
-			"%s has data type %s, which has no type code",
-			name,
-			s.Channel.DataType,
+		return channel.Channel{}, "", false, errors.Mark(
+			errors.Newf(
+				"%s has data type %s, which has no type code",
+				name,
+				s.Channel.DataType,
+			),
+			meta.ErrInvalid,
 		)
 	}
 	return s.Channel, n.Name, true, nil
@@ -524,6 +527,10 @@ func (r *reader) pointers(
 	key := ch.Key
 	b, err := r.readFile(fmt.Sprintf("%d/index.domain", key))
 	if errors.Is(err, os.ErrNotExist) {
+		r.w.warn(
+			key,
+			"converted a channel with no samples, since it has no index.domain file",
+		)
 		return nil, nil, nil
 	}
 	if errors.Is(err, errDisagree) {
