@@ -472,8 +472,15 @@ class Range(Payload, _Clients):
             Range(name=name, time_range=time_range, color=color, key=key, parent=self)
         )
 
-    @property
-    def children(self) -> list[Range]:
+    def retrieve_parent(self) -> Range | None:
+        """Retrieves the parent of the range from the Core.
+
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If the range does not exist in the Core.
+        """
+        return self._client.retrieve_parent(self.key)
+
+    def retrieve_children(self) -> list[Range]:
         """Retrieves the ranges whose parent is this range from the Core."""
         return self._client.retrieve(parents=[self.key])
 
@@ -906,6 +913,18 @@ class Client:
             return
         parent_key = parent.key if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
+
+    def retrieve_parent(self, key: Key) -> Range | None:
+        """Retrieves the parent of a range.
+
+        :param key: The key of the range.
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If no range has the given key.
+        """
+        parent = self.retrieve(key=key).parent
+        if parent is None:
+            return None
+        return self.retrieve(key=parent)
 
     def search(
         self,
