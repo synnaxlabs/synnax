@@ -84,7 +84,7 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Switch func()
-	// Parts are the parts that the head of recovery names, or nil for a new database.
+	// Parts are the parts that the head of recovery names. Nil means none.
 	//
 	// [OPTIONAL]
 	Parts *Index
@@ -109,14 +109,13 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	CacheSize int
-	// OnParted gets what a head holds once the cache names its parts: in New for the
-	// head of Parts, whose generation is Live, and on the step of the owner for the
-	// head of each switch, once it commits. It gets the generation of the head, the
-	// tags of the records in the parts that the switch wrote (every part for Parts),
-	// the part range of each key, the parts of the head, and the parts that the switch
-	// dropped from both of the last two heads. The owner leaves the files of those
-	// parts in the root, and the cache names them, for the receiver to remove and
-	// Forget once no read may use them. It must return at once.
+	// OnParted gets what the head of each switch holds, on the step of the owner, once
+	// the head commits and the cache names its parts. It gets the generation of the
+	// head, the tags of the records in the parts that the switch wrote, the part range
+	// of each key, the parts of the head, and the parts that the switch dropped from
+	// both of the last two heads. The owner leaves the files of those parts in the
+	// root, and the cache names them, for the receiver to remove and Forget once no
+	// read may use them. It must return at once.
 	//
 	// [OPTIONAL]
 	OnParted func(
@@ -203,11 +202,7 @@ func New(cfg Config) (*Owner, error) {
 		o.cfg.CacheSize = defaultCacheSize
 	}
 	o.cache = newCache(cfg.FS, cfg.DB, o.cfg.CacheSize)
-	parts := o.index.Parts()
-	o.cache.name(o.index.refs(), parts)
-	if tags := o.index.tags(); len(tags) > 0 && o.cfg.OnParted != nil {
-		o.cfg.OnParted(o.cfg.Live, tags, o.index.liveRanges(), parts, nil)
-	}
+	o.cache.name(o.index.refs(), o.index.Parts())
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
 		o.signal()

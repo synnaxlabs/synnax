@@ -126,6 +126,9 @@ type engine struct {
 	appends *appendGate
 	// drained closes once appends drained in the stop of run. The state stops after it.
 	drained chan struct{}
+	// logged closes once the log stopped in the stop of run. The checkpointer stops
+	// after it.
+	logged chan struct{}
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -162,6 +165,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		cover:        newCover(),
 		appends:      newAppendGate(),
 		drained:      make(chan struct{}),
+		logged:       make(chan struct{}),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
@@ -196,6 +200,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 		After:      e.drained,
 		Generation: r.head.Generation,
+		Parts:      r.parts.Parts(),
+		Tags:       r.parts.Tags(),
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
@@ -241,6 +247,7 @@ func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
 	}
 	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
 	r.heads, r.logs = []uint64{1}, []uint64{1}
+	r.parts = &checkpoint.Index{}
 	return snapshot, nil
 }
 
@@ -249,6 +256,29 @@ func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
 // Restart. After a clean stop, it is a plain mark, so that the next Open checks the
 // tails when a writer tore a shared disk block before its first entry.
 func (e *engine) recover(r *recovery) (err error) {
+	// The replay reads parts through the cache of the checkpoint owner, so the owner
+	// comes before the log that it calls.
+	if e.ckpt, err = checkpoint.New(checkpoint.Config{
+		FS:      e.fs,
+		DB:      r.db,
+		LogSize: r.logSize,
+		OnPrepared: func(next uint64, failed error) {
+			e.log.Prepared(next, failed)
+		},
+		OnFailed:       e.checkpointFault,
+		Executor:       e.exec,
+		SwitchInterval: logSwitchInterval,
+		Clock:          e.clock,
+		Switch:         func() { e.log.Switch() },
+		Parts:          r.parts,
+		PartSize:       e.partSize,
+		Live:           r.head.Generation,
+		After:          e.logged,
+		OnParted:       e.parted,
+	}); err != nil {
+		return err
+	}
+	e.clearDue.Store(true)
 	if err = r.replay(e.replay); err != nil {
 		return err
 	}
@@ -309,27 +339,6 @@ func (e *engine) resume(r *recovery) (err error) {
 	} else {
 		e.log, err = log.Resume(cfg, r.pos)
 	}
-	if err != nil {
-		return err
-	}
-	e.ckpt, err = checkpoint.New(checkpoint.Config{
-		FS:             e.fs,
-		DB:             r.db,
-		LogSize:        r.logSize,
-		OnPrepared:     e.log.Prepared,
-		OnFailed:       e.checkpointFault,
-		Executor:       e.exec,
-		SwitchInterval: logSwitchInterval,
-		Clock:          e.clock,
-		Switch:         e.log.Switch,
-		Parts:          r.parts,
-		PartSize:       e.partSize,
-		Live:           r.head.Generation,
-		After:          e.log.Done(),
-		OnParted:       e.parted,
-	})
-	// New hands the head of recovery to parted, which is no new head.
-	e.clearDue.Store(true)
 	return err
 }
 
@@ -639,6 +648,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		return stateErr
 	})
 	g.Go(func() error {
+		defer close(e.logged)
 		logErr = e.log.Run(ctx)
 		return logErr
 	})

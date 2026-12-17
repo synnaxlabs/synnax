@@ -1,9 +1,0 @@
-[
-  {
-    "module": "cesium",
-    "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-    "receiver": "Index",
-    "name": "Parts",
-    "caller": "line/06-sy-6570"
-  }
-]

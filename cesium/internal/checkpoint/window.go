@@ -15,7 +15,6 @@ import (
 	"sort"
 
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -113,9 +112,9 @@ func (c *Cache) orderOf(parts []state.Part) (*partOrder, error) {
 	for i, hp := range parts {
 		p, ok := c.named(hp.ID)
 		if !ok {
-			return nil, errors.Newf("part %d is not one that the cache names", hp.ID)
+			return nil, errUnnamed(hp.ID)
 		}
-		refs[i] = p
+		refs[i] = p.part
 	}
 	return newOrder(parts, refs), nil
 }

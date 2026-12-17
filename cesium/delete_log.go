@@ -92,6 +92,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 	}
 	pending := set.New(snapshot.Intents...)
 	users := clockUsers(snapshot)
+	kills := lo.GroupBy(
+		snapshot.Kills,
+		func(k state.Kill) ChannelKey { return k.Key },
+	)
 	for progress := true; progress; {
 		progress = false
 		for _, key := range slices.Sorted(maps.Keys(pending)) {
@@ -99,6 +103,15 @@ func (db *DB) removeDeleted(ctx context.Context) {
 				return
 			}
 			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
+				continue
+			}
+			used, err := db.engine.usedInParts(key, kills)
+			if err != nil {
+				pending.Remove(key)
+				db.errorHandler(removeFailedError(key, err))
+				continue
+			}
+			if used {
 				continue
 			}
 			pending.Remove(key)
@@ -142,6 +155,26 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		db.errorHandler(removeFailedError(key, err))
 	}
 	return dropped
+}
+
+// usedInParts reports whether a part holds a live record of another key on clock. kills
+// are those of each key in a state that holds the intent of clock, after which clock
+// gains no user.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], e.state.Channel(key) != nil
+		},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.

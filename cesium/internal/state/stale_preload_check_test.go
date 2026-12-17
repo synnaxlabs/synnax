@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -58,6 +59,11 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 				p := state.Preload{Key: key, Parts: ch.Parts, Kills: ch.Kills}
 				if key == 6 && len(ch.Kills) == 0 {
 					p.Segments = []state.Segment{record}
+				}
+				// No key has key 6 as its clock, so the load has no users of it.
+				if slices.Contains(needs.Users, key) {
+					Expect(key).To(Equal(uint32(6)))
+					p.UserParts = s.Parts()
 				}
 				pre = append(pre, p)
 			}
