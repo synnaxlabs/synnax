@@ -47,7 +47,7 @@ import {
 } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
-import { DefaultItem, type Item } from "@/platform/tree/item";
+import { DefaultItem, type Drop, type Item } from "@/platform/tree/item";
 import { useMenu } from "@/platform/tree/menu";
 import { MatchProvider, type Search, type SearchAnswer } from "@/platform/tree/search";
 import { Store } from "@/platform/tree/store";
@@ -119,11 +119,13 @@ const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
 
 interface ResourceItemProps extends Base.ItemProps<string> {
   dropTarget: DropTarget | null;
+  drop: Drop | undefined;
 }
 
 const ResourceItem = ({
   onDrop: _,
   dropTarget: target,
+  drop,
   ...rest
 }: ResourceItemProps) => {
   const { itemKey } = rest;
@@ -131,7 +133,6 @@ const ResourceItem = ({
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
   const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
-  const drop = (target?.Item ?? DefaultItem).useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -179,7 +180,6 @@ const ResourceItem = ({
   );
 };
 
-// A row calls the drop hook of its target's item, so a new target remounts the row.
 const TargetedItem = (props: Base.ItemProps<string>) => {
   const { store, targetOf } = useContext("Tree.TargetedItem");
   const targetKey = useSyncExternalStore(
@@ -187,7 +187,12 @@ const TargetedItem = (props: Base.ItemProps<string>) => {
     () => targetOf(props.itemKey)?.key,
   );
   const target = targetKey == null ? null : targetOf(props.itemKey);
-  return <ResourceItem key={targetKey} {...props} dropTarget={target} />;
+  const Target = target?.Item ?? DefaultItem;
+  return (
+    <Target.OnDrop>
+      {(drop) => <ResourceItem {...props} dropTarget={target} drop={drop} />}
+    </Target.OnDrop>
+  );
 };
 
 const TreeItem = (props: Base.ItemProps<string>) =>
@@ -198,14 +203,13 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 interface RootDropProps {
-  item: Item;
+  drop: Drop | undefined;
 }
 
 // The empty space below the rows, which moves dropped items to the root.
-const RootDrop = ({ item }: RootDropProps): ReactElement => {
+const RootDrop = ({ drop }: RootDropProps): ReactElement => {
   const { root, canDrop, onDrop } = useContext("Tree.RootDrop");
   const client = Synnax.use();
-  const drop = item.useDrop();
   const key = resource.idToString(root);
   const dropProps = Haul.useDropTarget({
     type: Base.HAUL_TYPE,
@@ -481,7 +485,10 @@ const Internal = ({
         ref={combinedRef}
         onKeyDown={onKeyDown}
         footer={
-          rootItem != null && shape.keys.length > 0 && <RootDrop item={rootItem} />
+          rootItem != null &&
+          shape.keys.length > 0 && (
+            <rootItem.OnDrop>{(drop) => <RootDrop drop={drop} />}</rootItem.OnDrop>
+          )
         }
       >
         {itemRenderProp}
