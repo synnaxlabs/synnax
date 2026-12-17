@@ -331,9 +331,8 @@ export const Table = ({
     setEnteredCell(cellKeyOf(e.target) ?? null);
     onDragEnter(e);
   };
-  // The cells show the light drop highlight, and only the cell under the drag shows
-  // the strong one. Outside the cells, a placeholder row or column shows where the
-  // drop goes.
+  // While the table can take a drag, the cells and a placeholder row and column show
+  // the light drop highlight. The one under the drag shows the strong one.
   const dragOverCell = dragOver === true ? enteredCell : null;
   const dragOverSurface = dragOver === true && enteredCell == null;
   const dropRow = dragOverSurface && area === "rows";
@@ -603,8 +602,7 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
-            dropRow && CSS.BM("table-frame", "drop-row"),
-            dropCol && CSS.BM("table-frame", "drop-col"),
+            droppable === true && CSS.BM("table-frame", "droppable"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
@@ -686,11 +684,11 @@ export const Table = ({
               span={totalRow}
             />
           )}
-          {dropCol && (
+          {droppable === true && (
             <div
               className={CSS.BE("table-frame", "drop-col")}
               data-droppable
-              data-drag-over
+              data-drag-over={dropCol || undefined}
               style={{
                 top: indicatorSize,
                 left: indicatorSize + totalCol,
@@ -699,11 +697,11 @@ export const Table = ({
               }}
             />
           )}
-          {dropRow && (
+          {droppable === true && (
             <div
               className={CSS.BE("table-frame", "drop-row")}
               data-droppable
-              data-drag-over
+              data-drag-over={dropRow || undefined}
               style={{
                 top: indicatorSize + totalRow,
                 left: indicatorSize,

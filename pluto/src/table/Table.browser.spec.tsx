@@ -160,37 +160,56 @@ describe("Table", () => {
 
     const BLANK = table.textCellConfigZ.parse({ variant: "text" });
 
-    it("should lightly highlight the cells during a channel drag", async () => {
-      const { surface, cell } = await renderTable();
+    const placeholders = (container: Element) => ({
+      row: container.querySelector(".pluto-table-frame__drop-row") as HTMLElement,
+      col: container.querySelector(".pluto-table-frame__drop-col") as HTMLElement,
+    });
+
+    it("should lightly highlight the cells and the placeholders during a channel drag", async () => {
+      const { surface, cell, container } = await renderTable();
       await waitFor(() => expect(dropHighlight(cell("label"))).toBe("light"));
       expect(dropHighlight(cell("value"))).toBe("light");
+      const { row, col } = placeholders(container);
+      expect(dropHighlight(row)).toBe("light");
+      expect(dropHighlight(col)).toBe("light");
       expect(dropHighlight(surface)).toBe("none");
     });
 
+    it("should place the placeholders under and right of the table without moving it", async () => {
+      const { container } = await renderTable();
+      const { row, col } = placeholders(container);
+      expect(row.style.width).toBe("200px");
+      expect(row.style.height).toBe("40px");
+      expect(col.style.width).toBe("100px");
+      expect(col.style.height).toBe("40px");
+      expect(getComputedStyle(row).position).toBe("absolute");
+      expect(getComputedStyle(col).position).toBe("absolute");
+      for (const control of ["add-row", "add-col"]) {
+        const el = container.querySelector(`.pluto-table-frame__${control}`) as Element;
+        expect(getComputedStyle(el).visibility).toBe("hidden");
+      }
+    });
+
     it("should strongly highlight only the cell under a channel drag", async () => {
-      const { surface, cell } = await renderTable();
+      const { surface, cell, container } = await renderTable();
       fireEvent.dragEnter(cell("label"), DRAG);
       await waitFor(() => expect(dropHighlight(cell("label"))).toBe("strong"));
       expect(dropHighlight(cell("value"))).toBe("light");
+      expect(dropHighlight(placeholders(container).row)).toBe("light");
       expect(dropHighlight(surface)).toBe("none");
       fireEvent.dragEnter(cell("value"), DRAG);
       await waitFor(() => expect(dropHighlight(cell("value"))).toBe("strong"));
       expect(dropHighlight(cell("label"))).toBe("light");
     });
 
-    it("should show a placeholder row under the table during a channel drag outside the cells", async () => {
+    it("should strongly highlight the placeholder row during a channel drag below the table", async () => {
       const { surface, container } = await renderTable();
-      const placeholder = () => container.querySelector(".pluto-table-frame__drop-row");
-      expect(placeholder()).toBeNull();
       fireEvent.dragEnter(surface, DRAG);
-      await waitFor(() => expect(placeholder()).not.toBeNull());
-      const row = placeholder() as HTMLElement;
-      expect(dropHighlight(row)).toBe("strong");
+      await waitFor(() =>
+        expect(dropHighlight(placeholders(container).row)).toBe("strong"),
+      );
+      expect(dropHighlight(placeholders(container).col)).toBe("light");
       expect(dropHighlight(surface)).toBe("none");
-      expect(row.style.width).toBe("200px");
-      expect(row.style.height).toBe("40px");
-      const addRow = container.querySelector(".pluto-table-frame__add-row") as Element;
-      expect(getComputedStyle(addRow).visibility).toBe("hidden");
     });
 
     // at returns drag event init at an offset from the table's bottom right corner.
@@ -199,29 +218,32 @@ describe("Table", () => {
       return { ...DRAG, clientX: b.right + right, clientY: b.bottom + below };
     };
 
-    it("should show a placeholder column right of the table during a channel drag there", async () => {
+    it("should strongly highlight the placeholder column during a channel drag right of the table", async () => {
       const { surface, container } = await renderTable();
-      const col = () => container.querySelector(".pluto-table-frame__drop-col");
       fireEvent.dragEnter(surface, DRAG);
       fireEvent.dragOver(surface, at(container, 60, -10));
-      await waitFor(() => expect(col()).not.toBeNull());
-      const el = col() as HTMLElement;
-      expect(dropHighlight(el)).toBe("strong");
-      expect(el.style.width).toBe("100px");
-      expect(el.style.height).toBe("40px");
-      expect(container.querySelector(".pluto-table-frame__drop-row")).toBeNull();
-      const addCol = container.querySelector(".pluto-table-frame__add-col") as Element;
-      expect(getComputedStyle(addCol).visibility).toBe("hidden");
+      await waitFor(() =>
+        expect(dropHighlight(placeholders(container).col)).toBe("strong"),
+      );
+      expect(dropHighlight(placeholders(container).row)).toBe("light");
     });
 
-    it("should show the placeholder row when a drag is further below the table than right of it", async () => {
+    it("should pick the placeholder row when a drag is further below the table than right of it", async () => {
       const { surface, container } = await renderTable();
       fireEvent.dragEnter(surface, DRAG);
       fireEvent.dragOver(surface, at(container, 20, 60));
       await waitFor(() =>
-        expect(container.querySelector(".pluto-table-frame__drop-row")).not.toBeNull(),
+        expect(dropHighlight(placeholders(container).row)).toBe("strong"),
       );
-      expect(container.querySelector(".pluto-table-frame__drop-col")).toBeNull();
+      expect(dropHighlight(placeholders(container).col)).toBe("light");
+    });
+
+    it("should remove the placeholders when the drag ends", async () => {
+      const { container } = await renderTable();
+      expect(placeholders(container).row).not.toBeNull();
+      fireEvent.dragEnd(screen.getByText(DRAG_HANDLE), DRAG);
+      await waitFor(() => expect(placeholders(container).row).toBeNull());
+      expect(placeholders(container).col).toBeNull();
     });
 
     it("should add a column bound to a channel dropped right of the table", async () => {
@@ -278,10 +300,11 @@ describe("Table", () => {
     });
 
     it("should not highlight a table that is not editable", async () => {
-      const { surface, cell } = await renderTable({ editable: false });
+      const { surface, cell, container } = await renderTable({ editable: false });
       fireEvent.dragEnter(cell("value"), DRAG);
       await expectAlways(() => expect(dropHighlight(cell("value"))).toBe("none"));
       expect(dropHighlight(surface)).toBe("none");
+      expect(container.querySelector(".pluto-table-frame__drop-row")).toBeNull();
     });
 
     it("should bind a value cell to a channel dropped on it", async () => {

@@ -82,9 +82,9 @@
         pointer-events: none;
     }
 
-    /* A placeholder row or column takes the place of its add control while it shows. */
-    &.pluto-table-frame--drop-row .pluto-table-frame__add-row,
-    &.pluto-table-frame--drop-col .pluto-table-frame__add-col {
+    /* The placeholder row and column take the place of the add controls in a drag. */
+    &.pluto-table-frame--droppable .pluto-table-frame__add-row,
+    &.pluto-table-frame--droppable .pluto-table-frame__add-col {
         visibility: hidden;
     }
 
