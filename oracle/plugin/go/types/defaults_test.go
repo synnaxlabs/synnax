@@ -2112,7 +2112,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		len(c.Channels),
 		func(i int) bool { return !c.Channels[i].Disabled },
 		100,
-		"must be at most 100 times the stream rate, divided by the number of channels",
+		"must be at most 100 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)`,
 					`func (a All) Validate() error {`,
 					`		len(a.Channels),

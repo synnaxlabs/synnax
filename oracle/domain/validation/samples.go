@@ -11,6 +11,7 @@ package validation
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/resolution"
@@ -41,13 +42,35 @@ type SamplesPerRead struct {
 
 // Message returns the error message of the rule, the same in every language.
 func (s SamplesPerRead) Message() string {
+	items := words(s.Items)
+	if s.Flag != "" {
+		if s.Counted {
+			items = words(s.Flag) + " " + items
+		} else {
+			items += " that are not " + words(s.Flag)
+		}
+	}
 	return fmt.Sprintf(
-		"must be at most %d times the %s, divided by the number of %s",
-		s.Max, words(s.StreamRate), words(s.Items),
+		"must be at most %s times the %s, divided by the number of %s, or by 1 "+
+			"when there are none",
+		groupDigits(s.Max), words(s.StreamRate), items,
 	)
 }
 
 func words(name string) string { return strings.ReplaceAll(name, "_", " ") }
+
+// groupDigits writes n with a comma between each group of three digits.
+func groupDigits(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	return b.String()
+}
 
 // ParseSamplesPerRead returns the max_samples_per_read rule of domains, or nil when
 // domains set none. It returns an error when the rule is malformed.

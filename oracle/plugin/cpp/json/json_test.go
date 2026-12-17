@@ -1905,7 +1905,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				resp := MustGenerate(source, "config", loader, jsonPlugin)
 				ExpectContent(resp, "out/json.gen.h").ToContain(
 					`if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") && !parser.field_has_err("channels"))
-        x::json::check_samples_per_read(parser, "sample_rate", result.sample_rate, result.stream_rate, result.channels, [](const auto &item) { return std::visit([](const auto &v) { return !v.disabled; }, item); }, 100, "must be at most 100 times the stream rate, divided by the number of channels");`,
+        x::json::check_samples_per_read(parser, "sample_rate", result.sample_rate, result.stream_rate, result.channels, [](const auto &item) { return std::visit([](const auto &v) { return !v.disabled; }, item); }, 100, "must be at most 100 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none");`,
 					`result.items, [](const auto &item) { return item.enabled; }, 100,`,
 					`result.items, [](const auto &) { return true; }, 100,`,
 				)

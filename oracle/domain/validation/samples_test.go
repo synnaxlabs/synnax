@@ -140,8 +140,35 @@ var _ = Describe("SamplesPerRead", func() {
 				Items:      "channels",
 			}
 			Expect(rule.Message()).To(Equal(
-				"must be at most 1000 times the stream rate, divided by the number " +
-					"of channels",
+				"must be at most 1,000 times the stream rate, divided by the number " +
+					"of channels, or by 1 when there are none",
+			))
+		})
+
+		It("Should name only the items that an if flag counts", func() {
+			rule := validation.SamplesPerRead{
+				Max:        100_000_000,
+				StreamRate: "stream_rate",
+				Items:      "channels",
+				Flag:       "enabled",
+				Counted:    true,
+			}
+			Expect(rule.Message()).To(Equal(
+				"must be at most 100,000,000 times the stream rate, divided by the " +
+					"number of enabled channels, or by 1 when there are none",
+			))
+		})
+
+		It("Should name only the items that an unless flag counts", func() {
+			rule := validation.SamplesPerRead{
+				Max:        100,
+				StreamRate: "stream_rate",
+				Items:      "channels",
+				Flag:       "disabled",
+			}
+			Expect(rule.Message()).To(Equal(
+				"must be at most 100 times the stream rate, divided by the number of " +
+					"channels that are not disabled, or by 1 when there are none",
 			))
 		})
 	})

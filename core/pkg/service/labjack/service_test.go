@@ -299,7 +299,7 @@ var _ = Describe("Service", func() {
 			var parsed labjack.ReadConfig
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
 			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			parsed.StreamRate = 10
 			if err := parsed.Validate(); err != nil {
@@ -308,7 +308,7 @@ var _ = Describe("Service", func() {
 			By("Refusing an import at the current version as a save refuses it")
 			_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
 			Expect(saveErr).To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
 				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
@@ -436,9 +436,22 @@ var _ = Describe("Service", func() {
 			Expect(svc.Read.Prepare(
 				ctx, db, uuid.New(), "", thermocoupleConfig("T8"),
 			)).Error().To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 		})
+
+		It("Should raise the stream rate of an older import until its registers fit",
+			func(ctx SpecContext) {
+				in := thermocoupleConfig("T8")
+				in["sample_rate"] = 1e9
+				older := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+						Normalize(ctx, db),
+				)
+				Expect(older["stream_rate"]).To(BeNumerically("~", 40, 1e-6))
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", older))
+			},
+		)
 
 		It("Should lower a stored range above the largest range of the model on open",
 			func(ctx SpecContext) {
@@ -736,7 +749,7 @@ var _ = Describe("Service", func() {
 			"too many samples per read",
 			1e17,
 			1.0,
-			"sample_rate: must be at most 100000000 times the stream rate",
+			"sample_rate: must be at most 100,000,000 times the stream rate",
 		),
 	)
 

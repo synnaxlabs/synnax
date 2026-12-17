@@ -517,7 +517,7 @@ var _ = Describe("Service", func() {
 			var parsed ni.AnalogReadConfig
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
 			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			parsed.StreamRate = 10
 			if err := parsed.Validate(); err != nil {
@@ -526,7 +526,7 @@ var _ = Describe("Service", func() {
 			By("Refusing an import at the current version as a save refuses it")
 			_, saveErr := svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", in)
 			Expect(saveErr).To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
 				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version(), in)).
@@ -664,8 +664,9 @@ var _ = Describe("Service", func() {
 			Error().ToNot(HaveOccurred())
 		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(2))).
 			Error().To(MatchError(ContainSubstring(
-			"sample_rate: must be at most 100000000 times the stream rate, " +
-				"divided by the number of channels",
+			"sample_rate: must be at most 100,000,000 times the stream rate, " +
+				"divided by the number of channels that are not disabled, or by 1 " +
+				"when there are none",
 		)))
 	})
 
@@ -700,7 +701,7 @@ var _ = Describe("Service", func() {
 			}
 			Expect(store().Prepare(ctx, db, uuid.New(), "", cfg(false))).
 				Error().To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			MustSucceed(store().Prepare(ctx, db, uuid.New(), "", cfg(true)))
 		},

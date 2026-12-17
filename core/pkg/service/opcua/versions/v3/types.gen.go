@@ -106,7 +106,7 @@ func (r ReadConfig) Validate() error {
 		len(r.Channels),
 		func(i int) bool { return !r.Channels[i].Disabled },
 		100000000,
-		"must be at most 100000000 times the stream rate, divided by the number of channels",
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(r.ReadConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(r.Sampling.Validate(), "sampling") })

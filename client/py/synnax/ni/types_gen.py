@@ -844,8 +844,9 @@ class DigitalReadConfig(task.ReadConfig):
         samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
         if not samples <= 100000000:
             raise ValueError(
-                "sample_rate: must be at most 100000000 times the stream rate, divided "
-                "by the number of channels"
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
             )
         return self
 
@@ -1406,8 +1407,9 @@ class AnalogReadConfig(task.ReadConfig):
         samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
         if not samples <= 100000000:
             raise ValueError(
-                "sample_rate: must be at most 100000000 times the stream rate, divided "
-                "by the number of channels"
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
             )
         return self
 
@@ -1433,8 +1435,9 @@ class CounterReadConfig(task.ReadConfig):
         samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
         if not samples <= 100000000:
             raise ValueError(
-                "sample_rate: must be at most 100000000 times the stream rate, divided "
-                "by the number of channels"
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
             )
         return self
 

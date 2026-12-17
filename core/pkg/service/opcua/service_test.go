@@ -109,7 +109,7 @@ var _ = Describe("Service", func() {
 		var parsed opcua.ReadConfig
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
 		Expect(parsed.Validate()).To(MatchError(ContainSubstring(
-			"sample_rate: must be at most 100000000 times the stream rate",
+			"sample_rate: must be at most 100,000,000 times the stream rate",
 		)))
 		parsed.StreamRate = 10
 		if err := parsed.Validate(); err != nil {
@@ -118,7 +118,7 @@ var _ = Describe("Service", func() {
 		By("Refusing an import at the current version as a save refuses it")
 		_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
 		Expect(saveErr).To(MatchError(ContainSubstring(
-			"sample_rate: must be at most 100000000 times the stream rate",
+			"sample_rate: must be at most 100,000,000 times the stream rate",
 		)))
 		current := MustSucceed(
 			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
@@ -320,7 +320,7 @@ var _ = Describe("Service", func() {
 			}
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
 				Error().To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 		},
 		Entry("an enabled channel", false),

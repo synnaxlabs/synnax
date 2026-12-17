@@ -3791,7 +3791,7 @@ func (a AnalogReadConfig) Validate() error {
 			return true
 		},
 		100000000,
-		"must be at most 100000000 times the stream rate, divided by the number of channels",
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(a.ReadConfig.Validate)
 	for i := range a.Channels {
@@ -3843,7 +3843,7 @@ func (c CounterReadConfig) Validate() error {
 		len(c.Channels),
 		func(i int) bool { return !c.Channels[i].Base().Disabled },
 		100000000,
-		"must be at most 100000000 times the stream rate, divided by the number of channels",
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(c.ReadConfig.Validate)
 	for i := range c.Channels {
@@ -3962,7 +3962,7 @@ func (d DigitalReadConfig) Validate() error {
 		len(d.Channels),
 		func(i int) bool { return !d.Channels[i].Disabled },
 		100000000,
-		"must be at most 100000000 times the stream rate, divided by the number of channels",
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(d.ReadConfig.Validate)
 	for i := range d.Channels {

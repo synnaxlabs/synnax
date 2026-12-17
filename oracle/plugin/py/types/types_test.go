@@ -4762,7 +4762,8 @@ var _ = Describe("Collection type aliases and maps", func() {
         if not samples <= 100:
             raise ValueError(
                 "sample_rate: must be at most 100 times the stream rate, divided by "
-                "the number of channels"
+                "the number of channels that are not disabled, or by 1 when there are "
+                "none"
             )
         return self`,
 			`counted = sum(1 for c in self.channels if c.enabled)`,

@@ -1142,7 +1142,8 @@ var _ = Describe("Validation Rules", func() {
 			`.refine((v) => v.streamRate <= 0 || Math.floor(v.sampleRate / v.streamRate) * `+
 				`Math.max(v.channels.filter((c) => !c.disabled).length, 1) <= 100, `+
 				`{ path: ["sampleRate"], message: "must be at most 100 times the stream `+
-				`rate, divided by the number of channels" })`,
+				`rate, divided by the number of channels that are not disabled, or by 1 `+
+				`when there are none" })`,
 			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,
 			`Math.max(v.channels.length, 1) <= 100`,
 		)

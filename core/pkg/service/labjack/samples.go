@@ -9,22 +9,24 @@
 
 package labjack
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/task/config"
 
 // fitRead raises the stream rate of c so that one read fits the max_samples_per_read
-// rule.
+// rule and the register count of the Core. It counts each enabled channel and one CJC
+// register for each enabled thermocouple, which is never less than readRegisters on any
+// model.
 func fitRead(c *ReadConfig) {
-	config.FitSamplesPerRead(
-		c.SampleRate,
-		&c.StreamRate,
-		lo.CountBy(
-			c.Channels,
-			func(ch ReadChannel) bool { return !ch.Base().Disabled },
-		),
-	)
+	registers := 0
+	for _, ch := range c.Channels {
+		if ch.Base().Disabled {
+			continue
+		}
+		registers++
+		if _, ok := ch.Variant.(ThermocoupleReadChannel); ok {
+			registers++
+		}
+	}
+	config.FitSamplesPerRead(c.SampleRate, &c.StreamRate, registers)
 }
 
 var readSamplesMigration = config.SamplesPerReadMigration(

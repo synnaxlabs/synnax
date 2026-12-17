@@ -129,7 +129,7 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
                 return std::visit([](const auto &v) { return !v.disabled; }, item);
             },
             100000000,
-            "must be at most 100000000 times the stream rate, divided by the number of channels"
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
         );
     return result;
 }

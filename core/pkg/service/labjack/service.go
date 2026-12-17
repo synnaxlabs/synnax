@@ -13,7 +13,6 @@ package labjack
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -168,11 +167,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 					readRegisters(*c, model),
 					nil,
 					config.SamplesPerReadLimit,
-					fmt.Sprintf(
-						"must be at most %d times the stream rate, divided by the "+
-							"number of channels",
-						config.SamplesPerReadLimit,
-					),
+					"must be at most 100,000,000 times the stream rate, divided by "+
+						"the number of registers that the enabled channels read, or "+
+						"by 1 when there are none",
 				)
 				v.Exec(func() error { return validateRanges(model, *c) })
 				return nil, v.Error()
