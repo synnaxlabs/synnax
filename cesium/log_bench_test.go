@@ -90,10 +90,12 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	clock := openBenchClock(b, db, keys[:1])
 	start := sealClock(b, clock, keys[0], sealed)
 	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels:  keys[1:],
-		Clock:     1,
-		Start:     start,
-		SyncClock: clock.Sync,
+		Groups: []cesium.Group{{
+			Index:     1,
+			Keys:      keys[1:],
+			SyncClock: clock.Sync,
+		}},
+		Start: start,
 	})
 	if err != nil {
 		b.Fatal(err)

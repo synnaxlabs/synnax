@@ -18,8 +18,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Writer writes frames to one clock and the channels it times, and commits them. A
-// Writer is not safe for concurrent use.
+// Writer writes frames to one clock and the channels it times, or to several such
+// groups on the pointer log layout, and commits them. A Writer is not safe for
+// concurrent use.
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
@@ -42,8 +43,9 @@ type Writer struct {
 	skip func(ChannelKey) bool
 	// guarded calls skip with the goroutine marked. It is nil in a release build.
 	guarded func(ChannelKey) bool
-	// log is the writer of the pointer log layout, and nil on the old layout.
-	log *logWriter
+	// groups holds a writer for each group on the pointer log layout, and is empty on
+	// the old layout.
+	groups []*logWriter
 }
 
 // ErrWriterClosed is returned by a call to a Writer that is closed.
@@ -81,14 +83,29 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	if w.log == nil {
+	if len(w.groups) == 0 {
 		return w.fail(w.idx.persist())
 	}
-	err := w.log.sync(ctx)
-	if waitEnded(err) {
-		return err
+	return w.eachGroup(func(g *logWriter) error { return g.sync(ctx) })
+}
+
+// eachGroup calls f for each group. A group whose wait for stamps ends at the end of
+// its ctx does not stop the groups after it, and eachGroup then returns the first such
+// error. Any other error breaks the writer at once.
+func (w *Writer) eachGroup(f func(*logWriter) error) error {
+	var ended error
+	for _, g := range w.groups {
+		err := f(g)
+		switch {
+		case waitEnded(err):
+			if ended == nil {
+				ended = err
+			}
+		case err != nil:
+			return w.fail(err)
+		}
 	}
-	return w.fail(err)
+	return ended
 }
 
 // persist persists the clock before the data channels it times, as Commit commits them,
@@ -131,12 +148,15 @@ func (w *Writer) Close(ctx context.Context) error {
 	if w.closed {
 		return w.err
 	}
-	if w.err == nil && w.log == nil && !w.idx.writingToIdx {
+	if w.err == nil && len(w.groups) == 0 && !w.idx.writingToIdx {
 		w.err = w.idx.commitAsked(ctx)
 	}
 	w.closed = true
-	if w.log != nil {
-		w.err = errors.Join(w.err, w.log.close(ctx, w.err != nil))
+	if len(w.groups) > 0 {
+		broken := w.err != nil
+		for _, g := range w.groups {
+			w.err = errors.Join(w.err, g.close(ctx, broken))
+		}
 		return w.err
 	}
 	err := errors.Join(w.idx.persist(), w.idx.Close(ctx))
@@ -177,29 +197,8 @@ func (w *Writer) Write(
 		return Frame{}, false, err
 	}
 	skip = w.guardSkip(skip)
-	if w.log != nil {
-		var err error
-		if skip, err = w.log.skipHeld(fr, skip); err != nil {
-			return Frame{}, false, err
-		}
-		fr, skipped, err := w.log.write(ctx, fr, skip)
-		switch {
-		case waitEnded(err):
-			return Frame{}, false, err
-		case err != nil:
-			return Frame{}, false, w.fail(err)
-		}
-		if !w.autoCommit {
-			return fr, skipped, nil
-		}
-		_, commitSkipped, err := w.log.commit(ctx, skip)
-		switch {
-		case waitEnded(err):
-			return fr, skipped || commitSkipped, err
-		case err != nil:
-			return Frame{}, false, w.fail(err)
-		}
-		return fr, skipped || commitSkipped, nil
+	if len(w.groups) > 0 {
+		return w.writeGroups(ctx, fr, skip)
 	}
 	var (
 		err           error
@@ -217,8 +216,72 @@ func (w *Writer) Write(
 	return fr.ExcludeKeys(w.excluded), commitSkipped || len(w.excluded) > 0, nil
 }
 
+// writeGroups writes fr as Write does. Each step runs for every group before the next
+// one, so a frame that one group refuses changes no group.
+func (w *Writer) writeGroups(
+	ctx context.Context,
+	fr Frame,
+	skip func(ChannelKey) bool,
+) (Frame, bool, error) {
+	for _, g := range w.groups {
+		if err := g.skipHeld(fr, skip); err != nil {
+			return Frame{}, false, err
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.check(fr); err != nil {
+			return Frame{}, false, w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.settle(ctx); waitEnded(err) {
+			return Frame{}, false, err
+		} else if err != nil {
+			return Frame{}, false, w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.claim(ctx); err != nil {
+			return Frame{}, false, w.fail(err)
+		}
+	}
+	var partial, skipped bool
+	var err error
+	for _, g := range w.groups {
+		if fr, skipped, err = g.write(ctx, fr); err != nil {
+			return Frame{}, false, w.fail(err)
+		}
+		partial = partial || skipped
+	}
+	if !w.autoCommit {
+		return fr, partial, nil
+	}
+	_, skipped, err = w.commitGroups(ctx, skip)
+	if err != nil && !waitEnded(err) {
+		return Frame{}, false, err
+	}
+	return fr, partial || skipped, err
+}
+
+// commitGroups commits each group, and returns the latest end of their commits.
+func (w *Writer) commitGroups(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	var end telem.TimeStamp
+	var partial bool
+	err := w.eachGroup(func(g *logWriter) error {
+		at, skipped, err := g.commit(ctx, skip)
+		end, partial = max(end, at), partial || skipped
+		return err
+	})
+	return end, partial, err
+}
+
 // Commit makes the written samples of the writer available to reads, except the
-// channels for which skip returns true. It returns the end of the commit. With nothing
+// channels for which skip returns true. It returns the end of the commit, or the latest
+// end of the groups of a writer of several groups, which commit one by one. With
+// nothing
 // to commit, it returns the end of the last commit, or the start of the writer before
 // its first commit. The returned bool is true when it skipped a channel of an index
 // with samples to commit. The end is then zero on the old layout. On the pointer log
@@ -269,13 +332,10 @@ func (w *Writer) Commit(
 		return 0, false, err
 	}
 	skip = w.guardSkip(skip)
-	if w.log != nil {
-		end, skipped, err := w.log.commit(ctx, skip)
-		switch {
-		case waitEnded(err):
+	if len(w.groups) > 0 {
+		end, skipped, err := w.commitGroups(ctx, skip)
+		if err != nil {
 			return 0, false, err
-		case err != nil:
-			return 0, false, w.fail(err)
 		}
 		return end, skipped, nil
 	}
@@ -312,15 +372,16 @@ func (w *Writer) EndDomain(
 		return false, err
 	}
 	skip = w.guardSkip(skip)
-	if w.log != nil {
-		kept, err := w.log.endStretch(ctx, skip)
-		switch {
-		case waitEnded(err):
+	if len(w.groups) > 0 {
+		var partial bool
+		if err := w.eachGroup(func(g *logWriter) error {
+			kept, err := g.endStretch(ctx, skip)
+			partial = partial || kept
+			return err
+		}); err != nil {
 			return false, err
-		case err != nil:
-			return false, w.fail(err)
 		}
-		return kept, nil
+		return partial, nil
 	}
 	if !w.idx.writingToIdx {
 		return false, nil
@@ -351,7 +412,7 @@ func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	if w.log != nil {
+	if len(w.groups) > 0 {
 		return nil
 	}
 	if err := w.idx.validateHeld(keys); err != nil {

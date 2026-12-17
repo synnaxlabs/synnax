@@ -524,11 +524,13 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:  []cesium.ChannelKey{key},
-					Clock:     idx,
-					Start:     10 * telem.SecondTS,
-					Bounded:   true,
-					SyncClock: syncClock,
+					Groups: []cesium.Group{{
+						Index:     idx,
+						Keys:      []cesium.ChannelKey{key},
+						SyncClock: syncClock,
+					}},
+					Start:   10 * telem.SecondTS,
+					Bounded: true,
 				}))
 			}
 			calls := 0
