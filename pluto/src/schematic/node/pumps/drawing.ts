@@ -767,11 +767,10 @@ export type KindName = keyof typeof KINDS;
 const ACTIVE = "active";
 const NOMINAL = 0.25;
 
-const measured = (spec: schematic.symbol.Spec, value: number): number => {
+const measured = (spec: schematic.symbol.Spec, value?: number): number => {
   const rate = spec.states.find((s) => s.key === Flow.RATE.key);
-  return rate?.type === "number" && rate.bounds.upper > 0
-    ? Flow.speed(value / rate.bounds.upper, NOMINAL)
-    : 0;
+  if (rate?.type !== "number" || rate.bounds.upper <= 0) return 0;
+  return value == null ? NOMINAL : Flow.speed(value / rate.bounds.upper, NOMINAL);
 };
 
 /** Derive the look of a pump driven by its rate alone. Its commands still read the
@@ -807,7 +806,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
       const state = spec.states.find((s) => s.key === ACTIVE);
       if (state == null || Custom.matched(state, active?.value ?? NaN) !== 1) return 0;
     }
-    return rate == null ? NOMINAL : measured(spec, rate.value);
+    return measured(spec, rate?.value);
   },
   mount: (drawing) => {
     const rotor = drawing.querySelector(`.${ROTOR}`)!;

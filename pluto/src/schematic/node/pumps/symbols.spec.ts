@@ -170,6 +170,15 @@ describe("Pumps", () => {
       expect(cycle.speed(spec, { active: { value: 1 } })).toBe(0.25);
       expect(cycle.speed(spec, { active: { value: 0 }, rate: { value: 100 } })).toBe(0);
     });
+    it("should hold an active pump still at zero nominal with or without a rate", () => {
+      const states = spec.states.map((s) =>
+        s.type === "number" ? { ...s, bounds: { lower: -1, upper: 0 } } : s,
+      );
+      const stopped = { ...spec, states };
+      const active = { value: 1 };
+      expect(cycle.speed(stopped, { active })).toBe(0);
+      expect(cycle.speed(stopped, { active, rate: { value: 100 } })).toBe(0);
+    });
     it("should use a signed fraction of nominal speed with a low cut", () => {
       const states = spec.states.map((s) =>
         s.type === "number" ? { ...s, bounds: { lower: -50, upper: 200 } } : s,
