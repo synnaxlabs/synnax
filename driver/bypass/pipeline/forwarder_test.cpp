@@ -7921,6 +7921,7 @@ public:
     std::vector<float> values() {
         std::lock_guard lock(this->mu);
         std::vector<float> values;
+        values.reserve(this->stored.size());
         for (const auto &[_, value]: this->stored)
             values.push_back(value);
         return values;
