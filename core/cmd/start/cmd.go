@@ -134,7 +134,7 @@ func run(cmd *cobra.Command, opts Options) error {
 		}
 	})
 
-	cfg, err := GetCoreConfigFromViper(ins)
+	cfg, err := GetCoreConfigFromViper(ins, ServiceConfigPath())
 	if err != nil {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
@@ -194,8 +194,12 @@ func readLicenseKey() (string, error) {
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
 // the defaults. This is used by the Windows service to start the Core with the config
-// loaded from a YAML file.
-func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
+// loaded from a YAML file. serviceConfigPath is the config file of the Core service,
+// normally ServiceConfigPath.
+func GetCoreConfigFromViper(
+	ins alamos.Instrumentation,
+	serviceConfigPath string,
+) (CoreConfig, error) {
 	factoryCfg := cert.BuildCertFactoryConfig(ins)
 	listeners, err := listener.Parse()
 	if err != nil {
@@ -246,7 +250,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	if err != nil {
 		return CoreConfig{}, err
 	}
-	fips, err := FIPSFromViper(ins, ServiceConfigPath())
+	fips, err := fipsFromViper(ins, serviceConfigPath)
 	if err != nil {
 		return CoreConfig{}, err
 	}

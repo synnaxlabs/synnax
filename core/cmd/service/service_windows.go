@@ -325,7 +325,7 @@ func (s *synnaxService) Execute(
 	}
 	changes <- status
 
-	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins)
+	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins, ConfigPath())
 	if err != nil {
 		return s.fail(err)
 	}
