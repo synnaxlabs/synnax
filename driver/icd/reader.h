@@ -45,6 +45,16 @@ public:
         x::errors::Error error;
     };
 
+    /// @brief Drop is an index channel whose sample the last read dropped, because the
+    /// timestamp of its index field was at or before the last one the reader wrote.
+    struct Drop {
+        /// @brief channel is the index channel.
+        synnax::channel::Key channel = 0;
+        /// @brief stalled is the time from the read that wrote the last sample of the
+        /// index to the read that dropped this one, by their received times.
+        x::telem::TimeSpan stalled;
+    };
+
     /// @brief Source is the messages that a reader reads from one ICD.
     struct Source {
         /// @brief ic is the ICD that holds the messages of reads.
@@ -60,6 +70,11 @@ private:
         /// @brief field is the position in the bindings of the field that gives the
         /// timestamp, or nothing when the index takes the arrival time.
         std::optional<std::size_t> field;
+        /// @brief last is the last timestamp that the index field wrote, or nothing
+        /// when it wrote none since the reader was created or reset.
+        std::optional<x::telem::Timestamp> last;
+        /// @brief written is the received time of the read that wrote last.
+        x::telem::Timestamp written;
     };
     struct Message {
         /// @brief channels holds the channel of each binding, in binding order.
@@ -88,6 +103,8 @@ private:
     std::vector<bool> filled;
     /// @brief failed holds the failures of the last read.
     std::vector<Failure> failed;
+    /// @brief dropped holds the drops of the last read.
+    std::vector<Drop> dropped;
 
     /// @brief adds to fr the samples of the last decode of message msg, as read does.
     void
@@ -143,7 +160,10 @@ public:
     /// channels it indexes take no sample when the multiplexors of payload select none
     /// of their fields, or when the decoder cannot decode one of their fields. A
     /// virtual channel whose field the decoder cannot decode takes no sample. failures
-    /// lists the fields that the decoder could not decode.
+    /// lists the fields that the decoder could not decode. The index channel of the
+    /// index field and the channels it indexes also take no sample when the field is at
+    /// or before the last timestamp the reader wrote to it, because the Core rejects an
+    /// index that does not strictly increase. drops lists these index channels.
     /// @param cap the capacity of each series that read adds to fr. A series that fr
     /// already holds for a channel takes the sample instead, and must have room for it.
     /// @param nan_filled true when a field on a float channel that the decoder cannot
@@ -183,5 +203,13 @@ public:
     /// @brief returns the failures of the last read, in binding order. Empty after a
     /// read that returned no message or an error.
     [[nodiscard]] const std::vector<Failure> &failures() const { return this->failed; }
+
+    /// @brief returns the drops of the last read, in index order. Empty after a read
+    /// that returned no message or an error.
+    [[nodiscard]] const std::vector<Drop> &drops() const { return this->dropped; }
+
+    /// @brief forgets the last timestamp of each index field, so the next read of the
+    /// field writes its sample whatever its timestamp.
+    void reset();
 };
 }
