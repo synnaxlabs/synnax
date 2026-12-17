@@ -497,36 +497,44 @@ var _ = Describe("API keys", func() {
 			))
 			Expect(session.Subject).To(Equal(rackID))
 		})
-		It("Should leave no key for a rack deleted during the create", func(
-			ctx SpecContext,
-		) {
-			r := rack.Rack{Name: "rack-" + uuid.New().String()}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rackSvc.NewWriter(tx).Create(ctx, &r)
-			})).To(Succeed())
-			type result struct {
-				res apiapikey.CreateResponse
-				err error
+		// A create and a rack delete each run in one write transaction, and Gorp runs
+		// one at a time, so these are the only two orders they can take.
+		Describe("With a rack delete", func() {
+			var r rack.Rack
+			BeforeEach(func(ctx SpecContext) {
+				r = rack.Rack{Name: "rack-" + uuid.New().String()}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackSvc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+			})
+			deleteRack := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)
+				})).To(Succeed())
 			}
-			created := make(chan result, 1)
-			go func() {
-				res, err := create(ctx, rootToken, r.ResourceID())
-				created <- result{res, err}
-			}()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)
-			})).To(Succeed())
-			var got result
-			Eventually(created).Should(Receive(&got))
-			if got.err == nil {
-				Expect(authSvc.LogIn(ctx, keyProof(got.res.Token))).Error().
+			keyExists := func(ctx SpecContext) bool {
+				GinkgoHelper()
+				return MustSucceed(apiKeySvc.NewRetrieve().
+					Where(apikey.MatchSubjects(r.ResourceID())).
+					Exists(ctx, db))
+			}
+			It("Should refuse a key for a rack deleted first", func(ctx SpecContext) {
+				deleteRack(ctx)
+				Expect(create(ctx, rootToken, r.ResourceID())).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("does not exist")),
+					))
+				Expect(keyExists(ctx)).To(BeFalse())
+			})
+			It("Should delete a key created first", func(ctx SpecContext) {
+				res := MustSucceed(create(ctx, rootToken, r.ResourceID()))
+				deleteRack(ctx)
+				Expect(keyExists(ctx)).To(BeFalse())
+				Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
-			} else {
-				Expect(got.err).To(MatchError(query.ErrNotFound))
-			}
-			Expect(apiKeySvc.NewRetrieve().
-				Where(apikey.MatchSubjects(r.ResourceID())).
-				Exists(ctx, db)).To(BeFalse())
+			})
 		})
 		It("Should deny an Engineer a key for another user", func(ctx SpecContext) {
 			Expect(create(ctx, engToken, bob.ResourceID())).Error().
