@@ -9,8 +9,9 @@
 
 import warnings
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any
 
 import numpy as np
@@ -24,6 +25,7 @@ from synnax.framer.frame import (
     Frame,
     FramePayload,
     K,
+    check_no_missing,
     columns_of,
     is_dataframe,
 )
@@ -222,6 +224,8 @@ class WriteFrameAdapter:
 
     retriever: Retriever
     codec: Codec
+    time_groups: list[list[channel.Key]] | None
+    time_of: channel.Key | None
 
     def __init__(
         self,
@@ -240,10 +244,28 @@ class WriteFrameAdapter:
         self._strict_data_types = strict_data_types
         self._suppress_warnings = suppress_warnings
         self.codec = Codec()
+        self.time_groups = None
+        self.time_of = None
 
-    def update(self, channels: channel.Params) -> None:
+    def update(
+        self,
+        channels: channel.Params,
+        *,
+        time_groups: Sequence[channel.Params] | None = None,
+        time_of: channel.Key | str | channel.Payload | None = None,
+    ) -> None:
         lookups = channel.lookups(channels)
-        found = self.retriever.look_up(lookups)
+        groups = [channel.lookups(g) for g in time_groups or []]
+        sources = [] if time_of is None else channel.lookups(time_of)
+        refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
+        by_ref = dict(zip(refs, self.retriever.look_up(refs), strict=True))
+        found = [by_ref[ref] for ref in lookups]
+        self.time_groups = (
+            None
+            if time_groups is None
+            else [[by_ref[r].key for r in g] for g in groups]
+        )
+        self.time_of = by_ref[sources[0]].key if len(sources) > 0 else None
         results = list({ch.key: ch for ch in found}.values())
         self._adapter = {
             ref: ch.key
@@ -459,6 +481,9 @@ class WriteFrameAdapter:
                             f"channels when the writer was opened."
                         )
                     continue
+                # Series checks a JSON column, where None is a value.
+                if not self._is_json(col_key):
+                    check_no_missing(column)
                 adapted_channels.append(col_key)
                 adapted_series.append(self._series(col_key, column))
             return Frame(channels=adapted_channels, series=adapted_series)

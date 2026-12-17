@@ -33,6 +33,7 @@ from freighter import (
     WebsocketClient,
 )
 from freighter.mock import MockUnaryClient
+from synnax.channel.payload import Payload
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import create_registry
 from synnax.framer.adapter import WriteFrameAdapter
@@ -48,7 +49,7 @@ from synnax.framer.writer import (
     WriterCommand,
 )
 from tests.channel import RetrieveCounter, create_indexed
-from tests.framer import SlowUnaryClient, framer_client
+from tests.framer import ChannelUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import ExceptionPayload, Registry
 from x.strings import random_name
@@ -1059,7 +1060,7 @@ class _WriterServer:
         self.closed.set()
 
     async def _serve(self, ws: ServerConnection) -> None:
-        await self._send(ws, {"type": "open"})
+        await self._send(ws, {"type": "open", "payload": self._response(0)})
         async for msg in ws:
             assert isinstance(msg, bytes)
             if msg[0] == HIGH_PERF_SPECIAL_CHAR:
@@ -1145,6 +1146,77 @@ async def _serve_writer(
     handler = _WriterServer(delay)
     async with _serve(handler.handle, unary) as client:
         yield client, handler
+
+
+_TIMED_CHANNELS = [
+    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64, index=4),
+    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64, index=5),
+    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64, index=4),
+]
+
+
+@pytest.mark.framer
+@pytest.mark.writer
+@pytest.mark.asyncio
+class TestWriterTimeOptions:
+    """Specs that need no Core."""
+
+    @pytest.mark.parametrize("is_async", [False, True])
+    @pytest.mark.parametrize(
+        ("options", "sent"),
+        [
+            ({}, {"arrival_timed": False}),
+            (
+                {"time_groups": [["a"], [2]]},
+                {"arrival_timed": False, "time_groups": [[1], [2]]},
+            ),
+            (
+                {"time_groups": [["a", _TIMED_CHANNELS[1]]], "arrival_timed": True},
+                {"arrival_timed": True, "time_groups": [[1, 2]]},
+            ),
+            ({"time_of": "source"}, {"arrival_timed": False, "time_of": 3}),
+            ({"time_of": 3}, {"arrival_timed": False, "time_of": 3}),
+        ],
+    )
+    async def test_open(
+        self, is_async: bool, options: dict[str, Any], sent: dict[str, Any]
+    ) -> None:
+        """Should send each option with keys, leave out the ones not given, and look up
+        every channel in one request."""
+        unary = ChannelUnaryClient(_TIMED_CHANNELS)
+        async with _serve_writer(unary=unary) as (client, server):
+            if is_async:
+                w = await client.open_async_writer(channels=[1, "b"], **options)
+                await w.close()
+            else:
+
+                def open_and_close() -> None:
+                    client.open_writer(channels=[1, "b"], **options).close()
+
+                # The server shares the loop, so a call that blocks runs off it.
+                await asyncio.to_thread(open_and_close)
+        config = server.commands[0]["config"]
+        assert config["keys"] == [1, 2]
+        times = ("time_groups", "arrival_timed", "time_of")
+        assert {k: config[k] for k in times if k in config} == sent
+        assert len(unary.requests) == 1
+
+    async def test_one_call_write_arrival_timed(self) -> None:
+        """Should open a one-call write with arrival_timed and send the samples."""
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(
+                client.write, sy.Timestamp(1), 1, [1.0, 2.0], arrival_timed=True
+            )
+        assert server.commands[0]["config"]["arrival_timed"] is True
+        assert server.written == [1, 2]
+
+    @pytest.mark.parametrize("data", [([1], [[1.0]]), ({1: [1.0]},)])
+    async def test_time_of_several_channels(self, data: tuple[Any, ...]) -> None:
+        """Should refuse time beside a list or a mapping, before the writer opens."""
+        async with _serve_writer() as (client, server):
+            with pytest.raises(sy.ValidationError, match="only for a write of one"):
+                client.write(sy.Timestamp(1), *data, time=[sy.Timestamp(1)])
+        assert server.commands == []
 
 
 @pytest.mark.framer

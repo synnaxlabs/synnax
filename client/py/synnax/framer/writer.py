@@ -87,6 +87,9 @@ class WriterConfig(BaseModel):
     enable_auto_commit: bool = True
     auto_index_persist_interval: TimeSpan = TimeSpan.SECOND
     auto_index: bool = False
+    time_groups: list[list[channel.Key]] | None = None
+    arrival_timed: bool = False
+    time_of: channel.Key | None = None
 
 
 class WriterRequest(BaseModel):
@@ -161,7 +164,7 @@ class WriterClosed(Error): ...
 
 def open_config(
     *,
-    keys: list[channel.Key],
+    adapter: WriteFrameAdapter,
     start: CrudeTimestamp | None,
     name: str,
     group: int,
@@ -171,11 +174,14 @@ def open_config(
     enable_auto_commit: bool,
     auto_index_persist_interval: TimeSpan,
     auto_index: bool,
+    arrival_timed: bool,
 ) -> WriterConfig:
-    """Returns the config that opens a writer under a new control subject."""
+    """Returns the config that opens a writer on the channels of adapter, under a new
+    control subject.
+    """
     return WriterConfig(
         control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
-        keys=keys,
+        keys=adapter.keys,
         start=None if start is None else Timestamp(start),
         authorities=normalize(authorities),
         mode=_parse_writer_mode(mode),
@@ -183,6 +189,9 @@ def open_config(
         enable_auto_commit=enable_auto_commit,
         auto_index_persist_interval=auto_index_persist_interval,
         auto_index=auto_index,
+        time_groups=adapter.time_groups,
+        arrival_timed=arrival_timed,
+        time_of=adapter.time_of,
     )
 
 
@@ -281,6 +290,7 @@ class Writer:
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
         auto_index: bool = False,
+        arrival_timed: bool = False,
         group: int = 0,
     ) -> None:
         self.start = start
@@ -289,7 +299,7 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream(_ENDPOINT, WriterRequest, WriterResponse)
         config = open_config(
-            keys=self._adapter.keys,
+            adapter=adapter,
             start=start,
             name=name,
             group=group,
@@ -299,6 +309,7 @@ class Writer:
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
             auto_index=auto_index,
+            arrival_timed=arrival_timed,
         )
         self._stream.send(WriterRequest(command=WriterCommand.OPEN, config=config))
         self._stream.receive()

@@ -130,6 +130,9 @@ class Client:
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
         auto_index: bool = False,
+        time_groups: Sequence[channel.Params] | None = None,
+        arrival_timed: bool = False,
+        time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
     ) -> Writer:
         """Opens a new writer on the given channels.
@@ -173,6 +176,16 @@ class Client:
         monotonic across all writes on the writer. If you open the writer with data
         channels whose index channels are not included, those index channels are added
         to the writer implicitly.
+        :param time_groups: The channels that share their times. Each item is one group,
+        and each stored data channel is in exactly one group. A write holds all or none
+        of the channels of a group. Without it, the channels that have one index channel
+        share their times.
+        :param arrival_timed: When True, the Core stamps the samples when a write
+        arrives, so a write holds no time. The first sample of a write gets the time of
+        its arrival, and each later sample is 1 nanosecond after the last. The stamps of
+        a writer always increase.
+        :param time_of: A stored channel whose stamps the samples take, in order, from
+        start. Use it to add data to times that are already stored.
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
@@ -182,7 +195,7 @@ class Client:
             strict_data_types=strict,
             suppress_warnings=suppress_warnings,
         )
-        adapter.update(channels)
+        adapter.update(channels, time_groups=time_groups, time_of=time_of)
         return Writer(
             start=start,
             adapter=adapter,
@@ -196,6 +209,7 @@ class Client:
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
             auto_index=auto_index,
+            arrival_timed=arrival_timed,
         )
 
     async def open_async_writer(
@@ -213,6 +227,9 @@ class Client:
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
         auto_index: bool = False,
+        time_groups: Sequence[channel.Params] | None = None,
+        arrival_timed: bool = False,
+        time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
     ) -> AsyncWriter:
         """Opens a new writer for asyncio code on the given channels. The parameters are
@@ -230,13 +247,15 @@ class Client:
             suppress_warnings=suppress_warnings,
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
-        await asyncio.to_thread(adapter.update, channels)
+        await asyncio.to_thread(
+            adapter.update, channels, time_groups=time_groups, time_of=time_of
+        )
         w = AsyncWriter(
             client=self._async_client, adapter=adapter, registry=self._registry
         )
         await w._open(
             open_config(
-                keys=adapter.keys,
+                adapter=adapter,
                 start=start,
                 name=name,
                 group=group,
@@ -246,6 +265,7 @@ class Client:
                 enable_auto_commit=enable_auto_commit,
                 auto_index_persist_interval=auto_index_persist_interval,
                 auto_index=auto_index,
+                arrival_timed=arrival_timed,
             )
         )
         return w
@@ -336,6 +356,7 @@ class Client:
         start: CrudeTimestamp,
         channels: CrudeFrame[K],
         *,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None: ...
 
@@ -346,6 +367,8 @@ class Client:
         channels: channel.Params,
         series: CrudeSeries | list[CrudeSeries],
         *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None: ...
 
@@ -355,11 +378,37 @@ class Client:
         channels: channel.Params | CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
         *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None:
+        """Writes telemetry to the channels and commits it before it returns.
+
+        :param start: The time of the first sample. With arrival_timed, where the time
+        range that the write claims begins, so pass the current time.
+        :param channels: One channel or a list of channels with their data in series, or
+        a frame, a mapping, or a DataFrame that holds both.
+        :param series: The data of channels, when channels holds no data.
+        :param time: The time of each sample, for a write of one channel. Other writes
+        hold "time" in their data.
+        :param arrival_timed: When True, the Core stamps the samples when they arrive,
+        so the write holds no time.
+        :param strict: When True, the write fails if the type of a series is not the
+        data type of its channel. When False, the series is converted.
+        :raises ValidationError: If time is given for a write of more than one channel.
+        :raises ValueError: If a cell of a DataFrame is missing.
+        """
+        timed: dict[channel.Key | str | channel.Payload, Any] | None = None
+        if time is not None:
+            if not isinstance(channels, (channel.Key, str, channel.Payload)):
+                raise ValidationError(
+                    'time is only for a write of one channel. Put "time" in the data.'
+                )
+            timed = {"time": time, channels: series}
         with self.open_writer(
             start=start,
             channels=columns_of(channels),
+            arrival_timed=arrival_timed,
             strict=strict,
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,
@@ -371,6 +420,8 @@ class Client:
                 w.write(channels)
             elif series is None:
                 raise ValidationError(f"No series provided for channels {channels}")
+            elif timed is not None:
+                w.write(timed)
             else:
                 w.write(channels, series)
 
