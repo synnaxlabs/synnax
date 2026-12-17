@@ -115,6 +115,11 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 ## Versioning and release
 
+- `python3 scripts/release_notes.py check|preview|join`: checks, prints, or publishes
+  the release notes in `site/docs/src/releases/next/`, one file per PR.
+  `preview --version X.Y.Z` prints the page, and `join --version X.Y.Z` writes
+  `X-Y-Z.mdx` and deletes the notes. The "Release notes" CI job runs `check`.
+  `site/docs/README.md` gives the note format.
 - `uv run reliability.py <run-url> --version <X.Y.Z>`: builds the docs reliability page
   data from a CI run and uploads it to DigitalOcean Spaces, under the release's train.
   Redeploy the docs to publish it. Needs `gh` auth, `DO_SPACES_KEY`, and

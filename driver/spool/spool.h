@@ -400,6 +400,9 @@ class Spool {
     );
     [[nodiscard]] x::errors::Error remove_temp_files() const;
     [[nodiscard]] x::errors::Error remove_orphan_offsets() const;
+    /// @brief marks each channel of the closed segment key for the drainer at the time
+    /// of its next frame, so the order holds the segments that a restart kept.
+    void mark(std::uint64_t key);
 
 public:
     /// @brief opens the spool in the directory of the config, and creates the directory
@@ -407,7 +410,8 @@ public:
     /// read offsets without a segment, and temp files. Cuts the tail that a crash
     /// damaged from each segment without a close record, counts it in cut(), adds the
     /// close record, and syncs the segment. Sets aside each segment that fails its
-    /// checks, as set_aside does.
+    /// checks, as set_aside does. Gives the drainer a mark on each channel of each
+    /// segment, at the time of its next frame.
     /// @returns INVALID_CONFIG when a setting is out of its range. x::fs::LOCKED when
     /// another process has the spool open. An error when the spool cannot read or
     /// change its directory.

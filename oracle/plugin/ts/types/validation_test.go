@@ -1165,6 +1165,51 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should refine a struct with a max_samples_per_read rule", func() {
+		source := `
+			@ts output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.refine((v) => v.streamRate <= 0 || Math.floor(v.sampleRate / v.streamRate) * `+
+				`Math.max(v.channels.filter((c) => !c.disabled).length, 1) <= 100, `+
+				`{ path: ["sampleRate"], message: "must be at most 100 times the stream `+
+				`rate, divided by the number of channels that are not disabled, or by 1 `+
+				`when there are none" })`,
+			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,
+			`Math.max(v.channels.length, 1) <= 100`,
+		)
+	})
+
 	Describe("Restated fields", func() {
 		const base = `
 			@ts output "out"

@@ -475,7 +475,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         width: spec.renderedWidth(config.strokeWidth),
       });
     }
-    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget });
+    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget, join: draft?.join });
     const byKey = new Map(laid.map((l) => [l.key, l.points]));
     const meets = new Map<string, xy.XY>();
     for (const pipe of pipes) {
@@ -568,7 +568,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           <Node.Handle.OccupiedProvider value={occupied}>
             <Node.Handle.EndsProvider value={ends}>
               <Node.Handle.StartsProvider value={starts}>
-                <Edge.Lines.Layer drawOf={drawOf} />
+                <Edge.Lines.Layer drawOf={drawOf} edges={full} />
                 <FormingTees />
                 {children}
               </Node.Handle.StartsProvider>

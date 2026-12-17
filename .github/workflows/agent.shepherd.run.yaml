@@ -54,6 +54,7 @@ jobs:
       prompt: ${{ steps.gate.outputs.prompt }}
       ci: ${{ steps.gate.outputs.ci }}
       queue: ${{ steps.gate.outputs.queue }}
+      merge: ${{ steps.gate.outputs.merge }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -76,6 +77,11 @@ jobs:
           WORK=$(.github/scripts/shepherd_work.sh "$PR")
           echo "Work: ${WORK:-none}"
           [ -n "$WORK" ] || exit 0
+          # Relay - Review leaves Merge - Auto to this run when it wakes it for a
+          # person's approval with a body.
+          if grep -q '^review ' <<< "$WORK"; then
+            echo merge=true >> "$GITHUB_OUTPUT"
+          fi
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           COMMENTS="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
           if [ "$verdict" = stop ]; then
@@ -159,3 +165,25 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  merge:
+    name: Start Merge - Auto
+    needs:
+      - gate
+      - agent
+    # A second start is safe, so a failed gate starts it in case it found an approval.
+    if:
+      always() && (needs.gate.outputs.merge == 'true' || needs.gate.result != 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 10
+    steps:
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches"

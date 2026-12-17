@@ -134,8 +134,8 @@ result as the server status in the devices toolbar. For the messages, see
 | `timeout`                 | 1 s                | In the **Requests** section. The time the Driver waits for each response.                            |
 | `max_concurrent_requests` | `6`                | In the **Requests** section. The most requests open to the server at once.                           |
 
-`timeout` is from 10 ms to 1 hour. In Python, it is a `sy.TimeSpan`. In TypeScript, it
-is a number of nanoseconds.
+`timeout` is from 10 ms to 1 hour. In code, it is a `TimeSpan`, such as
+`sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript.
 
 <Divider.Divider x />
 

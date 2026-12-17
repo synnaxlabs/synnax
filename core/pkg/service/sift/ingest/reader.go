@@ -98,7 +98,7 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 			f.channels,
 			telem.TimeRange{Start: r.sent[key], End: tr.End},
 			func(fr framer.Frame) error {
-				if err := r.send(ctx, f, fr); err != nil {
+				if err := r.send(ctx, f, newKeyed(fr)); err != nil {
 					return err
 				}
 				return r.maybeCheckpoint(ctx)
@@ -117,7 +117,7 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 // stream catches up from storage until a pass is short, then reads live samples until
 // ctx ends.
 func (r *reader) stream(ctx context.Context, l *live) (err error) {
-	if err = l.open(ctx); err != nil {
+	if err = l.ready(ctx); err != nil {
 		return err
 	}
 	var frames <-chan framer.Frame
@@ -179,14 +179,15 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 			telem.TimeRange{Start: r.sent[f.index.Key()], End: telem.TimeStampMax},
 			func(fr framer.Frame) error {
 				r.mark(l.take())
+				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
 				// earlier ones.
-				if r.carriesMarked(f, fr) {
+				if r.carriesMarked(f, k) {
 					if err := r.sendMarked(ctx, f); err != nil {
 						return err
 					}
 				}
-				if err := r.send(ctx, f, fr); err != nil {
+				if err := r.send(ctx, f, k); err != nil {
 					return err
 				}
 				return r.maybeCheckpoint(ctx)
@@ -202,11 +203,14 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 // checkpoint when one is due.
 func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 	// Marking every flow first keeps the marks of a frame that fails to send.
-	m := make(marks)
-	m.markUnindexed(r.engine.flows, fr)
+	var (
+		k = newKeyed(fr)
+		m = make(marks)
+	)
+	m.markUnindexed(r.engine.flows, k)
 	r.mark(m)
 	for _, f := range r.engine.flows {
-		if err := r.sendLive(ctx, f, fr); err != nil {
+		if err := r.sendLive(ctx, f, k); err != nil {
 			return err
 		}
 	}
@@ -253,7 +257,7 @@ func (r *reader) emit(ctx context.Context, b batch) error {
 
 // send sends the samples of f in fr from the position of its index, and moves the
 // position past them.
-func (r *reader) send(ctx context.Context, f flow, fr framer.Frame) error {
+func (r *reader) send(ctx context.Context, f flow, fr keyed) error {
 	key := f.index.Key()
 	return r.encode(ctx, f, fr, r.sent[key], key)
 }
@@ -263,7 +267,7 @@ func (r *reader) send(ctx context.Context, f flow, fr framer.Frame) error {
 func (r *reader) encode(
 	ctx context.Context,
 	f flow,
-	fr framer.Frame,
+	fr keyed,
 	from telem.TimeStamp,
 	index channel.Key,
 ) error {
@@ -324,9 +328,9 @@ func (r *reader) fallBehind(ctx context.Context, err error) error {
 // sendLive sends the samples of f in a live frame. When the frame does not continue the
 // last live samples of f, as after a frame the relay dropped or a write the streamer
 // missed while it opened, sendLive first sends the stored samples between them.
-func (r *reader) sendLive(ctx context.Context, f flow, fr framer.Frame) error {
+func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 	key := f.index.Key()
-	series := fr.Get(key).Series
+	series := fr[key]
 	if len(series) == 0 {
 		return nil
 	}
@@ -354,7 +358,9 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr framer.Frame) error {
 			f,
 			f.channels,
 			telem.TimeRange{Start: r.sent[key], End: gap},
-			func(stored framer.Frame) error { return r.send(ctx, f, stored) },
+			func(stored framer.Frame) error {
+				return r.send(ctx, f, newKeyed(stored))
+			},
 		); err != nil {
 			return err
 		}
@@ -363,9 +369,9 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr framer.Frame) error {
 }
 
 // carriesMarked reports whether fr holds a value of a marked channel of f.
-func (r *reader) carriesMarked(f flow, fr framer.Frame) bool {
+func (r *reader) carriesMarked(f flow, fr keyed) bool {
 	for key := range r.marks[f.index.Key()] {
-		if len(fr.Get(key).Series) > 0 {
+		if len(fr[key]) > 0 {
 			return true
 		}
 	}
@@ -388,7 +394,9 @@ func (r *reader) sendMarked(ctx context.Context, f flow) error {
 			f,
 			[]channel.Channel{ch},
 			telem.TimeRange{Start: start, End: end},
-			func(fr framer.Frame) error { return r.encode(ctx, f, fr, start, 0) },
+			func(fr framer.Frame) error {
+				return r.encode(ctx, f, newKeyed(fr), start, 0)
+			},
 		); err != nil {
 			return err
 		}

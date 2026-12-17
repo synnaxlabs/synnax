@@ -1027,6 +1027,22 @@ class TestChannelWriteRead:
         )
         assert np.array_equal(data, d)
 
+    def test_read_crude_range(self, client: sy.Synnax) -> None:
+        """Should read the range given as a tuple or a mapping"""
+        channel = client.channels.create(
+            sy.Channel(
+                name=channel_name(),
+                is_index=True,
+                data_type=sy.DataType.TIMESTAMP,
+            )
+        )
+        d = seconds_linspace(1, count=10)
+        start = 1 * sy.TimeSpan.SECOND
+        end = start + len(d) * sy.TimeSpan.SECOND
+        channel.write(start, d)
+        assert np.array_equal(channel.read((start, end)), d)
+        assert np.array_equal(channel.read({"start": start, "end": end}), d)
+
 
 @pytest.mark.channel
 class TestChannelGroup:
@@ -1209,6 +1225,69 @@ class TestChannelUses:
             name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
         )
         assert client.channels.retrieve(ch.key).uses is None
+
+    def test_used(self, client: sy.Synnax) -> None:
+        """Should keep only used or only unused channels."""
+        used, unused = (
+            client.channels.create(
+                name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+            )
+            for _ in range(2)
+        )
+        project = client.projects.create(name=f"used-{channel_name()}")
+        client.schematics.create(
+            sy.Schematic(
+                project=project.key,
+                name="Used",
+                nodes=[
+                    schematic.Node(
+                        key="value",
+                        position=spatial.XY(x=0, y=0),
+                        config=schematic.ValueNodeConfig(channel=used.key),
+                    )
+                ],
+            )
+        )
+        keys = [used.key, unused.key]
+        assert [c.key for c in client.channels.retrieve(keys, used=True)] == [used.key]
+        assert [c.key for c in client.channels.retrieve(keys, used=False)] == [
+            unused.key
+        ]
+
+    def test_used_calculation(self, client: sy.Synnax) -> None:
+        """Should count the input and output of a calculation."""
+        source, output = (
+            client.channels.create(
+                name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+            )
+            for _ in range(2)
+        )
+        client.calculations.create(
+            output=output.key, expression=f"return {source.name} * 2"
+        )
+        keys = [source.key, output.key]
+        assert {c.key for c in client.channels.retrieve(keys, used=True)} == set(keys)
+        assert not client.channels.retrieve(keys, used=False)
+
+    def test_used_arc(self, client: sy.Synnax) -> None:
+        """Should count a channel that only a stored Arc reads."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        arc = client.arcs.create(
+            name=channel_name(),
+            mode="text",
+            text=sy.Text(raw=f"func f() f32 {{\n    return {ch.name}\n}}"),
+        )
+
+        def compiled() -> None:
+            assert client.arcs.retrieve(key=arc.key).reads == [ch.key]
+
+        assert_eventually(compiled)
+        matches = client.channels.retrieve([ch.key], used=True, include_uses=True)
+        assert [c.key for c in matches] == [ch.key]
+        assert matches[0].uses
+        assert matches[0].uses[0].id.type == "arc"
 
     def test_retrieved_channel_reads_builtin(self, client: sy.Synnax) -> None:
         """Should read the built-in flag on each channel that a retrieve returns."""
