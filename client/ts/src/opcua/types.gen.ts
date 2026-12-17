@@ -127,7 +127,7 @@ export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
-const writeConfigZSchema = task.persistConfigZ.extend({
+const writeConfigZSchema = task.startConfigZ.extend({
   device: opcuaServer.keyZ.optional(),
   channels: writeChannelZ.array().default(() => []),
 });

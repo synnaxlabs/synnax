@@ -115,7 +115,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures an OPC UA write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the OPC UA server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the OPC UA nodes the task drives.

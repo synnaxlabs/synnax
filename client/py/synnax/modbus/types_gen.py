@@ -201,7 +201,7 @@ ReadChannel = Annotated[
 ]
 
 
-class WriteConfig(task.PersistConfig):
+class WriteConfig(task.StartConfig):
     """Configures a Modbus write task.
 
     Attributes:

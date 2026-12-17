@@ -145,7 +145,7 @@ class ReadConfig(task.ReadConfig):
         return self
 
 
-class WriteConfig(task.PersistConfig):
+class WriteConfig(task.StartConfig):
     """Configures an OPC UA write task.
 
     Attributes:

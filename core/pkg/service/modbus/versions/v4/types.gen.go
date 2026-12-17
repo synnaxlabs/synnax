@@ -180,7 +180,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures a Modbus write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the Modbus server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the channels the task drives.
