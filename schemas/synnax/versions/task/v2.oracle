@@ -135,6 +135,7 @@ ReadConfig struct extends PersistConfig {
         @doc value    "is the rate at which samples are streamed to Synnax, in Hertz."
         @validate max 1000MHz
         @validate min 0Hz
+        @validate clamp_max sample_rate
     }
 
     @doc value "carries the configuration fields shared by hardware acquisition tasks."

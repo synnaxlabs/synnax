@@ -4340,12 +4340,19 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
 	if reflect.ValueOf(*a).IsZero() {
 		a.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(a))
+	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
+		return err
+	}
+	if a.StreamRate > a.SampleRate {
+		a.StreamRate = a.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4354,7 +4361,13 @@ func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*a).IsZero() {
 		a.SetDefaults()
 	}
-	return dec.Decode((*plain)(a))
+	if err := dec.Decode((*plain)(a)); err != nil {
+		return err
+	}
+	if a.StreamRate > a.SampleRate {
+		a.StreamRate = a.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4383,12 +4396,19 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
 	if reflect.ValueOf(*c).IsZero() {
 		c.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(c))
+	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate {
+		c.StreamRate = c.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4397,7 +4417,13 @@ func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*c).IsZero() {
 		c.SetDefaults()
 	}
-	return dec.Decode((*plain)(c))
+	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate {
+		c.StreamRate = c.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4472,12 +4498,19 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
 	if reflect.ValueOf(*d).IsZero() {
 		d.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(d))
+	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
+		return err
+	}
+	if d.StreamRate > d.SampleRate {
+		d.StreamRate = d.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4486,7 +4519,13 @@ func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*d).IsZero() {
 		d.SetDefaults()
 	}
-	return dec.Decode((*plain)(d))
+	if err := dec.Decode((*plain)(d)); err != nil {
+		return err
+	}
+	if d.StreamRate > d.SampleRate {
+		d.StreamRate = d.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

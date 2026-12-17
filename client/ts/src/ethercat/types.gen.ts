@@ -245,6 +245,9 @@ const readConfigZSchema = task.readConfigZ
     channels: readChannelZ.array().default(() => []),
     startupParameters: slaveStartupParametersZ.array().default(() => []),
   })
+  .overwrite((v) =>
+    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
+  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||
