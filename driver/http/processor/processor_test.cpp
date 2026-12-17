@@ -195,6 +195,35 @@ TEST(ProcessorTest, UnreachableError) {
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::UNREACHABLE_ERROR);
 }
 
+/// @brief it should mark a request that times out after it reached the server as sent.
+TEST(ProcessorTest, TimeoutAfterSendIsSent) {
+    const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
+    auto req = make_request(server->base_url(), "/slow");
+    req.timeout = 50 * x::telem::MILLISECOND;
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should mark a request to a host that does not answer as not sent.
+TEST(ProcessorTest, UnreachableIsNotSent) {
+    const Request req{
+        .url = "http://192.0.2.1:1/",
+        .timeout = 100 * x::telem::MILLISECOND,
+    };
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_FALSE(resp.sent);
+}
+
 /// @brief it should return the results of a batch in order, and an error status as a
 /// response.
 TEST(ProcessorTest, BatchReturnsResultsInOrder) {
