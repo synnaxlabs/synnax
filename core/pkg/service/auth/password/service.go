@@ -45,8 +45,8 @@ type ServiceConfig struct {
 	Cipher cipher.AEAD
 	// FIPS makes the service refuse to check a bcrypt or Argon2id hash, since NIST
 	// approves only PBKDF2. The service makes PBKDF2 hashes in both modes. Without
-	// FIPS,
-	// it stores a bcrypt or Argon2id password again with PBKDF2 at the next login.
+	// FIPS, it stores a bcrypt or Argon2id password again with PBKDF2 at the next
+	// login.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
@@ -225,11 +225,10 @@ func (s *Service) verify(
 		return Password{}, nil, nil, err
 	}
 	if !found {
-		if err := s.current.verify(s.dummy, creds.Password); err != nil &&
-			!errors.Is(err, auth.ErrInvalidCredentials) {
-			return Password{}, nil, nil, err
-		}
-		return Password{}, nil, nil, auth.ErrInvalidCredentials
+		return Password{}, nil, nil, errors.Combine(
+			auth.ErrInvalidCredentials,
+			s.checkDummy(creds.Password),
+		)
 	}
 	plain, err := s.open(p)
 	if err != nil {
@@ -262,18 +261,34 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	}
 }
 
+// check verifies creds against hash. When hash is not current and the check fails, it
+// also checks the dummy hash, so that a failed login takes at least as long as one with
+// an unknown username.
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {
-		return nil, errors.Wrap(
+		return nil, errors.Combine(errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"the stored hash uses an algorithm this Core does not accept",
-		)
+		), s.checkDummy(creds.Password))
 	}
 	if err := h.verify(hash, creds.Password); err != nil {
+		if h != s.current {
+			err = errors.Combine(err, s.checkDummy(creds.Password))
+		}
 		return nil, err
 	}
 	return h, nil
+}
+
+// checkDummy runs the current algorithm on the dummy hash. It returns an error only
+// when the check fails for a reason other than a wrong password.
+func (s *Service) checkDummy(plaintext string) error {
+	err := s.current.verify(s.dummy, plaintext)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		return nil
+	}
+	return err
 }
 
 // seal encrypts hash for the password with key.
