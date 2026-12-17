@@ -242,12 +242,29 @@ const selectListItem = async (name: string): Promise<void> => {
   fireEvent.click(await waitFor(() => getListItem(name)));
 };
 
-// focusClick clicks item in the page and focuses the list or tree that holds it, as the
-// press of a pointer does. A Playwright click waits for WebKit to draw a frame, which
-// it can hold for longer than the spec timeout.
+// pointAt moves the pointer to the center of el, in the page. A Playwright pointer
+// command waits for WebKit to draw a frame, which it can hold for longer than the spec
+// timeout.
+const pointAt = (el: HTMLElement): void => {
+  const box = el.getBoundingClientRect();
+  fireEvent.pointerMove(el, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+  });
+};
+
+// pointClick moves the pointer onto el and clicks it, in the page.
+const pointClick = (el: HTMLElement): void => {
+  pointAt(el);
+  fireEvent.click(el);
+};
+
+// focusClick clicks item in the page and focuses the list or tree that holds it, as a
+// pointer does.
 const focusClick = (item: HTMLElement): void => {
   const holder = item.closest<HTMLElement>("[tabindex]");
   assertDefined(holder, "the item is in no focusable list or tree");
+  pointAt(item);
   holder.focus();
   fireEvent.click(item);
 };
@@ -2083,15 +2100,15 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           )
           .map((o) => o.textContent);
       // The pointer moves to each item, as a hover can outlast it.
-      await userEvent.click(screen.getByRole("tab", { name: "Data" }));
-      await userEvent.click(getListItem("Fault"));
+      pointClick(screen.getByRole("tab", { name: "Data" }));
+      focusClick(getListItem("Fault"));
       await expectHeading("Fault");
       expect(lit()).toEqual([expect.stringMatching(/^Fault/)]);
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
       expect(lit()).toEqual([expect.stringMatching(/^Go/)]);
-      await userEvent.click(screen.getByRole("tab", { name: "Drawing" }));
-      await userEvent.click(await waitFor(() => getTreeItem("Body")));
+      pointClick(screen.getByRole("tab", { name: "Drawing" }));
+      focusClick(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
       expect(lit()).toEqual([]);
     });
