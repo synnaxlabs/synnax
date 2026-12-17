@@ -13,7 +13,6 @@
 package apikey
 
 import (
-	"bytes"
 	"context"
 	"uuid"
 
@@ -280,20 +279,15 @@ func (s *Service) verify(
 }
 
 // rehash stores the current hash of secret for the key, unless its hash changed after
-// the check.
+// the check. It returns auth.ErrInvalidCredentials when the key was deleted after the
+// check.
 func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
 	hash := auth.HashSecret(secret)
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *APIKey](key)).
-			Change(func(_ gorp.Context, k *APIKey) *APIKey {
-				if bytes.Equal(k.Hash, checked) {
-					k.Hash = hash
-				}
-				return k
-			}).
-			Exec(ctx, tx)
-	})
+	return auth.Rehasher[Key, *APIKey]{
+		Table: s.table,
+		Hash:  func(k *APIKey) *[]byte { return &k.Hash },
+		Gone:  auth.ErrInvalidCredentials,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
 // Version implements [auth.Authenticator]. An API key gets a new version at each

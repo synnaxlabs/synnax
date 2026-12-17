@@ -205,10 +205,10 @@ class Client:
         return sole("group", req, res.groups) if single else res.groups
 
     def rename(self, key: Key, name: str) -> Empty:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        return self._client.send(
-            "/group/dispatch", _DispatchReq(key=key, actions=[action]), Empty
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         )
+        return Empty()
 
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]

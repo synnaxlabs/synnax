@@ -103,6 +103,7 @@ class RemoteDriver(ABC):
         self.ssh(
             f"cd {_DIR} && {{ nohup ./synnax-driver start {self.start_args} "
             f"--standalone --host {host} --port {port} "
+            f"--insecure {str(not conn.secure).lower()} "
             f"--username {conn.username} --password {conn.password} "
             f"--state-file {_DIR}/state.json --disable-stdin-stop "
             f">> driver.log 2>&1 < /dev/null & echo $! > driver.pid; }}"

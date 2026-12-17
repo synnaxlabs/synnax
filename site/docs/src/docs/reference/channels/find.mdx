@@ -34,9 +34,9 @@ field to close the search.
 You can also find a channel from anywhere in the Console. Click <Icon.Search /> at the
 top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
-type part of the name. Select a result to add the channel to the focused line plot or
-log, or to a new line plot. A channel that a line plot cannot show opens in a new
-[log](/reference/visualize/logs#create-a-log).
+type part of the name. Select a result to open the channel. The Console uses the focused
+log if you can edit it or the focused line plot if it can show the channel. Otherwise,
+the Console opens a new line plot or [log](/reference/visualize/logs#create-a-log).
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -60,7 +60,7 @@ tank_pressure = client.channels.retrieve(tank_pressure.key)
 
 # Many channels, by names or by keys
 channels = client.channels.retrieve(["tank_pressure", "tank_temperature"])
-channels = client.channels.retrieve([tank_pressure.key, tank_temperature.key])
+by_key = client.channels.retrieve([ch.key for ch in channels])
 ```
 
 When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
@@ -85,7 +85,7 @@ const sameChannel = await client.channels.retrieve(tankPressure.key);
 // Many channels, by names or by keys
 const names = ["tank_pressure", "tank_temperature"];
 const byName = await client.channels.retrieve(names);
-const byKey = await client.channels.retrieve([tankPressure.key, sameChannel.key]);
+const byKey = await client.channels.retrieve(byName.map((ch) => ch.key));
 ```
 
 When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
@@ -95,8 +95,10 @@ If you can see a channel with that name at another path, the error names the pat
 you pass an array, `retrieve` returns an array and leaves out the channels that it does
 not find. To get one channel for any other filter, pass `one: true`.
 
-An array can hold names, paths, and keys. A key never changes, but a name can change.
-Store keys in programs that run for a long time.
+Pass an array of names and paths or an array of numeric keys. To mix keys and paths, use
+`client.channels.lookUp`. It throws a `NotFoundError` if any lookup fails. For a single
+result, omit `limit` and `after`. Store keys in long-running programs because a rename
+does not change the key.
 
   </Fragment>
 
@@ -158,8 +160,8 @@ const pressures = await client.channels.retrieve({
 
 ### By search term
 
-Both clients can search channels by a part of their name and filter them by their
-properties.
+Both clients search channel names and descriptions. A match in the name ranks higher.
+You can also filter channels by their properties.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -169,11 +171,17 @@ properties.
 import synnax as sy
 
 matches = client.channels.retrieve(search_term="pressure", limit=10)
-floats = client.channels.retrieve(data_types=[sy.DataType.FLOAT32], is_index=False)
+floats = client.channels.retrieve(
+    data_types=[sy.DataType.FLOAT32], is_index=False, virtual=False
+)
+calculated = client.channels.retrieve(calculated=True)
 ```
 
-The filters are `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`builtin`, `node_key`, and `limit`. Results match all the filters.
+Filters include `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
+`calculated`, `builtin`, `path`, `groups`, `within`, `grouped`, `node_key`, and `limit`.
+Results match all the filters. `calculated=True` keeps only the channels that
+calculations write. `virtual=True` keeps all virtual channels, including calculated
+channels. `grouped=False` keeps only channels outside all groups.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:
@@ -199,23 +207,33 @@ const matches = await client.channels.retrieve({
   limit: 10,
 });
 
-// All float32 data channels
+// Stored float32 data channels
 const floats = await client.channels.retrieve({
-  where: { dataType: { eq: DataType.FLOAT32 }, isIndex: { eq: false } },
+  where: {
+    dataType: { eq: DataType.FLOAT32 },
+    isIndex: { eq: false },
+    virtual: false,
+  },
 });
+const calculated = await client.channels.retrieve({ calculated: true });
 ```
 
-| Filter       | Returns channels that                    |
-| ------------ | ---------------------------------------- |
-| `searchTerm` | Have a name that is similar to the term. |
-| `where`      | Match the filter.                        |
-| `limit`      | Are in the first `limit` results.        |
-| `order`      | Sort by this field.                      |
-| `after`      | Come after this position in the order.   |
+| Filter       | Returns channels that                      |
+| ------------ | ------------------------------------------ |
+| `searchTerm` | Match the term in the name or description. |
+| `where`      | Match the filter.                          |
+| `limit`      | Are in the first `limit` results.          |
+| `order`      | Sort by this field.                        |
+| `after`      | Come after this position in the order.     |
 
-A `where` filter matches the properties of a channel: `key`, `name`, `dataType`,
-`isIndex`, `virtual`, `builtin`, and `leaseholder`. Use `and`, `or`, and `not` to
-combine filters. Synnax returns only the channels that match all of the filters.
+A `where` filter can match `key`, `name`, `dataType`, `isIndex`, `virtual`,
+`calculated`, `builtin`, `leaseholder`, `path`, `groups`, `within`, and `grouped`. You
+can also pass these fields at the top level. Use `and`, `or`, and `not` to combine
+filters.
+
+Use `calculated: true` for the outputs of calculations. Use `virtual: true` for all
+virtual channels, including those outputs. To include stored channels and calculated
+channels, use `or: [{ virtual: false }, { calculated: true }]`.
 
   </Fragment>
 

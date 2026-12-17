@@ -351,6 +351,11 @@ describe("coreZ", () => {
     expect(parsed).not.toHaveProperty("secure");
   });
 
+  it("should read a password that a release before 0.61 saved as empty", () => {
+    const parsed = Core.storedCoreZ.parse({ ...ALPHA, password: "seldon" });
+    expect(parsed.password).toBe("");
+  });
+
   // 0.62 stored secure, 0.63 stored insecure, and neither stored cnsa2.
   it.each<[string, object]>([
     ["0.62", { secure: true }],
