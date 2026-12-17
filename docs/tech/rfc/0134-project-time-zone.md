@@ -114,14 +114,14 @@ failing the project parse.
 The enum-to-string change alters a shipped shape, so Phase 1 mints telem v1 with
 `oracle migrate telem` and re-pins every current version file that imports telem v0. The
 log's current version file keeps the enum as its own `log.TimeZone`, with the same
-shape, until Phase 9 drops the fields. Log v2 to v5 keep their telem v0 pin; the
-hand-written `log/versions/v2/migrate.go` imports the live `x/telem`, so Phase 1 re-pins
-it. Phase 1 also moves every other current user of the enum, in the Core, Lyra, Pluto,
-and the Console log toolbar, to `log.TimeZone` or to an unset zone, since `Intl` throws
-on `"local"`. Formatting and offsets use `Intl.DateTimeFormat` with `timeZone`, cached
-per zone and format, because a new formatter costs 22 to 35 µs. No zone library is
-added: `Intl` covers all IANA zones, and the cost is that ticks and offsets are our
-code.
+shape, until Phase 9 drops the fields. Log v2 to v5 keep their telem v0 pin, and Phase 1
+re-pins to telem v0 each hand-written file under `log/versions` that pairs the live
+`x/telem` with those versions (the v2 migration and the v2 and v3 tests). Phase 1 moves
+every other user of the enum, in the Core, Lyra, Pluto, the Console log toolbar, and
+task statuses, to `log.TimeZone` or to an unset zone, since `Intl` throws on `"local"`.
+Formatting and offsets use `Intl.DateTimeFormat` with `timeZone`, cached per zone and
+format, because a new formatter costs 22 to 35 µs. No zone library is added: `Intl`
+covers all IANA zones, and the cost is that ticks and offsets are our code.
 
 ### 4.5 Line plots
 
