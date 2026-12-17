@@ -232,6 +232,22 @@ func (c *compactor) remove(key ChannelKey, id uint64) error {
 	)
 }
 
+// logPointers returns the log records of ps and the count of the bytes they hold.
+func logPointers(ps state.Pointers) (out []log.Pointer, live int64) {
+	out = make([]log.Pointer, ps.Len())
+	for i, p := range ps.All() {
+		out[i] = log.Pointer{
+			Length:    p.Length,
+			Samples:   p.Samples,
+			Alignment: uint64(p.Alignment),
+			First:     int64(p.First),
+			Last:      int64(p.Last),
+		}
+		live += int64(p.Length)
+	}
+	return out, live
+}
+
 // copyLive writes the live bytes of cand into the new segment id, and returns the
 // Replace of cand by it, and whether the new segment holds progressions. A candidate of
 // encoding is first written as version 2, which must take at most half of its live
@@ -255,19 +271,9 @@ func (c *compactor) copyLive(
 		old:  cand.Segment,
 		src:  c.e.committed(cand.Key, cand.Segment),
 		file: file,
-		ptrs: make([]log.Pointer, cand.Segment.Pointers.Len()),
 	}
 	var live int64
-	for i, p := range cand.Segment.Pointers.All() {
-		c.job.ptrs[i] = log.Pointer{
-			Length:    p.Length,
-			Samples:   p.Samples,
-			Alignment: uint64(p.Alignment),
-			First:     int64(p.First),
-			Last:      int64(p.Last),
-		}
-		live += int64(p.Length)
-	}
+	c.job.ptrs, live = logPointers(cand.Segment.Pointers)
 	defer func() {
 		c.job = rewrite{}
 		c.rd.Reset()
