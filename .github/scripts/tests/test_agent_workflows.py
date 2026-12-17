@@ -169,33 +169,54 @@ def fake_scripts(tmp_path: Path, **scripts: str) -> Path:
 
 
 class TestReviewMergeAuto:
-    """Tests for the step of Relay - Review that starts Merge - Auto."""
+    """Tests for Relay - Review, which leaves Merge - Auto of an approval with a body to
+    the step that wakes Agent - Shepherd."""
 
-    def run(self, tmp_path: Path, state: str, body: str, verdict: str) -> list[str]:
-        log = fake_scripts(
-            tmp_path, **{"agent_gate.sh": f"echo {verdict}", "gh_api.sh": ""}
-        )
-        steps = load("relay.review.yaml")["jobs"]["relay"]["steps"]
-        [step] = [s for s in steps if s["name"] == "Start Merge - Auto"]
-        env = {"PATH": "/usr/bin:/bin", "PR": "7", "STATE": state, "BODY": body}
+    def run(
+        self, tmp_path: Path, job: str, step: str, gate: str = "echo run", **env: str
+    ) -> tuple[int, list[str]]:
+        """Runs a step and returns its exit code and the scripts and workflows it
+        called."""
+        log = fake_scripts(tmp_path, **{"agent_gate.sh": gate, "gh_api.sh": ""})
+        steps = load("relay.review.yaml")["jobs"][job]["steps"]
+        [script] = [s["run"] for s in steps if s["name"] == step]
         done = subprocess.run(
-            ["bash", "-e", "-c", step["run"]], env=env, cwd=tmp_path, text=True
+            ["bash", "-e", "-c", script],
+            env={"PATH": "/usr/bin:/bin", "PR": "7", **env},
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
         )
-        assert done.returncode == 0
-        return [line.split()[0] for line in log.read_text().splitlines()]
+        calls = []
+        for line in log.read_text().splitlines():
+            name, *args = line.split()
+            calls.append(args[0].split("/")[-2] if name == "gh_api.sh" else name)
+        return done.returncode, calls
 
-    def test_should_leave_merge_auto_to_the_shepherd_for_an_approval_body(
+    def relay(self, tmp_path: Path, state: str, body: str) -> list[str]:
+        code, calls = self.run(
+            tmp_path, "relay", "Start Merge - Auto", STATE=state, BODY=body
+        )
+        assert code == 0
+        return calls
+
+    def wake(
+        self, tmp_path: Path, gate: str, merge: str = "true", body: str = "nit"
+    ) -> tuple[int, list[str]]:
+        return self.run(
+            tmp_path,
+            "shepherd",
+            "Start Agent - Shepherd",
+            gate,
+            STATE="approved",
+            BODY=body,
+            MERGE=merge,
+        )
+
+    def test_should_leave_merge_auto_of_an_approval_body_to_the_shepherd_job(
         self, tmp_path: Path
     ) -> None:
-        assert self.run(tmp_path, "approved", "nit: rename x", "run") == [
-            "agent_gate.sh"
-        ]
-
-    def test_should_start_merge_auto_when_the_shepherd_skips(
-        self, tmp_path: Path
-    ) -> None:
-        calls = self.run(tmp_path, "approved", "nit", "skip the pull request is closed")
-        assert calls == ["agent_gate.sh", "gh_api.sh"]
+        assert self.relay(tmp_path, "approved", "nit: rename x") == []
 
     @pytest.mark.parametrize(
         ("state", "body"),
@@ -204,7 +225,49 @@ class TestReviewMergeAuto:
     def test_should_start_merge_auto_for_any_other_verdict(
         self, tmp_path: Path, state: str, body: str
     ) -> None:
-        assert self.run(tmp_path, state, body, "run") == ["gh_api.sh"]
+        assert self.relay(tmp_path, state, body) == ["merge.auto.yaml"]
+
+    def test_should_start_only_the_shepherd_when_it_runs(self, tmp_path: Path) -> None:
+        assert self.wake(tmp_path, "echo run") == (
+            0,
+            ["agent_gate.sh", "agent.shepherd.yaml"],
+        )
+
+    def test_should_start_merge_auto_when_the_shepherd_skips(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.wake(tmp_path, "echo skip closed") == (
+            0,
+            ["agent_gate.sh", "merge.auto.yaml"],
+        )
+
+    def test_should_start_merge_auto_when_the_gate_fails(self, tmp_path: Path) -> None:
+        code, calls = self.wake(tmp_path, "exit 1")
+        assert code != 0
+        assert calls == ["agent_gate.sh", "merge.auto.yaml"]
+
+    def test_should_not_start_merge_auto_for_another_review(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.wake(tmp_path, "echo skip closed", merge="false") == (
+            0,
+            ["agent_gate.sh"],
+        )
+
+    def test_should_start_nothing_for_a_blank_approval(self, tmp_path: Path) -> None:
+        assert self.wake(tmp_path, "echo run", body=" \n ") == (0, [])
+
+    def test_should_defer_only_a_submitted_approval_of_a_bot_pull_request(
+        self,
+    ) -> None:
+        steps = load("relay.review.yaml")["jobs"]["shepherd"]["steps"]
+        [merge] = [s["env"]["MERGE"] for s in steps if "env" in s]
+        for term in (
+            "github.event.action == 'submitted'",
+            "github.event.review.state == 'approved'",
+            "github.event.pull_request.user.login == 'synnax-claude-code[bot]'",
+        ):
+            assert term in " ".join(merge.split()), term
 
 
 class TestShepherdMergeAuto:
@@ -266,5 +329,8 @@ class TestShepherdMergeAuto:
     ) -> None:
         job = load("agent.shepherd.run.yaml")["jobs"]["merge"]
         assert job["needs"] == ["gate", "agent"]
-        assert job["if"] == "always() && needs.gate.outputs.merge == 'true'"
+        assert " ".join(job["if"].split()) == (
+            "always() && (needs.gate.outputs.merge == 'true' || "
+            "needs.gate.result != 'success')"
+        )
         assert "merge.auto.yaml" in job["steps"][-1]["run"]

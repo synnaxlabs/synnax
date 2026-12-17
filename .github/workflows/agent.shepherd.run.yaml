@@ -171,7 +171,9 @@ jobs:
     needs:
       - gate
       - agent
-    if: always() && needs.gate.outputs.merge == 'true'
+    # A second start is safe, so a failed gate starts it in case it found an approval.
+    if:
+      always() && (needs.gate.outputs.merge == 'true' || needs.gate.result != 'success')
     runs-on: ubuntu-latest
     permissions:
       actions: write

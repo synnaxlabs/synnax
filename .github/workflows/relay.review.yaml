@@ -35,7 +35,6 @@ jobs:
     permissions:
       actions: write
       contents: read
-      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
@@ -59,8 +58,8 @@ jobs:
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
 
       # A maintainer's verdict on a bot pull request can turn its auto-merge on or off.
-      # When Agent - Shepherd will answer an approval body, it starts Merge - Auto
-      # itself after the answer, so the approval does not merge the pull request first.
+      # The shepherd job starts it for an approval with a body, after the agent answers
+      # the body, so the approval does not merge the pull request first.
       - name: Start Merge - Auto
         if:
           github.event.pull_request.head.repo.full_name == github.repository &&
@@ -69,7 +68,6 @@ jobs:
           || github.event.review.state == 'approved' || github.event.review.state ==
           'changes_requested')
         env:
-          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           BODY: ${{ github.event.review.body }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -78,11 +76,8 @@ jobs:
           STATE: ${{ github.event.review.state }}
         run: |
           if [ "$STATE" = approved ] && [ -n "${BODY//[[:space:]]/}" ]; then
-            verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
-            if [ "${verdict%% *}" != skip ]; then
-              echo "Agent - Shepherd starts Merge - Auto after it answers the body"
-              exit 0
-            fi
+            echo "Wake Agent - Shepherd starts Merge - Auto"
+            exit 0
           fi
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/merge.auto.yaml/dispatches" \
@@ -114,16 +109,23 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
+      # The relay job leaves Merge - Auto of an approval with a body to this step. When
+      # the shepherd does not start, this step starts Merge - Auto, and the shepherd run
+      # starts it after the agent.
       - name: Start Agent - Shepherd
         env:
           AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          BODY: ${{ github.event.review.body }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          MERGE:
+            ${{ github.event.action == 'submitted' && github.event.review.state ==
+            'approved' && github.event.pull_request.user.login ==
+            'synnax-claude-code[bot]' }}
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
           REVIEWER: ${{ github.event.review.user.login }}
           STATE: ${{ github.event.review.state }}
-          BODY: ${{ github.event.review.body }}
         run: |
           echo "Review from $REVIEWER"
           # Expressions cannot trim, so a blank approval body ends here.
@@ -131,9 +133,18 @@ jobs:
             echo "The approval has no body"
             exit 0
           fi
+          start() {
+            .github/scripts/gh_api.sh \
+              "repos/$GH_REPO/actions/workflows/$1/dispatches" \
+              -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+          }
+          if [ "$MERGE" = true ]; then
+            trap '[ $? = 0 ] || start merge.auto.yaml' EXIT
+          fi
           verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
-          [ "${verdict%% *}" != skip ] || exit 0
-          .github/scripts/gh_api.sh \
-            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
-            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+          if [ "${verdict%% *}" = skip ]; then
+            [ "$MERGE" != true ] || start merge.auto.yaml
+            exit 0
+          fi
+          start agent.shepherd.yaml
