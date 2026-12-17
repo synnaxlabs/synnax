@@ -272,9 +272,11 @@ describe("Panel.Mosaic keep-alive", () => {
     await screen.findByText("No panels open");
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
     act(() => startFileDrag());
-    await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
+    await waitFor(() => expect(empty.hasAttribute("data-droppable")).toBe(true));
+    expect(dropHighlight(empty)).toBe("light");
     fireEvent.dragEnter(empty);
-    await waitFor(() => expect(dropHighlight(empty)).toBe("strong"));
+    await waitFor(() => expect(empty.hasAttribute("data-drag-over")).toBe(true));
+    expect(dropHighlight(empty)).toBe("strong");
     fireFileDrop(empty, [
       fakeFileEntry(createJSONFile("widget.json", { type: "log" })),
     ]);
@@ -776,7 +778,8 @@ describe("Panel.Mosaic channel drop", () => {
     const ch = await createChannel(DataType.FLOAT32);
     const { store, drop } = await renderWithSource([ch.key]);
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
-    await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
+    await waitFor(() => expect(empty.hasAttribute("data-droppable")).toBe(true));
+    expect(dropHighlight(empty)).toBe("light");
     drop(empty);
     const key = await waitFor(() => {
       const selected = Session.Panel.selectSelected(store.getState());
