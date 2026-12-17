@@ -78,13 +78,14 @@ jobs:
   shepherd:
     name: Wake Agent - Shepherd
     # Skips reviews from bots other than Sedosaur, so an agent's own replies never wake
-    # it.
+    # it. Only a person's approval with a body wakes it, since the body can hold a nit.
     if:
       (github.event.action == 'submitted' || (github.event.action == 'edited' &&
       github.event.review.user.type == 'User')) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.review.state != 'approved' && (github.event.review.user.type != 'Bot'
-      || github.event.review.user.login == 'sedosaur[bot]')
+      (github.event.review.state != 'approved' || (github.event.review.user.type ==
+      'User' && github.event.review.body != '')) && (github.event.review.user.type !=
+      'Bot' || github.event.review.user.login == 'sedosaur[bot]')
     runs-on: [self-hosted, control]
     permissions:
       actions: write
@@ -108,8 +109,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
           REVIEWER: ${{ github.event.review.user.login }}
+          STATE: ${{ github.event.review.state }}
+          BODY: ${{ github.event.review.body }}
         run: |
           echo "Review from $REVIEWER"
+          # Expressions cannot trim, so a blank approval body ends here.
+          if [ "$STATE" = approved ] && [ -z "${BODY//[[:space:]]/}" ]; then
+            echo "The approval has no body"
+            exit 0
+          fi
           verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
