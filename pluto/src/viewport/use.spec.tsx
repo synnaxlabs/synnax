@@ -422,6 +422,32 @@ describe("viewport/use", () => {
       expect(box.right(b)).toBeCloseTo(0.6);
     });
 
+    it("should clear the mask of a selection on a click", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 90, y: 90 }, { x: 90, y: 90 }, { held: ALT });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(h.result.current.cancelable).toBe(false);
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+    });
+
+    it("should clear the mask of a selection on a click in select mode", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+      drag(h.canvas, { x: 50, y: 50 }, { x: 51, y: 51 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+    });
+
+    it("should keep the mask of a selection on a right click", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      const mask = h.result.current.maskBox;
+      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 }, RIGHT);
+      expect(h.result.current.maskBox).toEqual(mask);
+    });
+
     it("should not treat a pan smaller than the minimum zoom span as a click", () => {
       const h = setup();
       drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { held: SHIFT });

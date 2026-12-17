@@ -360,6 +360,7 @@ export const use = ({
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
     if (isClick_ && !isContext) {
+      setMaskBox(box.ZERO);
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
