@@ -13,9 +13,8 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { aether, canvas, lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, id, TimeStamp, xy } from "@synnaxlabs/x";
+import { type bounds, id, TimeStamp, type xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { vi } from "vitest";
 import {
   type ComponentType,
   type FC,
@@ -23,6 +22,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { vi } from "vitest";
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
