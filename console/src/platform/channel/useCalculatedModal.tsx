@@ -114,16 +114,12 @@ const readsOf = (tokens: Code.SemanticToken[], text: string): string[] => {
   return [...new Set(reads)];
 };
 
-/** @returns the query of the channels that reads names, or null for no channels. */
-const readsQuery = (reads: string[]): Channel.ListQuery | null => {
-  const names = reads.filter((r) => !r.includes("."));
-  const paths = reads.filter((r) => r.includes("."));
-  const where: NonNullable<Channel.ListQuery["where"]>[] = [];
-  if (names.length > 0) where.push({ name: { in: names } });
-  if (paths.length > 0) where.push({ path: { in: paths } });
-  if (where.length === 0) return null;
-  return { where: where.length === 1 ? where[0] : { or: where } };
-};
+/**
+ * @returns the query of the channels that reads names, or null for no channels. The
+ * Core reads a bare name as the channel of that name at the top level, as a path.
+ */
+const readsQuery = (reads: string[]): Channel.ListQuery | null =>
+  reads.length === 0 ? null : { where: { path: { in: reads } } };
 
 const ExpressionEditor = ({
   value,

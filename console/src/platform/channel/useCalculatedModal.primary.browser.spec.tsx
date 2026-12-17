@@ -160,6 +160,38 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(options.map(({ id }) => id)).toEqual([String(inFolder.key)]);
     });
 
+    it("should list only the top-level channel for a bare name that the expression reads", async () => {
+      const leaf = uniqueName("pt");
+      // Two channels share the name, and only one is at the top level.
+      const create = async () =>
+        await client.channels.create({
+          name: leaf,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+      const folder = await client.groups.create({
+        name: uniqueName("stand"),
+        scope: "channel",
+      });
+      const inFolder = await create();
+      await client.batch.send(
+        client.channels.setGroupRequest(inFolder.key, folder.key),
+      );
+      const top = await create();
+      await openModal();
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${leaf}`);
+      const auto = await findDialogTriggerByText("Auto");
+      await fire(() => fireEvent.click(auto));
+      await screen.findByPlaceholderText("Search channels...");
+      const options = await screen.findAllByRole(
+        "option",
+        { name: new RegExp(leaf) },
+        { timeout: MONACO_TIMEOUT },
+      );
+      expect(options.map(({ id }) => id)).toEqual([String(top.key)]);
+    });
+
     it("should show the Core refusal of a primary input under the field on create", async () => {
       const [first, second] = await createInputs();
       const name = uniqueName("calc");
