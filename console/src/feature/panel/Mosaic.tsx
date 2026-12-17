@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { lineplot, NotFoundError, panel, resource } from "@synnaxlabs/client";
+import { NotFoundError, panel, resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -24,7 +24,7 @@ import {
   Access,
   Errors,
   Flux,
-  LinePlot as PLinePlot,
+  Mosaic as PMosaic,
   Panel,
   Synnax,
 } from "@synnaxlabs/pluto";
@@ -38,7 +38,6 @@ import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
 import { CSS } from "@/platform/css";
 import type { Import } from "@/platform/import";
-import { LinePlot } from "@/platform/lineplot";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
@@ -243,29 +242,6 @@ const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
   return { variant: "resource", resource: parsed.data };
 };
 
-interface PlotDrop {
-  canDrop: Haul.CanDrop;
-  drop: (items: Haul.Item[]) => Haul.Item[];
-}
-
-// A channel dropped where no tab is open opens a new line plot with it on the first Y
-// axis. A channel that a plot cannot draw is refused.
-const usePlotDrop = (enabled: boolean): PlotDrop => {
-  const { filter } = PLinePlot.useChannelDrop();
-  const canCreatePlot = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
-  const createPlot = LinePlot.useCreate();
-  const canDrop: Haul.CanDrop = ({ items }) =>
-    enabled && canCreatePlot && filter(items).length > 0;
-  const drop = (items: Haul.Item[]): Haul.Item[] => {
-    const channels = filter(items);
-    createPlot({ channels: { y1: channels.map(({ key }) => key) } });
-    return channels;
-  };
-  return { canDrop, drop };
-};
-
-const EMPTY_TAB_DROP_KEY = "empty-tab";
-
 // Same principle as the no-panel state: the watermark plus a link that opens a
 // tab in the scoped panel through the mosaic's regular create flow.
 const EmptyTabContent = ({
@@ -274,20 +250,8 @@ const EmptyTabContent = ({
   const openTab = PlatformPanel.useOpenTab();
   const canEdit = Panel.useCanEdit({});
   const handleCreate = () => openTab(onCreateTab());
-  const { canDrop, drop } = usePlotDrop(canEdit);
-  const haulProps = Haul.useDropTarget({
-    type: "Mosaic",
-    key: EMPTY_TAB_DROP_KEY,
-    canDrop,
-    onDrop: ({ items }) => drop(items),
-  });
   return (
-    <Flex.Box
-      center
-      gap={5}
-      className={CSS.BE("mosaic", "empty-content")}
-      {...haulProps}
-    >
+    <Flex.Box center gap={5} className={CSS.BE("mosaic", "empty-content")}>
       <Logo.Logo className="synnax-logo-watermark" />
       <Empty.Action
         className={CSS.BE("mosaic", "empty-action")}
@@ -331,9 +295,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   );
 };
 
-// The mosaic's own leaves handle file drops, but with no panel open there are no
-// leaves, so this state is the drop target itself. It reports a drop with no leaf,
-// and the tabs open in the panel useOpenTabs creates for them.
+// The mosaic's own leaves handle drops, but with no panel open there are no leaves,
+// so this state is the drop target itself. It reports a file drop with no leaf, and
+// dropped tabs open in the panel useOpenTabs creates for them.
 const EMPTY_DROP_KEY = "empty-mosaic";
 
 interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
@@ -343,14 +307,22 @@ interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
 const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
+  const openTabs = PlatformPanel.useOpenTabs();
   const acceptsFiles = onFileDrop != null;
   const hasFiles = (items: Haul.Item[]): boolean =>
-    acceptsFiles && Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
-  const plotDrop = usePlotDrop(canCreate);
-  const canDrop: Haul.CanDrop = (state) =>
-    hasFiles(state.items) || plotDrop.canDrop(state);
+    Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
+  const canDrop: Haul.CanDrop = ({ items }) =>
+    (acceptsFiles && hasFiles(items)) ||
+    (canCreate && PMosaic.filterTabCreateHaulItems(items).length > 0);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
-    if (!hasFiles(items)) return plotDrop.drop(items);
+    if (!hasFiles(items)) {
+      openTabs(
+        PMosaic.filterTabCreateHaulItems(items)
+          .map(({ key }) => resolveDroppedTab(key))
+          .filter((tab): tab is panel.NewTab => tab != null),
+      );
+      return items;
+    }
     if (event == null) return [];
     // No leaf exists to target, so the root key and center stand in; the handler
     // creates a fresh panel and the placement never applies.

@@ -9,9 +9,10 @@
 
 import "@/feature/task/Toolbar.css";
 
-import { arc, task } from "@synnaxlabs/client";
+import { arc, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -20,8 +21,8 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { Access, Arc, Task } from "@synnaxlabs/pluto";
-import { useState } from "react";
+import { Access, Arc, Mosaic, Task } from "@synnaxlabs/pluto";
+import { type DragEvent, useState } from "react";
 
 import { ArcItem } from "@/feature/task/ArcItem";
 import { ContextMenu } from "@/feature/task/ContextMenu";
@@ -197,6 +198,7 @@ const TaskListItem = ({
   const task_ = List.useItem<task.Key, task.Task>(itemKey);
   const hasUpdatePermission = Access.useUpdateGranted(task.resourceID(itemKey));
   const canControl = Framer.useCanCommand();
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "task_toolbar" });
   const details = task_?.status?.details;
   let variant = task_?.status?.variant;
   const icon = getIcon(task_?.type ?? "");
@@ -214,10 +216,21 @@ const TaskListItem = ({
     onSetDataSaving({ key: itemKey, dataSaving: dataSaving !== true });
   const handleRename = (name: string) => onRename({ key: itemKey, name });
   const handleDoubleClick = () => onEdit(itemKey);
+  const handleDragStart = (event: DragEvent) =>
+    startDrag({
+      event,
+      items: [
+        Mosaic.createTabCreateHaulItem(resource.idToString(task.resourceID(itemKey))),
+      ],
+      preview: <Haul.Preview icon={icon} name={task_?.name ?? ""} facts={["Task"]} />,
+    });
   return (
     <Select.Item
       {...rest}
       onDoubleClick={handleDoubleClick}
+      draggable
+      onDragStart={handleDragStart}
+      onDragEnd={(e: DragEvent) => onDragEnd(e.nativeEvent)}
       justify="between"
       align="center"
     >
