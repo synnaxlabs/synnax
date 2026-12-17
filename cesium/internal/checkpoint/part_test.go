@@ -177,14 +177,14 @@ var _ = Describe("Parts", func() {
 
 	DescribeTable("Should return the size of the sealed segment records that no part "+
 		"holds, and whether it passes the part size", func(partSize int, oversized bool) {
-		// The records of key 5 and its 3 sealed segments take 24 + 3 * (32 + 36) bytes.
+		// The records of key 5 and its 3 sealed segments take 32 + 3 * (32 + 36) bytes.
 		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
 		size, over := checkpoint.Oversized(s, partSize)
-		Expect(size).To(Equal(228))
+		Expect(size).To(Equal(236))
 		Expect(over).To(Equal(oversized))
 	},
-		Entry("a part size below their size", 227, true),
-		Entry("a part size of their size", 228, false),
+		Entry("a part size below their size", 235, true),
+		Entry("a part size of their size", 236, false),
 		Entry("a part size of zero, which means 8 MiB", 0, false),
 	)
 
