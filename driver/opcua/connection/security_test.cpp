@@ -308,7 +308,7 @@ TEST_F(SecurityTest, ServerNameNotUtf8) {
     // open62541 parses the certificate with OpenSSL, which refuses the name, so the
     // server offers no secure policy.
     const auto [client, err] = connect(cfg, security(), "test");
-    ASSERT_TRUE(err) << "connected to a server whose name is not valid UTF-8";
+    ASSERT_MATCHES(err, errors::SESSION_REJECTED.sub("BadIdentityTokenRejected"));
     ASSERT_FALSE(activated(client.get()));
 }
 
