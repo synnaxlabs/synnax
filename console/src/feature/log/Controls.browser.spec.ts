@@ -15,6 +15,7 @@ import { id } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { Log } from "@/feature/log";
@@ -132,14 +133,6 @@ describe("log/Controls search", () => {
     expect(await screen.findByText("Invalid regex")).toBeDefined();
   });
 
-  it("should end the search when the close button is clicked", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
-    await openSearch("err");
-    fireEvent.click(screen.getByRole("button", { name: "Close search" }));
-    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
-    expect(screen.queryByLabelText("Search text")).toBeNull();
-  });
-
   it("should keep the row 1 buttons in place when the search opens", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     const toggle = await searchToggle();
@@ -168,16 +161,26 @@ describe("log/Controls search", () => {
     expect((await searchToggle()).getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("should draw the close button with the border of the other buttons", async () => {
+  it("should name the Cancel shortcut in the search toggle while open", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");
-    const close = getComputedStyle(
-      screen.getByRole("button", { name: "Close search" }),
-    );
-    const regex = getComputedStyle(screen.getByRole("button", { name: "Use regex" }));
-    expect(close.borderTopWidth).not.toBe("0px");
-    expect(close.borderTopWidth).toBe(regex.borderTopWidth);
-    expect(close.borderTopStyle).toBe(regex.borderTopStyle);
+    await act(async () => await userEvent.hover(await searchToggle()));
+    expect((await screen.findByRole("tooltip")).textContent).toMatch(/^Close search/);
+  });
+
+  it("should open the search row tooltips below the row", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const input = screen.getByLabelText("Search text").getBoundingClientRect();
+    for (const name of ["Use regex", "Show only matching lines"]) {
+      const button = screen.getByRole("button", { name });
+      await act(async () => await userEvent.hover(button));
+      const tip = (await screen.findByRole("tooltip")).getBoundingClientRect();
+      expect(tip.top).toBeGreaterThanOrEqual(button.getBoundingClientRect().bottom);
+      expect(tip.top).toBeGreaterThanOrEqual(input.bottom);
+      await act(async () => await userEvent.unhover(button));
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    }
   });
 
   it("should end the search on Escape", async () => {

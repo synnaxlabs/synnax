@@ -23,6 +23,12 @@ import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
+// Below the button with the right edges aligned, so a tip never covers the field.
+const TOOLTIP_LOCATION = {
+  targetCorner: location.BOTTOM_RIGHT,
+  dialogCorner: location.TOP_RIGHT,
+};
+
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
@@ -84,6 +90,7 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
             onChange={(regex) => set({ mode: regex ? "regex" : "text" })}
             size="small"
             tooltip="Use regex"
+            tooltipLocation={TOOLTIP_LOCATION}
             aria-label="Use regex"
           >
             .*
@@ -93,23 +100,11 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
             onChange={(filtered) => set({ filtered })}
             size="small"
             tooltip="Show only matching lines"
+            tooltipLocation={TOOLTIP_LOCATION}
             aria-label="Show only matching lines"
           >
             <Icon.Filter />
           </Button.Toggle>
-          <Button.Button
-            size="small"
-            onClick={onClose}
-            tooltip={
-              <Text.Text level="small" color={11}>
-                Close
-                <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
-              </Text.Text>
-            }
-            aria-label="Close search"
-          >
-            <Icon.Close />
-          </Button.Button>
         </Flex.Box>
         {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
         {searchedTo !== "" && (
@@ -148,8 +143,17 @@ export const Controls = (): ReactElement => {
           onChange={(open) => (open ? setSearchView("opened") : closeSearch())}
           size="small"
           className={CSS.cls(search.text !== "" && Vis.CONTROLS_PINNED_CLASS)}
-          tooltip="Search"
-          tooltipLocation={location.BOTTOM_LEFT}
+          tooltip={
+            searchView === "closed" ? (
+              "Search"
+            ) : (
+              <Text.Text level="small" color={11}>
+                Close search
+                <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+              </Text.Text>
+            )
+          }
+          tooltipLocation={TOOLTIP_LOCATION}
           aria-label="Search"
         >
           <Icon.Search />
@@ -160,7 +164,7 @@ export const Controls = (): ReactElement => {
           size="small"
           aria-label="Pause scrolling"
           className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
-          tooltipLocation={location.BOTTOM_LEFT}
+          tooltipLocation={TOOLTIP_LOCATION}
           tooltip={
             <Text.Text level="small" color={11}>
               {`${hold ? "Resume" : "Pause"} scrolling`}
