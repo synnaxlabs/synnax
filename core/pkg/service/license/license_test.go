@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
+	"crypto/pbkdf2"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -393,7 +395,7 @@ var _ = Describe("License", func() {
 	})
 
 	Describe("Fingerprint", func() {
-		fingerprint := license.Fingerprint{"aaaa", "bbbb"}
+		fingerprint := license.Fingerprint{"aaaa", "bbbb", "2:cccc"}
 		DescribeTable(
 			"Covers",
 			func(scheme uint8, hashes []string, expected bool) {
@@ -407,10 +409,13 @@ var _ = Describe("License", func() {
 				true,
 			),
 			Entry("other machines only", uint8(1), []string{"0000"}, false),
-			Entry("another scheme", uint8(2), []string{"aaaa"}, false),
+			Entry("a scheme 2 hash", uint8(2), []string{"0000", "cccc"}, true),
+			Entry("a scheme 1 hash under scheme 2", uint8(2), []string{"aaaa"}, false),
+			Entry("a scheme 2 hash under scheme 1", uint8(1), []string{"cccc"}, false),
+			Entry("an unknown scheme", uint8(3), []string{"cccc"}, false),
 			Entry(
 				"unbound license with an unknown scheme is covered",
-				uint8(2),
+				uint8(3),
 				nil,
 				true,
 			),
@@ -423,14 +428,16 @@ var _ = Describe("License", func() {
 					"https://portal.synnaxlabs.com/licenses/activate",
 				))
 				Expect(u.Query()).To(Equal(url.Values{
-					"fingerprint": {"aaaa,bbbb"},
+					"fingerprint": {"aaaa,bbbb,2:cccc"},
 					"name":        {"stand 3"},
 				}))
 			})
 
 			It("Should leave out an empty name", func() {
 				u := MustSucceed(url.Parse(fingerprint.ActivationURL("")))
-				Expect(u.Query()).To(Equal(url.Values{"fingerprint": {"aaaa,bbbb"}}))
+				Expect(u.Query()).To(Equal(url.Values{
+					"fingerprint": {"aaaa,bbbb,2:cccc"},
+				}))
 			})
 		})
 	})
@@ -916,28 +923,54 @@ var _ = Describe("License", func() {
 				Skip("this machine has no hashable network interface")
 			}
 			lic := newLicense()
-			lic.Fingerprints = []string{"0000", fingerprint[len(fingerprint)-1]}
+			lic.Fingerprints = []string{"0000", fingerprint[0]}
 			MustSucceed(svc.Activate(ctx, sign(lic)))
 		})
-		It("should hash each hardware address with Argon2id", func() {
+		It("should hash each hardware address under both schemes", func() {
 			var expected []string
 			for _, iface := range MustSucceed(net.Interfaces()) {
 				if iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
 					len(iface.HardwareAddr) == 0 {
 					continue
 				}
-				sum := argon2.IDKey(
-					[]byte(iface.HardwareAddr.String()),
-					[]byte("synnax-license-fingerprint"),
-					1,
-					4*1024,
-					1,
-					32,
+				addr := iface.HardwareAddr.String()
+				salt := []byte("synnax-license-fingerprint")
+				argon := argon2.IDKey([]byte(addr), salt, 1, 4*1024, 1, 32)
+				derived := MustSucceed(pbkdf2.Key(sha512.New, addr, salt, 220_000, 32))
+				expected = append(
+					expected,
+					hex.EncodeToString(argon),
+					"2:"+hex.EncodeToString(derived),
 				)
-				expected = append(expected, hex.EncodeToString(sum))
 			}
 			Expect(svc.Retrieve().Fingerprint).To(ConsistOf(lo.Uniq(expected)))
 		})
+		It(
+			"should accept a scheme 2 license key bound to this machine",
+			func(ctx SpecContext) {
+				hash, ok := lo.Find(svc.Retrieve().Fingerprint, func(t string) bool {
+					return strings.HasPrefix(t, "2:")
+				})
+				if !ok {
+					Skip("this machine has no hashable network interface")
+				}
+				lic := newLicense()
+				lic.FingerprintScheme = 2
+				lic.Fingerprints = []string{"0000", strings.TrimPrefix(hash, "2:")}
+				Expect(MustSucceed(svc.Activate(ctx, sign(lic))).State).
+					To(Equal(license.StateOk))
+			},
+		)
+		It(
+			"should refuse a scheme 2 license key bound to other machines",
+			func(ctx SpecContext) {
+				lic := newLicense()
+				lic.FingerprintScheme = 2
+				lic.Fingerprints = []string{"0000"}
+				Expect(svc.Activate(ctx, sign(lic))).Error().
+					To(MatchError(license.ErrFingerprint))
+			},
+		)
 		It("should refuse hashes from a scheme this Core does not implement", func(
 			ctx SpecContext,
 		) {
@@ -946,7 +979,7 @@ var _ = Describe("License", func() {
 				Skip("this machine has no hashable network interface")
 			}
 			lic := newLicense()
-			lic.FingerprintScheme = 2
+			lic.FingerprintScheme = 3
 			lic.Fingerprints = []string{fingerprint[0]}
 			Expect(svc.Activate(ctx, sign(lic))).Error().
 				To(MatchError(license.ErrFingerprint))

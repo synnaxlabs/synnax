@@ -93,8 +93,10 @@ State enum {
 
 Fingerprint string[] {
     @doc value """
-        identifies the machine the Core runs on: the sorted Argon2id hex digests of the
-        hardware addresses of its non-loopback, non-point-to-point network interfaces.
+        identifies the machine the Core runs on: hex digests of the hardware addresses
+        of its non-loopback, non-point-to-point network interfaces. Each address has a
+        bare Argon2id digest (scheme 1), and a PBKDF2 digest after the prefix "2:"
+        (scheme 2).
     """
 }
 

@@ -216,7 +216,7 @@ describe("activate", () => {
       if (!result.ok) throw new Error(result.reason);
       expect(result.activation).toMatchObject({
         key: held.key,
-        fingerprint: [HASH_A, HASH_B],
+        fingerprint: [HASH_A, HASH_B, HASH_C],
         name: "New name",
         firstSeen: new Date("2026-09-01T00:00:00Z"),
         lastSeen: NOW,
@@ -226,6 +226,40 @@ describe("activate", () => {
       expect(await events()).toEqual([
         expect.objectContaining({ kind: "activate", activation: held.key }),
       ]);
+    });
+
+    it("should count one machine for a link that carries both schemes", async () => {
+      const lic = await createLicense(store, { organization: org.key, nodes: 1 });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A],
+      });
+      const both = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!both.ok) throw new Error(both.reason);
+      expect(both.activation).toMatchObject({
+        key: held.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+      });
+      expect(readKey(both.key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+      const pbkdf2Only = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [`2:${HASH_B}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!pbkdf2Only.ok) throw new Error(pbkdf2Only.reason);
+      expect(pbkdf2Only.activation.key).toBe(held.key);
+      expect(await activations()).toHaveLength(1);
     });
 
     it("should refuse a new machine when every seat is held", async () => {

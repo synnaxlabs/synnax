@@ -9,8 +9,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parse, read } from "@/server/license/fingerprint";
-import { HASH_A, HASH_B } from "@/server/license/testutil";
+import { bind, countAdapters, parse, read } from "@/server/license/fingerprint";
+import { HASH_A, HASH_B, HASH_C } from "@/server/license/testutil";
 
 describe("fingerprint.parse", () => {
   it("should split on commas, spaces, and new lines and drop duplicates", () => {
@@ -19,6 +19,19 @@ describe("fingerprint.parse", () => {
 
   it("should lowercase uppercase hex", () => {
     expect(parse(HASH_A.toUpperCase())).toEqual([HASH_A]);
+  });
+
+  it("should read scheme 2 hashes after their prefix", () => {
+    expect(parse(`${HASH_A},2:${HASH_B.toUpperCase()}`)).toEqual([
+      HASH_A,
+      `2:${HASH_B}`,
+    ]);
+  });
+
+  it("should reject an unknown scheme prefix", () => {
+    expect(() => parse(`3:${HASH_A}`)).toThrow(
+      `"3:${HASH_A}" is not part of a fingerprint`,
+    );
   });
 
   it("should reject an empty paste", () => {
@@ -46,5 +59,25 @@ describe("fingerprint.read", () => {
     expect(() => read("https://portal.synnaxlabs.com/licenses/activate")).toThrow(
       "Enter the machine's fingerprint",
     );
+  });
+});
+
+describe("fingerprint.bind", () => {
+  it("should bind scheme 1 hashes when no scheme 2 hash is present", () => {
+    expect(bind([HASH_A, HASH_B])).toEqual({ scheme: 1, hashes: [HASH_A, HASH_B] });
+  });
+
+  it("should bind only the scheme 2 hashes when both are present", () => {
+    expect(bind([HASH_A, `2:${HASH_B}`])).toEqual({ scheme: 2, hashes: [HASH_B] });
+  });
+});
+
+describe("fingerprint.countAdapters", () => {
+  it("should count one adapter for its hash under each scheme", () => {
+    expect(countAdapters([HASH_A, HASH_B, `2:${HASH_C}`, `2:${HASH_A}`])).toBe(2);
+  });
+
+  it("should count the hashes of a single scheme", () => {
+    expect(countAdapters([`2:${HASH_A}`])).toBe(1);
   });
 });

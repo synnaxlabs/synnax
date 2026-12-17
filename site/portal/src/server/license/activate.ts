@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { unique } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
 
 import { schema, type Store } from "@/server/db";
@@ -36,7 +37,7 @@ export interface DecideArgs {
 
 /**
  * decide applies the seat rules to an activation request. A machine that already
- * holds a seat, found by any shared host hash, keeps it.
+ * holds a seat, found by any shared host hash of either scheme, keeps it.
  */
 export const decide = ({
   license,
@@ -68,10 +69,11 @@ export type Result =
   | { ok: false; reason: Denial };
 
 /**
- * activate grants or refreshes a seat for a machine and signs its license key. The seat
- * check and the ledger write run in one transaction under a row lock on the license,
- * so concurrent requests cannot oversubscribe it. A denial is recorded as an event and
- * returned, not thrown.
+ * activate grants or refreshes a seat for a machine and signs its license key. A held
+ * seat gains the hashes it lacks, so it still matches when the Core later sends only
+ * one scheme. The seat check and the ledger write run in one transaction under a row
+ * lock on the license, so concurrent requests cannot oversubscribe it. A denial is
+ * recorded as an event and returned, not thrown.
  */
 export const activate = async (
   store: Store,
@@ -116,7 +118,14 @@ export const activate = async (
             .returning()
         : await tx
             .update(schema.activation)
-            .set({ lastSeen: now, name })
+            .set({
+              lastSeen: now,
+              name,
+              fingerprint: unique.unique([
+                ...decision.existing.fingerprint,
+                ...fingerprint,
+              ]),
+            })
             .where(eq(schema.activation.key, decision.existing.key))
             .returning();
     await tx.insert(schema.event).values({
