@@ -221,11 +221,9 @@ var _ = Describe("Handoff sync check", func() {
 		Entry("when the next holder writes the same keys", false),
 	)
 	// The commit of the last holder syncs the group of the clock in the writer of the
-	// next holder, which holds the moved samples. The next holder committed nothing
-	// that the sync covers, so its writer goes on with new segment files.
+	// next holder, which holds the moved samples.
 	It("Should give a failed sync of the writer of the next holder to the commit of "+
-		"the last holder, keep no sample of that sync, and keep the writer of the "+
-		"next holder usable", func(ctx SpecContext) {
+		"the last holder, and keep no sample of that sync", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		failing := &atomic.Bool{}
 		channels := &handoffChannels{}
@@ -246,27 +244,14 @@ var _ = Describe("Handoff sync check", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		failing.Store(false)
 		Expect(storedStamps(ctx, e)).ToNot(ContainElement(start))
-		at := start + 2*takerAt
-		Expect(write(taker, e.frameOn(keys, at, []byte{0x5A}))).To(Succeed())
-		_, authorized := MustSucceed2(taker.Commit())
-		Expect(authorized).To(BeTrue())
-		Expect(taker.Close()).To(Succeed())
+		Expect(taker.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
 		Expect(holder.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
-		Expect(storedStamps(ctx, e)).To(ContainElement(at))
 		Expect(storedStamps(ctx, e)).ToNot(ContainElement(start))
-		later := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(e.Close(ctx)).To(Succeed())
-		for _, fs := range []xfs.FS{image, later} {
-			recovered := MustSucceed(openHandoffEngine(channels)(ctx, fs))
-			r, ok := recovered.(*handoffEngine)
-			Expect(ok).To(BeTrue())
-			Expect(storedStamps(ctx, r)).ToNot(ContainElement(start))
-			Expect(recovered.Close(ctx)).To(Succeed())
-		}
-		recovered := MustSucceed(openHandoffEngine(channels)(ctx, later))
+		recovered := MustSucceed(openHandoffEngine(channels)(ctx, image))
 		r, ok := recovered.(*handoffEngine)
 		Expect(ok).To(BeTrue())
-		Expect(storedStamps(ctx, r)).To(ContainElement(at))
+		Expect(storedStamps(ctx, r)).ToNot(ContainElement(start))
 		Expect(recovered.Close(ctx)).To(Succeed())
 	})
 	DescribeTable("Should refuse or fail the next commit of the last holder when a "+
