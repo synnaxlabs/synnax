@@ -21,6 +21,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -87,6 +89,24 @@ func (s *Service) dropRolledBack(created []cesium.Channel) {
 			zap.Error(err),
 		)
 	}
+}
+
+// storageHeld returns the keys of chs that storage does not report as free: a channel,
+// a directory that Open skipped, or a key it cannot read.
+func (s *Service) storageHeld(
+	ctx context.Context,
+	chs []cesium.Channel,
+) set.Set[cesium.ChannelKey] {
+	held := make(set.Set[cesium.ChannelKey], len(chs))
+	for _, c := range chs {
+		if _, err := s.cfg.TS.RetrieveChannel(ctx, c.Key); !errors.Is(
+			err,
+			cesium.ErrChannelNotFound,
+		) {
+			held.Add(c.Key)
+		}
+	}
+	return held
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key

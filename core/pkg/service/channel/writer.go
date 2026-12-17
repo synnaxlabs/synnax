@@ -954,12 +954,18 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels), requested)
 	}
-	// created holds the storage channels to drop on a rollback. A failed CreateChannel
-	// leaves it empty, since the key that failed can hold data of another channel.
+	// created holds the storage channels to drop on a rollback.
 	var created []cesium.Channel
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
 		stored := channel.ToStorage(allocated)
+		// A key that storage holds before the create can hold data of another channel.
+		held := w.svc.storageHeld(ctx, stored)
 		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
+			// CreateChannel keeps the channels before the first one that fails.
+			after := w.svc.storageHeld(ctx, stored)
+			created = lo.Filter(stored, func(c cesium.Channel, _ int) bool {
+				return after.Contains(c.Key) && !held.Contains(c.Key)
+			})
 			return err
 		}
 		created = stored

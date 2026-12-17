@@ -24,15 +24,34 @@ import (
 )
 
 var _ = Describe("Create rollback", func() {
+	var (
+		node testutil.Node
+		svc  *channel.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		svc = openService(ctx, node)
+	})
+	newIndex := func() channel.Channel {
+		return channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+	}
+	create := func(ctx context.Context, chs ...channel.Channel) error {
+		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).CreateMany(ctx, &chs)
+		})
+	}
+	stored := func(ctx context.Context, key channel.Key) error {
+		_, err := node.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(key))
+		return err
+	}
+
 	It("Should delete the storage channel of a create whose commit fails",
 		func(ctx SpecContext) {
-			node := testutil.NewNode(ctx)
-			svc := openService(ctx, node)
-			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
+			ch := newIndex()
 			rollback := errors.New("rollback")
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -41,20 +60,29 @@ var _ = Describe("Create rollback", func() {
 				gorp.BeforeCommit(tx, func(context.Context) error { return rollback })
 				return nil
 			})).To(MatchError(rollback))
-			Expect(node.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(ch.Key()))).
-				Error().To(MatchError(cesium.ErrChannelNotFound))
-			again := channel.Channel{
-				Name:     ch.Name,
-				DataType: ch.DataType,
-				IsIndex:  true,
-			}
+			Expect(stored(ctx, ch.Key())).To(MatchError(cesium.ErrChannelNotFound))
+			again := newIndex()
+			again.Name = ch.Name
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &again)
 			})).To(Succeed())
-			Expect(
-				node.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(again.Key())),
-			).
-				Error().
-				To(Succeed())
+			Expect(stored(ctx, again.Key())).To(Succeed())
+		})
+
+	It("Should delete only the storage channels that a failed create made",
+		func(ctx SpecContext) {
+			first := newIndex()
+			Expect(create(ctx, first)).To(Succeed())
+			made := channel.NewKey(first.Leaseholder, first.LocalKey+1)
+			taken := channel.NewKey(first.Leaseholder, first.LocalKey+2)
+			Expect(node.Storage.TS.CreateChannel(ctx, cesium.Channel{
+				Key:      cesium.ChannelKey(taken),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(create(ctx, newIndex(), newIndex())).
+				To(MatchError(ContainSubstring("already exists")))
+			Expect(stored(ctx, made)).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(stored(ctx, taken)).To(Succeed())
 		})
 })
