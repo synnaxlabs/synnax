@@ -71,7 +71,7 @@ if ! grep -q "started successfully" "$WORK/core.log" 2> /dev/null; then
 fi
 
 echo "Logging in..."
-if ! printf 'localhost\n%s\nn\nsynnax\nseldon\n' "$PORT" | sudo "$INSTALLED" login; then
+if ! printf 'localhost\n%s\ny\nsynnax\nseldon\n' "$PORT" | sudo "$INSTALLED" login; then
     fail "login failed"
 fi
 

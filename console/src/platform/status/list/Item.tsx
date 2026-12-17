@@ -9,7 +9,7 @@
 
 import "@/platform/status/list/Item.css";
 
-import { status } from "@synnaxlabs/client";
+import { type label, status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,14 +18,57 @@ import { Status as Base } from "@synnaxlabs/lyra/status";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Label, Status } from "@synnaxlabs/pluto";
+import { Access, Label as PLabel, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Button } from "@/platform/button";
 import { CSS } from "@/platform/css";
+import { Label } from "@/platform/label";
 import { Session } from "@/session";
 
 const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
+
+interface LabelsProps {
+  statusKey: status.Key;
+  value: label.Key[];
+  /** Shows the labels with no way to change them. */
+  preview: boolean;
+}
+
+/** The labels of a status. Clicking them opens the label picker. */
+const Labels = ({ statusKey, value, preview }: LabelsProps): ReactElement | null => {
+  const { update } = PLabel.useEditFor();
+  if (preview)
+    return value.length === 0 ? null : (
+      <Tag.Tags
+        variant="text"
+        noun={LABELS}
+        className={CSS.BE("status", "list-item-labels")}
+      >
+        <PLabel.Tags keys={value} />
+      </Tag.Tags>
+    );
+  const handleChange = (next: label.Key[]): void =>
+    update({
+      id: status.resourceID(statusKey),
+      added: next.filter((key) => !value.includes(key)),
+      removed: value.filter((key) => !next.includes(key)),
+    });
+  return (
+    <span className={CSS.BE("status", "list-item-labels")}>
+      <Label.SelectMultiple
+        value={value}
+        onChange={handleChange}
+        triggerProps={{
+          variant: "shadow",
+          size: "small",
+          className: CSS.BE("status", "list-item-tags"),
+          "aria-label": "Labels",
+        }}
+      />
+    </span>
+  );
+};
 
 export interface ItemProps extends List.ItemProps<status.Key> {}
 
@@ -37,7 +80,7 @@ export const Item = (props: ItemProps): ReactElement | null => {
     dispatch(Session.Status.toggleFavorite(itemKey));
   };
   const item = List.useItem<status.Key, status.Status>(itemKey);
-  const canRename = Access.useUpdateGranted(status.resourceID(itemKey));
+  const canEdit = Access.useUpdateGranted(status.resourceID(itemKey));
   const { update: rename } = Status.useRename();
 
   if (item == null) return null;
@@ -65,7 +108,7 @@ export const Item = (props: ItemProps): ReactElement | null => {
             value={name}
             defaultEl="span"
             status={variant}
-            onChange={canRename ? (name) => rename({ key: itemKey, name }) : undefined}
+            onChange={canEdit ? (name) => rename({ key: itemKey, name }) : undefined}
             allowDoubleClick={false}
           />
           {message.length > 0 && <Icon.Caret.Right />}
@@ -75,15 +118,7 @@ export const Item = (props: ItemProps): ReactElement | null => {
         </Text.Text>
       </Flex.Box>
       <Flex.Box x align="center" className={CSS.BE("status", "list-item-meta")}>
-        {item.labels.length > 0 && (
-          <Tag.Tags
-            variant="text"
-            noun={LABELS}
-            className={CSS.BE("status", "list-item-labels")}
-          >
-            <Label.Tags keys={item.labels} />
-          </Tag.Tags>
-        )}
+        <Labels statusKey={itemKey} value={item.labels} preview={!canEdit} />
         <Text.Text x>
           <Telem.Text.TimeSpanSince el="span" level="p" color="gray" format="semantic">
             {time}

@@ -625,12 +625,10 @@ it.
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Core starts.                |
-
-TypeScript uses the same fields in camel case, such as `autoStart`.
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Core starts.                |
 
 The task has no sample rate. It writes each payload when it arrives.
 
@@ -640,13 +638,13 @@ The task has no sample rate. It writes each payload when it arrives.
 
 A topic has these settings:
 
-| Setting                                           | Default      | Notes                                                     |
-| ------------------------------------------------- | ------------ | --------------------------------------------------------- |
-| Topic <small>`topic`</small>                      |              | The topic to subscribe to, such as `plant/line1/sensors`. |
-| Quality of service <small>`qos`</small>           | At most once | At most once (0), at least once (1), or exactly once (2). |
-| Ignore retained <small>`retained_ignored`</small> | Off          | Skips the retained message of the topic.                  |
-| Source <small>`index`</small>                     | Arrival time | The key of the timestamp field, on each message.          |
-| Message format <small>`icd`</small>               |              | The key of the ICD that holds the messages of the topic.  |
+| Field              | Default          | Notes                                                                                                    |
+| ------------------ | ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                                |
+| `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2).         |
+| `retained_ignored` | `false`          | Skips the retained message of the topic.                                                                 |
+| `index`            |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
+| `icd`              |                  | The key of the ICD that holds the messages of the topic.                                                 |
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
 its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding
@@ -654,7 +652,7 @@ gives the key of a `field` and the `channel` that records it.
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
 In TypeScript, they are plain objects, and only the topic has a `type`, which is
-`"plain"`. The fields are in camel case, such as `retainedIgnored`.
+`"plain"`.
 
 The [ICD reference](/reference/hardware/icds/reference) lists the properties of a
 message and its fields, and the data types that each field type can write to.

@@ -19,7 +19,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import {
-  type NumericTimeRange,
+  type StringTimeRange,
+  type StringTimeStamp,
   type text,
   TimeRange,
   TimeSpan,
@@ -62,6 +63,11 @@ const rangeResolution = ({ start, end }: TimeRange, now: TimeStamp): TimeSpan =>
   return open && resolution.lessThan(TimeSpan.SECOND) ? TimeSpan.SECOND : resolution;
 };
 
+const toTimeStamp = (value: StringTimeStamp): TimeStamp => new TimeStamp(BigInt(value));
+
+const toTimeRange = ({ start, end }: StringTimeRange): TimeRange =>
+  new TimeRange(toTimeStamp(start), toTimeStamp(end));
+
 interface Transition {
   to: ranger.Stage;
   name: string;
@@ -88,15 +94,15 @@ const TRANSITIONS: Record<ranger.Stage, Transition[]> = {
 const StageMenu = ({
   value,
   onChange,
-}: Input.Control<NumericTimeRange>): ReactElement => {
+}: Input.Control<StringTimeRange>): ReactElement => {
   const [hovered, setHovered] = useState<ranger.Stage | null>(null);
   const [openedAt] = useState(() => TimeStamp.now());
-  const range = new TimeRange(value);
+  const range = toTimeRange(value);
   return (
     <>
       <Flex.Box y gap="tiny" className={CSS.BE("stage-button", "items")}>
         <Menu.Menu
-          onChange={(to) => onChange(moveToStage(range, to as ranger.Stage).numeric)}
+          onChange={(to) => onChange(moveToStage(range, to as ranger.Stage).string)}
         >
           {TRANSITIONS[getStage(range, openedAt)].map(({ to, name }) => {
             const ToIcon = STAGE_ICONS[to];
@@ -128,7 +134,7 @@ const StageMenu = ({
   );
 };
 
-interface StageButtonProps extends Input.Control<NumericTimeRange> {
+interface StageButtonProps extends Input.Control<StringTimeRange> {
   variant?: Button.Variant;
   level?: text.Level;
   size?: Component.Size;
@@ -152,8 +158,9 @@ const StageButton = ({
   preview,
 }: StageButtonProps): ReactElement => {
   const [open, setOpen] = useState(false);
-  const now = useClock(value);
-  const stage = getStage(value, now);
+  const range = toTimeRange(value);
+  const now = useClock(range);
+  const stage = getStage(range, now);
   const I = STAGE_ICONS[stage];
   return (
     <Dialog.Frame
@@ -193,9 +200,9 @@ const Dot = ({ level }: { level?: text.Level }): ReactElement => (
   </Text.Text>
 );
 
-export interface TimelineProps extends Input.Control<NumericTimeRange> {
+export interface TimelineProps extends Input.Control<StringTimeRange> {
   /** The parent range, which enables `T+` expressions and actions. */
-  parent?: NumericTimeRange;
+  parent?: StringTimeRange;
   variant?: Input.Variant;
   level?: text.Level;
   size?: Component.Size;
@@ -225,27 +232,37 @@ export const Timeline = ({
   preview,
   className,
 }: TimelineProps): ReactElement => {
-  const range = new TimeRange(value);
+  const range = toTimeRange(value);
   const now = useClock(range);
   const { start, end } = value;
   const stage = getStage(range, now);
-  const scheduled = start < UNSET;
-  const ended = end < UNSET;
+  const scheduled = !range.start.equals(TimeStamp.MAX);
+  const ended = !range.end.equals(TimeStamp.MAX);
   const resolution = rangeResolution(range, now);
 
-  const handleStart = (next: number): void => onChange(moveStart(range, next).numeric);
-  const handleEnd = (next: number): void => onChange(moveEnd(range, next).numeric);
-  const handleSpan = (span: number): void => onChange({ start, end: start + span });
+  const handleStart = (next: StringTimeStamp): void =>
+    onChange(moveStart(range, toTimeStamp(next)).string);
+  const handleEnd = (next: StringTimeStamp): void =>
+    onChange(moveEnd(range, toTimeStamp(next)).string);
+  const handleSpan = (span: number): void =>
+    onChange({ start, end: String(range.start.add(span).valueOf()) });
 
   const effectOf = (next: TimeRange, editing: Input.Bound): ReactElement | null => {
     const changes = describeChanges(range, next, editing);
     if (changes.length === 0) return null;
     return <TimelineEffect changes={changes} resolution={resolution} />;
   };
-  const startEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveStart(range, candidate), "start");
-  const endEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveEnd(range, candidate), "end");
+  const startEffect = ({
+    candidate,
+  }: {
+    candidate: StringTimeStamp;
+  }): ReactElement | null =>
+    effectOf(moveStart(range, toTimeStamp(candidate)), "start");
+  const endEffect = ({
+    candidate,
+  }: {
+    candidate: StringTimeStamp;
+  }): ReactElement | null => effectOf(moveEnd(range, toTimeStamp(candidate)), "end");
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };
@@ -253,12 +270,12 @@ export const Timeline = ({
   const cell = { variant, level, size, disabled, preview, resolution };
 
   // A cell's content is its value alone, so its name says which end it holds.
-  const cellName = (bound: string, instant: number): string =>
-    instant >= UNSET
+  const cellName = (bound: string, instant: TimeStamp): string =>
+    instant.equals(TimeStamp.MAX)
       ? `${bound}, not set`
       : `${bound}, ${Input.formatInstant(instant, now, resolution)}`;
-  const startName = cellName("Start", start);
-  const endName = cellName("End", end);
+  const startName = cellName("Start", range.start);
+  const endName = cellName("End", range.end);
 
   const endCell = (
     <Flex.Box x align="center" gap="small">
@@ -354,7 +371,7 @@ export const Timeline = ({
             <Input.TimeSpan
               value={0}
               onChange={handleSpan}
-              elapsedSince={start}
+              elapsedSince={range.start.nanoseconds}
               {...cell}
             />
           </Flex.Box>
@@ -402,7 +419,11 @@ export const Timeline = ({
           </Flex.Box>
           <Flex.Box x align="center" gap="small">
             <Dot level={level} />
-            <Input.TimeSpan value={end - start} onChange={handleSpan} {...cell} />
+            <Input.TimeSpan
+              value={range.span.nanoseconds}
+              onChange={handleSpan}
+              {...cell}
+            />
           </Flex.Box>
         </>
       )}

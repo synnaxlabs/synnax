@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -151,6 +150,8 @@ type edgeNode struct {
 	broker    broker.Key
 	brokers   brokers
 	newClient clientFactory
+	// loops runs each session on the context of Factory.Run.
+	loops *loops
 	// operationTimeout bounds one connect, subscribe, or publish.
 	operationTimeout time.Duration
 	// reconnectInterval is the first wait between two connection attempts.
@@ -208,8 +209,8 @@ type edgeSession struct {
 	disconnect observe.Disconnect
 	// changed fires when the state that Health reports may have changed.
 	changed chan struct{}
-	cancel  context.CancelFunc
-	stopped <-chan struct{}
+	// loop runs the goroutines of the session.
+	loop *loop
 }
 
 var _ driver.Writer = (*edgeSession)(nil)
@@ -245,31 +246,16 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 	n.mu.latest = make(map[string]sparkplug.Metric)
 	n.mu.reported = edgeHealth{connected: true}
 	n.mu.Unlock()
-	var (
-		settled    = make(chan struct{})
-		settleOnce sync.Once
-		settle     = func() { settleOnce.Do(func() { close(settled) }) }
-	)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(e.ins))
-	e.cancel = cancel
-	sCtx.Go(func(ctx context.Context) error {
-		defer settle()
-		e.run(ctx, settle)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	sCtx.Go(func(ctx context.Context) error {
-		e.writeCommands(ctx)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	sCtx.Go(func(ctx context.Context) error {
-		e.followBroker(ctx)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	e.stopped = sCtx.Stopped()
+	e.loop = newLoop(e.runAll)
+	n.loops.add(e.loop)
 	select {
-	case <-settled:
+	case <-e.loop.settled:
 	case <-ctx.Done():
 		return nil, errors.Combine(ctx.Err(), e.Close())
+	}
+	if e.loop.abandoned() {
+		e.disconnect()
+		return nil, errFactoryStopped
 	}
 	// A broker that is down makes a warning, but a session that connected and failed to
 	// start fails the start.
@@ -285,9 +271,21 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 // Close implements driver.Writer.
 func (e *edgeSession) Close() error {
 	e.disconnect()
-	e.cancel()
-	<-e.stopped
+	e.loop.stop()
 	return nil
+}
+
+// runAll runs the goroutines of the session until ctx ends, and calls settle when the
+// first connection attempt ends.
+func (e *edgeSession) runAll(ctx context.Context, settle func()) {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer settle()
+		e.run(ctx, settle)
+	})
+	wg.Go(func() { e.writeCommands(ctx) })
+	wg.Go(func() { e.followBroker(ctx) })
+	wg.Wait()
 }
 
 // brokerConfig reads the broker and returns the client config of the edge node. It
