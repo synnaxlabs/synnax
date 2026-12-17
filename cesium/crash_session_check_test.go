@@ -13,15 +13,20 @@ import (
 	"context"
 	"encoding/binary"
 	"math/rand/v2"
+	"os"
 	"slices"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -228,3 +233,117 @@ var _ = DescribeTable("Crash harness, pointer log, one writer",
 	Entry("Durable, OldCorruption", crash.OldCorruption),
 	Entry("Durable, NewCorruption", crash.NewCorruption),
 )
+
+var _ = Describe("Check: a short clock segment at open", func() {
+	It("Should drop the commits with stamps in the tail from every key on the clock",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			e := MustSucceed(newCrashSessionEngine(ctx, disk))
+			// The stamps of record 1 fill the first block of the clock segment, so
+			// records 2 and 3 are its tail.
+			var first []byte
+			for _, r := range []struct {
+				id uint64
+				n  int
+			}{{1, segment.BlockSize / 8}, {2, 10}, {3, 10}} {
+				payload := make([]byte, r.n)
+				for i := range payload {
+					payload[i] = byte(r.id + uint64(i))
+				}
+				if r.id == 1 {
+					first = payload
+				}
+				MustSucceed(e.Commit(ctx, crash.Record{ID: r.id, Payload: payload}, 0))
+			}
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			// The run of the engine ends with the spec's context, so it closes here.
+			Expect(e.Close(ctx)).To(Succeed())
+			segs := filesEnding(image, sessionClock, ".seg")
+			Expect(segs).To(HaveLen(1))
+			f := MustSucceed(image.Open(
+				strconv.FormatUint(uint64(sessionClock), 10)+"/"+segs[0],
+				os.O_RDWR,
+			))
+			// fixedTrailer is the size of the trailer of a block of a fixed-density
+			// type in the segment format.
+			const fixedTrailer = 4
+			// The file ends with the trailer of the first block, so the tail is absent.
+			Expect(f.Truncate(segment.BlockSize + fixedTrailer)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			re := MustSucceed(newCrashSessionEngine(ctx, image))
+			DeferCleanup(func(ctx SpecContext) { Expect(re.Close(ctx)).To(Succeed()) })
+			Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
+		})
+})
+
+var _ = Describe("Check: a short segment of a data key at open", func() {
+	It("Should drop the commits with samples in the tail from every key on its clock, "+
+		"and from no key on another clock", func(ctx SpecContext) {
+		const otherClock, otherData = cesium.ChannelKey(5), cesium.ChannelKey(6)
+		disk := MustSucceed(fault.New(fault.Config{}))
+		e := MustSucceed(newCrashSessionEngine(ctx, disk))
+		db := e.db
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key:      otherClock,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesium.Channel{
+				Key:      otherData,
+				Index:    otherClock,
+				DataType: telem.Int64T,
+			},
+		)).To(Succeed())
+		payload := func(id uint64, n int) []byte {
+			b := make([]byte, n)
+			for i := range b {
+				b[i] = byte(id + uint64(i))
+			}
+			return b
+		}
+		// The 4-byte lengths of record 1 fill the first checked block of the length
+		// segment, so record 2 alone has samples in the unfinished block after it.
+		first := payload(1, segment.BlockSize/4)
+		MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: first}, 0))
+		other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{otherClock, otherData},
+			Clock:    otherClock,
+			Start:    100 * telem.SecondTS,
+		}))
+		MustSucceed2(other.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{otherClock, otherData},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(100, 101, 102),
+				telem.NewSeriesV[int64](100, 101, 102),
+			},
+		), nil))
+		MustSucceed2(other.Commit(ctx, nil))
+		Expect(other.Sync(ctx)).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
+		MustSucceed(e.Commit(ctx, crash.Record{ID: 2, Payload: payload(2, 10)}, 0))
+		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		// The run of the engine ends with the spec's context, so it closes here.
+		Expect(e.Close(ctx)).To(Succeed())
+		segs := filesEnding(image, sessionLength, ".seg")
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(image.Open(
+			strconv.FormatUint(uint64(sessionLength), 10)+"/"+segs[0],
+			os.O_RDWR,
+		))
+		Expect(f.Truncate(segment.Config{}.FileOffset(segment.BlockSize))).To(Succeed())
+		Expect(f.Close()).To(Succeed())
+		re := MustSucceed(newCrashSessionEngine(ctx, image))
+		DeferCleanup(func(ctx SpecContext) { Expect(re.Close(ctx)).To(Succeed()) })
+		Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
+		fr := MustSucceed(re.db.Read(
+			ctx,
+			telem.TimeRangeMax,
+			otherClock,
+			otherData,
+		))
+		Expect(fr.Get(otherClock).Len()).To(Equal(int64(3)))
+		Expect(fr.Get(otherData).Len()).To(Equal(int64(3)))
+	})
+})

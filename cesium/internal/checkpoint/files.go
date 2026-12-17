@@ -134,6 +134,7 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	return bd.channels, nil
 }
 
+// check returns a corrupt error when h is not the header of p in database db.
 func (p *part) check(h Header, db uint64) error {
 	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
 		h.length != p.Length || h.crc != p.CRC {
