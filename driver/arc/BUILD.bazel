@@ -75,6 +75,7 @@ cc_test(
     deps = [
         "//client/cpp/arc/task",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
@@ -84,8 +85,8 @@ cc_test(
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
-        "//freighter/cpp:freighter",
         "//freighter/cpp/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",

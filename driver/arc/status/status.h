@@ -19,8 +19,6 @@
 #include <variant>
 #include <vector>
 
-#include "absl/log/log.h"
-
 #include "client/cpp/status/status.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -159,52 +157,14 @@ public:
 /// the outbox always counts as dropped.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
 /// resolved, and the error of the outbox when it refused the set.
-inline std::pair<std::string, x::errors::Error> queue_set(
+std::pair<std::string, x::errors::Error> queue_set(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Sets> &sets,
     const std::string &key_or_name,
     const std::string &message,
     const std::string &variant,
     Refusal refusal = Refusal::Drop
-) {
-    ::grpc::status::SetByKeyOrNameRequest req;
-    req.set_key_or_name(key_or_name);
-    req.set_message(message);
-    req.set_variant(variant);
-    req.set_time(x::telem::Timestamp::now().nanoseconds());
-    const auto err = outbox.set_status(
-        req,
-        [weak = std::weak_ptr(sets), key_or_name](
-            const synnax::status::SetByKeyOrNameResult &res,
-            const x::errors::Error &err
-        ) {
-            const auto sets = weak.lock();
-            if (err) {
-                LOG(ERROR) << "status.set failed: key_or_name=" << key_or_name
-                           << " error=" << err.data();
-                // Only a set that the Core took has a key.
-                if (sets != nullptr)
-                    sets->report(
-                        res.key.empty() ? SET_FAILURE_MSG : KEY_SAVE_FAILURE_MSG,
-                        err.data()
-                    );
-            }
-            // The Core can take a set whose key the outbox fails to save.
-            if (sets != nullptr && res.multiple_matches)
-                sets->report(
-                    MULTI_MATCH_MSG,
-                    multi_match_description(key_or_name, res.key)
-                );
-        }
-    );
-    if (err.matches(::driver::journal::TOO_LARGE)) refusal = Refusal::Drop;
-    if (err && refusal != Refusal::Repeat &&
-        sets->refuse(err, refusal == Refusal::Hold))
-        outbox.post([weak = std::weak_ptr(sets)] {
-            if (const auto sets = weak.lock(); sets != nullptr) sets->report_refused();
-        });
-    return {sets->key(key_or_name), err};
-}
+);
 
 /// @brief validates that the named param of a node of type node_type holds a string
 /// value.

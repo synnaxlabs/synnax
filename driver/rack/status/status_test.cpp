@@ -17,12 +17,14 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/rack/proto.gen.h"
+#include "client/cpp/status/proto.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"
 
