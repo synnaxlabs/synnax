@@ -152,3 +152,119 @@ class TestLinearComment:
     def test_should_refuse_a_key_that_is_not_an_issue(self) -> None:
         with pytest.raises(ValueError, match="not a Linear issue key"):
             comment("SY-42 }", "held")
+
+
+def fake_scripts(tmp_path: Path, **scripts: str) -> Path:
+    """Writes fake scripts into tmp_path/.github/scripts and returns the log that each
+    fake writes its name and arguments to."""
+    folder = tmp_path / ".github" / "scripts"
+    folder.mkdir(parents=True, exist_ok=True)
+    log = tmp_path / "calls"
+    log.touch()
+    for name, out in scripts.items():
+        script = folder / name
+        script.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n{out}\n')
+        script.chmod(0o755)
+    return log
+
+
+class TestReviewMergeAuto:
+    """Tests for the step of Relay - Review that starts Merge - Auto."""
+
+    def run(self, tmp_path: Path, state: str, body: str, verdict: str) -> list[str]:
+        log = fake_scripts(
+            tmp_path, **{"agent_gate.sh": f"echo {verdict}", "gh_api.sh": ""}
+        )
+        steps = load("relay.review.yaml")["jobs"]["relay"]["steps"]
+        [step] = [s for s in steps if s["name"] == "Start Merge - Auto"]
+        env = {"PATH": "/usr/bin:/bin", "PR": "7", "STATE": state, "BODY": body}
+        done = subprocess.run(
+            ["bash", "-e", "-c", step["run"]], env=env, cwd=tmp_path, text=True
+        )
+        assert done.returncode == 0
+        return [line.split()[0] for line in log.read_text().splitlines()]
+
+    def test_should_leave_merge_auto_to_the_shepherd_for_an_approval_body(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.run(tmp_path, "approved", "nit: rename x", "run") == [
+            "agent_gate.sh"
+        ]
+
+    def test_should_start_merge_auto_when_the_shepherd_skips(
+        self, tmp_path: Path
+    ) -> None:
+        calls = self.run(tmp_path, "approved", "nit", "skip the pull request is closed")
+        assert calls == ["agent_gate.sh", "gh_api.sh"]
+
+    @pytest.mark.parametrize(
+        ("state", "body"),
+        [("approved", ""), ("approved", " \n\t "), ("changes_requested", "A bug.")],
+    )
+    def test_should_start_merge_auto_for_any_other_verdict(
+        self, tmp_path: Path, state: str, body: str
+    ) -> None:
+        assert self.run(tmp_path, state, body, "run") == ["gh_api.sh"]
+
+
+class TestShepherdMergeAuto:
+    """Tests for the Agent - Shepherd run that starts Merge - Auto after it answers a
+    review body."""
+
+    def outputs(self, tmp_path: Path, verdict: str, work: str) -> list[str]:
+        fake_scripts(
+            tmp_path,
+            **{
+                "agent_gate.sh": f"echo {verdict}",
+                "shepherd_work.sh": f"printf '{work}'",
+            },
+        )
+        (tmp_path / ".github" / "agents").mkdir()
+        (tmp_path / ".github" / "agents" / "shepherd.md").write_text("Prompt\n")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text("#!/bin/sh\n")
+        (bin_dir / "gh").chmod(0o755)
+        output = tmp_path / "output"
+        output.touch()
+        steps = load("agent.shepherd.run.yaml")["jobs"]["gate"]["steps"]
+        [step] = [s for s in steps if s.get("id") == "gate"]
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "PR": "7",
+            "CAP": "5",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_RUN_ID": "1",
+        }
+        done = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env=env,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stderr
+        return [line for line in output.read_text().splitlines() if "=" in line]
+
+    REVIEW = "review 1 2026-01-01T00:00:00Z https://github.com/x\\n"
+
+    def test_should_flag_merge_auto_for_review_work(self, tmp_path: Path) -> None:
+        assert "merge=true" in self.outputs(tmp_path, "run 1", self.REVIEW)
+
+    def test_should_flag_merge_auto_when_the_agents_stop(self, tmp_path: Path) -> None:
+        assert self.outputs(tmp_path, "stop", self.REVIEW) == ["merge=true"]
+
+    def test_should_not_flag_merge_auto_without_review_work(
+        self, tmp_path: Path
+    ) -> None:
+        assert "merge=true" not in self.outputs(tmp_path, "run 1", "threads 2\\n")
+
+    def test_should_start_merge_auto_after_the_agent_even_when_it_fails(
+        self,
+    ) -> None:
+        job = load("agent.shepherd.run.yaml")["jobs"]["merge"]
+        assert job["needs"] == ["gate", "agent"]
+        assert job["if"] == "always() && needs.gate.outputs.merge == 'true'"
+        assert "merge.auto.yaml" in job["steps"][-1]["run"]
