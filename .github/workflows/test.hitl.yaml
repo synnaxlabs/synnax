@@ -140,13 +140,14 @@ jobs:
           }
 
       # The run needs the hardware to itself. A Core without a Driver holds none.
+      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles.
       - name: Check that the hardware is free
         id: hardware
         shell: powershell
         run: |
           $procs = Get-CimInstance Win32_Process |
             Where-Object {
-              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft)'
+              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft|RunExeFile)'
             }
           if ($procs) {
             # GetOwner needs an administrator to read other users' processes. quser
