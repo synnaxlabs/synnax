@@ -17,8 +17,8 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
-	"fmt"
 	"slices"
+	"strconv"
 )
 
 // minRSABits is the smallest RSA key that the next release accepts in both modes.
@@ -36,22 +36,18 @@ func CertificateRefusal(c *x509.Certificate, fips bool) string {
 	switch k := c.PublicKey.(type) {
 	case *rsa.PublicKey:
 		if bits := k.N.BitLen(); bits < minRSABits {
-			return fmt.Sprintf("its RSA key has %d bits, under %d", bits, minRSABits)
+			return "its RSA key has " + strconv.Itoa(bits) + " bits, under " +
+				strconv.Itoa(minRSABits)
 		}
 	case *ecdsa.PublicKey:
 		if fips && !slices.Contains(fipsCurves, k.Curve) {
-			return fmt.Sprintf(
-				"FIPS mode does not accept its ECDSA curve %s",
-				k.Curve.Params().Name,
-			)
+			return "FIPS mode does not accept its ECDSA curve " + k.Curve.Params().Name
 		}
 	case ed25519.PublicKey, *mldsa.PublicKey:
 	default:
 		if fips {
-			return fmt.Sprintf(
-				"FIPS mode does not accept its %s key",
-				c.PublicKeyAlgorithm,
-			)
+			return "FIPS mode does not accept its " + c.PublicKeyAlgorithm.String() +
+				" key"
 		}
 	}
 	return ""

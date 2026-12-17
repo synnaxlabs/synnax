@@ -10,12 +10,7 @@
 package certificate_test
 
 import (
-	"crypto"
 	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"encoding/pem"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,14 +25,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// rsa1024CertPath and rsa1024KeyPath hold a self-signed certificate with a 1024-bit RSA
+// key and its key, fixed so that no spec makes a short key.
+const (
+	rsa1024CertPath = "testdata/rsa1024_cert.pem"
+	rsa1024KeyPath  = "testdata/rsa1024_key.pem"
+)
+
 var _ = Describe("Refused", func() {
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 
-	// withCA returns an env whose CA file holds a CA for key.
-	withCA := func(ctx SpecContext, key crypto.Signer) *env {
+	// withCA returns an env whose CA file holds caPEM.
+	withCA := func(ctx SpecContext, caPEM string) *env {
 		GinkgoHelper()
-		_, caPEM := newCA(key)
 		Expect(
 			os.WriteFile(filepath.Join(dir, "ca.crt"), []byte(caPEM), 0o600),
 		).To(Succeed())
@@ -54,13 +55,18 @@ var _ = Describe("Refused", func() {
 		}
 		return out
 	}
-	rsa1024 := func() *rsa.PrivateKey {
+	rsa1024PEM := func() string {
 		GinkgoHelper()
-		return MustSucceed(rsa.GenerateKey(rand.Reader, 1024))
+		return string(MustSucceed(os.ReadFile(rsa1024CertPath)))
+	}
+	ecCA := func(curve elliptic.Curve) string {
+		GinkgoHelper()
+		_, caPEM := newCA(newCurveKey(curve))
+		return caPEM
 	}
 
 	It("Should name a CA with a short RSA key in both modes", func(ctx SpecContext) {
-		e := withCA(ctx, rsa1024())
+		e := withCA(ctx, rsa1024PEM())
 		for _, fips := range []bool{false, true} {
 			Expect(names(ctx, e, fips)).To(ConsistOf(And(
 				HavePrefix("CA certificate "),
@@ -70,22 +76,20 @@ var _ = Describe("Refused", func() {
 	})
 
 	It("Should name a CA on P-224 only in FIPS mode", func(ctx SpecContext) {
-		e := withCA(ctx, newCurveKey(elliptic.P224()))
+		e := withCA(ctx, ecCA(elliptic.P224()))
 		Expect(names(ctx, e, false)).To(BeEmpty())
 		Expect(names(ctx, e, true)).
 			To(ConsistOf(ContainSubstring("ECDSA curve P-224")))
 	})
 
 	It("Should not name a CA on P-256", func(ctx SpecContext) {
-		e := withCA(ctx, newKey())
+		e := withCA(ctx, ecCA(elliptic.P256()))
 		Expect(names(ctx, e, true)).To(BeEmpty())
 	})
 
 	It("Should name a stored certificate with a short RSA key", func(ctx SpecContext) {
 		e := newEnv(ctx, telem.Hour)
-		key := rsa1024()
-		_, caPEM := newCA(key)
-		e.create(ctx, stored("Plant", caPEM), nil)
+		e.create(ctx, stored("Plant", rsa1024PEM()), nil)
 		e.create(
 			ctx,
 			stored("Good", newCertificate(newKey(), "good", 24*time.Hour)),
@@ -101,15 +105,9 @@ var _ = Describe("Refused", func() {
 	It("Should name a listener certificate with a short RSA key", func(
 		ctx SpecContext,
 	) {
-		key := rsa1024()
-		_, certPEM := newCA(key)
-		der := MustSucceed(x509.MarshalPKCS8PrivateKey(key))
-		keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-		certPath := filepath.Join(dir, "node.crt")
-		keyPath := filepath.Join(dir, "node.key")
-		Expect(os.WriteFile(certPath, []byte(certPEM), 0o600)).To(Succeed())
-		Expect(os.WriteFile(keyPath, keyPEM, 0o600)).To(Succeed())
-		src := MustSucceed(certfile.NewSource(xfs.Default, certPath, keyPath))
+		src := MustSucceed(
+			certfile.NewSource(xfs.Default, rsa1024CertPath, rsa1024KeyPath),
+		)
 		e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
 			Listeners: []certificate.Listener{{Address: "localhost:9090", Source: src}},
 		})

@@ -10,14 +10,8 @@
 package service_test
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
+	"os"
 	"strings"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -89,27 +83,12 @@ var _ = Describe("Refusals", func() {
 				},
 			)).To(Succeed())
 
-			rsaKey := MustSucceed(rsa.GenerateKey(rand.Reader, 1024))
-			tmpl := &x509.Certificate{
-				SerialNumber: big.NewInt(1),
-				Subject:      pkix.Name{CommonName: "plc"},
-				NotBefore:    time.Now().Add(-time.Hour),
-				NotAfter:     time.Now().Add(time.Hour),
-			}
-			der := MustSucceed(
-				x509.CreateCertificate(
-					rand.Reader,
-					tmpl,
-					tmpl,
-					&rsaKey.PublicKey,
-					rsaKey,
-				),
-			)
+			// A fixed vector, so that no spec makes a short key.
 			c := certificate.Certificate{Variant: certificate.StoredCertificate{
 				Base: certificate.Base{Name: "PLC"},
-				Pem: string(
-					pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-				),
+				Pem: string(MustSucceed(
+					os.ReadFile("certificate/testdata/rsa1024_cert.pem"),
+				)),
 			}}
 
 			var conn server.Connection

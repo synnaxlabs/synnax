@@ -66,13 +66,13 @@ func storeArgon2idUser(ctx context.Context, dir string) {
 
 // runWithArgon2idUser starts and stops a Core to make its data, stores a user with an
 // Argon2id hash, then starts the Core again with --fips set to fips, when fips is not
-// nil, and with cfgs. It returns the logs of the second
-// start once the Core serves clients, and stops the Core when the spec ends.
+// nil, and with cfgs. Once the Core serves clients, it returns the logs of the second
+// start and a function that stops the Core, which the spec calls before it ends.
 func runWithArgon2idUser(
 	ctx SpecContext,
 	fips *bool,
 	cfgs ...start.CoreConfig,
-) *observer.ObservedLogs {
+) (*observer.ObservedLogs, func()) {
 	GinkgoHelper()
 	data := configureCore()
 	viper.Set(start.FlagMem, false)
@@ -95,11 +95,11 @@ func runWithArgon2idUser(
 	second := MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
 	errs = runCore(ctx, second)
 	Eventually(second.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-	DeferCleanup(func() {
+	return logs, func() {
+		GinkgoHelper()
 		second.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-	})
-	return logs
+	}
 }
 
 const userWarning = "the next release will refuse this user in FIPS mode"
@@ -108,14 +108,16 @@ var _ = Describe("Refusal warnings", func() {
 	It("Should start with --fips and name a user with an Argon2id hash", func(
 		ctx SpecContext,
 	) {
-		logs := runWithArgon2idUser(ctx, new(true))
+		logs, stop := runWithArgon2idUser(ctx, new(true))
 		entries := logs.FilterMessage(userWarning).All()
+		stop()
 		Expect(entries).To(HaveLen(1))
 		Expect(entries[0].ContextMap()).To(HaveKeyWithValue("name", "hari"))
 	})
 
 	It("Should not name the user in the normal mode", func(ctx SpecContext) {
-		logs := runWithArgon2idUser(ctx, nil)
+		logs, stop := runWithArgon2idUser(ctx, nil)
+		stop()
 		Expect(logs.FilterMessage(userWarning).All()).To(BeEmpty())
 		Expect(logs.FilterMessageSnippet("--fips=false").All()).To(BeEmpty())
 	})

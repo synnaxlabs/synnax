@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -476,23 +477,25 @@ var _ = Describe("Service", func() {
 		It("Should skip a record it cannot decrypt and name the others", func(
 			ctx SpecContext,
 		) {
+			own := DeferClose(gorp.Wrap(memkv.New()))
+			ownSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     aead,
+				DB:         own,
+				WeakHashes: new(true),
+			}))
 			name := uuid.New().String()
-			createHash(ctx, db, subject(), name, argon2idHash(8, 1))
-			unreadable := uuid.New()
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(gorp.WrapWriter[password.Key, *password.Password](db).
-					Delete(ctx, unreadable)).To(Succeed())
-			})
-			Expect(gorp.WrapWriter[password.Key, *password.Password](db).Set(
+			owner := func() resource.ID { return user.User{Key: uuid.New()}.ResourceID() }
+			createHash(ctx, own, owner(), name, argon2idHash(8, 1))
+			Expect(gorp.WrapWriter[password.Key, *password.Password](own).Set(
 				ctx,
 				&password.Password{
-					Key:      unreadable,
-					Subject:  subject(),
+					Key:      uuid.New(),
+					Subject:  owner(),
 					Username: "unreadable",
 					Hash:     []byte("not sealed"),
 				},
 			)).To(Succeed())
-			names, err := svc.Unapproved(ctx, db)
+			names, err := ownSvc.Unapproved(ctx, own)
 			Expect(err).To(MatchError(ContainSubstring("decrypt the stored hash")))
 			Expect(names).To(ContainElement(name))
 			Expect(names).ToNot(ContainElement("unreadable"))
