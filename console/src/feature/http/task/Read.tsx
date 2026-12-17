@@ -186,7 +186,7 @@ const RequestSection: FC<RequestSectionProps> = ({
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+const PATH_INPUT_PROPS = { placeholder: "Path or cURL command" } as const;
 
 const REQUEST_BODY_INPUT_PROPS = {
   placeholder: "None",

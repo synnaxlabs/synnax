@@ -112,7 +112,11 @@ const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
       throw new Error(
         `A write endpoint sends POST, PUT, or PATCH, and the command sends ${req.method}.`,
       );
-    onChange({ method: req.method, path: req.path });
+    // A change to the request unbinds the channels of the message, so only a new
+    // method or path calls onChange, as a typed edit does.
+    const current = ctx.get(path).value;
+    if (current.method !== req.method || current.path !== req.path)
+      onChange({ method: req.method, path: req.path });
     ctx.set(path, { ...ctx.get(path).value, ...req });
     if (body === "") return [];
     return [
@@ -151,7 +155,7 @@ const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+const PATH_INPUT_PROPS = { placeholder: "Path or cURL command" } as const;
 
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {

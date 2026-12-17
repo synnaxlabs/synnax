@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Header, type Method, METHODS } from "@/http/types.gen";
+import { http } from "@synnaxlabs/x";
 
 /** A request that a curl command sends. */
-export interface CurlRequest {
-  method: Method;
+export interface Command {
+  method: http.Method;
   /** url always has a scheme. curl takes http when the command gives none. */
   url: string;
-  headers: Header[];
+  headers: http.Header[];
   /** body is empty when the command sends none. */
   body: string;
   /** user holds the credentials of -u, as user:password. */
@@ -22,10 +22,10 @@ export interface CurlRequest {
 }
 
 /** A request to format as a curl command. */
-export interface CrudeCurlRequest {
-  method?: Method;
+export interface CrudeCommand {
+  method?: http.Method;
   url: string;
-  headers?: Header[];
+  headers?: http.Header[];
   body?: string;
   user?: string;
 }
@@ -96,7 +96,13 @@ const readDouble = (command: string, start: number): [number, string] => {
   throw new Error("The command has a quote that does not close");
 };
 
-/** Splits a command into words as a POSIX shell does, with no expansion. */
+const OPERATORS = "|;&<>";
+
+/**
+ * Splits a command into words as a POSIX shell does, with no expansion. The words end
+ * at the first unquoted operator, such as a pipe or a redirect, which starts another
+ * command or sends the output elsewhere.
+ */
 const tokenize = (command: string): string[] => {
   const words: string[] = [];
   let word: string | null = null;
@@ -128,6 +134,11 @@ const tokenize = (command: string): string[] => {
       if (word != null) words.push(word);
       word = null;
       i++;
+    } else if (OPERATORS.includes(c)) {
+      // The digits before a redirect, as in 2>/dev/null, name a file descriptor.
+      const redirect = (c === ">" || c === "<") && word != null && /^\d+$/.test(word);
+      if (word != null && !redirect) words.push(word);
+      return words;
     } else {
       word = (word ?? "") + c;
       i++;
@@ -224,7 +235,7 @@ const LONG_FLAGS: Record<string, FlagOption> = {
 
 const fromFile = (value: string): string => {
   if (value.startsWith("@"))
-    throw new Error(`The command reads the body from the file ${value.slice(1)}`);
+    throw new Error(`The command reads the body from the file \`${value.slice(1)}\``);
   return value;
 };
 
@@ -240,10 +251,13 @@ const urlEncoded = (value: string): string => {
   return name === "" ? content : `${name}=${content}`;
 };
 
-const isMethod = (value: string): value is Method =>
-  (METHODS as readonly string[]).includes(value);
+const isMethod = (value: string): value is http.Method =>
+  (http.METHODS as readonly string[]).includes(value);
 
-const hasHeader = (headers: Header[], name: string): boolean =>
+/** @returns whether word names the curl program, as `curl.exe` and `/bin/curl` do. */
+export const isProgram = (word: string): boolean => /(^|\/)curl(\.exe)?$/.test(word);
+
+const hasHeader = (headers: http.Header[], name: string): boolean =>
   headers.some((h) => h.name.toLowerCase() === name.toLowerCase());
 
 /**
@@ -253,17 +267,17 @@ const hasHeader = (headers: Header[], name: string): boolean =>
  * @throws {Error} if the command is not a curl command, has an option that it cannot
  * read, reads a file, or has no URL or more than one.
  */
-export const parseCurl = (command: string): CurlRequest => {
+export const parseCommand = (command: string): Command => {
   const words = tokenize(command.trim());
   if (words[0] === "$") words.shift();
   const program = words.shift();
-  if (program == null || !/(^|\/)curl(\.exe)?$/.test(program))
+  if (program == null || !isProgram(program))
     throw new Error("The command does not start with curl");
   let method: string | undefined;
   let head = false;
   let get = false;
   const urls: string[] = [];
-  const headers: Header[] = [];
+  const headers: http.Header[] = [];
   const data: string[] = [];
   let user: string | undefined;
   const apply = (option: ValueOption, value: string) => {
@@ -314,7 +328,7 @@ export const parseCurl = (command: string): CurlRequest => {
         break;
       case "cookie":
         if (!value.includes("="))
-          throw new Error(`The command reads cookies from the file ${value}`);
+          throw new Error(`The command reads cookies from the file \`${value}\``);
         headers.push({ name: "Cookie", value });
         break;
       case "ignored":
@@ -327,7 +341,7 @@ export const parseCurl = (command: string): CurlRequest => {
   };
   const valueAfter = (i: number, name: string): string => {
     const value = words[i + 1];
-    if (value == null) throw new Error(`The option ${name} has no value`);
+    if (value == null) throw new Error(`The option \`${name}\` has no value`);
     return value;
   };
   for (let i = 0; i < words.length; i++) {
@@ -341,7 +355,9 @@ export const parseCurl = (command: string): CurlRequest => {
         i++;
       } else if (flagOption != null) flag(flagOption);
       else
-        throw new Error(`The command has the option ${word}, which is not supported`);
+        throw new Error(
+          `The command has the option \`${word}\`, which is not supported`,
+        );
       continue;
     }
     if (word.startsWith("-") && word.length > 1) {
@@ -359,7 +375,9 @@ export const parseCurl = (command: string): CurlRequest => {
         }
         const flagOption = SHORT_FLAGS[c];
         if (flagOption == null)
-          throw new Error(`The command has the option -${c}, which is not supported`);
+          throw new Error(
+            `The command has the option \`-${c}\`, which is not supported`,
+          );
         flag(flagOption);
       }
       continue;
@@ -375,9 +393,10 @@ export const parseCurl = (command: string): CurlRequest => {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
   }
+  // curl sends POST when the command gives any data option, even an empty one.
   if (method == null)
     if (head) method = "HEAD";
-    else method = body === "" ? "GET" : "POST";
+    else method = get || data.length === 0 ? "GET" : "POST";
 
   if (!isMethod(method))
     throw new Error(`The command sends the method ${method}, which is not supported`);
@@ -391,13 +410,13 @@ const quote = (word: string): string =>
  * @returns a curl command that sends the request, one option to a line. A POSIX shell
  * runs it.
  */
-export const formatCurl = ({
+export const formatCommand = ({
   method = "GET",
   url,
   headers = [],
   body = "",
   user,
-}: CrudeCurlRequest): string => {
+}: CrudeCommand): string => {
   const first = ["curl"];
   if (method === "HEAD") first.push("--head");
   else if (method !== "GET" || body !== "") first.push("-X", method);

@@ -29,9 +29,15 @@ describe("Curl.is", () => {
     expect(Curl.is("  $ curl -X POST http://a")).toBe(true);
   });
 
+  it("should find curl.exe and a path to curl", () => {
+    expect(Curl.is("curl.exe -X POST http://a")).toBe(true);
+    expect(Curl.is("/usr/bin/curl http://a")).toBe(true);
+  });
+
   it("should not find a path", () => {
     expect(Curl.is("/rpc/Switch.GetStatus")).toBe(false);
-    expect(Curl.is("curling")).toBe(false);
+    expect(Curl.is("curling http://a")).toBe(false);
+    expect(Curl.is("/curl")).toBe(false);
   });
 });
 
@@ -165,9 +171,55 @@ describe("Curl.parse", () => {
     ]);
   });
 
+  it("should encode the path as the Driver does", () => {
+    const server = createServer({ basePath: "/live feed" });
+    const { request, notes } = Curl.parse(
+      server,
+      "curl 'http://192.168.1.20/live%20feed/data [1]'",
+    );
+    expect(request.path).toBe("/data%20%5B1%5D");
+    expect(notes).toEqual([]);
+  });
+
+  it("should keep the last value of a repeated header or query parameter", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'Accept: a' -H 'accept: b' 'http://192.168.1.20/a?id=1&x=2&id=3'",
+    );
+    expect(request.headers).toEqual([{ name: "accept", value: "b" }]);
+    expect(request.queryParams).toEqual([
+      { parameter: "x", value: "2" },
+      { parameter: "id", value: "3" },
+    ]);
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out repeated values of cURL command",
+        description:
+          "An endpoint sends one value for each header and query parameter. The import kept the last value of `id`, `accept`.",
+      },
+    ]);
+  });
+
+  it("should leave out a header with no value", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'X-Empty;' http://192.168.1.20/a",
+    );
+    expect(request.headers).toEqual([]);
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out empty headers of cURL command",
+        description:
+          "An endpoint sends no header without a value. The import left out `X-Empty`.",
+      },
+    ]);
+  });
+
   it("should throw on a command it cannot read", () => {
     expect(() => Curl.parse(createServer(), "curl -d @body.json http://a")).toThrow(
-      "The command reads the body from the file body.json",
+      "The command reads the body from the file `body.json`",
     );
   });
 });
@@ -193,6 +245,20 @@ describe("Curl.format", () => {
         "  -H 'Content-Type: application/json' \\",
         `  --data-raw '{"on":true}'`,
       ].join("\n"),
+    );
+  });
+
+  it("should encode the base path and path as the Driver does", () => {
+    const server = createServer({ basePath: "/live feed" });
+    const command = Curl.format(server, {
+      method: "GET",
+      path: "/données/a%20b?raw=1#top",
+      queryParams: [{ parameter: "id", value: "0" }],
+      headers: [],
+      body: "",
+    });
+    expect(command).toBe(
+      "curl 'http://192.168.1.20/live%20feed/donn%C3%A9es/a%20b?raw=1&id=0'",
     );
   });
 

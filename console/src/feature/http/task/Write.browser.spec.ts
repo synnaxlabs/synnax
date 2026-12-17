@@ -814,4 +814,51 @@ describe("cURL", () => {
       ),
     );
   });
+
+  it("should keep the command channels of a paste that keeps the request", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const ep = createEndpoint("ep1", "/setpoint", ic, message, [value]);
+    const cmd = await client.channels.create({
+      name: uniqueName("http_cmd"),
+      dataType: "float64",
+      virtual: true,
+    });
+    ep.message = {
+      message: message.key,
+      bindings: [{ type: "channel", field: value.key, channel: cmd.key }],
+    };
+    const { draft } = await renderCapturing([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X PUT https://api.example.com/setpoint -H 'X-Unit: 2'",
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        headers: [{ name: "X-Unit", value: "2" }],
+        message: ep.message,
+      }),
+    );
+  });
+
+  it("should offer no copy for two endpoints", async () => {
+    const a = createField("a", "float");
+    const b = createField("b", "float");
+    const first = await createFormat([a]);
+    const second = await createFormat([b]);
+    await renderCapturing([
+      createEndpoint("ep1", "/a", first.ic, first.message, [a]),
+      createEndpoint("ep2", "/b", second.ic, second.message, [b]),
+    ]);
+    const itemA = await screen.findByRole("treeitem", { name: /\/a/ });
+    const itemB = await screen.findByRole("treeitem", { name: /\/b/ });
+    fireEvent.click(itemA);
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    fireEvent.click(itemB, { shiftKey: true });
+    fireEvent.keyUp(window, { key: "Shift" });
+    fireEvent.contextMenu(itemB);
+    await screen.findByRole("menuitem", { name: "Disable" });
+    expect(screen.queryByRole("menuitem", { name: "Copy as cURL" })).toBeNull();
+  });
 });

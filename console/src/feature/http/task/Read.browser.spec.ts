@@ -261,7 +261,9 @@ describe("Read", () => {
     expect(screen.getAllByText("New endpoint").map(treatment)).not.toContain("code");
     expect(screen.getByRole("button", { name: "GET" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe("None");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe(
+      "Path or cURL command",
+    );
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
     expect(screen.queryByText("No endpoint selected")).toBeNull();
@@ -1567,6 +1569,30 @@ describe("cURL", () => {
     });
   });
 
+  it("should leave out the body of a GET cURL command", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      screen.getByLabelText(/^Path/),
+      "curl -X GET -d x=1 https://api.example.com/a",
+    );
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "warning",
+          message: "Left out body of cURL command",
+        }),
+      ),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        method: "GET",
+        path: "/a",
+        body: "",
+      }),
+    );
+  });
+
   it("should let text that is not a cURL command paste into the path", async () => {
     const { statuses } = await renderCapturing();
     await addEndpoint();
@@ -1597,5 +1623,43 @@ describe("cURL", () => {
         ].join("\n"),
       ),
     );
+  });
+
+  it("should copy an endpoint as a cURL command in a preview", async () => {
+    const writeText = stubClipboardWriteText();
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(httpServer.key, [
+        await createEndpoint({ key: "ep1", path: "/a" }),
+      ]),
+    );
+    // A preview never turns editable, so the spec does not wait for that.
+    await renderTaskFormTab(HTTP.Task.FORMS[HTTP.Task.READ_TYPE], {
+      client,
+      as: await createTestClientWithRole(client, "Viewer"),
+      taskKey: draft.key,
+    });
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/a/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("curl https://api.example.com/a"),
+    );
+  });
+
+  it("should offer no copy for two endpoints", async () => {
+    await renderCapturing([
+      await createEndpoint({ key: "ep1", path: "/a" }),
+      await createEndpoint({ key: "ep2", path: "/b" }),
+    ]);
+    const first = await screen.findByRole("treeitem", { name: /\/a/ });
+    const second = await screen.findByRole("treeitem", { name: /\/b/ });
+    fireEvent.click(first);
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    fireEvent.click(second, { shiftKey: true });
+    fireEvent.keyUp(window, { key: "Shift" });
+    fireEvent.contextMenu(second);
+    await screen.findByRole("menuitem", { name: "Disable" });
+    expect(screen.queryByRole("menuitem", { name: "Copy as cURL" })).toBeNull();
   });
 });
