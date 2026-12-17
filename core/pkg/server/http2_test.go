@@ -375,7 +375,9 @@ func clientHello() []byte {
 }
 
 // serveSecure serves branches on a Core over TLS and returns its address and the trust
-// anchors of its certificate.
+// anchors of its certificate. The Core binds 127.0.0.1, because on macOS another
+// process can bind a loopback address on the port of a Core that binds every interface
+// and take its connections.
 func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 	GinkgoHelper()
 	fs := xfs.NewMem()
@@ -391,7 +393,7 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
 	srv := MustSucceed(server.Serve(server.Config{
 		Listeners: []server.Listener{
-			{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+			{Address: "localhost:0", TLS: prov.TLSConfigFor(src), Loopback: true},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,
@@ -402,11 +404,12 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 }
 
 // dialSecure opens a TLS connection that offers protocol and has 5 seconds to finish.
+// It dials IPv4 only, because the IPv6 loopback port can belong to another process.
 func dialSecure(addr string, anchors *x509.CertPool, protocol string) *tls.Conn {
 	GinkgoHelper()
 	// Closing the TCP connection, not the TLS one, does not fail when the Core has
 	// already closed it.
-	raw := MustSucceed(net.Dial("tcp", addr))
+	raw := MustSucceed(net.Dial("tcp4", addr))
 	DeferCleanup(raw.Close)
 	host, _ := MustSucceed2(net.SplitHostPort(addr))
 	conn := tls.Client(raw, &tls.Config{
