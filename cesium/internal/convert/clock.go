@@ -42,6 +42,15 @@ type clock struct {
 	// is true where a pointer lost stamps there and nothing tells how many.
 	tail      []uint32
 	uncounted []bool
+	// loose is true where lost stamps hide which stamp of a pointer is the first one at
+	// or after its start.
+	loose []bool
+	// stale is true for a whole pointer that lost time to another one. An old delete or
+	// a later write can have replaced stamps of its record.
+	stale []bool
+	// guessed is true for a pointer whose record has a start of zero, so its true start
+	// can be below its first stamp.
+	guessed []bool
 	// cut is the number of first stamps of each pointer below the start of the first
 	// pointer, or at or below the last stamp of a pointer before it. cutFirst is the
 	// first of them. cutLast is the last good one, or zero with none, and cutTail is
@@ -56,18 +65,118 @@ func (c *clock) count(k int) uint32 { return c.ptrs[k].size / stampSize }
 // end returns the number of stamps that pointer k held with its lost tail.
 func (c *clock) end(k int) uint32 { return c.count(k) + c.tail[k] }
 
-// joined reports whether pointer k starts at the end of the one before it, whose stamps
-// are counted, so no stamp is missing between the two.
-func (c *clock) joined(k int) bool {
-	return !c.uncounted[k-1] && c.ptrs[k-1].end == c.ptrs[k].start
+// sure reports whether both ends of the time range of pointer k are true: one write
+// gave them, or its own stamps prove them.
+func (c *clock) sure(k int) bool {
+	return c.ptrs[k].tear == 0 && !c.loose[k] && !c.stale[k] && !c.guessed[k]
 }
 
-// mark empties pointer k, which keeps its time range as a mark with no stamps. Its last
-// stamp is never below the last stamp before it, so the last stamps stay in order.
-func (c *clock) mark(k int, prev telem.TimeStamp) {
-	p := c.ptrs[k]
-	c.ptrs[k].size, c.first[k], c.last[k] = 0, p.start, max(p.end-1, prev)
-	c.uncounted[k], c.tail[k] = true, 0
+// joined reports whether no stamp is missing between pointer k of c and the one before
+// it, as after a roll. Where one of the two is not sure, their bytes must also follow
+// each other, or k must start a roll: the pointer before it ends 1 ns after its last
+// stamp, and k is in another file, at offset 0 of the next one or with a first stamp
+// above that last stamp. A roll can go on in any file that is not full.
+func (c *clock) joined(k int) bool {
+	p, q := c.ptrs[k-1], c.ptrs[k]
+	if c.end(k-1) == 0 || c.end(k) == 0 || c.uncounted[k-1] || c.loose[k] ||
+		p.end != q.start {
+		return false
+	}
+	rolled := q.file != p.file && c.last[k-1] == p.end-1 &&
+		(q.file == p.file+1 && q.offset == 0 || c.count(k) > 0 && c.first[k] > c.last[k-1])
+	return c.sure(k-1) && c.sure(k) ||
+		q.file == p.file && q.offset == p.offset+c.end(k-1)*stampSize ||
+		rolled
+}
+
+// within returns the positions of the pointers that share time with tr.
+func (c *clock) within(tr telem.TimeRange) (from, to int) {
+	from = sort.Search(
+		len(c.ptrs),
+		func(i int) bool { return c.ptrs[i].end > tr.Start },
+	)
+	to = sort.Search(len(c.ptrs), func(i int) bool { return c.ptrs[i].start >= tr.End })
+	return from, max(from, to)
+}
+
+// gap returns the end of the first pointer in tr that has time with no pointer after it
+// and another one in tr after that. The old layout never writes or reads a data pointer
+// across such a place, and a delete splits it there. So a data pointer that crosses one
+// is from before a delete, and the stamps after the gap can be those of a later write.
+func (c *clock) gap(tr telem.TimeRange) (_ telem.TimeStamp, ok bool) {
+	for k, to := c.within(tr); k+1 < to; k++ {
+		if p := c.ptrs[k]; p.end < c.ptrs[k+1].start && c.sure(k) && c.sure(k+1) {
+			return p.end, true
+		}
+	}
+	return 0, false
+}
+
+// staleIn reports whether a pointer in tr is stale.
+func (c *clock) staleIn(tr telem.TimeRange) bool {
+	from, to := c.within(tr)
+	return slices.Contains(c.stale[from:to], true)
+}
+
+// hole returns the last pointer from k on, up to time t, before a hole: a place where
+// the index can lack stamps. Each gap is a hole, and so is a join that a damaged record
+// does not prove. ok is false when there is none.
+func (c *clock) hole(k int, t telem.TimeStamp) (_ int, ok bool) {
+	for ; k+1 < len(c.ptrs) && c.ptrs[k+1].start < t; k++ {
+		if !c.joined(k + 1) {
+			return k, true
+		}
+	}
+	return 0, false
+}
+
+// covered reports whether the index lacks no stamp from time t to the first stamp of
+// from, the spot of t.
+func (c *clock) covered(t telem.TimeStamp, from spot) bool {
+	j := sort.Search(len(c.ptrs), func(i int) bool { return c.ptrs[i].start > t }) - 1
+	if j < 0 || t >= c.ptrs[j].end {
+		return false
+	}
+	// The start of a record cut before its size can come from another write than its
+	// place, so it does not prove that its first stamp is the first one from there on.
+	p := c.ptrs[j]
+	if j == from.k && from.pos == 0 && p.tear > 0 && !p.sizeTorn() {
+		return j > 0 && c.joined(j)
+	}
+	for ; j < from.k; j++ {
+		if !c.joined(j + 1) {
+			return false
+		}
+	}
+	return true
+}
+
+// at returns the position n stamps after position pos of pointer k, lost ones included.
+// ok is false past the last stamp, or past stamps that nothing counts.
+func (c *clock) at(k int, pos, n uint32) (_ int, _ uint32, ok bool) {
+	for pos += n; k < len(c.ptrs) && pos >= c.end(k); k++ {
+		if c.uncounted[k] {
+			return 0, 0, false
+		}
+		pos -= c.end(k)
+	}
+	return k, pos, k < len(c.ptrs)
+}
+
+// distance returns how many stamps the index holds from position pos of pointer k up to
+// position to of pointer l, that one included. ok is false when nothing tells.
+func (c *clock) distance(k int, pos uint32, l int, to uint32) (n uint32, ok bool) {
+	if k > l || k == l && pos > to {
+		return 0, true
+	}
+	for ; k < l; k++ {
+		if c.uncounted[k] {
+			return 0, false
+		}
+		n += c.end(k) - pos
+		pos = 0
+	}
+	return n + to - pos + 1, true
 }
 
 // indexes reads the first and last stamp of each pointer of each index, readWidth
@@ -126,20 +235,11 @@ func (r *reader) indexes() error {
 }
 
 // bounds reads the first and last stamp of each pointer of c, in file-offset order
-// within each old file, then checks them. A mark takes the bounds of its time range.
+// within each old file, then settles the pointers and checks them. A mark takes the
+// bounds of its time range.
 func (h *handle) bounds(c *clock) error {
-	order := make([]int, len(c.ptrs))
-	for k := range order {
-		order[k] = k
-	}
-	slices.SortFunc(order, func(a, b int) int {
-		return cmp.Or(
-			cmp.Compare(c.ptrs[a].file, c.ptrs[b].file),
-			cmp.Compare(c.ptrs[a].offset, c.ptrs[b].offset),
-		)
-	})
 	var err error
-	for _, k := range order {
+	for _, k := range byBytes(c.ptrs) {
 		if c.count(k) == 0 {
 			c.first[k], c.last[k] = c.ptrs[k].start, c.ptrs[k].end-1
 			continue
@@ -151,10 +251,14 @@ func (h *handle) bounds(c *clock) error {
 			return err
 		}
 	}
+	if err = h.settle(c); err != nil {
+		return err
+	}
 	return h.check(c)
 }
 
-// empty empties pointer k of c into a mark over its time range, and warns why.
+// empty empties pointer k of c into a mark with no stamps over its time range, and
+// warns why.
 func (h *handle) empty(c *clock, k int, why string) {
 	p := c.ptrs[k]
 	h.w.warn(
@@ -166,7 +270,8 @@ func (h *handle) empty(c *clock, k int, why string) {
 		zap.Stringer("start", p.start),
 		zap.Stringer("end", p.end),
 	)
-	c.mark(k, 0)
+	c.ptrs[k].size, c.first[k], c.last[k] = 0, p.start, p.end-1
+	c.uncounted[k], c.tail[k] = true, 0
 }
 
 // trim cuts pointer k of c after its last good stamp from low up to its end, and warns
@@ -246,9 +351,7 @@ func (h *handle) check(c *clock) error {
 
 // cuts sets the cut of each pointer of c: its first stamps below the start of the first
 // pointer, or at or below the last stamp of the pointers before it, which a writer
-// wrote again in a new file after a roll. A pointer whose own range starts at or below
-// that last stamp loses every stamp, since no cut can place it. Marks hold no stamps
-// and take no part.
+// wrote again in a new file after a roll. Marks hold no stamps and take no part.
 func (h *handle) cuts(c *clock) error {
 	c.cut = make([]uint32, len(c.ptrs))
 	c.cutTail = make([]uint32, len(c.ptrs))
@@ -258,23 +361,16 @@ func (h *handle) cuts(c *clock) error {
 		return nil
 	}
 	var (
-		prev  telem.TimeStamp
-		found bool
+		prev telem.TimeStamp
 		// next is the lowest stamp that stays.
 		next = c.ptrs[0].start
 	)
-	for k, p := range c.ptrs {
+	for k := range c.ptrs {
 		if c.count(k) == 0 {
-			if found {
-				c.last[k] = max(c.last[k], prev)
-			}
 			continue
 		}
 		switch {
 		case c.first[k] >= next:
-		case p.start < next:
-			h.emptyLate(c, k, prev)
-			continue
 		case c.last[k] < next:
 			c.cutFirst[k], c.cutLast[k] = c.first[k], c.last[k]
 			c.cut[k], c.last[k] = c.count(k), prev
@@ -290,28 +386,9 @@ func (h *handle) cuts(c *clock) error {
 			}
 			c.cut[k], c.first[k] = g.after, g.next
 		}
-		prev, found = max(prev, c.last[k]), true
-		next = max(next, prev+1)
+		prev, next = max(prev, c.last[k]), max(next, c.last[k]+1)
 	}
 	return nil
-}
-
-// emptyLate empties pointer k of c, whose time range starts at or below prev, the last
-// stamp before it, into a mark, and warns why.
-func (h *handle) emptyLate(c *clock, k int, prev telem.TimeStamp) {
-	p := c.ptrs[k]
-	h.w.warn(
-		c.key,
-		"emptied a pointer of an index whose time range starts at or below the last "+
-			"stamp before it, with the data that it times",
-		zap.String("file", fileName(c.key, p.file)),
-		zap.Uint32("offset", p.offset),
-		zap.Uint32("stamps", c.count(k)),
-		zap.Stringer("start", p.start),
-		zap.Stringer("end", p.end),
-		zap.Stringer("last", prev),
-	)
-	c.mark(k, prev)
 }
 
 // warnCut logs the cut of pointer k of c, with the keys that c times and the time range
@@ -347,12 +424,13 @@ func (h *handle) stamp(c *clock, k int, pos uint32) (telem.TimeStamp, error) {
 // stamps reads n stamps from position pos of pointer k of c.
 func (h *handle) stamps(c *clock, k int, pos, n uint32) ([]telem.TimeStamp, error) {
 	p := c.ptrs[k]
-	b, err := h.read(
-		c.key,
-		p.file,
-		int64(p.offset)+int64(pos)*stampSize,
-		int(n)*stampSize,
-	)
+	off := int64(p.offset) + int64(pos)*stampSize
+	// at is one number for the byte at off of the file of p.
+	at := int64(p.file)<<32 | off
+	if t, ok := h.seen[at]; ok && n == 1 {
+		return []telem.TimeStamp{t}, nil
+	}
+	b, err := h.read(c.key, p.file, off, int(n)*stampSize)
 	if err != nil {
 		return nil, err
 	}
@@ -360,37 +438,40 @@ func (h *handle) stamps(c *clock, k int, pos, n uint32) ([]telem.TimeStamp, erro
 	for i := range ts {
 		ts[i] = telem.TimeStamp(binary.LittleEndian.Uint64(b[i*stampSize:]))
 	}
+	if h.seen != nil && n == 1 {
+		h.seen[at] = ts[0]
+	}
 	return ts, nil
 }
 
-// gap is where a search for a time ends in a pointer of an index. before is the
+// bracket is where a search for a time ends in a pointer of an index. before is the
 // position of the last good stamp before the time, and last is that stamp. after is the
 // position of the first good stamp at or after the time, and next is that stamp. The
 // stamps between the two positions are lost.
-type gap struct {
+type bracket struct {
 	before, after uint32
 	last, next    telem.TimeStamp
 }
 
-// lost returns the number of lost stamps in g.
-func (g gap) lost() uint32 { return g.after - g.before - 1 }
+// lost returns the number of lost stamps in b.
+func (b bracket) lost() uint32 { return b.after - b.before - 1 }
 
-// search returns the gap of t in pointer k of c after position lo, whose stamp is low.
-// low must be below t, and the last stamp of k at or above t.
+// search returns the bracket of t in pointer k of c after position lo, whose stamp is
+// low. low must be below t, and the last stamp of k at or above t.
 func (h *handle) search(
 	c *clock,
 	k int,
 	lo uint32,
 	low, t telem.TimeStamp,
-) (gap, error) {
-	g := gap{before: lo, last: low, after: c.count(k) - 1, next: c.last[k]}
+) (bracket, error) {
+	g := bracket{before: lo, last: low, after: c.count(k) - 1, next: c.last[k]}
 	// Every stamp from end up to g.after is lost.
 	for end := g.after; g.before+1 < end; {
 		mid := (g.before + 1 + end) / 2
 		pos, s, ok, err := h.firstGood(c, k, mid, end, g.last, g.next)
 		switch {
 		case err != nil:
-			return gap{}, err
+			return bracket{}, err
 		case !ok:
 			end = mid
 		case s >= t:
@@ -495,11 +576,24 @@ func (h *handle) data(
 	if !ch.DataType.IsVariable() {
 		s.density = ch.DataType.Density()
 	}
+	ptrs, err := s.settle(ptrs)
+	if err != nil {
+		return nil, err
+	}
+	h.seen = make(map[int64]telem.TimeStamp)
 	for i, d := range ptrs {
-		if s.next = 0; i+1 < len(ptrs) {
+		if s.next = 0; i+1 < len(ptrs) && ptrs[i+1].tear == 0 {
 			s.next = ptrs[i+1].start
 		}
-		if err := s.split(d); err != nil {
+		clear(h.seen)
+		p, ok, err := s.repair(d)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if err = s.split(p); err != nil {
 			return nil, err
 		}
 	}
@@ -519,19 +613,42 @@ type splitter struct {
 	last telem.TimeStamp
 	some bool
 	// prev is the last pointer that split took. next is the start of the pointer after
-	// the one that split takes, or zero with none.
+	// the one that split takes, or zero with none or a torn one.
 	prev placed
 	next telem.TimeStamp
+	// walked is the last count of the samples of a variable type, which a walk of their
+	// length prefixes made.
+	walked count
+	// whole holds the pointers whose records lie inside one sector, in rising order of
+	// time, and held their time ranges, which share no time. bytes holds those records
+	// before any cut, in the order of their bytes, as outerBytes returns them. torn
+	// holds the pointers whose records cross a sector edge, as they are stored.
+	whole, bytes, torn []pointer
+	held               []telem.TimeRange
+	// order holds the positions of the pointers of c in the order of their bytes, once
+	// inFile needs it.
+	order []int
 }
 
 // placed is data pointer d, whose first sample is at position pos of pointer k of its
 // index. ok is false when no stamp places it. joined is true when d starts at the end
-// of the pointer before it.
+// of the pointer before it, which is not torn. sure is true when a stamp at the start
+// of d, or the count from a sure pointer before it, proves pos. counted is true when n
+// holds the number of samples of d. filled is true when a piece of d took a sample for
+// each stamp with no walk, which can claim more samples than d holds.
 type placed struct {
-	d          pointer
-	k          int
-	pos        uint32
-	ok, joined bool
+	d                                 pointer
+	k                                 int
+	pos, n                            uint32
+	ok, joined, sure, counted, filled bool
+}
+
+// count is the number of whole samples in the size bytes at offset of old data file
+// file.
+type count struct {
+	file         uint16
+	offset, size uint32
+	n            uint32
 }
 
 // split adds the pieces of data pointer d, one for each index pointer whose stamps time
@@ -539,8 +656,8 @@ type placed struct {
 // after the start of d, and every stamp it takes is before the end of d. A sample whose
 // stamp repeats an earlier stamp goes. A piece starts and ends at a good stamp, and
 // keeps the samples of the lost stamps inside it for the check pass. It takes no stamp
-// at or below the last one that an earlier piece took: a corrupt index.domain can hold
-// data pointers that overlap.
+// at or below the last one that an earlier piece took, since two torn pointers can
+// share time.
 func (s *splitter) split(d pointer) error {
 	from, off, err := s.place(d)
 	if err != nil {
@@ -594,16 +711,27 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 	if err != nil {
 		return spot{}, 0, err
 	}
+	// lead can count the samples of the pointer before d, so d is counted first.
+	samples, counted := s.counted(d)
 	n, ok, err := s.lead(d, from)
 	if err != nil {
 		return spot{}, 0, err
 	}
+	at := placed{k: from.k, pos: from.pos - n}
+	if ok && n == 0 {
+		if at, err = s.repeats(d, from); err != nil {
+			return spot{}, 0, err
+		}
+	}
 	s.prev = placed{
-		d:      d,
-		k:      from.k,
-		pos:    from.pos - n,
-		ok:     ok && from.k < len(s.c.ptrs),
-		joined: s.prev.d.end == d.start && d.start != 0,
+		d:       d,
+		k:       at.k,
+		pos:     at.pos,
+		n:       samples,
+		ok:      ok && from.k < len(s.c.ptrs),
+		joined:  s.prev.d.tear == 0 && s.prev.d.end == d.start && d.start != 0,
+		sure:    at.sure,
+		counted: counted,
 	}
 	if !ok {
 		s.h.w.warn(
@@ -618,7 +746,73 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 		return spot{}, d.offset + d.size, nil
 	}
 	off, err := s.cutLost(d, d.offset, n)
+	if err != nil || n > 0 || at.pos == from.pos {
+		return from, off, err
+	}
+	off, err = s.cutRepeats(d, off, from.pos-at.pos)
 	return from, off, err
+}
+
+// repeats returns where the first sample of d is, for d with no lost stamp before from,
+// and whether that place is sure. A write that goes on in a new file inside a group of
+// equal stamps t puts its first samples on t, 1 ns below the start of d and right after
+// the last sample of the pointer before d. So the count from a sure pointer before d
+// that ends where d starts proves the place of d, inside the group or at from. Else d
+// starts at from, and that is sure when a stamp is at its start, or when d is whole and
+// starts where index pointer from.k starts, as one write that opened before its first
+// stamp leaves them.
+func (s *splitter) repeats(d pointer, from spot) (placed, error) {
+	at := placed{k: from.k, pos: from.pos, sure: from.first == d.start}
+	if from.pos == 0 && from.k < len(s.c.ptrs) && d.tear == 0 &&
+		d.start == s.c.ptrs[from.k].start {
+		at.sure = true
+	}
+	prev := s.prev
+	if at.sure || from.k == len(s.c.ptrs) || d.start == 0 || !prev.sure ||
+		!prev.counted || prev.filled || prev.d.cut || prev.d.tear > 0 ||
+		prev.d.end != d.start {
+		return at, nil
+	}
+	k, pos := prev.k, prev.pos+prev.n
+	for k < from.k && pos >= s.c.end(k) && s.c.joined(k+1) {
+		k, pos = k+1, pos-s.c.end(k)
+	}
+	switch {
+	case k != from.k || pos > from.pos:
+		return at, nil
+	case pos == from.pos:
+		at.sure = true
+		return at, nil
+	case pos == 0 || d.cut || d.tear > 0 || from.lost > 0 || from.last != d.start-1:
+		return at, nil
+	}
+	for _, p := range []uint32{pos - 1, pos} {
+		if t, err := s.stampAt(k, p); err != nil || t != d.start-1 {
+			return at, err
+		}
+	}
+	return placed{k: k, pos: pos, sure: true}, nil
+}
+
+// cutRepeats logs the cut of the first n samples of d from stream offset off, which lie
+// on the last stamp of the pointer before d, since two pointers of a key share no
+// stamp. It returns the offset after them.
+func (s *splitter) cutRepeats(d pointer, off, n uint32) (uint32, error) {
+	_, size, err := s.span(d.file, off, d.offset+d.size, n)
+	if err != nil {
+		return off, err
+	}
+	s.h.w.warn(
+		s.key,
+		"cut the samples of a data pointer on the last stamp of the data pointer "+
+			"before it, which holds that stamp",
+		zap.String("file", fileName(s.key, d.file)),
+		zap.Uint32("offset", off),
+		zap.Uint32("samples", n),
+		zap.Uint32("bytes", size),
+		zap.Stringer("stamp", d.start-1),
+	)
+	return off + size, nil
 }
 
 // cutLost cuts up to n samples of d from stream offset off, since the index lost their
@@ -656,11 +850,11 @@ func (s *splitter) lead(d pointer, from spot) (n uint32, ok bool, err error) {
 // a roll. An old delete can store a start one stamp below the first sample that it
 // kept, or a start of zero. So the count proves a place only when prev joins the
 // pointer before it, or when the count ends at from: with a start one stamp low, d
-// would start after from, where it cannot. A start of zero proves nothing, nor does a
-// count across a place where a delete can have taken stamps.
+// would start after from, where it cannot. A start of zero or a torn prev proves
+// nothing, nor does a count across a place where a delete can have taken stamps.
 func (s *splitter) afterPrev(d pointer, from spot) (pos uint32, ok bool, err error) {
 	prev := s.prev
-	if !prev.ok || prev.d.cut || prev.d.end != d.start ||
+	if !prev.ok || prev.d.cut || prev.d.tear > 0 || prev.d.end != d.start ||
 		s.c.ptrs[prev.k].start > prev.d.start {
 		return 0, false, nil
 	}
@@ -705,8 +899,25 @@ func (s *splitter) beforeNext(d pointer, from spot) (pos uint32, ok bool, err er
 
 // samples returns how many samples the bytes of d hold whole.
 func (s *splitter) samples(d pointer) (uint32, error) {
+	if n, ok := s.counted(d); ok {
+		return n, nil
+	}
 	n, _, err := s.span(d.file, d.offset, d.offset+d.size, d.size)
+	if err == nil {
+		s.walked = count{file: d.file, offset: d.offset, size: d.size, n: n}
+	}
 	return n, err
+}
+
+// counted returns the number of samples of d when it takes no read: for a fixed
+// density, or when the last walk counted the bytes of d.
+func (s *splitter) counted(d pointer) (uint32, bool) {
+	if s.density != 0 {
+		return d.size / uint32(s.density), true
+	}
+	w := s.walked
+	return w.n, w.size > 0 && w.file == d.file && w.offset == d.offset &&
+		w.size == d.size
 }
 
 // piece is the piece of data pointer d that the stamps of index pointer k from position
@@ -765,6 +976,7 @@ func (s *splitter) fill(p *piece, off, end uint32) error {
 	for {
 		if whole && n <= (end-off)/prefixSize {
 			p.n, p.length = n, end-off
+			s.prev.filled = true
 		} else if p.n, p.length, err = s.span(p.d.file, off, end, n); err != nil ||
 			p.n == 0 {
 			return err
@@ -842,8 +1054,7 @@ type spot struct {
 func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 	c := s.c
 	// A data pointer that starts in the range of a pointer, past its last stamp, goes
-	// with the stamps that pointer lost, also where a corrupt index.domain lets that
-	// range overlap the stamps of an earlier pointer.
+	// with the stamps that pointer lost.
 	j := sort.Search(len(c.ptrs), func(i int) bool { return c.ptrs[i].start > t })
 	if j--; j >= 0 && t < c.ptrs[j].end && (c.count(j) == 0 || t > c.last[j]) {
 		switch p := c.ptrs[j]; {
@@ -868,7 +1079,7 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 			return cmp.Compare(p.start, t)
 		},
 	)
-	if ok && c.count(k) > 0 {
+	if ok && c.count(k) > 0 && !c.loose[k] {
 		return spot{k: k, first: c.first[k]}, nil
 	}
 	k, _ = slices.BinarySearch(c.last, t)
@@ -883,10 +1094,6 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 			last:  c.cutLast[k],
 			first: c.first[k],
 		}, nil
-	case c.count(k) == 0:
-		// The range of a mark overlaps that of a later pointer, which only a corrupt
-		// index.domain holds.
-		return spot{k: len(c.ptrs)}, nil
 	}
 	g, err := s.h.search(c, k, c.cut[k], c.first[k], t)
 	return spot{k: k, pos: g.after, lost: g.lost(), last: g.last, first: g.next}, err

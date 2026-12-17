@@ -98,7 +98,9 @@ type UnreadFile struct {
 // channel without the samples of that file. It cuts, and logs, what an old file cannot
 // hold or time: a pointer past the end of its file, index stamps outside their
 // pointer's time range or at or below the stamps before them, and data samples with no
-// stamps.
+// stamps. Where a torn index.domain or an old delete left a record wrong, it puts the
+// record right by the stamps of the index, and cuts or drops, and logs, what they do
+// not place.
 func Read(cfg Config) (*Plan, error) {
 	v := validate.New()
 	v.NotNil("fs", cfg.FS)
@@ -201,7 +203,7 @@ type reader struct {
 	channels []channel.Channel
 	// names holds the name that the meta.json of each key gives, when it gives one.
 	names map[uint32]string
-	// ptrs holds the old pointers of each channel, in rising order of start.
+	// ptrs holds the old pointers of each channel, in the order of its index.domain.
 	ptrs   map[uint32][]pointer
 	clocks map[uint32]*clock
 	// segs holds the pointers of each key, by old file number.
@@ -506,21 +508,32 @@ const pointerSize = 26
 
 // pointer is a pointer of an old index.domain file. Its time range does not hold
 // stamps: end is exclusive, and the old writer can start or end a range between
-// samples. cut is true when the pointer ended past its file, so it can hold fewer
-// samples than its range has stamps.
+// samples. cut is true when the pointer can hold another number of samples than its
+// range has stamps, as when it ended past its file. tear is how many bytes of its
+// record lie before the sector edge that splits it, or zero: after a power loss, the
+// bytes on each side can come from two writes. final is true for the last record of its
+// index.domain.
 type pointer struct {
 	start, end   telem.TimeStamp
 	file         uint16
 	offset, size uint32
 	cut          bool
+	tear         uint8
+	final        bool
 }
 
-// pointers reads the pointers of ch, in rising order of start, and the time range of
-// the pointers of each file of ch that Read leaves unread. A pointer of an unread file
-// keeps no sample. A pointer that ends past its file keeps the whole samples inside the
-// file. A pointer that keeps no sample goes, or for an index stays as a mark with no
-// stamps over its time range. It returns an error when a pointer holds no whole number
-// of samples.
+// timeRange returns the time range of p.
+func (p pointer) timeRange() telem.TimeRange {
+	return telem.TimeRange{Start: p.start, End: p.end}
+}
+
+// pointers reads the pointers of ch, in the order of its index.domain, and the time
+// range of the pointers of each file of ch that Read leaves unread. A pointer of an
+// unread file keeps no sample. A pointer that ends past its file keeps the whole
+// samples inside the file. A pointer that keeps no sample goes. For an index it stays
+// as a mark with no stamps over its time range, and a data pointer torn in its size
+// stays too, since that size can be wrong. It returns an error when a pointer holds no
+// whole number of samples.
 func (r *reader) pointers(
 	ch channel.Channel,
 ) (_ []pointer, _ map[fileKey]telem.TimeRange, err error) {
@@ -554,7 +567,11 @@ func (r *reader) pointers(
 	)
 	for i := 0; i+pointerSize <= len(b); i += pointerSize {
 		p := decodePointer(b[i:])
-		if p.size == 0 {
+		p.tear, p.final = tearAt(i), i+2*pointerSize > len(b)
+		if p.size == 0 && (ch.IsIndex || !p.sizeTorn()) {
+			if p.file == 0 || p.start >= p.end || p.sizeTorn() {
+				h.tornWarn(key, dropped, p)
+			}
 			continue
 		}
 		if density != 0 && int64(p.size)%int64(density) != 0 {
@@ -569,38 +586,11 @@ func (r *reader) pointers(
 		if p, err = r.fit(h, &f, p); err != nil {
 			return nil, nil, err
 		}
-		if p.size > 0 || ch.IsIndex {
+		if p.size > 0 || ch.IsIndex || p.sizeTorn() {
 			ptrs = append(ptrs, p)
 		}
 	}
-	slices.SortStableFunc(
-		ptrs,
-		func(a, b pointer) int { return cmp.Compare(a.start, b.start) },
-	)
-	return r.dropRepeats(key, ptrs), f.ranges, nil
-}
-
-// dropRepeats drops each pointer of key in ptrs that starts at the same time, file, and
-// offset as the pointer before it. Only a corrupt index.domain holds one: a rewrite
-// that stops part way leaves a stale copy of a record after its newer copy. As an index
-// pointer, the copy would take the data that the first one times.
-func (r *reader) dropRepeats(key uint32, ptrs []pointer) []pointer {
-	kept := ptrs[:0]
-	for _, p := range ptrs {
-		if n := len(kept); n > 0 && p.start == kept[n-1].start &&
-			p.file == kept[n-1].file && p.offset == kept[n-1].offset {
-			r.w.warn(
-				key,
-				"dropped a pointer that repeats the pointer before it",
-				zap.String("file", fileName(key, p.file)),
-				zap.Uint32("offset", p.offset),
-				zap.Uint32("bytes", p.size),
-			)
-			continue
-		}
-		kept = append(kept, p)
-	}
-	return kept
+	return ptrs, f.ranges, nil
 }
 
 // keyFiles holds what pointers learns of the old data files of one key: the length of
@@ -629,7 +619,7 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 	}
 	at := fileKey{key: f.key, file: p.file}
 	if r.unread.Contains(at) {
-		tr := telem.TimeRange{Start: p.start, End: p.end}
+		tr := p.timeRange()
 		if prev, ok := f.ranges[at]; ok {
 			tr = prev.Union(tr)
 		} else if f.ranges == nil {
@@ -642,7 +632,10 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 	size, ok := f.sizes[p.file]
 	if !ok {
 		var err error
-		if size, err = r.size(f.key, p.file); err != nil {
+		if size, err = h.size(f.key, p.file); err != nil {
+			return p, err
+		}
+		if err = h.warnBoth(f.key, p.file); err != nil {
 			return p, err
 		}
 		f.sizes[p.file] = size
@@ -665,32 +658,36 @@ func decodePointer(b []byte) pointer {
 }
 
 // size returns the length of old data file n of key, as OldFS opens it. A missing file
-// has length zero. Where an old compaction also left N.domain_temp, it reads N.domain
-// at its stored offsets and warns, since the old pointers can match either file.
-func (r *reader) size(key uint32, n uint16) (int64, error) {
-	name := fileName(key, n)
-	info, err := r.FS.Stat(name)
+// has length zero.
+func (h *handle) size(key uint32, n uint16) (int64, error) {
+	info, err := OldFS{FS: h.fs}.Stat(fileName(key, n))
 	if errors.Is(err, os.ErrNotExist) {
-		if info, err = r.FS.Stat(name + TempSuffix); errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-	} else if err == nil {
-		if both, err := r.FS.Exists(name + TempSuffix); err != nil {
-			return 0, err
-		} else if both {
-			r.w.warn(
-				key,
-				"read a data file that an old compaction did not finish; its values "+
-					"can be wrong",
-				zap.String("file", name),
-				zap.String("copy", name+TempSuffix),
-			)
-		}
+		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
 	return info.Size(), nil
+}
+
+// warnBoth warns when an old compaction left both N.domain and N.domain_temp of old
+// data file n of key. Read keeps N.domain at its stored offsets, but the old pointers
+// can match either file.
+func (h *handle) warnBoth(key uint32, n uint16) error {
+	name := fileName(key, n)
+	for _, f := range []string{name, name + TempSuffix} {
+		if ok, err := h.fs.Exists(f); err != nil || !ok {
+			return err
+		}
+	}
+	h.w.warn(
+		key,
+		"read a data file that an old compaction did not finish; its values can be "+
+			"wrong",
+		zap.String("file", name),
+		zap.String("copy", name+TempSuffix),
+	)
+	return nil
 }
 
 // fileName returns the name of old data file n of key, or of its index.domain for n
@@ -741,6 +738,8 @@ type handle struct {
 	w  *warnings
 	f  xfs.File
 	at fileKey
+	// seen holds the single stamps that the handle read, when it is not nil.
+	seen map[int64]telem.TimeStamp
 }
 
 // cutPastFile cuts p, a pointer of key that ends past size, the length of its file, to
