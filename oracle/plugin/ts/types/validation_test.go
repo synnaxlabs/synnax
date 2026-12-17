@@ -336,6 +336,22 @@ var _ = Describe("Validation Rules", func() {
 		ExpectContent(resp, "types.gen.ts").ToContain(`.regex(/^\p{L}+$/u)`)
 	})
 
+	It("Should leave a base's pattern to the schema of a hand-written type", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Base = string { @ts validate pattern "^\\p{L}+$" }
+			Name Base {
+				@ts hand
+				@ts include "out/name"
+			}
+
+			Item struct { name Name }
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`.regex(/^\p{L}+$/u)`, "name: nameZ,")
+	})
+
 	It("Should restate a field that changes its TypeScript pattern", func() {
 		resp := MustGenerate(`
 			@ts output "out"
