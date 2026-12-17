@@ -370,6 +370,20 @@ export class Space<
    * @throws {NotFoundError} if the queried record was deleted.
    */
   retrieve(params: P, options?: FetchOptions): Promise<D> {
+    const signal = options?.signal;
+    if (
+      (this.closed || signal?.aborted === true) &&
+      this.config.single === true &&
+      this.selected(params)
+    ) {
+      const { promise, reject } = Promise.withResolvers<never>();
+      reject(
+        signal?.aborted === true
+          ? signal.reason
+          : new DisconnectedError("The client is closed."),
+      );
+      return promise;
+    }
     const query = this.ensure(params);
     const { state } = query;
     // An explicit read of a selection can follow a link change its first read missed.
@@ -848,6 +862,7 @@ export class Space<
       throw error;
     };
     const current = (): D | Promise<D> => {
+      if (attempt?.signal.aborted === true) return fail(attempt.signal.reason);
       const { state } = query;
       if (state !== loading) {
         if (state.variant === "loading")
@@ -875,6 +890,7 @@ export class Space<
         if (query.state.variant === "error") throw query.state.error;
       }
       if (attempt != null) {
+        if (attempt.signal.aborted) return fail(attempt.signal.reason);
         if (attempt.invalid) return attempt.delay(DEFAULT_DEBOUNCE).then(current, fail);
         query.attempt = undefined;
         try {

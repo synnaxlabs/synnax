@@ -404,6 +404,25 @@ describe("channel.Client", () => {
       },
     );
 
+    it.each(["abort", "close"])(
+      "should send no single request after %s",
+      async (how) => {
+        const { channels, reads, cache } = await pendingReads();
+        const watch = channels.watch({ key: RENAMED.key, used: true });
+        const controller = new AbortController();
+        const reason = new Error("reader left");
+        if (how === "close") await cache.close();
+        else controller.abort(reason);
+        const result = watch
+          .retrieve({ signal: controller.signal })
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(reads).toHaveLength(0);
+        if (how === "close") expect(await result).toBeInstanceOf(DisconnectedError);
+        else expect(await result).toBe(reason);
+      },
+    );
+
     it("should keep a transport error when a link changes", async () => {
       const { reads, result } = await pendingSingle();
       const error = new NotFoundError("missing resource");
