@@ -30,7 +30,8 @@ struct URL {
 
     URL() = default;
 
-    /// @brief Creates a URL with the given IP, port, and path.
+    /// @brief Creates a URL with the given IP, port, and path. Brackets around an
+    /// IPv6 IP are removed.
     URL(std::string ip, std::uint16_t port, const std::string &path);
 
     /// @brief Parses an address in the form host[:port][/path], where an IPv6 host
@@ -44,15 +45,18 @@ struct URL {
     explicit URL(const std::string &address);
 
     /// @brief Creates a child URL by appending the given path to the current path.
-    /// @returns the child URL. It is guaranteed to have a single slash between the
-    /// current path and child path, and have a trailing slash.
-    [[nodiscard]] URL child(const std::string &child_path) const;
+    /// If this URL has no IP and no port, the child path is parsed as an address.
+    /// @returns the child URL, which has a single slash between the current path and
+    /// child path and a trailing slash, or INVALID if the address does not parse.
+    [[nodiscard]] std::pair<URL, errors::Error>
+    child(const std::string &child_path) const;
 
     /// @brief Converts the URL to a string.
     /// @returns the URL as a string.
     [[nodiscard]] std::string to_string() const;
 
-    /// @returns returns the host:port portion of the address
+    /// @returns the host:port portion of the address, with no port if the port is 0.
+    /// An IPv6 host is in brackets. parse accepts the output.
     /// @example localhost:9090/api/v1 would return localhost:9090
     [[nodiscard]] std::string host_address() const;
 };

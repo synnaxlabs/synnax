@@ -41,7 +41,10 @@ std::string join_paths(const std::string &a, const std::string &b) {
 }
 
 URL::URL(std::string ip, const std::uint16_t port, const std::string &path):
-    ip(std::move(ip)), port(port), path(join_paths("", path)) {}
+    ip(std::move(ip)), port(port), path(join_paths("", path)) {
+    if (this->ip.size() >= 2 && this->ip.front() == '[' && this->ip.back() == ']')
+        this->ip = this->ip.substr(1, this->ip.size() - 2);
+}
 
 std::pair<URL, errors::Error> URL::parse(const std::string &address) {
     URL url;
@@ -80,10 +83,10 @@ URL::URL(const std::string &address) {
     *this = std::move(url);
 }
 
-URL URL::child(const std::string &child_path) const {
-    if (child_path.empty()) return {ip, port, path};
-    if (ip.empty() && port == 0) return URL(child_path);
-    return {ip, port, join_paths(path, child_path)};
+std::pair<URL, errors::Error> URL::child(const std::string &child_path) const {
+    if (child_path.empty()) return {URL(ip, port, path), errors::NIL};
+    if (ip.empty() && port == 0) return parse(child_path);
+    return {URL(ip, port, join_paths(path, child_path)), errors::NIL};
 }
 
 std::string URL::to_string() const {
@@ -91,7 +94,8 @@ std::string URL::to_string() const {
 }
 
 std::string URL::host_address() const {
-    const auto host = ip.find(':') == std::string::npos ? ip : "[" + ip + "]";
+    const auto host = ip.contains(':') ? "[" + ip + "]" : ip;
+    if (port == 0) return host;
     return host + ":" + std::to_string(port);
 }
 }

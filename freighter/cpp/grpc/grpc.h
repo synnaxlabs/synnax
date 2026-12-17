@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <utility>
 
 #include "grpc/grpc.h"
 #include "grpcpp/channel.h"
@@ -188,8 +189,12 @@ class UnaryClient final : public freighter::UnaryClient<RQ, RS>, Finalizer<RQ, R
     const x::url::URL base_target;
 
 public:
+    UnaryClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     UnaryClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        UnaryClient(pool, x::url::URL(base_target)) {}
 
     explicit UnaryClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -205,7 +210,9 @@ public:
     /// @returns Should be of a generated proto message type.
     std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) override {
-        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        auto [url, err] = this->base_target.child(target);
+        if (err) return {RS(), err};
+        Context ctx(priv::PROTOCOL, url, UNARY);
         return mw.exec(ctx, this, request);
     }
 
@@ -330,8 +337,12 @@ class StreamClient final
     MiddlewareCollector<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> mw;
 
 public:
+    StreamClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     StreamClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        StreamClient(pool, x::url::URL(base_target)) {}
 
     explicit StreamClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -348,7 +359,9 @@ public:
     /// one StreamClient and create a stream per thread.
     std::pair<std::unique_ptr<freighter::Stream<RQ, RS>>, x::errors::Error>
     stream(const std::string &target) override {
-        auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        auto [url, url_err] = this->base_target.child(target);
+        if (url_err) return {nullptr, url_err};
+        auto ctx = Context(priv::PROTOCOL, url, STREAM);
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};

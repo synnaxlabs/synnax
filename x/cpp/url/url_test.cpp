@@ -55,22 +55,22 @@ TEST(URLTest, ChildURLs) {
     URL parent("api.example.com", 443, "/v1");
 
     // Test adding child path
-    auto child1 = parent.child("users");
+    auto child1 = ASSERT_NIL_P(parent.child("users"));
     EXPECT_EQ(child1.ip, "api.example.com");
     EXPECT_EQ(child1.port, 443);
     EXPECT_EQ(child1.path, "/v1/users/");
 
     // Test adding child with leading slash
-    auto child2 = parent.child("/posts");
+    auto child2 = ASSERT_NIL_P(parent.child("/posts"));
     EXPECT_EQ(child2.path, "/v1/posts/");
 
     // Test adding child to empty parent path
     URL parent2("api.example.com", 443, "");
-    auto child3 = parent2.child("users");
+    auto child3 = ASSERT_NIL_P(parent2.child("users"));
     EXPECT_EQ(child3.path, "/users/");
 
     // Test adding empty child path
-    auto child4 = parent.child("");
+    auto child4 = ASSERT_NIL_P(parent.child(""));
     EXPECT_EQ(child4.path, "/v1/");
 }
 
@@ -164,5 +164,32 @@ TEST(URLTest, PortBounds) {
 /// @brief it should throw from the string constructor on an invalid address.
 TEST(URLTest, ConstructorThrows) {
     EXPECT_THROW(URL("localhost:99999"), std::invalid_argument);
+}
+
+/// @brief it should parse the child path as an address when the URL has no host.
+TEST(URLTest, ChildOfEmptyURL) {
+    const auto child = ASSERT_NIL_P(URL().child("[::1]:9090/api"));
+    EXPECT_EQ(child.ip, "::1");
+    EXPECT_EQ(child.port, 9090);
+    EXPECT_EQ(child.path, "/api/");
+    ASSERT_OCCURRED_AS_P(URL().child("localhost:0"), INVALID);
+}
+
+/// @brief it should leave out port 0 so that parse accepts the output.
+TEST(URLTest, PortZeroRoundTrip) {
+    const URL url("localhost", 0, "/api");
+    EXPECT_EQ(url.host_address(), "localhost");
+    EXPECT_EQ(url.to_string(), "localhost/api/");
+    const auto parsed = ASSERT_NIL_P(URL::parse(url.to_string()));
+    EXPECT_EQ(parsed.ip, "localhost");
+    EXPECT_EQ(parsed.port, 0);
+    EXPECT_EQ(parsed.path, "/api/");
+}
+
+/// @brief it should remove brackets from an IPv6 IP given to the constructor.
+TEST(URLTest, BracketedIPv6Constructor) {
+    const URL url("[::1]", 9090, "");
+    EXPECT_EQ(url.ip, "::1");
+    EXPECT_EQ(url.host_address(), "[::1]:9090");
 }
 }

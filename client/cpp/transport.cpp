@@ -53,7 +53,7 @@ Transport::Transport(
     const std::string &ip,
     const std::shared_ptr<freighter::grpc::Pool> &pool
 ) {
-    auto base_target = x::url::URL(ip, port, "").to_string();
+    const auto base_target = x::url::URL(ip, port, "");
     this->auth_session_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,
