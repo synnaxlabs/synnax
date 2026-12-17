@@ -93,16 +93,7 @@ type resolved[K Key, E Entry[K]] struct {
 	raw  rawFilter
 }
 
-// materialize installs the constraints on a private copy of the filter.
-func (f *Filter[K, E]) materialize(
-	ctx context.Context,
-	snap Snapshot,
-	point *K,
-) error {
-	if f.resolve == nil {
-		return nil
-	}
-	res, err := f.resolve(ctx, snap, point)
+func (f *Filter[K, E]) bind(res resolved[K, E], err error) error {
 	if err != nil {
 		return err
 	}
@@ -260,20 +251,25 @@ func materializeAnd[K Key, E Entry[K]](
 	snap Snapshot,
 	filters []Filter[K, E],
 ) ([]Filter[K, E], error) {
-	var point *K
-	for _, f := range filters {
-		if keys := f.keys.Keys(); f.resolve == nil && len(keys) == 1 {
-			point = &keys[0]
-			break
+	var (
+		point     *K
+		hasSearch bool
+	)
+	for i := range filters {
+		f := &filters[i]
+		hasSearch = hasSearch || f.tiers != nil
+		if point == nil && f.resolve == nil {
+			if keys := f.keys.Keys(); len(keys) == 1 {
+				point = &keys[0]
+			}
 		}
 	}
-	isSearch := func(f Filter[K, E]) bool { return f.tiers != nil }
-	if !slices.ContainsFunc(filters, isSearch) {
+	if !hasSearch {
 		return materializeFilters(ctx, snap, filters, point)
 	}
 	others, err := materializeFilters(ctx, snap, lo.Reject(
 		filters,
-		func(f Filter[K, E], _ int) bool { return isSearch(f) },
+		func(f Filter[K, E], _ int) bool { return f.tiers != nil },
 	), point)
 	if err != nil {
 		return nil, err
@@ -281,7 +277,7 @@ func materializeAnd[K Key, E Entry[K]](
 	kept := keptBy[K, E](ctx, snap, others)
 	out := make([]Filter[K, E], 0, len(filters))
 	for _, child := range filters {
-		if !isSearch(child) {
+		if child.tiers == nil {
 			out, others = append(out, others[0]), others[1:]
 			continue
 		}
@@ -518,7 +514,7 @@ func Not[K Key, E Entry[K]](f Filter[K, E]) Filter[K, E] {
 		return Filter[K, E]{
 			resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 				m := f
-				if err := m.materialize(ctx, snap, nil); err != nil {
+				if err := m.bind(m.resolve(ctx, snap, nil)); err != nil {
 					return resolved[K, E]{}, err
 				}
 				m.resolve = nil
@@ -597,10 +593,14 @@ func materializeFilters[K Key, E Entry[K]](
 ) ([]Filter[K, E], error) {
 	out := slices.Clone(filters)
 	for i := range out {
-		if err := out[i].materialize(ctx, snap, point); err != nil {
+		f := &out[i]
+		if f.resolve == nil {
+			continue
+		}
+		if err := f.bind(f.resolve(ctx, snap, point)); err != nil {
 			return nil, err
 		}
-		out[i].resolve = nil
+		f.resolve = nil
 	}
 	return out, nil
 }
