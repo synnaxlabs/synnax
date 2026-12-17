@@ -685,18 +685,12 @@ func addClampValidators(
 	table *resolution.Table,
 	data *templateData,
 ) {
-	inherited := make(map[validation.Clamp]bool)
+	inherited := make(set.Set[validation.Clamp])
 	if sd.HasExtends {
-		for _, ref := range resolution.MustForm[resolution.StructForm](typ).Extends {
-			if parent, _, ok := resolution.Dealias(ref, table); ok {
-				for _, c := range validation.Clamps(parent, table) {
-					inherited[c] = true
-				}
-			}
-		}
+		inherited = validation.ParentClamps(typ, table)
 	}
 	for _, c := range validation.Clamps(typ, table) {
-		if inherited[c] {
+		if inherited.Contains(c) {
 			continue
 		}
 		data.imports.addPydantic("model_validator")
@@ -704,12 +698,12 @@ func addClampValidators(
 		if sd.Validators != "" {
 			sd.Validators += "\n\n"
 		}
-		name, max := fieldName(c.Field), fieldName(c.Max)
+		name, bound := fieldName(c.Field), fieldName(c.Max)
 		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
     def _clamp_%[1]s(self) -> Self:
         if self.%[1]s > self.%[2]s:
             self.%[1]s = self.%[2]s
-        return self`, name, max)
+        return self`, name, bound)
 	}
 }
 

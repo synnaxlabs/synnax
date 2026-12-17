@@ -444,18 +444,18 @@ func clamps(s resolution.Type, table *resolution.Table) []checkData {
 	return lo.Map(
 		validation.Clamps(s, table),
 		func(c validation.Clamp, _ int) checkData {
-			field, max := byName[c.Field], byName[c.Max]
+			field, bound := byName[c.Field], byName[c.Max]
 			_, fieldGuard := checkTarget(field)
-			_, maxGuard := checkTarget(max)
+			_, boundGuard := checkTarget(bound)
 			return checkData{
 				Invalid: fmt.Sprintf(
 					"%s%sresult.%s > result.%s",
-					fieldGuard, maxGuard, memberName(field), memberName(max),
+					fieldGuard, boundGuard, memberName(field), memberName(bound),
 				),
 				Call: fmt.Sprintf(
 					"result.%s = result.%s",
 					memberName(field),
-					memberName(max),
+					memberName(bound),
 				),
 			}
 		},

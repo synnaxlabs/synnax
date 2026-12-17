@@ -1627,12 +1627,12 @@ func validateClampRules(table *resolution.Table, diag *diagnostics.Files) {
 		fields, _ := resolution.RecordFields(t, table)
 		for _, f := range fields {
 			name := t.QualifiedName + "." + f.Name
-			max, err := validation.ParseClampMax(f.Domains)
+			bound, err := validation.ParseClampMax(f.Domains)
 			if err != nil {
 				report(name, err.Error())
 				continue
 			}
-			if max == "" {
+			if bound == "" {
 				continue
 			}
 			if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
@@ -1640,13 +1640,13 @@ func validateClampRules(table *resolution.Table, diag *diagnostics.Files) {
 				continue
 			}
 			other, ok := lo.Find(fields, func(o resolution.Field) bool {
-				return o.Name == max
+				return o.Name == bound
 			})
 			switch {
-			case max == f.Name:
+			case bound == f.Name:
 				report(name, "a field cannot clamp to itself")
 			case !ok:
-				report(name, fmt.Sprintf("%s has no field %s", t.QualifiedName, max))
+				report(name, fmt.Sprintf("%s has no field %s", t.QualifiedName, bound))
 			case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
 				report(name, "both fields must be required numbers")
 			case typeName(f.Type, table) != typeName(other.Type, table):

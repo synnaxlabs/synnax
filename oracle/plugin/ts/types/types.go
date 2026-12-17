@@ -868,26 +868,20 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 // t, inherited fields included. When extends is true, it skips the rules of t's
 // parents.
 func clampOverwrites(t resolution.Type, table *resolution.Table, extends bool) string {
-	inherited := make(map[validation.Clamp]bool)
-	if form, ok := t.Form.(resolution.StructForm); ok && extends {
-		for _, ref := range form.Extends {
-			if parent, _, ok := resolution.Dealias(ref, table); ok {
-				for _, c := range validation.Clamps(parent, table) {
-					inherited[c] = true
-				}
-			}
-		}
+	inherited := make(set.Set[validation.Clamp])
+	if extends {
+		inherited = validation.ParentClamps(t, table)
 	}
 	var b strings.Builder
 	for _, c := range validation.Clamps(t, table) {
-		if inherited[c] {
+		if inherited.Contains(c) {
 			continue
 		}
-		field, max := FieldName(c.Field), FieldName(c.Max)
+		field, bound := FieldName(c.Field), FieldName(c.Max)
 		fmt.Fprintf(
 			&b,
 			".overwrite((v) => (v.%s > v.%s ? { ...v, %s: v.%s } : v))",
-			field, max, field, max,
+			field, bound, field, bound,
 		)
 	}
 	return b.String()

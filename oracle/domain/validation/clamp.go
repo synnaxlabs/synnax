@@ -12,6 +12,7 @@ package validation
 import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ClampMaxRule is the name of the rule that `@validate clamp_max <field>` sets on a
@@ -46,9 +47,25 @@ func Clamps(t resolution.Type, table *resolution.Table) []Clamp {
 	fields, _ := resolution.RecordFields(t, table)
 	var clamps []Clamp
 	for _, f := range fields {
-		if max, err := ParseClampMax(f.Domains); err == nil && max != "" {
-			clamps = append(clamps, Clamp{Field: f.Name, Max: max})
+		if bound, err := ParseClampMax(f.Domains); err == nil && bound != "" {
+			clamps = append(clamps, Clamp{Field: f.Name, Max: bound})
 		}
 	}
 	return clamps
+}
+
+// ParentClamps returns the clamp_max rules on the fields of the parents that the
+// struct t extends, or an empty set when t is not a struct.
+func ParentClamps(t resolution.Type, table *resolution.Table) set.Set[Clamp] {
+	parents := make(set.Set[Clamp])
+	form, ok := t.Form.(resolution.StructForm)
+	if !ok {
+		return parents
+	}
+	for _, ref := range form.Extends {
+		if parent, _, ok := resolution.Dealias(ref, table); ok {
+			parents.Add(Clamps(parent, table)...)
+		}
+	}
+	return parents
 }
