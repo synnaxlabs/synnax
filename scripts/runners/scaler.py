@@ -42,10 +42,10 @@ START_GRACE = 15 * sy.TimeSpan.SECOND
 class Scaler:
     """Busy runners, runners with a job in progress, and instances up less than
     boot_grace whose runner is offline and not drained are never touched. Instances
-    still booting, and runners just commanded to start, count toward a pool's demand. An
-    instance stops only after its runner is drained and offline: the agent holds a drain
-    while a job runs, so a runner that takes a job after the decision keeps its
-    instance. The runner's GitHub registration is deleted before
+    still booting, runners just commanded to start, and busy runners whose job no
+    delivery reported yet count toward a pool's demand. An instance stops only after its
+    runner is drained and offline: the agent holds a drain while a job runs, so a runner
+    that takes a job after the decision keeps its instance. The runner's GitHub registration is deleted before
     each drain and before the stop, so GitHub cannot assign a job to a runner that is
     going down: a drain that stops the runner between two jobs drops the second one. A
     runner GitHub still has a job for is not drained, keeps its instance, and is enabled
@@ -156,6 +156,8 @@ class Scaler:
         # Instances on their way up, which take a queued job once their runner
         # connects.
         booting: dict[Pool, list[str]] = {}
+        # Runners that took a job no delivery reported yet.
+        taking: dict[Pool, list[str]] = {}
         # Offline-past-grace runners are stoppable but cannot take a job.
         stoppable: dict[Pool, list[str]] = {}
         # Recently commanded runners still count, they just cannot be commanded again.
@@ -186,6 +188,10 @@ class Scaler:
                 and not self.went_offline(r)
             ):
                 booting.setdefault(pool, []).append(r)
+            elif status.get(r) == BUSY and r not in running:
+                # GitHub lists the runner busy before the delivery that takes its job
+                # off the queue lands, so the job still counts as queued.
+                taking.setdefault(pool, []).append(r)
         commands: dict[str, bool] = {}
         for pool, waiting in queued.items():
             if not POOLS[pool].scaled:
@@ -196,7 +202,7 @@ class Scaler:
                 (r for r in spare if r in ready and not self.holding(r, now=now)),
                 key=lambda r: r in spot,
             )
-            covered = len(idle.get(pool, [])) + len(booting.get(pool, []))
+            covered = sum(len(c.get(pool, [])) for c in (idle, booting, taking))
             starting = startable[: max(n - covered, 0)]
             commands.update(dict.fromkeys(starting, True))
             self.announce(

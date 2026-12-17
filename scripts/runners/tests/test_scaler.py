@@ -249,6 +249,20 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == []
 
+    def test_should_count_a_busy_runner_whose_job_still_looks_queued(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A, B},
+            status={A: BUSY, B: OFFLINE},
+            labels={A: LABELS, B: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running"), "i-0bbb": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+
     def test_should_return_the_booting_runners(self, client: Client) -> None:
         s = scaler(client)
         booting = instance("running") | {"launched": sy.TimeStamp.now()}
