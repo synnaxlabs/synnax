@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -435,6 +436,112 @@ protected:
                     }));
     }
 
+    /// @brief a server with a node TestTimes that holds times, and a connection to it.
+    std::unique_ptr<testutil::Server> time_server;
+    std::shared_ptr<UA_Client> time_client;
+    synnax::opcua::server::Server time_device;
+    /// @brief an index channel that no node gives a time, and a channel on it.
+    synnax::channel::Channel other_index;
+    synnax::channel::Channel other_data;
+
+    /// @returns the variant of times: a scalar for one time, else an array. It borrows
+    /// times.
+    static UA_Variant time_variant(std::vector<UA_DateTime> &times) {
+        UA_Variant value;
+        const auto *type = &UA_TYPES[UA_TYPES_DATETIME];
+        if (times.size() == 1)
+            UA_Variant_setScalar(&value, times.data(), type);
+        else
+            UA_Variant_setArray(&value, times.data(), times.size(), type);
+        return value;
+    }
+
+    /// @brief starts time_server with TestTimes at times, and creates other_index and
+    /// other_data.
+    void start_time_server(std::vector<UA_DateTime> times) {
+        auto cfg = testutil::ServerConfig::create_default();
+        cfg.test_nodes.emplace_back(
+            1,
+            "TestTimes",
+            &UA_TYPES[UA_TYPES_DATETIME],
+            time_variant(times),
+            "Test Times"
+        );
+        this->time_server = std::make_unique<testutil::Server>(cfg);
+        ASSERT_TRUE(this->time_server->start_and_wait());
+        this->time_device = ASSERT_NIL_P(
+            testutil::create_server(
+                *this->ctx->client,
+                this->task.rack,
+                {.endpoint = this->time_server->endpoint()}
+            )
+        );
+        this->time_client = ASSERT_NIL_P(
+            connection::connect(
+                connection::from_server(this->time_device.connection),
+                {},
+                "[test.times] "
+            )
+        );
+        this->other_index = ASSERT_NIL_P(this->ctx->client->channels.create(
+            make_unique_channel_name("other_index"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        this->other_data = ASSERT_NIL_P(this->ctx->client->channels.create(
+            make_unique_channel_name("other_data"),
+            x::telem::FLOAT64_T,
+            this->other_index.key,
+            false
+        ));
+    }
+
+    /// @brief sets TestTimes to times.
+    void set_times(std::vector<UA_DateTime> times) const {
+        const auto value = time_variant(times);
+        ASSERT_EQ(
+            UA_Client_writeValueAttribute(
+                this->time_client.get(),
+                UA_NODEID_STRING(1, const_cast<char *>("TestTimes")),
+                &value
+            ),
+            UA_STATUSCODE_GOOD
+        );
+    }
+
+    /// @returns the config of a task on time_server that reads TestTimes into the index
+    /// channel, node_id into the double channel on it, and other_node_id into
+    /// other_data.
+    [[nodiscard]] x::json::json times_cfg(
+        const std::string &node_id,
+        const std::string &other_node_id,
+        const x::json::json &sampling = {{"type", "unary"}}
+    ) const {
+        auto cfg = this->create_cfg(
+            x::json::json::array({
+                {{"node_id", node_id}, {"channel", this->double_channel.key}},
+                {{"node_id", "NS=1;S=TestTimes"}, {"channel", this->index_channel.key}},
+                {{"node_id", other_node_id}, {"channel", this->other_data.key}},
+            }),
+            sampling
+        );
+        cfg["device"] = this->time_device.key.to_string();
+        return cfg;
+    }
+
+    /// @returns the samples of the channel with key in fr, or none when fr lacks it.
+    template<typename T>
+    static std::vector<T>
+    samples(const x::telem::Frame &fr, const synnax::channel::Key key) {
+        std::vector<T> out;
+        for (const auto &[k, series]: fr)
+            if (k == key)
+                for (std::size_t i = 0; i < series.size(); ++i)
+                    out.push_back(series.template at<T>(static_cast<int>(i)));
+        return out;
+    }
+
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
         return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
@@ -490,6 +597,127 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_NEAR(fr.at<float>(this->float_channel.key, 0), 3.14159f, 0.0001f);
     ASSERT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
     ASSERT_GE(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), start);
+}
+
+/// @brief it should drop a reading whose index time is at or before the last one
+/// written, also after a restart, and keep the channels on another index.
+TEST_F(TestReadTask, testDropsReadingWhoseTimeDoesNotIncrease) {
+    const auto first = UA_DateTime_fromUnixTime(1700000000);
+    const auto second = first + UA_DATETIME_SEC;
+    ASSERT_NO_FATAL_FAILURE(this->start_time_server({first}));
+    const auto source = this->create_source(
+        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+    );
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    const auto expect = [&](const std::vector<x::telem::Timestamp> &times) {
+        x::telem::Frame fr;
+        const auto res = source->read(breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), times.size());
+        // Each read takes two samples.
+        EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), 2);
+        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->other_index.key).size(), 2);
+    };
+    const x::telem::Timestamp stamp(1'700'000'000 * x::telem::SECOND.nanoseconds());
+    expect({stamp});
+    expect({});
+    this->set_times({first - UA_DATETIME_SEC});
+    expect({});
+    this->set_times({second});
+    expect({stamp + x::telem::SECOND});
+    ASSERT_NIL(source->stop());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    expect({});
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should check each time of a block alone, so a block keeps the samples
+/// whose times come after the last one written.
+TEST_F(TestReadTask, testDropsSamplesOfBlockWhoseTimesDoNotIncrease) {
+    const auto base = UA_DateTime_fromUnixTime(1700000000);
+    const auto at = [&](const int seconds) { return base + seconds * UA_DATETIME_SEC; };
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({at(0), at(0), at(1), at(-3600), at(2)})
+    );
+    auto p = x::json::Parser(this->times_cfg(
+        "NS=1;S=TestDoubleArray",
+        "NS=1;S=TestDoubleArray",
+        {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
+    ));
+    ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    const auto expect = [&](const std::vector<int> &seconds,
+                            const std::vector<double> &values) {
+        std::vector<x::telem::Timestamp> times;
+        times.reserve(seconds.size());
+        for (const auto s: seconds)
+            times.emplace_back((1'700'000'000LL + s) * x::telem::SECOND.nanoseconds());
+        x::telem::Frame fr;
+        const auto res = source.read(breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        EXPECT_EQ(samples<double>(fr, this->double_channel.key), values);
+        EXPECT_EQ(
+            samples<double>(fr, this->other_data.key).size(),
+            testutil::DOUBLE_ARRAY_SIZE
+        );
+    };
+    expect({0, 1, 2}, {1, 3, 5});
+    expect({}, {});
+    this->set_times({at(1), at(2), at(3), at(4), at(5)});
+    expect({3, 4, 5}, {3, 4, 5});
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should name the index channel whose time stopped increasing in a warning,
+/// also beside a bad value.
+TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
+    const auto time = UA_DateTime_fromUnixTime(1700000000);
+    ASSERT_NO_FATAL_FAILURE(this->start_time_server({time}));
+    const auto stalled = "The timestamps of " + this->index_channel.name +
+                         " have not increased for 1ns or more, so the Driver drops "
+                         "their samples. Check that the device updates its clock.";
+    const auto create = [&](const std::string &other_node_id) {
+        auto p = x::json::Parser(this->times_cfg("NS=1;S=TestDouble", other_node_id));
+        ReadTaskConfig cfg(this->ctx->client, p);
+        EXPECT_NIL(p.error());
+        return std::make_unique<UnaryReadTaskSource>(
+            this->ctx->client,
+            this->conn_pool,
+            this->reader,
+            std::move(cfg),
+            x::telem::NANOSECOND
+        );
+    };
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto source = create("NS=1;S=TestDouble");
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    ASSERT_NIL(source->read(breaker, fr).error);
+    auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Index timestamps not increasing");
+    EXPECT_EQ(res.warning.description, stalled);
+    ASSERT_NIL(source->stop());
+
+    const auto bad = create("NS=1;S=NonExistentNode");
+    ASSERT_NIL(bad->start("start_cmd", this->cancel));
+    res = bad->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_TRUE(res.warning.description.starts_with(this->other_data.name))
+        << res.warning.description;
+    EXPECT_TRUE(res.warning.description.ends_with(" " + stalled))
+        << res.warning.description;
+    ASSERT_NIL(bad->stop());
 }
 
 /// @brief it should skip every channel on the index of a missing node, and name the
