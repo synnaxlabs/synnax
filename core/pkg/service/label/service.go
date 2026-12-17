@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package label stores labels, which tag resources such as ranges with a name and a
+// color for organization and filtering.
 package label
 
 import (
@@ -41,7 +43,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("label")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -58,14 +60,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Label]
+	table   *gorp.Table[Key, *Label]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
 
-// OpenService opens a new label service using the provided configuration. If error
-// is nil, the service is ready for use and must be closed by calling Close in order
-// to prevent resource leaks.
+// OpenService opens a label service. If error is nil, the caller must close the service
+// with Close.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -78,7 +79,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Label]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Label]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -86,7 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Migrations: versions.Migrations,
 		// A named color delete puts its color in each label that uses it. No label
 		// write does that, so the service sets the color that the label keeps.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, l Label) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Label) error {
 			s.state.Dispatcher().Attach(
 				tx,
 				l.Key,
@@ -101,18 +102,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close closes the label service and releases any resources that it may have acquired.
-// Close must be called when the service is no longer needed to prevent resource leaks.
+// Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Label] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Label] {
 	return s.table.Changes(c)
 }
 
 // Actions returns the action batches that Dispatch and Writer attach to their
 // transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of labels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch labels.
 func (s *Service) NewRetrieve() Retrieve {

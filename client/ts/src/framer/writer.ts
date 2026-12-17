@@ -17,7 +17,7 @@ import {
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { SynnaxError } from "@/errors";
@@ -36,7 +36,9 @@ export enum WriterMode {
 /** `autoIndexPersistInterval` that flushes the index on every auto commit. */
 export const ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = new TimeSpan(-1);
 
-export class WriterClosedError extends SynnaxError.sub("writer_closed") {
+export class WriterClosedError
+  extends /* @__PURE__ */ SynnaxError.sub("writer_closed")
+{
   constructor() {
     super("WriterClosed");
   }
@@ -60,13 +62,18 @@ export type CrudeWriterMode = z.input<typeof writerModeZ>;
 
 const baseWriterConfigZ = z.object({
   /**
-   * start sets where the writer's control region begins. It defaults to the time the
-   * writer opens on the Core. A writer that writes data channels without their index
-   * needs a start, and it must be a sample of that index.
+   * start sets where the time range that the writer claims begins. The claim keeps late
+   * data and deletes of other callers out. With no start, the writer claims no time
+   * until its first write, in every mode. A writer that writes data channels without
+   * their index needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
-  /** controlSubject sets the control subject of the writer. */
-  controlSubject: control.subjectZ.optional(),
+  /**
+   * controlSubject sets the control subject of the writer. Without a name, the Core
+   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
+   * name or username.
+   */
+  controlSubject: control.subjectZ.partial({ name: true }).optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -79,8 +86,9 @@ const baseWriterConfigZ = z.object({
    */
   mode: writerModeZ.default(WriterMode.PersistStream),
   /**
-   * errOnUnauthorized sets whether the writer raises an error when it attempts to write
-   * to a channel without permission.
+   * errOnUnauthorized sets whether the writer fails to open when another writer
+   * controls one of its channels. If false, the writer opens, and the Core drops its
+   * writes to the channels that it does not control.
    */
   errOnUnauthorized: z.boolean().default(false),
   /**
@@ -109,7 +117,7 @@ const netWriterConfigZ = baseWriterConfigZ.extend({
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 
-// Intermediate utility type to allow for the use of paramsZ in the writer config.
+// The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
 });
@@ -121,7 +129,7 @@ export const writerConfigZ = intermediateWriterConfigZ.or(
   ),
 );
 
-/** Config for a writer. Pass it to `client.telem.openWriter`. */
+/** Config for a writer. Pass it to `client.openWriter`. */
 export type WriterConfig = z.input<typeof writerConfigZ>;
 
 const reqZ = z.object({
@@ -190,13 +198,13 @@ interface Response extends z.infer<typeof resZ> {}
 
 /**
  * Writes telemetry to a set of channels in time order. Open one with
- * {@link FrameClient#openWriter}, never directly. Prefer the frame client's write
- * method unless the volume warrants the streaming protocol.
+ * `client.openWriter`, never directly. Prefer the client's write method unless the
+ * volume warrants the streaming protocol.
  *
  * Opening fails when a given start overlaps existing telemetry on any of the channels.
  * Without a start, an overlap fails the first write. `write` is asynchronous, so a
- * failure surfaces on a later call: once the writer accumulates an error, every write
- * and commit returns false until `error` reads and clears it. `commit` blocks until the
+ * failure surfaces on a later call: once the writer holds an error, every later write
+ * and commit throws it, and the writer must be opened again. `commit` blocks until the
  * cluster has the frames written since the last commit, and may be called repeatedly.
  * Declare it with `await using`, or close it in a `finally` block, to release
  * resources; close throws any accumulated error.
@@ -248,16 +256,22 @@ export class Writer {
   ): Promise<void>;
 
   /**
-   * Writes the given frame to the database.
+   * Writes data to the channels of the writer.
    *
-   * @param frame - The frame to write to the database. The frame must:
+   * @param channelsOrData - A channel key or name, or a list of them, with their data
+   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
+   * data must follow these rules:
    *
-   *    1. Have exactly one array for each key in the list of keys provided to the
-   *       writer's open method.
-   *    2. Have equal length arrays for each key.
-   *    3. When writing to an index (i.e. TimeStamp) channel, the values must be
-   *       monotonically increasing.
+   *    1. An index channel and each of its data channels have the same number of
+   *       samples, and each channel of the writer that shares the index is in the
+   *       write.
+   *    2. The writer writes an index channel before or together with its data
+   *       channels, unless autoIndex is on.
+   *    3. The values of an index channel increase monotonically.
    *
+   * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,
+   * before the write.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
    * calls to write and commit will also throw, and the writer must be closed and
    * re-opened to continue writing.
@@ -268,7 +282,10 @@ export class Writer {
     series?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
     if (this.closeErr != null) throw this.closeErr;
-    if (this.stream.received()) return await this.close();
+    if (this.stream.received()) {
+      await this.closeInternal(null);
+      throw new WriterClosedError();
+    }
     const frame = await this.adapter.adapt(channelsOrData, series);
     try {
       await this.stream.send({
@@ -277,6 +294,9 @@ export class Writer {
       });
     } catch (err) {
       if (!EOF.matches(err)) throw errors.fromUnknown(err);
+      // An EOF means the Core closed the stream, and receive reports why.
+      await this.closeInternal(null);
+      throw new WriterClosedError();
     }
   }
 
@@ -296,9 +316,10 @@ export class Writer {
   }
 
   /**
-   * Commits the written frames to the database. Commit is synchronous, meaning that it
-   * will not return until all frames have been committed to the database.
-   * @returns the timestamp of the last sample written to the writer.
+   * Commits the written frames to the database, and returns once the Core answers.
+   * @returns the end of the committed time range. Zero if the commit lacked control or
+   * the writer writes only virtual channels. Use `commitResult` to learn whether the
+   * Core refused data.
    * @throws if the commit fails or any previous writer method has thrown. Once commit
    * throws, the writer must be closed and re-opened to continue use.
    */

@@ -26,7 +26,7 @@ export const Graph = (): ReactElement => {
   const viewportMode = Session.Arc.useSelectViewportMode();
   const visible = Session.Panel.useSelectIsTabVisible();
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[viewportMode];
+  const gestures = Viewport.DEFAULT_GESTURES[viewportMode];
 
   const handleSelectionChange = (selected: string[]) =>
     dispatch(Session.Arc.setSelected({ key, selected }));
@@ -52,7 +52,6 @@ export const Graph = (): ReactElement => {
     <>
       <Vis.GPUBoundary name="Arcs">
         <Base.Graph.Editor
-          enableTriggers={isCurrentlyEditable}
           extraMenuItems={renderExtraMenuItems}
           viewport={viewport}
           viewportMode={viewportMode}
@@ -62,7 +61,7 @@ export const Graph = (): ReactElement => {
           onSelectionChange={handleSelectionChange}
           onEditableChange={handleEditableChange}
           editable={isCurrentlyEditable}
-          triggers={triggers}
+          gestures={gestures}
           onDoubleClick={handleDoubleClick}
           fitViewOnResize={fitViewOnResize}
           setFitViewOnResize={handleSetFitViewOnResize}

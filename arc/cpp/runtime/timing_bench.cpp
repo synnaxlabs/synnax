@@ -46,7 +46,7 @@ struct Recorder final : public node::Node {
     /// @brief the elapsed time and the stamp of each fire. Sized up front so the
     /// runtime thread never allocates. Read them only after the runtime stops.
     std::vector<x::telem::TimeSpan> elapsed;
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     /// @brief how many fires are recorded. Safe to read from any thread.
     std::atomic<size_t> count{0};
 
@@ -108,8 +108,8 @@ ir::IR interval_program(const x::telem::TimeSpan period) {
 /// @param median_ns receives the median period error in nanoseconds.
 void measure_interval(const x::telem::TimeSpan period, std::int64_t &median_ns) {
     const auto prog = interval_program(period);
-    auto state = std::make_shared<state::State>(
-        state::Config{.ir = prog, .channels = {}}
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
     );
     auto time_module = std::make_shared<stl::time::Module>(
         std::make_shared<stl::strings::State>(),

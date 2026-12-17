@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a policy, which names its subjects.
+// Its migration saves the legacy user permissions for the RBAC migrations and deletes
+// the legacy policies.
 package v0
 
 import (
@@ -45,7 +48,7 @@ var Migration = migrate.New(
 			return err
 		}
 		var legacyPolicies []Policy
-		reader := gorp.WrapReader[uuid.UUID, Policy](tx)
+		reader := gorp.WrapReader[uuid.UUID, *Policy](tx)
 		iter, err := reader.OpenIterator(gorp.IterOptions{})
 		if err != nil {
 			return err
@@ -79,7 +82,7 @@ var Migration = migrate.New(
 		legacyKeys := lo.Map(legacyPolicies, func(p Policy, _ int) uuid.UUID {
 			return p.Key
 		})
-		writer := gorp.WrapWriter[uuid.UUID, Policy](tx)
+		writer := gorp.WrapWriter[uuid.UUID, *Policy](tx)
 		return writer.Delete(ctx, legacyKeys...)
 	},
 )

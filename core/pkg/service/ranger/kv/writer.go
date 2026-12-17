@@ -12,15 +12,16 @@ package kv
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
 
-// Writer is used to create, change, and delete key-value pairs.
+// Writer creates, changes, and deletes key-value pairs.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[string, Pair]
+	table      *gorp.Table[string, *Pair]
 	dispatcher actions.Dispatcher[string, Action]
 }
 
@@ -31,9 +32,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// SetMany sets multiple key-value pairs on the specified range.
-func (w Writer) SetMany(ctx context.Context, pairs []Pair) error {
-	if err := w.table.NewCreate().Entries(&pairs).Exec(ctx, w.tx); err != nil {
+// Create creates the pairs. It returns an error wrapping validate.ErrValidation when a
+// pair with the same range and key exists. After the transaction commits, Create
+// broadcasts a create action for each pair.
+func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
+	if err := w.table.NewCreate().
+		Exclusive().
+		Entries(new(lo.ToSlicePtr(pairs))).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	for _, p := range pairs {
@@ -46,13 +52,13 @@ func (w Writer) SetMany(ctx context.Context, pairs []Pair) error {
 // transaction of w.
 func (w Writer) Apply(ctx context.Context, key string, acts ...Action) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[string, Pair](key)).
-		ChangeErr(func(_ gorp.Context, p Pair) (Pair, error) {
-			next, err := Reduce(p, acts...)
+		Where(gorp.MatchKeys[string, *Pair](key)).
+		ChangeErr(func(_ gorp.Context, p *Pair) (*Pair, error) {
+			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return Pair{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -65,6 +71,6 @@ func (w Writer) Apply(ctx context.Context, key string, acts ...Action) error {
 // idempotent and will not return an error if the key does not exist.
 func (w Writer) Delete(ctx context.Context, rng ranger.Key, key string) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[string, Pair](Pair{Range: rng, Key: key}.GorpKey())).
+		Where(gorp.MatchKeys[string, *Pair](Pair{Range: rng, Key: key}.GorpKey())).
 		Exec(ctx, w.tx)
 }

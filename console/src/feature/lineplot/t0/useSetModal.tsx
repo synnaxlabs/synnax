@@ -12,12 +12,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { TimeRange } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 export interface SetParams {
   /** The name of the range. */
@@ -34,7 +33,7 @@ const SetT0 = ({
   value: initial,
   close,
 }: Modals.ContentProps<SetParams, number>) => {
-  const [value, setValue] = useState(initial);
+  const [value, setValue] = useState(() => String(initial));
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Time />}>{`Set T0 of ${name}`}</Modal.Header>
@@ -46,7 +45,7 @@ const SetT0 = ({
           <Input.DateTime
             value={value}
             onChange={setValue}
-            anchors={{ parent: timeRange.numeric }}
+            anchors={{ parent: timeRange.string }}
           />
         </Input.Item>
       </Modal.Body>
@@ -55,16 +54,16 @@ const SetT0 = ({
           <Button.Button
             variant="outlined"
             onClick={() => close()}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
           <Button.Button
             status="success"
             variant="filled"
-            onClick={() => close(value)}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            onClick={() => close(Number(value))}
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Save
           </Button.Button>

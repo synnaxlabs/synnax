@@ -19,17 +19,177 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
+	fullyPopulatedBaseReadEntry   = v3.BaseReadEntry{Key: "test_1", Disabled: false}
 	fullyPopulatedBaseWriteTarget = v3.BaseWriteTarget{Key: "test_1", Disabled: false}
 )
 
 var _ = Describe("Codec", func() {
+	Describe("EdgeConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.EdgeConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.EdgeConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.EdgeConfig{
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Group:     "test_4",
+				EdgeNode:  "test_5",
+				Authority: control.Authority(7),
+				Tags: []v3.EdgeTag{
+					{
+						Key:                "test_8",
+						Disabled:           true,
+						Name:               "test_10",
+						Channel:            channel.Key(12),
+						TagType:            v3.SparkplugDataType("int8"),
+						CommandChannel:     channel.Key(14),
+						CommandChannelName: new(string("test_14")),
+					},
+				},
+			}),
+			Entry("zero values", v3.EdgeConfig{
+				Key:       uuid.Nil(),
+				AutoStart: false,
+				Device:    nil,
+				Group:     "",
+				EdgeNode:  "",
+				Authority: control.Authority(0),
+				Tags:      []v3.EdgeTag{},
+			}),
+			Entry("empty collections", v3.EdgeConfig{
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Group:     "test_4",
+				EdgeNode:  "test_5",
+				Authority: control.Authority(7),
+				Tags:      []v3.EdgeTag{},
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
+			Expect(types.Name[*v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
+		})
+	})
+	Describe("ReadConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.ReadConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.ReadConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.ReadConfig{
+				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart:          false,
+				DataSavingDisabled: true,
+				Device:             new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries: []v3.ReadEntry{
+					{Variant: v3.PlainReadEntry{
+						BaseReadEntry:   fullyPopulatedBaseReadEntry,
+						Topic:           "test_6",
+						Qos:             v3.QoS("at_most_once"),
+						RetainedIgnored: false,
+						ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+						Messages: []icd.ReadMessage{
+							{
+								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+								Bindings: []icd.ReadBinding{
+									{
+										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
+										Channel:  channel.Key(16),
+										DataType: new(telem.DataType("test_16")),
+									},
+								},
+							},
+						},
+					}},
+				},
+			}),
+			Entry("zero values", v3.ReadConfig{
+				Key:                uuid.Nil(),
+				AutoStart:          false,
+				DataSavingDisabled: false,
+				Device:             nil,
+				Entries:            []v3.ReadEntry{},
+			}),
+			Entry("empty collections", v3.ReadConfig{
+				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart:          false,
+				DataSavingDisabled: true,
+				Device:             new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries:            []v3.ReadEntry{},
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.ReadConfig]()).To(Equal("mqtt_read_config"))
+			Expect(types.Name[*v3.ReadConfig]()).To(Equal("mqtt_read_config"))
+		})
+	})
+	Describe("ReadEntry", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.ReadEntry) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.ReadEntry
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("plain variant", v3.ReadEntry{Variant: v3.PlainReadEntry{
+				BaseReadEntry:   fullyPopulatedBaseReadEntry,
+				Topic:           "test_1",
+				Qos:             v3.QoS("at_most_once"),
+				RetainedIgnored: true,
+				ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Messages: []icd.ReadMessage{
+					{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+						Bindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+								Channel:  channel.Key(11),
+								DataType: new(telem.DataType("test_11")),
+							},
+						},
+					},
+				},
+			}}),
+			Entry("sparkplug variant", v3.ReadEntry{Variant: v3.SparkplugReadEntry{
+				BaseReadEntry: fullyPopulatedBaseReadEntry,
+				Group:         "test_1",
+				EdgeNode:      "test_2",
+				Device:        "test_3",
+				Tag:           "test_4",
+				Channel:       channel.Key(6),
+				Name:          "test_6",
+				DataType:      telem.DataType("test_7"),
+			}}),
+		)
+	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.WriteConfig) {
@@ -44,7 +204,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v3.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets: []v3.WriteTarget{
 					{Variant: v3.PlainWriteTarget{
 						BaseWriteTarget: fullyPopulatedBaseWriteTarget,
@@ -70,16 +230,20 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v3.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
+				Device:    nil,
 				Targets:   []v3.WriteTarget{},
 			}),
 			Entry("empty collections", v3.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets:   []v3.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.WriteConfig]()).To(Equal("mqtt_write_config"))
+			Expect(types.Name[*v3.WriteConfig]()).To(Equal("mqtt_write_config"))
+		})
 	})
 	Describe("WriteTarget", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -125,11 +289,126 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
+	seed := v3.EdgeConfig{
+		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		AutoStart: false,
+		Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Group:     "test_4",
+		EdgeNode:  "test_5",
+		Authority: control.Authority(7),
+		Tags: []v3.EdgeTag{
+			{
+				Key:                "test_8",
+				Disabled:           true,
+				Name:               "test_10",
+				Channel:            channel.Key(12),
+				TagType:            v3.SparkplugDataType("int8"),
+				CommandChannel:     channel.Key(14),
+				CommandChannelName: new(string("test_14")),
+			},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.EdgeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
+	seed := v3.ReadConfig{
+		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		AutoStart:          false,
+		DataSavingDisabled: true,
+		Device:             new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Entries: []v3.ReadEntry{
+			{Variant: v3.PlainReadEntry{
+				BaseReadEntry:   fullyPopulatedBaseReadEntry,
+				Topic:           "test_6",
+				Qos:             v3.QoS("at_most_once"),
+				RetainedIgnored: false,
+				ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				Messages: []icd.ReadMessage{
+					{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+						Bindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
+								Channel:  channel.Key(16),
+								DataType: new(telem.DataType("test_16")),
+							},
+						},
+					},
+				},
+			}},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.ReadConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
+	seed := v3.ReadEntry{Variant: v3.PlainReadEntry{
+		BaseReadEntry:   fullyPopulatedBaseReadEntry,
+		Topic:           "test_1",
+		Qos:             v3.QoS("at_most_once"),
+		RetainedIgnored: true,
+		ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		Messages: []icd.ReadMessage{
+			{
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Bindings: []icd.ReadBinding{
+					{
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+						Channel:  channel.Key(11),
+						DataType: new(telem.DataType("test_11")),
+					},
+				},
+			},
+		},
+	}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.ReadEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v3.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
+		Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Targets: []v3.WriteTarget{
 			{Variant: v3.PlainWriteTarget{
 				BaseWriteTarget: fullyPopulatedBaseWriteTarget,
@@ -202,12 +481,246 @@ func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
 	}
 }
 
+func FuzzDecodeEdgeConfig(f *testing.F) {
+	{
+		seed := v3.EdgeConfig{
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Group:     "test_4",
+			EdgeNode:  "test_5",
+			Authority: control.Authority(7),
+			Tags: []v3.EdgeTag{
+				{
+					Key:                "test_8",
+					Disabled:           true,
+					Name:               "test_10",
+					Channel:            channel.Key(12),
+					TagType:            v3.SparkplugDataType("int8"),
+					CommandChannel:     channel.Key(14),
+					CommandChannelName: new(string("test_14")),
+				},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EdgeConfig{
+			Key:       uuid.Nil(),
+			AutoStart: false,
+			Device:    nil,
+			Group:     "",
+			EdgeNode:  "",
+			Authority: control.Authority(0),
+			Tags:      []v3.EdgeTag{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EdgeConfig{
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Group:     "test_4",
+			EdgeNode:  "test_5",
+			Authority: control.Authority(7),
+			Tags:      []v3.EdgeTag{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.EdgeConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.EdgeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeReadConfig(f *testing.F) {
+	{
+		seed := v3.ReadConfig{
+			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart:          false,
+			DataSavingDisabled: true,
+			Device:             new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries: []v3.ReadEntry{
+				{Variant: v3.PlainReadEntry{
+					BaseReadEntry:   fullyPopulatedBaseReadEntry,
+					Topic:           "test_6",
+					Qos:             v3.QoS("at_most_once"),
+					RetainedIgnored: false,
+					ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+					Messages: []icd.ReadMessage{
+						{
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+							Bindings: []icd.ReadBinding{
+								{
+									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
+									Channel:  channel.Key(16),
+									DataType: new(telem.DataType("test_16")),
+								},
+							},
+						},
+					},
+				}},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.ReadConfig{
+			Key:                uuid.Nil(),
+			AutoStart:          false,
+			DataSavingDisabled: false,
+			Device:             nil,
+			Entries:            []v3.ReadEntry{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.ReadConfig{
+			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart:          false,
+			DataSavingDisabled: true,
+			Device:             new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries:            []v3.ReadEntry{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.ReadConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.ReadConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeReadEntry(f *testing.F) {
+	{
+		seed := v3.ReadEntry{Variant: v3.PlainReadEntry{
+			BaseReadEntry:   fullyPopulatedBaseReadEntry,
+			Topic:           "test_1",
+			Qos:             v3.QoS("at_most_once"),
+			RetainedIgnored: true,
+			ICD:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Messages: []icd.ReadMessage{
+				{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+					Bindings: []icd.ReadBinding{
+						{
+							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+							Channel:  channel.Key(11),
+							DataType: new(telem.DataType("test_11")),
+						},
+					},
+				},
+			},
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.ReadEntry{Variant: v3.SparkplugReadEntry{
+			BaseReadEntry: fullyPopulatedBaseReadEntry,
+			Group:         "test_1",
+			EdgeNode:      "test_2",
+			Device:        "test_3",
+			Tag:           "test_4",
+			Channel:       channel.Key(6),
+			Name:          "test_6",
+			DataType:      telem.DataType("test_7"),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.ReadEntry
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.ReadEntry
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeWriteConfig(f *testing.F) {
 	{
 		seed := v3.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets: []v3.WriteTarget{
 				{Variant: v3.PlainWriteTarget{
 					BaseWriteTarget: fullyPopulatedBaseWriteTarget,
@@ -240,7 +753,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v3.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
+			Device:    nil,
 			Targets:   []v3.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
@@ -253,7 +766,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v3.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(broker.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets:   []v3.WriteTarget{},
 		}
 		w := orc.NewWriter(0)

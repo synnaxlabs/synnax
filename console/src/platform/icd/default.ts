@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
-import { payload, TimeStamp } from "@synnaxlabs/x";
+import { type enumeration, icd } from "@synnaxlabs/client";
+import { payload, TimeStamp, uuid } from "@synnaxlabs/x";
+
+import { hasWords, RAW_VALUES } from "@/platform/icd/words";
 
 type Type = icd.JSONField["type"];
 
@@ -46,18 +48,15 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
     return word === "true";
   },
   timestamp: (text) => {
-    if (text.trim().toLowerCase() === "now") return { type: "now" };
     try {
       return { type: "constant", value: new TimeStamp(text.trim()) };
     } catch (cause) {
-      throw new Error("Enter now or a date.", { cause });
+      throw new Error("Enter a date.", { cause });
     }
   },
   uuid: (text) => {
-    const word = text.trim();
-    if (word.toLowerCase() === "random") return { type: "random" };
-    const result = icd.uuidDefaultZ.safeParse({ type: "constant", value: word });
-    if (!result.success) throw new Error("Enter random or a UUID.");
+    const result = icd.uuidDefaultZ.safeParse({ type: "constant", value: text.trim() });
+    if (!result.success) throw new Error("Enter a UUID.");
     return result.data;
   },
   json: (text) => {
@@ -71,16 +70,57 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
 };
 
 /**
- * @returns field with the default that text spells, or field as it is when text is
- * empty. A field with enum values also takes the label of a value.
+ * The default that a written field of each type takes when it gains one: zero, false,
+ * empty, null JSON, a random UUID, or the time of each write.
+ */
+export const ZERO_DEFAULTS: { [T in Type]: Default<T> } = {
+  float: 0,
+  integer: "0",
+  unsigned: "0",
+  string: "",
+  boolean: false,
+  timestamp: { type: "now" },
+  uuid: { type: "random" },
+  json: "null",
+  bytes: "",
+};
+
+/**
+ * ZERO_DEFAULTS with only constant defaults, which fill a read as well as a write: the
+ * Unix epoch and the nil UUID.
+ */
+export const CONSTANT_ZERO_DEFAULTS: typeof ZERO_DEFAULTS = {
+  ...ZERO_DEFAULTS,
+  timestamp: { type: "constant", value: TimeStamp.ZERO },
+  uuid: { type: "constant", value: uuid.ZERO },
+};
+
+/**
+ * @returns field with the constant default that text spells, or field as it is when
+ * text is empty. A string field with enum values also takes the label of a value. A
+ * field with words takes only a word, and stores the value of its entry in entries.
  * @throws an Error that says what to enter when text spells no default of the field.
  */
-export const parseDefault = (field: icd.JSONField, text: string): icd.JSONField => {
+export const parseDefault = (
+  field: icd.JSONField,
+  text: string,
+  entries: enumeration.Entry[] = [],
+): icd.JSONField => {
   if (text === "") return field;
+  if (hasWords(field)) {
+    const { words } = field.states;
+    const word = words.find((w) => w.text === text);
+    if (word == null)
+      throw new Error(`Enter one of: ${words.map((w) => w.text).join(", ")}.`);
+    const entry = entries.find(({ key }) => key === word.entry);
+    if (entry == null) throw new Error(`No entry has the word ${text}.`);
+    const value = RAW_VALUES[field.type](entry.value);
+    return icd.jsonFieldZ.parse({ ...field, default: value });
+  }
   const mapped =
-    "enumValues" in field
+    field.type === "string"
       ? field.enumValues.find(({ label }) => label === text)?.value
       : undefined;
-  const value: unknown = PARSERS[field.type](mapped == null ? text : String(mapped));
+  const value: unknown = PARSERS[field.type](mapped ?? text);
   return icd.jsonFieldZ.parse({ ...field, default: value });
 };

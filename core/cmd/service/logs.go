@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// logEntry represents a parsed JSON log entry from zap.
 type logEntry struct {
 	Level  string  `json:"level"`
 	TS     float64 `json:"ts"`
@@ -39,13 +38,11 @@ const (
 	colorBoldRed = "\033[1;31m"
 )
 
-// logLevelInfo contains display information for each log level.
 type logLevelInfo struct {
 	color string
 	label string
 }
 
-// importantLogLevels maps log levels to their display info.
 var importantLogLevels = map[string]logLevelInfo{
 	"warn":   {color: colorYellow, label: "WARN"},
 	"error":  {color: colorRed, label: "ERROR"},

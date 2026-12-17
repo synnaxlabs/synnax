@@ -13,14 +13,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Store } from "@synnaxlabs/lyra/store";
 import {
   type CrudeTimeRange,
-  type NumericTimeRange,
+  type CrudeTimeStamp,
   TimeRange,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { UNSET } from "@/ranger/move";
 
 /** @returns the filter that matches the ranges `getStage` puts in `stage` at `now`. */
 export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where => {
@@ -34,11 +33,12 @@ export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where =>
 /** @returns the stage `timeRange` is in at `now`. */
 export const getStage = (
   timeRange: CrudeTimeRange,
-  now: TimeStamp = TimeStamp.now(),
+  now: CrudeTimeStamp = TimeStamp.now(),
 ): ranger.Stage => {
   const tr = new TimeRange(timeRange).makeValid();
-  if (now.before(tr.start)) return "to_do";
-  if (now.afterEq(tr.end)) return "completed";
+  const instant = new TimeStamp(now);
+  if (instant.before(tr.start)) return "to_do";
+  if (instant.afterEq(tr.end)) return "completed";
   return "in_progress";
 };
 
@@ -46,18 +46,14 @@ export const getStage = (
  * @returns the next instant after `now` that changes how the range reads: one of its
  * ends, a day past the start of an open range, or local midnight.
  */
-const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => {
+const nextBoundary = ({ start, end }: TimeRange, now: TimeStamp): TimeStamp => {
   const midnight = now.date();
   midnight.setHours(24, 0, 0, 0);
   let next = new TimeStamp(midnight);
-  const day = end >= UNSET ? start + Number(TimeSpan.DAY.valueOf()) : UNSET;
-  for (const instant of [start, end, day]) {
-    if (instant >= UNSET) continue;
-    // Compares as getStage does. A float64 compare reads an instant that rounds up past
-    // the clock's reading as passed, so the stage never moves.
-    const ts = new TimeStamp(instant);
-    if (ts.after(now) && ts.before(next)) next = ts;
-  }
+  const open = end.equals(TimeStamp.MAX);
+  const day = open && !start.equals(TimeStamp.MAX) ? start.add(TimeSpan.DAY) : end;
+  for (const instant of [start, end, day])
+    if (instant.after(now) && instant.before(next)) next = instant;
   return next;
 };
 
@@ -67,8 +63,8 @@ const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => 
  * one of its ends, a day past the start of an open range, or local midnight.
  */
 export const useClock = (timeRange: CrudeTimeRange): TimeStamp => {
-  const { start, end } = new TimeRange(timeRange).makeValid().numeric;
-  return useNow((now) => nextBoundary(start, end, now));
+  const valid = new TimeRange(timeRange).makeValid();
+  return useNow((now) => nextBoundary(valid, now));
 };
 
 /** @returns the recent spans of the filter, or null when it reads no time. */
@@ -157,28 +153,25 @@ export const STAGE_NAMES: Record<ranger.Stage, string> = {
  * and completed stamps a future end.
  */
 export const moveToStage = (
-  value: NumericTimeRange,
+  timeRange: CrudeTimeRange,
   stage: ranger.Stage,
-  at: TimeStamp = TimeStamp.now(),
-): NumericTimeRange => {
-  // We subtract a millisecond here to avoid weird issues where you select "completed"
-  // but you actually get "in_progress" or "to_do" because of precision issues with
-  // numeric time ranges.
-  const now = at.sub(TimeSpan.MILLISECOND).nanoseconds;
-  const tr = new TimeRange(value).makeValid().numeric;
+  at: CrudeTimeStamp = TimeStamp.now(),
+): TimeRange => {
+  let { start, end } = new TimeRange(timeRange).makeValid();
+  const instant = new TimeStamp(at);
   switch (stage) {
     case "to_do":
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
-      if (tr.start <= now) tr.start = tr.end;
+      if (end.beforeEq(instant)) end = TimeStamp.MAX;
+      if (start.beforeEq(instant)) start = end;
       break;
     case "in_progress":
-      if (tr.start > now) tr.start = now;
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
+      if (start.after(instant)) start = instant;
+      if (end.beforeEq(instant)) end = TimeStamp.MAX;
       break;
     case "completed":
-      if (tr.end > now) tr.end = now;
-      if (tr.start > tr.end) tr.start = tr.end;
+      if (end.after(instant)) end = instant;
+      if (start.after(end)) start = end;
       break;
   }
-  return tr;
+  return new TimeRange(start, end);
 };

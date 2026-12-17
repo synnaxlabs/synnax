@@ -20,7 +20,7 @@ client = sy.Synnax(
     port=9090,
     username="synnax",
     password="seldon",
-    secure=False,
+    insecure=True,
 )
 
 # Create the index channel
@@ -48,11 +48,11 @@ else:
 
 # Open a writer and continuously read from the Arduino
 with client.open_writer(
-    start=sy.TimeStamp.now(),
+    start=sy.Timestamp.now(),
     channels=["arduino_time", "arduino_value"],
 ) as writer:
     while True:
         # Read from the serial connection
         value = float(ser.readline().decode("utf-8").rstrip())
         print(value)
-        writer.write({"arduino_time": sy.TimeStamp.now(), "arduino_value": value})
+        writer.write({"arduino_time": sy.Timestamp.now(), "arduino_value": value})

@@ -47,6 +47,56 @@ var _ = Describe("Matcher", func() {
 	}
 
 	Describe("List", func() {
+		It("Should read an optional field only when an entry holds it", func() {
+			t := table(`
+				Thing struct {
+					key    uuid      { @key }
+					serial string?   { @filter }
+					tags   string[]? { @filter }
+					name   string    { @filter }
+				}
+				Where filter Thing {
+					key
+				}
+			`)
+			ms := MustSucceed(matcher.List(t.MustGet("thing.Thing"), t))
+			Expect(ms).To(HaveLen(3))
+			serial, tags, name := ms[0], ms[1], ms[2]
+			Expect(serial.Optional).To(BeTrue())
+			Expect(serial.Pointer).To(BeTrue())
+			Expect(serial.Value()).To(Equal("*e.Serial"))
+			Expect(serial.Guard()).To(Equal("e.Serial != nil && "))
+			Expect(serial.HasFunc()).To(Equal("MatchHasSerial"))
+			Expect(tags.Optional).To(BeTrue())
+			Expect(tags.Pointer).To(BeFalse())
+			Expect(tags.Value()).To(Equal("e.Tags"))
+			Expect(tags.Guard()).To(BeEmpty())
+			Expect(name.Optional).To(BeFalse())
+			Expect(name.Value()).To(Equal("e.Name"))
+			Expect(name.Guard()).To(BeEmpty())
+		})
+
+		It("Should reject a matcher that takes an optional field's presence matcher",
+			func() {
+				t := table(`
+					Thing struct {
+						key        uuid    { @key }
+						serial     string? { @filter }
+						has_serial bool    { @filter }
+					}
+					Where filter Thing {
+						key
+					}
+				`)
+				Expect(matcher.List(t.MustGet("thing.Thing"), t)).Error().To(MatchError(
+					ContainSubstring(
+						"thing.Thing: the matcher MatchHasSerial of field has_serial " +
+							"clashes with the presence matcher of the optional field serial",
+					),
+				))
+			},
+		)
+
 		It("Should list the @filter fields and the bare lines in field order", func() {
 			t := table(`
 				Thing struct {
@@ -93,6 +143,22 @@ var _ = Describe("Matcher", func() {
 				}))
 			},
 		)
+
+		It("Should match a field whose @ref sets only a direction by value", func() {
+			t := table(`
+				Thing struct {
+					key     uuid   { @key }
+					sources uuid[] { @ref direction read }
+				}
+				Where filter Thing {
+					sources
+				}
+			`)
+			ms := MustSucceed(matcher.List(t.MustGet("thing.Thing"), t))
+			Expect(summarize(ms)).To(Equal([]summary{
+				{Func: "MatchSource", Access: "Sources", Kind: matcher.Element},
+			}))
+		})
 
 		It("Should read a union's base fields and tag through its methods", func() {
 			t := table(`

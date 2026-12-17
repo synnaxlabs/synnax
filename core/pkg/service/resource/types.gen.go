@@ -50,8 +50,6 @@ const (
 	TypeRack Type = versions.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = versions.TypeRange
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = versions.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = versions.TypeRole
 	// TypeSchematic identifies a schematic.
@@ -68,14 +66,14 @@ const (
 	TypeUser Type = versions.TypeUser
 	// TypeView identifies a view.
 	TypeView           Type = versions.TypeView
-	TypeEthercatMaster Type = versions.TypeEthercatMaster
-	TypeEthercatSlave  Type = versions.TypeEthercatSlave
+	TypeEtherCATMaster Type = versions.TypeEtherCATMaster
+	TypeEtherCATSlave  Type = versions.TypeEtherCATSlave
 	TypeHTTPServer     Type = versions.TypeHTTPServer
 	TypeLabjackDevice  Type = versions.TypeLabjackDevice
 	TypeModbusServer   Type = versions.TypeModbusServer
-	TypeNiChassis      Type = versions.TypeNiChassis
-	TypeNiDevice       Type = versions.TypeNiDevice
-	TypeOpcuaServer    Type = versions.TypeOpcuaServer
+	TypeNIChassis      Type = versions.TypeNIChassis
+	TypeNIDevice       Type = versions.TypeNIDevice
+	TypeOPCUAServer    Type = versions.TypeOPCUAServer
 	TypeArcDirectory   Type = versions.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = versions.TypeSecret
@@ -87,6 +85,24 @@ const (
 	TypeICD Type = versions.TypeICD
 	// TypeEnumeration identifies an enumeration.
 	TypeEnumeration Type = versions.TypeEnumeration
+	// TypeMqttBroker identifies an MQTT broker.
+	TypeMqttBroker Type = versions.TypeMqttBroker
+	// TypeKafkaCluster identifies a Kafka cluster.
+	TypeKafkaCluster Type = versions.TypeKafkaCluster
+	// TypeSiftEnvironment identifies a Sift environment.
+	TypeSiftEnvironment Type = versions.TypeSiftEnvironment
+	// TypeTCPServer identifies a TCP server.
+	TypeTCPServer Type = versions.TypeTCPServer
+	// TypeUDPSocket identifies a UDP socket.
+	TypeUDPSocket Type = versions.TypeUDPSocket
+	// TypeSerialPort identifies a serial port.
+	TypeSerialPort Type = versions.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = versions.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = versions.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = versions.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:
@@ -110,7 +126,7 @@ type Resource struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Resource) Validate() error {
-	v := validate.New("Resource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.ID.Validate(), "id") })
 	return v.Error()
 }

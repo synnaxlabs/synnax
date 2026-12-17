@@ -294,7 +294,7 @@ const pastRun = (press: number): Array<Record<string, number>> => {
 };
 
 /** Key of the stand's DAQ card, an NI PXIe module. */
-const DAQ_DEVICE = "01F3A8C2";
+const DAQ_DEVICE = "01f3a8c2-6363-4c1a-9a2e-5b0f2d7e9e21";
 
 /**
  * hardware registers the stand's DAQ card on its own rack with an analog read task that
@@ -312,33 +312,16 @@ const hardware = async (
     name: "Test stand DAQ",
     integrations: ["ni"],
   });
-  await client.devices.create({
+  await client.ni.devices.create({
     key: DAQ_DEVICE,
     rack: rack.key,
     name: "NI PXIe-6363",
-    make: "NI",
+    resourceName: "PXI1Slot2",
     model: "PXIe-6363",
-    location: "PXI1Slot2",
-    configured: true,
-    properties: {
-      is_simulated: false,
-      resource_name: "PXI1Slot2",
-      identifier: "daq",
-      analogInput: {
-        portCount: 32,
-        index: daq,
-        channels: Object.fromEntries(SENSORS.map((s, port) => [String(port), key(s)])),
-      },
-      analogOutput: { portCount: 4, stateIndex: 0, channels: {} },
-      counterInput: { portCount: 4, index: 0, channels: {} },
-      digitalInputOutput: { portCount: 3, lineCounts: [32, 8, 8] },
-      digitalInput: { portCount: 3, lineCounts: [32, 8, 8], index: 0, channels: {} },
-      digitalOutput: {
-        portCount: 3,
-        lineCounts: [32, 8, 8],
-        stateIndex: 0,
-        channels: {},
-      },
+    identifier: "daq",
+    analogInput: {
+      index: daq,
+      channels: Object.fromEntries(SENSORS.map((s, port) => [port, key(s)])),
     },
   });
   const channels = SENSORS.map((name, port) => {
@@ -354,8 +337,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 100,
+        range: { lower: 0, upper: 100 },
         // A 0 to 10 V level probe over the tank's capacity.
         customScale: {
           type: "linear" as const,
@@ -370,8 +352,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 1000,
+        range: { lower: 0, upper: 1000 },
         // A 0.5 to 4.5 V transducer over 0 to 1000 psi.
         customScale: {
           type: "linear" as const,
@@ -387,8 +368,7 @@ const hardware = async (
       type: "ai_thermocouple" as const,
       units: "DegC" as const,
       thermocoupleType: cryogenic ? ("T" as const) : ("K" as const),
-      minVal: cryogenic ? -200 : -50,
-      maxVal: cryogenic ? 50 : 150,
+      range: { lower: cryogenic ? -200 : -50, upper: cryogenic ? 50 : 150 },
       cjc: { source: "const_val" as const, val: 25 },
     };
   });
@@ -418,9 +398,12 @@ const report = async (
   { rack, task: acquire }: { rack: rack.Rack; task: task.Task },
 ): Promise<void> => {
   await client.statuses.set(rackStatus(rack));
-  await client.statuses.set(
-    deviceStatus(rack.key, { key: DAQ_DEVICE, name: "NI PXIe-6363" }),
-  );
+  const daq = deviceStatus(rack.key, { name: "NI PXIe-6363" });
+  await client.statuses.set({
+    ...daq,
+    owner: ni.device.resourceID(DAQ_DEVICE),
+    details: { ...daq.details, device: DAQ_DEVICE },
+  });
   await client.statuses.set(taskStatus(rack.key, acquire, true));
 };
 
@@ -512,7 +495,7 @@ export const testStand = async ({
     }),
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
-  const imported = await client.projects.import(bundle, { fileName: "TPC.zip" });
+  const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
   const daqHardware = await hardware(client, imported.key, daq, key);
 
   const task = await startArc(

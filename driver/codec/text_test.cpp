@@ -22,15 +22,17 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/alloc.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/codec/testutil/series.h"
 #include "driver/codec/text.h"
 
 namespace driver::codec {
 namespace {
 namespace icd = synnax::icd;
+using testutil::series_of;
 
 /// @brief returns a delimited field named name at position.
 icd::DelimitedTextField at(const std::string &name, const std::uint32_t position) {
@@ -89,15 +91,6 @@ TEST(Text, DecodeWithoutAllocating) {
 }
 
 namespace {
-/// @brief returns a vector that holds each series of s.
-template<typename... S>
-std::vector<x::telem::Series> series_of(S &&...s) {
-    std::vector<x::telem::Series> out;
-    out.reserve(sizeof...(s));
-    (out.push_back(std::forward<S>(s)), ...);
-    return out;
-}
-
 /// @brief returns an empty series, which takes the default of its field.
 x::telem::Series none() {
     return x::telem::Series(x::telem::FLOAT64_T, 0);

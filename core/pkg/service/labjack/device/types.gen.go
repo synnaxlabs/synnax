@@ -12,6 +12,7 @@
 package device
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
@@ -261,9 +262,6 @@ const (
 	T8DigitalPortDio19 T8DigitalPort = versions.T8DigitalPortDio19
 )
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
-
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -307,4 +305,8 @@ type Where struct {
 	Model *filter.Set[Model] `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Groups matches the devices in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Grouped matches the devices in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
 }

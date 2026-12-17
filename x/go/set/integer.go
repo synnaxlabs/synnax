@@ -27,7 +27,6 @@ type intRange[T integer] struct {
 	end T
 }
 
-// size returns how many integers intRange contains.
 func (r intRange[T]) size() T {
 	return r.end - r.start
 }
@@ -57,8 +56,8 @@ func (s *Integer[T]) Insert(nums ...T) {
 	s.insert(r)
 }
 
-// Remove removes all integers in nums from s. Remove is idempotent, so you can call
-// remove from a set s even if some or all integers in nums do not exist in s.
+// Remove removes all integers in nums from s. Integers in nums that s does not hold are
+// ignored.
 func (s *Integer[T]) Remove(nums ...T) {
 	if len(nums) == 0 {
 		return
@@ -91,19 +90,6 @@ func (s *Integer[T]) Remove(nums ...T) {
 	s.remove(r)
 }
 
-// NumLessThan returns the total number of integers in s less than num.
-func (s Integer[T]) NumLessThan(num T) T {
-	counter := T(0)
-	for i := 0; i < len(s) && s[i].start < num; i++ {
-		if s[i].end > num {
-			counter += num - s[i].start
-		} else {
-			counter += s[i].size()
-		}
-	}
-	return counter
-}
-
 // Size returns the total unique numbers in Integer s.
 func (s Integer[T]) Size() T {
 	counter := T(0)
@@ -128,12 +114,10 @@ func (s Integer[T]) Contains(num T) bool {
 	return true
 }
 
-// delete removes the element s[i] from s.
 func (s *Integer[T]) delete(i int) {
 	*s = slices.Delete(*s, i, i+1)
 }
 
-// insert inserts r into s.
 func (s *Integer[T]) insert(r intRange[T]) {
 	if r.size() == 0 {
 		return
@@ -143,7 +127,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		return
 	}
 
-	// c[i] is the first intRange in s whose start is later than r.start.
+	// s[i] is the first intRange in s whose start is later than r.start.
 	i, _ := slices.BinarySearchFunc(*s, r, func(a, b intRange[T]) int {
 		if a.start > b.start {
 			return 1
@@ -151,8 +135,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		return -1
 	})
 
-	// Check if the intRange to the left overlaps with r. If so, we remove the overlap
-	// from r and insert it again.
+	// Remove the overlap with the intRange to the left from r, then insert r again.
 	if i != 0 {
 		endOfBefore := (*s)[i-1].end
 		if endOfBefore > r.start {
@@ -165,8 +148,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		}
 	}
 
-	// Check if the intRange to the right overlaps with r. If so, remove overlap from r
-	// and insert it again.
+	// Remove the overlap with the intRange to the right from r, then insert r again.
 	if i != len(*s) {
 		startOfNext := (*s)[i].start
 		if r.end > startOfNext {
@@ -185,7 +167,6 @@ func (s *Integer[T]) insert(r intRange[T]) {
 
 	// At this point, r does not overlap at all with any of the intRanges in c.
 
-	// Check if we need to compress c.
 	if i != 0 && (*s)[i-1].end == r.start {
 		// Compress on the left.
 		(*s)[i-1].end = r.end
@@ -204,7 +185,6 @@ func (s *Integer[T]) insert(r intRange[T]) {
 	*s = slices.Insert(*s, i, r)
 }
 
-// remove removes the intRange r from s.
 func (s *Integer[T]) remove(r intRange[T]) {
 	if len(*s) == 0 || r.size() == 0 {
 		return
@@ -250,8 +230,8 @@ func (s *Integer[T]) remove(r intRange[T]) {
 		return
 	}
 
-	// r is in the middle of s, so we need to split s. s[i] will be to the left of r,
-	// newintRange will be to the right of r.
+	// r is in the middle of s, so split s: s[i] goes to the left of r, and newRange to
+	// the right.
 	newRange := intRange[T]{
 		start: r.end,
 		end:   (*s)[i].end,

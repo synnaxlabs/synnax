@@ -16,8 +16,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// HistoryChange names a time range of a channel's stored data that a delete or a write
-// before the channel's newest data changed.
+// HistoryChange names a time range of a channel's stored data that changed: by a
+// delete, by a write before the channel's newest data, or by a failed sync that took
+// committed samples out of view.
 type HistoryChange struct {
 	// Key is the channel whose data changed.
 	Key ChannelKey `json:"key"`
@@ -31,5 +32,6 @@ type HistoryChange struct {
 func (db *DB) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {
+	db.guard.check()
 	return db.historyChanges.OnChange(handler)
 }

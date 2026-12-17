@@ -13,9 +13,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/set"
 )
 
-// Stitch is the method a Router  uses to stitch together the segments specified in its
+// Stitch is the method a router uses to stitch together the segments specified in its
 // route.
 type Stitch byte
 
@@ -30,12 +31,6 @@ const (
 	// connects it to all input sources.
 	StitchConvergent
 )
-
-type Router[V cfs.Value] interface {
-	Route(p *Pipeline) error
-	PreRoute(p *Pipeline) func() error
-	capacity() int
-}
 
 type UnaryRouter[V cfs.Value] struct {
 	SourceTarget address.Address
@@ -77,8 +72,9 @@ func (m MultiRouter[V]) Route(p *Pipeline) error {
 		return m.weave(p)
 	case StitchConvergent:
 		return m.convergent(p)
+	default:
+		panic("[confluence.Router] - invalid stitch provided")
 	}
-	panic("[confluence.Router] - invalid stitch provided")
 }
 
 func (m MultiRouter[V]) MustRoute(p *Pipeline) {
@@ -140,6 +136,10 @@ func (p *Pipeline) route[V cfs.Value](
 	}
 	stream.SetInletAddress(sinkTarget)
 	source.OutTo(stream)
+	if p.sources[stream] == nil {
+		p.sources[stream] = set.New[address.Address]()
+	}
+	p.sources[stream].Add(sourceTarget)
 	stream.SetOutletAddress(sourceTarget)
 	sink.InFrom(stream)
 	return nil

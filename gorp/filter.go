@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/keyset"
+	"github.com/synnaxlabs/x/search"
 )
 
 // Filter is a composable query filter applied to entries during a
@@ -25,7 +26,7 @@ import (
 type Filter[K Key, E Entry[K]] struct {
 	// eval evaluates a decoded entry against the raw key and value
 	// bytes. Nil means no decoded-entry constraint.
-	eval func(ctx Context, e *E, key, value []byte) (bool, error)
+	eval func(ctx Context, e E, key, value []byte) (bool, error)
 	// raw evaluates the encoded key and value before decoding. Returning
 	// false skips the entry without allocating a decoded value. Nil
 	// means no raw constraint.
@@ -50,6 +51,32 @@ type Filter[K Key, E Entry[K]] struct {
 	// span, if non-nil, marks a filter whose keys are one range of a sorted index and
 	// whose eval checks the same range.
 	span *span[K]
+	// tiers, if non-nil, marks a SearchIndex filter. And resolves it after its other
+	// children, so its full-match check reads only the entries they keep.
+	tiers searchTiers[K]
+	// and holds the children of an And, which a parent And takes in place of it.
+	and []Filter[K, E]
+}
+
+// searchTiers reads the tiers of a search through snap.
+type searchTiers[K Key] func(ctx context.Context, snap Snapshot) (search.Tiers[K], error)
+
+// gate resolves a search filter to the keys that search.Tiers.Gate returns for kept.
+func gate[K Key, E Entry[K]](
+	ctx context.Context,
+	snap Snapshot,
+	tiers searchTiers[K],
+	kept func(K) (bool, error),
+) (resolved[K, E], error) {
+	t, err := tiers(ctx, snap)
+	if err != nil {
+		return resolved[K, E]{}, err
+	}
+	keys, err := t.Gate(0, kept)
+	if err != nil {
+		return resolved[K, E]{}, err
+	}
+	return resolved[K, E]{keys: keyset.Ranked(keys)}, nil
 }
 
 // span reads one range of a sorted index.
@@ -64,7 +91,7 @@ type span[K Key] struct {
 // evalFunc is the signature of Filter.eval. Kept as a named alias so
 // resolved (which threads an optional eval through the resolve
 // protocol) can reference it without restating the parameter list.
-type evalFunc[K Key, E Entry[K]] func(ctx Context, e *E, key, value []byte) (bool, error)
+type evalFunc[K Key, E Entry[K]] func(ctx Context, e E, key, value []byte) (bool, error)
 
 // resolved is the payload returned by a Filter.resolve call. keys replaces the
 // filter's keys for the duration of this Exec. eval, when non-nil, replaces the
@@ -91,9 +118,9 @@ func (f Filter[K, E]) present() bool {
 }
 
 // Match wraps a decoded-entry predicate as a Filter.
-func Match[K Key, E Entry[K]](f func(ctx Context, e *E) (bool, error)) Filter[K, E] {
+func Match[K Key, E Entry[K]](f func(ctx Context, e E) (bool, error)) Filter[K, E] {
 	return Filter[K, E]{
-		eval: func(ctx Context, e *E, _, _ []byte) (bool, error) {
+		eval: func(ctx Context, e E, _, _ []byte) (bool, error) {
 			return f(ctx, e)
 		},
 	}
@@ -143,48 +170,15 @@ func MatchKeysFunc[K Key, E Entry[K]](f func(ctx Context) ([]K, error)) Filter[K
 // skip. Of several SortedIndex.FilterRange children, And reads the keys of the
 // narrowest range only.
 func And[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
-	var f Filter[K, E]
-	f.eval = andEval(filters)
-
-	var firstRaw func(key, value []byte) (bool, error)
-	rawCount := 0
-	for _, child := range filters {
-		if child.raw != nil {
-			if rawCount == 0 {
-				firstRaw = child.raw
-			}
-			rawCount++
-		}
-	}
-	switch rawCount {
-	case 0:
-	case 1:
-		f.raw = firstRaw
-	default:
-		raws := make([]func([]byte, []byte) (bool, error), 0, rawCount)
-		for _, child := range filters {
-			if child.raw != nil {
-				raws = append(raws, child.raw)
-			}
-		}
-		f.raw = func(key, value []byte) (bool, error) {
-			for _, r := range raws {
-				ok, err := r(key, value)
-				if err != nil || !ok {
-					return false, err
-				}
-			}
-			return true, nil
-		}
-	}
-
+	filters = flattenAnd(filters)
+	f := Filter[K, E]{and: filters, eval: andEval(filters), raw: andRaw(filters)}
 	if anyHasResolver(filters) {
 		f.resolve = func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
 			narrowed, err := narrowSpans(ctx, filters)
 			if err != nil {
 				return resolved[K, E]{}, err
 			}
-			materialized, err := materializeFilters(ctx, snap, narrowed)
+			materialized, err := materializeAnd(ctx, snap, narrowed)
 			if err != nil {
 				return resolved[K, E]{}, err
 			}
@@ -197,6 +191,125 @@ func And[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 	}
 	f.keys = keyset.Intersect(filterKeys(filters)...)
 	return f
+}
+
+// flattenAnd returns filters with each And child replaced by its children.
+func flattenAnd[K Key, E Entry[K]](filters []Filter[K, E]) []Filter[K, E] {
+	if !slices.ContainsFunc(
+		filters,
+		func(f Filter[K, E]) bool { return f.and != nil },
+	) {
+		return filters
+	}
+	flat := make([]Filter[K, E], 0, len(filters))
+	for _, child := range filters {
+		if child.and != nil {
+			flat = append(flat, child.and...)
+		} else {
+			flat = append(flat, child)
+		}
+	}
+	return flat
+}
+
+// andRaw returns the raw pre-screen of an And, or nil when no child has one.
+func andRaw[K Key, E Entry[K]](
+	filters []Filter[K, E],
+) func(key, value []byte) (bool, error) {
+	var raws []func([]byte, []byte) (bool, error)
+	for _, child := range filters {
+		if child.raw != nil {
+			raws = append(raws, child.raw)
+		}
+	}
+	switch len(raws) {
+	case 0:
+		return nil
+	case 1:
+		return raws[0]
+	}
+	return func(key, value []byte) (bool, error) {
+		for _, r := range raws {
+			if ok, err := r(key, value); err != nil || !ok {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+}
+
+// materializeAnd resolves the children of an And as materializeFilters does, except
+// that it resolves each search child after the others: its full-match check reads only
+// the entries that every other child keeps.
+func materializeAnd[K Key, E Entry[K]](
+	ctx context.Context,
+	snap Snapshot,
+	filters []Filter[K, E],
+) ([]Filter[K, E], error) {
+	isSearch := func(f Filter[K, E]) bool { return f.tiers != nil }
+	if !slices.ContainsFunc(filters, isSearch) {
+		return materializeFilters(ctx, snap, filters)
+	}
+	others, err := materializeFilters(ctx, snap, lo.Reject(
+		filters,
+		func(f Filter[K, E], _ int) bool { return isSearch(f) },
+	))
+	if err != nil {
+		return nil, err
+	}
+	kept := keptBy[K, E](ctx, snap, others)
+	out := make([]Filter[K, E], 0, len(filters))
+	for _, child := range filters {
+		if !isSearch(child) {
+			out, others = append(out, others[0]), others[1:]
+			continue
+		}
+		res, err := gate[K, E](ctx, snap, child.tiers, kept)
+		if err != nil {
+			return nil, err
+		}
+		child.keys = res.keys
+		out = append(out, child)
+	}
+	return out, nil
+}
+
+// keptBy returns whether every filter keeps the entry with a key, or nil when the
+// filters keep every entry. It reads the entry through snap only when a filter has a
+// raw or eval constraint, and it refuses a key with no entry.
+func keptBy[K Key, E Entry[K]](
+	ctx context.Context,
+	snap Snapshot,
+	filters []Filter[K, E],
+) func(K) (bool, error) {
+	var probes []func(K) bool
+	for _, f := range filters {
+		if f.keys.Bounded() {
+			probes = append(probes, f.keys.Probe())
+		}
+	}
+	raw, eval := andRaw(filters), andEval(filters)
+	if len(probes) == 0 && raw == nil && eval == nil {
+		return nil
+	}
+	var (
+		gorpCtx = newContext(ctx, snap)
+		checks  = Filter[K, E]{raw: raw, eval: eval}
+		s       = sink[K, E]{reader: wrapReader[K, E](snap, nil)}
+	)
+	s.bind(&Entries[K, E]{}, false)
+	return func(k K) (bool, error) {
+		for _, contains := range probes {
+			if !contains(k) {
+				return false, nil
+			}
+		}
+		if raw == nil && eval == nil {
+			return true, nil
+		}
+		found, match, err := checks.read(gorpCtx, k, nil, &s)
+		return found && match, err
+	}
 }
 
 // narrowSpans returns filters with the resolve of every child that has a span dropped,
@@ -261,7 +374,7 @@ func andEval[K Key, E Entry[K]](filters []Filter[K, E]) evalFunc[K, E] {
 	) {
 		return nil
 	}
-	return func(ctx Context, e *E, key, value []byte) (bool, error) {
+	return func(ctx Context, e E, key, value []byte) (bool, error) {
 		for _, child := range filters {
 			if child.eval == nil {
 				continue
@@ -309,9 +422,8 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 
 	f.keys = keyset.Union(filterKeys(filters)...)
 
-	// raw composition: pre-screen survives only when every child is
-	// raw-only. In that case the raw OR is the full predicate and we
-	// don't need an eval closure.
+	// When every child is raw-only, the raw OR is the full predicate, so f needs no
+	// eval closure.
 	if len(filters) > 0 && allRawOnly(filters) {
 		f.raw = func(key, value []byte) (bool, error) {
 			for _, child := range filters {
@@ -328,9 +440,8 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 		return f
 	}
 
-	// If the union composed successfully AND every child was keys-only,
-	// we can skip the eval closure: execKeys will fetch exactly the
-	// union and match() can short-circuit to true.
+	// When the union composes and every child is keys-only, execKeys fetches exactly
+	// the union, so f needs no eval closure and match can return true.
 	allKeysOnly := f.keys.Bounded()
 	if allKeysOnly {
 		for _, child := range filters {
@@ -352,8 +463,8 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 // path Or compositions can close over freshly materialized children
 // without smuggling them through Filter struct fields.
 func orEval[K Key, E Entry[K]](filters []Filter[K, E]) evalFunc[K, E] {
-	return func(ctx Context, e *E, key, value []byte) (bool, error) {
-		entryKey := (*e).GorpKey()
+	return func(ctx Context, e E, key, value []byte) (bool, error) {
+		entryKey := e.GorpKey()
 		for _, child := range filters {
 			ok, err := evalChild(ctx, child, e, entryKey, key, value)
 			if err != nil {
@@ -413,8 +524,8 @@ func Not[K Key, E Entry[K]](f Filter[K, E]) Filter[K, E] {
 // over a freshly materialized child without smuggling it through
 // Filter struct fields.
 func notEval[K Key, E Entry[K]](f Filter[K, E]) evalFunc[K, E] {
-	return func(ctx Context, e *E, key, value []byte) (bool, error) {
-		entryKey := (*e).GorpKey()
+	return func(ctx Context, e E, key, value []byte) (bool, error) {
+		entryKey := e.GorpKey()
 		ok, err := evalChild(ctx, f, e, entryKey, key, value)
 		return !ok, err
 	}
@@ -426,7 +537,7 @@ func notEval[K Key, E Entry[K]](f Filter[K, E]) evalFunc[K, E] {
 func evalChild[K Key, E Entry[K]](
 	ctx Context,
 	f Filter[K, E],
-	e *E,
+	e E,
 	entryKey K,
 	key, value []byte,
 ) (bool, error) {
@@ -514,10 +625,10 @@ type BoundFilter[R any, K Key, E Entry[K]] func(r R) Filter[K, E]
 // The Retrieve value is supplied by the per-service Where method when the
 // query is evaluated.
 func MatchBound[R any, K Key, E Entry[K]](
-	f func(ctx Context, r R, e *E) (bool, error),
+	f func(ctx Context, r R, e E) (bool, error),
 ) BoundFilter[R, K, E] {
 	return func(r R) Filter[K, E] {
-		return Filter[K, E]{eval: func(ctx Context, e *E, _, _ []byte) (bool, error) {
+		return Filter[K, E]{eval: func(ctx Context, e E, _, _ []byte) (bool, error) {
 			return f(ctx, r, e)
 		}}
 	}

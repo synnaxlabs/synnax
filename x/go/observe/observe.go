@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package observe lets code subscribe to changes in a value. Observers notify their
+// handlers, and translators and merges combine observables.
 package observe
 
 import (
@@ -68,9 +70,8 @@ func (b *base[T]) Notify(ctx context.Context, v T) {
 	}
 }
 
-// Noop is an observable that never calls its OnChange function and does
-// not store any handlers. Use this when you want to implement the Observable
-// interface and do nothing.
+// Noop is an observable that never calls its OnChange function and does not store any
+// handlers.
 type Noop[T any] struct{}
 
 var _ Observable[any] = Noop[any]{}

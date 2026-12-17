@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -42,6 +42,7 @@ import {
 } from "@/lineplot/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_lineplot_set";
 export const DELETE_CHANNEL_NAME = "sy_lineplot_delete";
@@ -52,10 +53,7 @@ const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
@@ -75,10 +73,11 @@ export interface ClientConfig {
   cache: query.Cache;
 }
 
-export class Client extends query.Retriever<
+export class Client extends actions.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
-  LinePlot
+  LinePlot,
+  Action
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, LinePlot>;
@@ -89,7 +88,6 @@ export class Client extends query.Retriever<
   readonly setGroupRequest: group.MoveRequest<Key>;
   /** Builds requests that move line plots out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
-  private readonly dispatcher: actions.Controller<Key, LinePlot, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -104,16 +102,14 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, LinePlot, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/lineplot/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
-    super(cache, {
+    super(cache, dispatcher, {
       name: "line plot",
       table: store,
       request: {
@@ -130,7 +126,6 @@ export class Client extends query.Retriever<
       dispatcher.request("/lineplot/dispatch", key, acts, dispatchResZ);
     this.setGroupRequest = group.createMoveRequest(build);
     this.setProjectRequest = project.createMoveRequest(build);
-    this.dispatcher = dispatcher;
   }
 
   async create(linePlot: New, opts?: query.WriteOptions<LinePlot[]>): Promise<LinePlot>;
@@ -170,19 +165,6 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Applies actions to the cached line plot and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
-   * @throws {NotCachedError} if the line plot isn't cached, before any change.
-   */
-  async dispatch(
-    key: Key,
-    actions: Action | Action[],
-    opts: actions.Options<LinePlot, Action> = {},
-  ): Promise<boolean> {
-    return await this.dispatcher.dispatch(key, array.toArray(actions), opts);
-  }
-
-  /**
    * Applies actions to the cached line plot, if any, and sends them to the server. It
    * records no undo entry, so it suits edits the user did not make.
    * @throws {Error} if the send fails, after the local apply rolls back.
@@ -191,79 +173,28 @@ export class Client extends query.Retriever<
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
-  /**
-   * Reverts the line plot's most recent undoable entry. Returns false when
-   * nothing is undoable.
-   */
-  async undo(key: Key): Promise<boolean> {
-    return await this.dispatcher.undo(key);
-  }
-
-  /**
-   * Re-applies the line plot's most recently undone entry. Returns false when
-   * nothing is redoable.
-   */
-  async redo(key: Key): Promise<boolean> {
-    return await this.dispatcher.redo(key);
-  }
-
-  /** Whether the line plot has a live undo entry. */
-  hasUndo(key: Key): boolean {
-    return this.dispatcher.hasUndo(key);
-  }
-
-  /** Whether the line plot has a live redo entry. */
-  hasRedo(key: Key): boolean {
-    return this.dispatcher.hasRedo(key);
-  }
-
-  /**
-   * Subscribes to changes in the line plot's undo/redo stacks. Returns a
-   * destructor that unsubscribes.
-   */
-  onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
-    return this.dispatcher.onUndoStateChange(callback, key);
-  }
-
-  /**
-   * Stages actions committed atomically as one undoable entry.
-   * @throws {NotCachedError} if the document is not cached.
-   */
-  beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
-    return this.dispatcher.transaction(key, kind);
-  }
-
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/lineplot/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/lineplot/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every line plot delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<LinePlot[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<LinePlot>> {
     const res = await this.cfg.unary.send(
       "/lineplot/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.linePlots;
+    return { records: res.linePlots, seq: res.seq };
   }
 }

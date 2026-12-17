@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package os adds file checks and a standard I/O stream to the os package of the
+// standard library.
 package os
 
 import "os"

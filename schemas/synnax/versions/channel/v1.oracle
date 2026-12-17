@@ -27,3 +27,16 @@ Channel struct extends v0.Channel {
         @doc value "is the group the channel sits in, if any."
     }
 }
+
+CommandStatePair struct {
+    command Key  {
+        @doc value         "is the channel that commands the port."
+        @validate required
+    }
+    state   Key? {
+        @doc value "is the channel that holds the state of the port."
+    }
+
+    @doc value  "is the pair of channels that writes to one port."
+    @go marshal
+}

@@ -10,7 +10,7 @@
 import json
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import freighter
 from x.exceptions import Error, ExceptionPayload, Provider, Registry
@@ -76,6 +76,14 @@ class AccessDenied(AuthError):
     """Raised when a user does not have permission to perform an action."""
 
     TYPE = AuthError.TYPE + ".access_denied"
+
+
+class Busy(AuthError):
+    """Raised when the Core runs too many password checks at once to check another.
+    The credentials are not rejected, so the caller can try again later.
+    """
+
+    TYPE = AuthError.TYPE + ".busy"
 
 
 class LicenseError(Error):
@@ -146,6 +154,12 @@ class MultipleFoundError(QueryError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "query.multiple_results"
 
 
+class InProgressError(Error):
+    """Raised by a keyed create while an earlier create with the same key still runs."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "idempotency.in_progress"
+
+
 class RouteError(Error):
     """Raised when an API routing error occurs, such as a 404."""
 
@@ -155,6 +169,22 @@ class RouteError(Error):
     def __init__(self, path: str, *args: Any) -> None:
         super().__init__(*args)
         self.path = path
+
+
+class TooLargeError(ValidationError):
+    """Raised when a request is larger than the Core takes: by the client before it
+    sends the request, or for an HTTP 413 from the Core or a proxy on the way.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
+
+
+def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+    if e.size is None or e.limit is None:
+        return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "change":
+        return "the change is larger than the Core takes in one request"
+    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
 
 
 @dataclass
@@ -191,6 +221,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):
             return AccessDenied(encoded.data)
+        if encoded.type.startswith(Busy.TYPE):
+            return Busy(encoded.data)
         return AuthError(encoded.data)
 
     if encoded.type.startswith(UnexpectedError.TYPE):
@@ -211,6 +243,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
+        if encoded.type.startswith(TooLargeError.TYPE):
+            return TooLargeError(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):
@@ -219,6 +253,9 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
         if encoded.type.startswith(MultipleFoundError.TYPE):
             return MultipleFoundError(encoded.data)
         return QueryError(encoded.data)
+
+    if encoded.type == InProgressError.TYPE:
+        return InProgressError(encoded.data)
 
     if encoded.type.startswith(RouteError.TYPE):
         if encoded.data is None:
@@ -252,9 +289,14 @@ def _encode(_: Exception) -> ExceptionPayload | None:
     return None
 
 
-def create_registry() -> Registry:
-    """:returns: a registry that decodes the errors of Freighter and the Core."""
+def create_registry(*providers: Provider) -> Registry:
+    """:returns: a registry that decodes the errors of Freighter, of providers, and of
+    the Core. Each of providers comes before the Core's provider, which decodes every
+    other ``sy.`` type.
+    """
     registry = Registry()
     registry.register(freighter.EXCEPTION_PROVIDER)
+    for provider in providers:
+        registry.register(provider)
     registry.register(Provider(encode=_encode, decode=partial(_decode, registry)))
     return registry

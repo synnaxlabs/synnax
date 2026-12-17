@@ -28,7 +28,6 @@ var (
 type UnaryServer[RQ, RS freighter.Payload] struct {
 	mu      sync.RWMutex
 	handler freighter.UnaryHandler[RQ, RS]
-	network *Network[RQ, RS]
 	address address.Address
 	reporter
 	freighter.MiddlewareCollector
@@ -55,6 +54,7 @@ func (us *UnaryServer[RQ, RS]) exec(
 	ctx freighter.Context,
 	req RQ,
 ) (RS, freighter.Context, error) {
+	ctx.Role = freighter.RoleServer
 	var (
 		res RS
 		oMD freighter.Context
@@ -101,7 +101,14 @@ func (uc *UnaryClient[RQ, RS]) Send(
 	req RQ,
 ) (res RS, err error) {
 	_, err = uc.Exec(
-		freighter.Context{Context: ctx, Target: target, Protocol: protocol},
+		freighter.Context{
+			Context:  ctx,
+			Target:   target,
+			Protocol: protocol,
+			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantUnary,
+		},
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
 			var oMD freighter.Context
 			route, ok := uc.network.resolveUnaryTarget(target)

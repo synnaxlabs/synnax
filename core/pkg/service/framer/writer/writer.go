@@ -62,6 +62,9 @@ const (
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly
+	// AlwaysIndexPersistOnAutoCommit syncs every auto commit. Re-exported from
+	// [writer.AlwaysIndexPersistOnAutoCommit].
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 	// CommandEndDomain represents a call to Writer.EndDomain. Re-exported from
 	// [writer.CommandEndDomain].
 	CommandEndDomain = writer.CommandEndDomain
@@ -95,11 +98,15 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 	return authorized, err
 }
 
-// Commit commits all writes since the last commit, returning the end timestamp of the
-// committed region. authorized is false if the writer lacks control of a channel with
-// samples to commit, and the end is then zero. authorized is also false if a write
-// since the last commit was refused for no control, but the commit applies and returns
-// its end. The writer stays open so that it can regain control.
+// Commit commits all writes since the last commit and returns the end of the commit.
+// authorized is false if the writer lacks control of a channel with samples to commit,
+// and the end is then zero. authorized is also false if a write since the last commit
+// was refused for no control. When the refused write landed in no channel of an index
+// group, the commit commits nothing in that group, unless a later write landed in it.
+// The next commit then commits the writes before the refused write, unless another
+// writer already stored them. The other groups commit as usual. The end is the latest
+// across the groups, and a group that commits nothing counts the end of its last
+// commit. The writer stays open so that it can regain control.
 func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
 	if err != nil {
@@ -118,8 +125,14 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // data channels they index. The next write to an index starts a new domain at its first
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
 // It returns false if another writer controls an index or one of its data channels. The
-// index then keeps its domain, and some of its data channels may end theirs. It returns
-// a validation error if a key is not an index the writer was opened with.
+// index and its data channels then keep their domains. It returns a validation error if
+// indexes is empty, or if a key is not an index the writer was opened with. On the
+// pointer log, a key may also be the index of a stored data channel of the writer when
+// the Clocks of its config hold the index. When the writer does not write that index,
+// EndDomain ends nothing on it or its data channels, and returns false, with no error,
+// while another writer controls the index or one of the writer's channels on it. It
+// returns an error that wraps access.ErrDenied for the index of such a channel outside
+// Clocks.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},

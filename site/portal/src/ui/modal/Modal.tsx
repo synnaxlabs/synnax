@@ -12,9 +12,9 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form as BaseForm } from "@synnaxlabs/lyra/form";
 import { Modal as Base } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
 
@@ -94,7 +94,7 @@ export const Cancel = ({ children = "Cancel" }: PropsWithChildren): ReactElement
     <Button.Button
       variant="outlined"
       onClick={close}
-      triggerIndicator={Triggers.ESCAPE}
+      shortcut={Shortcut.CANCEL_COMMAND}
     >
       {children}
     </Button.Button>

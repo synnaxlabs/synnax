@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import type { dimensions } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -21,21 +22,45 @@ export const Symbol = ({
   nodeKey,
   selected,
   draggable,
+  locked = false,
+  onLockChange,
+  config: { wall, name },
+  position,
   onConfigChange,
-  config: { locked },
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
+  // A container keeps the size of its wall, so a resize sets it. A group fits its
+  // members.
+  const handleResize =
+    wall == null
+      ? undefined
+      : (dimensions: dimensions.Dimensions) =>
+          onConfigChange({ wall: { ...wall, dimensions } });
   return (
-    <Grid.Grid allowCenter allowRotate={false} editable={selected} nodeKey={nodeKey}>
-      <Primitive nodeKey={nodeKey} members={members} />
-      {/* A nested group gets no chip. A locked box is undraggable but must keep
-    its chip so it can be unlocked. */}
-      {selected && (locked === true || draggable !== false) && (
+    <Grid.Grid
+      allowCenter
+      allowRotate={false}
+      editable={selected}
+      nodeKey={nodeKey}
+      resizeValue={wall?.dimensions}
+      onResize={handleResize}
+    >
+      <Primitive
+        nodeKey={nodeKey}
+        members={members}
+        wall={wall}
+        name={name}
+        position={position}
+        className={CSS.cls(CSS.selected(selected))}
+      />
+      {/* A group inside a locked group gets no chip. A locked box is not draggable
+          but keeps its chip, so it can be unlocked. */}
+      {selected && onLockChange != null && (locked || draggable !== false) && (
         <button
           className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
-          onClick={() => onConfigChange({ locked: locked !== true })}
+          onClick={() => onLockChange(!locked)}
         >
-          {locked === true ? <Icon.Lock /> : <Icon.Unlock />}
+          {locked ? <Icon.Lock /> : <Icon.Unlock />}
         </button>
       )}
     </Grid.Grid>

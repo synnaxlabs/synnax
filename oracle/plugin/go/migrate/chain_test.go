@@ -120,6 +120,48 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
 
+	It("Should drop unknown values of a string list typed as an enum", func() {
+		files := generateChain("rack", `
+Rack struct {
+	key  uint32 @key
+	tags string[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+}
+`)
+		Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).To(
+			ContainSubstring(
+				"lo.FilterMap(old.Tags, func(v string, _ int) (Tag, bool) {",
+			),
+		)
+	})
+
 	It("Should leave a field re-keyed across primitive kinds to the hand migration",
 		func() {
 			root := GinkgoT().TempDir()
@@ -1404,6 +1446,608 @@ Members = Member[]
 			},
 			nil,
 		),
+		Entry("migrates a fixed-size array field element-wise",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+}
+`,
+			true,
+			[]string{
+				"var items [2]Item",
+				"for i, v := range old.Items {",
+				"items[i] = nv",
+				"var maybe *[2]Item",
+				"maybe = new([2]Item)",
+				"for i, v := range old.Maybe {",
+				"var pair Pair",
+				"for i, v := range old.Pair {",
+			},
+			[]string{"lo.", "samber/lo"},
+		),
+		Entry("migrates an alias of a fixed-size array element-wise",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members = Member[3]
+`,
+			true,
+			[]string{
+				"func autoMigrateMembers",
+				"var migrated Members",
+				"for i, v := range old {",
+				"nv, err := MigrateMember(ctx, v)",
+				"migrated[i] = nv",
+			},
+			[]string{"lo.", "samber/lo"},
+		),
+		Entry("migrates a distinct fixed-size array field through its own type",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+}
+`,
+			true,
+			[]string{
+				"var pair Pair",
+				"for i, v := range old.Pair {",
+				"var maybe *Pair",
+				"maybe = new(Pair)",
+				"for i, v := range old.Maybe {",
+			},
+			[]string{"*[2]Item", "lo."},
+		),
+		Entry("migrates a distinct of a fixed-size array element-wise",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members Member[3]
+`,
+			true,
+			[]string{
+				"func autoMigrateMembers",
+				"var migrated Members",
+				"nv, err := MigrateMember(ctx, v)",
+				"migrated[i] = nv",
+			},
+			[]string{"lo."},
+		),
+		Entry("converts the enum elements of a fixed-size array without an error",
+			"board",
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+	color string
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateModes(_ context.Context",
+				"var migrated Modes",
+				"migrated[i] = Mode(v)",
+			},
+			[]string{"lo.", "nv, err := Mode"},
+		),
+		Entry("routes an alias of a fixed-size array whose size changes to a "+
+			"hand-written step",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members = Member[2]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members = Member[2]
+`,
+			true,
+			[]string{
+				"func autoMigrateMembers(ctx context.Context",
+				"return migrateMembers(ctx, old)",
+			},
+			[]string{"Members(old)", "migrated[i]", "lo."},
+		),
+		Entry("routes a resized fixed-size array of an unchanged element to a "+
+			"hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
+		Entry("routes a resized fixed-size array of a primitive to a hand-written "+
+			"step",
+			"board",
+			`Pair = float64[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Pair = float64[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Pair = float64[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
+		Entry("routes a slice that becomes a fixed-size array to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Pair>
+	color string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigratePair(ctx, v)",
+				"return migratePair(ctx, old)",
+			},
+			[]string{"Pair(old)"},
+		),
+		Entry("routes a map value of a resized fixed-size array to a hand-written "+
+			"step",
+			"board",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+
+Members = Member[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+
+Members = Member[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Member struct {
+	name string
+	role string
+}
+
+Members = Member[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigrateMembers(ctx, v)",
+				"return migrateMembers(ctx, old)",
+			},
+			[]string{"Members(old)"},
+		),
+		Entry("leaves a fixed-size array field whose size changes to the hand-written "+
+			"migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	pair Pair
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	items Item[3]
+	pair Pair
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	items Item[3]
+	pair Pair
+
+}
+`,
+			true,
+			[]string{"func autoMigrateBoard("},
+			[]string{"old.Items", "old.Pair", "Pair(old)"},
+		),
+		Entry("migrates the union elements of an alias-of-array element-wise",
+			"board",
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+}
+`,
+			true,
+			[]string{
+				"lo.MapErr(old, func(v v0.Tab, _ int) (Tab, error)",
+				"autoMigrateTab(ctx, v)",
+				"func autoMigrateTab(",
+			},
+			[]string{"Tab(v)"},
+		),
 		Entry("migrates a distinct-of-array element-wise",
 			"keyset",
 			`Member struct {
@@ -1817,6 +2461,135 @@ Node struct extends Base {
 				"Key: old.Key",
 			},
 			nil,
+		),
+		Entry("copies the kept fields of a parent the new version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+}
+`,
+			true,
+			[]string{"A: old.A", "Key: old.Key"},
+			[]string{"Base:", "old.Base", "B: old.B"},
+		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
+		Entry("requires a hand step for a parent the old version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"migrateNodeBase(ctx, old)", "Key: old.Key"},
+			[]string{"old.Base", "A: old.A"},
 		),
 		Entry("leaves a parent's default override to the parent's copy",
 			"reader",
@@ -2409,6 +3182,55 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Value:\s+old\.Value,`))
 	})
 
+	It("Should copy each element of a moved fixed-size array", func() {
+		const fixed = `
+Node struct {
+	key uuid @key
+	modes shared.Format[2]
+	slots shared.Entry[2]?
+`
+		content := MustSucceed(generateMove(types, types+`
+Node struct {
+	key uuid @key
+	modes Format[2]
+	slots Entry[2]?
+
+	@go marshal
+	@go migrate
+}
+`, fixed+"\n\t@go marshal\n\t@go migrate\n}\n", fixed+"}\n"))
+		Expect(content).To(ContainSubstring("var modes [2]shared.Format"))
+		Expect(content).To(ContainSubstring("modes[i] = shared.Format(v)"))
+		Expect(content).To(ContainSubstring("var slots *[2]shared.Entry"))
+		Expect(content).To(ContainSubstring("slots = new([2]shared.Entry)"))
+		Expect(content).To(ContainSubstring(
+			"nv, err := autoMigrateV0EntryToSharedEntry(ctx, v)",
+		))
+		Expect(content).ToNot(ContainSubstring("lo."))
+	})
+
+	It("Should require a hand-written step when a moved fixed-size array resizes",
+		func() {
+			const fixed = `
+Node struct {
+	key uuid @key
+	entries shared.Entry[3]
+`
+			content := MustSucceed(generateMove(types, types+`
+Node struct {
+	key uuid @key
+	entries Entry[2]
+
+	@go marshal
+	@go migrate
+}
+`, fixed+"\n\t@go marshal\n\t@go migrate\n}\n", fixed+"}\n"))
+			Expect(content).To(ContainSubstring(
+				"entries, err := migrateNodeEntries(ctx, old.Entries)",
+			))
+			Expect(content).ToNot(ContainSubstring("for i, v := range old.Entries"))
+		})
+
 	It("Should copy a moved type nested in a moved struct", func() {
 		content := MustSucceed(generateMove(types, nodeV0, nodeV1, live))
 		Expect(
@@ -2595,8 +3417,9 @@ func migrateNodeFormat(_ context.Context, old v0.Format) (shared.Format, error) 
 		).To(ContainSubstring("mode, err := migrateNodeMode(ctx, old.Mode)"))
 	})
 
-	It("Should fail when a field of an inline variant moves to a new shape", func() {
-		const shape = `
+	It("Should name the hand-written step of an inline variant field after the variant",
+		func() {
+			const shape = `
 Shape union on type {
 	circle {
 		format Format
@@ -2605,9 +3428,9 @@ Shape union on type {
 	@go marshal
 }
 `
-		Expect(generateMove(
-			types,
-			types+shape+`
+			content := MustSucceed(generateMove(
+				types,
+				types+shape+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2616,7 +3439,7 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2625,14 +3448,17 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
 }
 `,
-		)).Error().To(MatchError(ContainSubstring("variant field format")))
-	})
+			))
+			Expect(content).To(ContainSubstring(
+				"format, err := migrateCircleShapeFormat(ctx, variant.Format)",
+			))
+		})
 })
 
 var _ = Describe("Plugin", func() {

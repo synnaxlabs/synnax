@@ -132,7 +132,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     ]);
     if (!dispatched) throw new Error("the Sequence Logs log is not cached");
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Operations", { exact: true }).first());
     const diagram = page.locator(".pluto-diagram:visible").first();
     await session.waitFor(diagram);
@@ -162,8 +162,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     });
     const drawer = page.locator(".console-nav__drawer.lyra--location-bottom").first();
     await session.waitFor(drawer.getByText("Add channel", { exact: true }).first());
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // The log redraws at its new size on wall time, which virtual ticks outrun.
     await session.settleWall(1500);
     await session.settle(1200);

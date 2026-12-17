@@ -76,10 +76,10 @@ func (r *recorder) last() ingest.Checkpoint {
 	return r.checkpoints[len(r.checkpoints)-1]
 }
 
-func (r *recorder) samples() int64 {
+func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var n int64
+	var n uint64
 	for _, cp := range r.checkpoints {
 		n += cp.Samples
 	}
@@ -157,6 +157,17 @@ func (c stallConn) Invoke(
 	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
 }
 
+var _ = Describe("DefaultConfig", func() {
+	It("Should retry after 1 s, doubling to a cap of 30 s, without a limit", func() {
+		Expect(ingest.DefaultConfig.Retry).To(And(
+			HaveField("BaseInterval", time.Second),
+			HaveField("Scale", 2.0),
+			HaveField("MaxInterval", 30*time.Second),
+			HaveField("MaxRetries", breaker.InfiniteRetries),
+		))
+	})
+})
+
 var _ = Describe("Engine", func() {
 	var (
 		server *fake.Server
@@ -196,7 +207,26 @@ var _ = Describe("Engine", func() {
 		}}, cfgs...)...))
 	}
 
+	Describe("DefaultConfig", func() {
+		It("Should read 100,000 index samples at a time", func() {
+			Expect(ingest.DefaultConfig.ChunkSize).To(BeEquivalentTo(100_000))
+		})
+	})
+
 	Describe("New", func() {
+		It("Should reject a negative chunk size", func(ctx SpecContext) {
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{1},
+				OnCheckpoint: rec.onCheckpoint,
+				ChunkSize:    -1,
+			})).Error().To(MatchError(ContainSubstring("chunk_size")))
+		})
+
 		It("Should reject a config without an asset", func(ctx SpecContext) {
 			Expect(ingest.New(ctx, ingest.Config{
 				DB:           db,
@@ -249,8 +279,8 @@ var _ = Describe("Engine", func() {
 				OnCheckpoint: rec.onCheckpoint,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("channel "+ch.Name+" is calculated, and Sift can only "+
-					"take stored channels"),
+				MatchError("channel "+ch.Name+" is virtual, and the Core stores no "+
+					"data for virtual channels"),
 			))
 		})
 
@@ -388,7 +418,7 @@ var _ = Describe("Engine", func() {
 				point(at(3), 3.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{idx.Key(): at(4)}))
-			Expect(rec.samples()).To(Equal(int64(2)))
+			Expect(rec.samples()).To(Equal(uint64(2)))
 		})
 
 		DescribeTable("Should convert each data type",
@@ -431,7 +461,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should send every sample of a channel that starts after its index",
 			func(ctx SpecContext) {
-				const before, count = 150_000, 120_000
+				const chunkSize, before, count = 100, 150, 120
 				idx := createIndex(ctx)
 				stamps := make([]telem.TimeStamp, before)
 				for i := range before {
@@ -447,7 +477,11 @@ var _ = Describe("Engine", func() {
 				}
 				write(ctx, idx, later,
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
-				e := open(ctx, channel.Keys{ch.Key()})
+				e := open(
+					ctx,
+					channel.Keys{ch.Key()},
+					ingest.Config{ChunkSize: chunkSize},
+				)
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 					To(Succeed())
 				points := server.Points("stand", ch.Name)
@@ -612,7 +646,7 @@ var _ = Describe("Engine", func() {
 				To(MatchError(context.Canceled))
 		})
 
-		It("Should stop sending and confirm what it sent when cancelled",
+		It("Should stop sending and confirm what it sent when stopped",
 			func(ctx SpecContext) {
 				const count = 200_000
 				idx := createIndex(ctx)
@@ -626,17 +660,16 @@ var _ = Describe("Engine", func() {
 				write(ctx, idx, stamps,
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
 				e := open(ctx, channel.Keys{ch.Key()})
-				cancelCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
 				go func() {
 					done <- e.Upload(
-						cancelCtx,
+						ctx,
 						telem.TimeRange{Start: at(0), End: at(2)},
 						nil,
 					)
 				}()
 				Eventually(server.Received).Should(BeNumerically(">", 1000))
-				cancel()
+				e.Stop()
 				Eventually(done).Should(Receive(MatchError(context.Canceled)))
 				points := server.Points("stand", ch.Name)
 				Expect(len(points)).To(BeNumerically("<", count))
@@ -645,6 +678,36 @@ var _ = Describe("Engine", func() {
 					idx.Key(): stamps[len(points)-1] + 1,
 				}))
 			})
+
+		It("Should send nothing after a stop", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			write(ctx, idx, []telem.TimeStamp{at(1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+			e := open(ctx, channel.Keys{ch.Key()})
+			e.Stop()
+			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
+				To(MatchError(context.Canceled))
+			Expect(server.Received()).To(BeZero())
+		})
+
+		It("Should stop while it waits to retry", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			write(ctx, idx, []telem.TimeStamp{at(1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+			server.Fail(status.Error(codes.Unavailable, "down"))
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				Retry: breaker.Config{BaseInterval: time.Hour, MaxInterval: time.Hour},
+			})
+			done := make(chan error, 1)
+			go func() {
+				done <- e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)
+			}()
+			Eventually(rec.retryErrors).Should(HaveLen(1))
+			e.Stop()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+		})
 	})
 
 	Describe("SetRun", func() {
@@ -1045,11 +1108,10 @@ var _ = Describe("Engine", func() {
 			from ingest.Positions,
 		) (stop func() error) {
 			GinkgoHelper()
-			sCtx, cancel := context.WithCancel(ctx)
 			done := make(chan error, 1)
-			go func() { done <- e.Stream(sCtx, from, nil) }()
+			go func() { done <- e.Stream(ctx, from, nil) }()
 			return func() error {
-				cancel()
+				e.Stop()
 				var err error
 				Eventually(done).Should(Receive(&err))
 				return err
@@ -1177,15 +1239,14 @@ var _ = Describe("Engine", func() {
 				})
 				server.Pause()
 				server.Fail(status.Error(codes.Unavailable, "down"))
-				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				write(ctx, idx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				Eventually(server.Streams).Should(Equal(1))
 				// Gives the engine time to start waiting for the confirm.
 				Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
-				cancel()
+				e.Stop()
 				server.Resume()
 				Eventually(done).Should(Receive())
 				// An idle tick may report the start, but never the unconfirmed sample.
@@ -1210,12 +1271,11 @@ var _ = Describe("Engine", func() {
 				})
 				server.Pause()
 				DeferCleanup(server.Resume)
-				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
-				cancel()
+				e.Stop()
 				// The stop returns nil when a blocked send fails first, and the error
 				// of the final confirm otherwise.
 				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
@@ -1245,12 +1305,11 @@ var _ = Describe("Engine", func() {
 				})
 				server.Pause()
 				DeferCleanup(server.Resume)
-				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
-				cancel()
+				e.Stop()
 				// The stop returns nil when a blocked send fails first, and the error
 				// of the final confirm otherwise.
 				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
@@ -1260,6 +1319,36 @@ var _ = Describe("Engine", func() {
 						codes.DeadlineExceeded,
 					)),
 				)))
+			})
+
+		It("Should end at once when ctx ends, whatever the stop timeout",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				const count = 10_000
+				stamps := make([]telem.TimeStamp, count)
+				for i := range stamps {
+					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
+				}
+				write(ctx, idx, stamps, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeries(make([]float64, count)),
+				})
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					StopTimeout: telem.Minute,
+				})
+				server.Pause()
+				DeferCleanup(server.Resume)
+				runCtx, cancel := context.WithCancel(ctx)
+				done := make(chan error, 1)
+				go func() {
+					done <- e.Stream(runCtx, ingest.Positions{idx.Key(): at(0)}, nil)
+				}()
+				Eventually(server.Streams).Should(Equal(1))
+				cancel()
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
+					MatchError(context.Canceled),
+				))
+				Expect(rec.last().Positions[idx.Key()]).To(BeNumerically("<=", at(0)))
 			})
 
 		It("Should read from storage when it falls behind the live samples",
@@ -1329,9 +1418,10 @@ var _ = Describe("Engine", func() {
 					}).Should(HaveLen(1))
 					keys := channel.Keys{idx.Key(), ch.Key()}
 					stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(2),
-						Mode:  framer.WriterModePersistOnly,
+						Keys:           keys,
+						Start:          at(2),
+						Mode:           framer.WriterModePersistOnly,
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(stored.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeries([]telem.TimeStamp{at(2)}),
@@ -1364,7 +1454,7 @@ var _ = Describe("Engine", func() {
 					openWriter(
 						ctx,
 						channel.Keys{idx.Key(), other.Key()},
-						framer.WriterConfig{Start: at(1)},
+						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 					)(
 						telem.NewSeries([]telem.TimeStamp{at(1), at(2)}),
 						telem.NewSeriesV(10.0, 20.0),
@@ -1375,7 +1465,7 @@ var _ = Describe("Engine", func() {
 					openWriter(
 						ctx,
 						channel.Keys{ch.Key()},
-						framer.WriterConfig{Start: at(1)},
+						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 					)(telem.NewSeriesV(1.0, 2.0))
 					Eventually(func() []fake.Point {
 						return server.Points("stand", ch.Name)
@@ -1416,8 +1506,9 @@ var _ = Describe("Engine", func() {
 					server.Fail(status.Error(codes.Unavailable, "sift is down"))
 					keys := channel.Keys{ch.Key()}
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(1),
+						Keys:           keys,
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeriesV(1.0, 2.0),
@@ -1463,8 +1554,9 @@ var _ = Describe("Engine", func() {
 					Eventually(points(other.Name)).Should(HaveLen(2))
 					keys := channel.Keys{ch.Key()}
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(1),
+						Keys:           keys,
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeriesV(1.0, 2.0),
@@ -1517,8 +1609,9 @@ var _ = Describe("Engine", func() {
 					Expect(rec.last().Behind).To(BeEmpty())
 					server.Fail(status.Error(codes.Unavailable, "sift is down"))
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  channel.Keys{ch.Key()},
-						Start: at(1),
+						Keys:           channel.Keys{ch.Key()},
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(
 						channel.Keys{ch.Key()},
@@ -1532,15 +1625,14 @@ var _ = Describe("Engine", func() {
 						cp.Behind,
 					).To(Equal(ingest.ChannelPositions{ch.Key(): at(0)}))
 					e := open(ctx, keys, cfg)
-					sCtx, cancel := context.WithCancel(ctx)
 					done := make(chan error, 1)
-					go func() { done <- e.Stream(sCtx, cp.Positions, cp.Behind) }()
+					go func() { done <- e.Stream(ctx, cp.Positions, cp.Behind) }()
 					want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
 					Eventually(points(ch.Name)).Should(Equal(want))
 					Eventually(func() ingest.ChannelPositions {
 						return rec.last().Behind
 					}).Should(BeEmpty())
-					cancel()
+					e.Stop()
 					Eventually(done).Should(Receive(Succeed()))
 					Expect(server.Points("stand", ch.Name)).To(Equal(want))
 					Expect(server.Points("stand", other.Name)).To(HaveLen(2))
@@ -1595,8 +1687,13 @@ var _ = Describe("Engine", func() {
 						openWriter(
 							ctx,
 							channel.Keys{ch.Key()},
-							framer.WriterConfig{Start: at(1)},
-						)(telem.NewSeriesV(1.0, 2.0))
+							framer.WriterConfig{
+								Start:          at(1),
+								ControlSubject: testSubject,
+							},
+						)(
+							telem.NewSeriesV(1.0, 2.0),
+						)
 						Eventually(rec.retryErrors).Should(HaveExactElements(
 							MatchError("the store is down"),
 						))
@@ -1629,7 +1726,10 @@ var _ = Describe("Engine", func() {
 						openWriter(
 							ctx,
 							channel.Keys{ch.Key(), failing.Key(), data.Key()},
-							framer.WriterConfig{Start: at(1)},
+							framer.WriterConfig{
+								Start:          at(1),
+								ControlSubject: testSubject,
+							},
 						)(
 							telem.NewSeriesV(1.0, 2.0),
 							telem.NewSeries([]telem.TimeStamp{at(1)}),
@@ -1683,7 +1783,7 @@ var _ = Describe("Engine", func() {
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				server.Resume()
 				Eventually(points(ch.Name)).WithTimeout(10 * time.Second).Should(Equal(
@@ -1726,7 +1826,7 @@ var _ = Describe("Engine", func() {
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
 				Eventually(points(ch.Name)).Should(Equal(want))
@@ -1758,16 +1858,15 @@ var _ = Describe("Engine", func() {
 				})
 				server.Pause()
 				DeferCleanup(server.Resume)
-				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				// Gives the sends time to fill the stream that Sift does not read.
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				server.Resume()
 				Eventually(func() []fake.Point {
@@ -1776,7 +1875,7 @@ var _ = Describe("Engine", func() {
 					point(stamps[0], 1.0),
 					point(stamps[1], 2.0),
 				}))
-				cancel()
+				e.Stop()
 				Eventually(done).Should(Receive(Succeed()))
 			})
 
@@ -1792,9 +1891,10 @@ var _ = Describe("Engine", func() {
 						GinkgoHelper()
 						keys := channel.Keys{ch.Key()}
 						w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-							Keys:  keys,
-							Start: start,
-							Mode:  mode,
+							Keys:           keys,
+							Start:          start,
+							Mode:           mode,
+							ControlSubject: testSubject,
 						}))
 						Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 							telem.NewSeriesV(1.0, 2.0),
@@ -1837,9 +1937,8 @@ var _ = Describe("Engine", func() {
 				for i := range stamps {
 					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
 				}
-				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				live()
 				// The index alone sends nothing, so no stream is open at the stop.
 				write(ctx, idx, stamps, nil)
@@ -1847,8 +1946,9 @@ var _ = Describe("Engine", func() {
 				DeferCleanup(server.Resume)
 				keys := channel.Keys{ch.Key()}
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  keys,
-					Start: stamps[0],
+					Keys:           keys,
+					Start:          stamps[0],
+					ControlSubject: testSubject,
 				}))
 				Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeries(make([]float64, count)),
@@ -1857,10 +1957,13 @@ var _ = Describe("Engine", func() {
 				behind := ingest.ChannelPositions{ch.Key(): at(0)}
 				Eventually(func() ingest.ChannelPositions { return rec.last().Behind }).
 					Should(Equal(behind))
-				cancel()
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
-					WithTransform(status.Code, Equal(codes.Canceled)),
-				))
+				e.Stop()
+				// The stop reads no more samples, so it leaves the values of ch to the
+				// next start, unless a checkpoint had begun to send them.
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
+					BeNil(),
+					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+				)))
 				// An idle checkpoint can confirm the index before ch arrives, but the
 				// stop never confirms the values of ch.
 				Expect(rec.last().Behind).To(Equal(behind))

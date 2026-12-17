@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package selector defines the Arc select node. It routes each boolean input to its
+// true or false output.
 package selector
 
 import (
@@ -37,12 +39,12 @@ var (
 	symbolName = "select"
 	symbolDoc  = doc.New(
 		doc.Paragraph(
-			"Triggers the 'true' or 'false' routing entry for each boolean input.",
+			"Routes each boolean input to its 'true' or 'false' output.",
 		),
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"flag -> select() -> {\n    true: true -> open_valve,\n    false: true -> shut_valve\n}",
+			"flag -> select() -> {\n    true: open_valve,\n    false: shut_valve\n}",
 		),
 	)
 )

@@ -24,6 +24,10 @@ service ICDRetrieveService {
   rpc Exec(api.icd.pb.RetrieveRequest) returns (api.icd.pb.RetrieveResponse);
 }
 
+service ICDShapesService {
+  rpc Exec(api.icd.pb.ShapesRequest) returns (api.icd.pb.ShapesResponse);
+}
+
 message CreateRequest {
   repeated service.icd.pb.ICD icds = 1;
 }

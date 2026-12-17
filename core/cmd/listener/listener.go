@@ -59,7 +59,7 @@ func isLoopbackHost(host string) bool {
 // Setting a cert or key path on any other source is a silent misconfiguration;
 // remaining per-source rules are enforced at build time.
 func (c Config) Validate() error {
-	v := validate.New("listener")
+	v := validate.New()
 	v.NotEmptyString("address.host", c.Address.Host)
 	v.Ternary("address.port", c.Address.Port == nil, "a listener requires a port")
 	v.Ternaryf(
@@ -105,7 +105,7 @@ type Configs []Config
 // Validate implements config.Config, applying the cross-listener rules: at least one
 // listener, unique addresses, and at most one advertised listener.
 func (cs Configs) Validate() error {
-	v := validate.New("listeners")
+	v := validate.New()
 	if len(cs) == 0 {
 		v.Ternary("listeners", true, "at least one listener is required")
 		return v.Error()
@@ -136,7 +136,7 @@ func (cs Configs) Validate() error {
 // Tailscale certificate cannot chain to the Core CA the Driver verifies against. The
 // caller decides when that holds.
 func (cs Configs) ValidateAdvertiseSource() error {
-	v := validate.New("listeners")
+	v := validate.New()
 	if len(cs) == 0 {
 		return v.Error()
 	}
@@ -331,16 +331,20 @@ func rejectGlobalCertFlags() error {
 }
 
 func asString(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
+	if s, ok := m[key].(string); ok {
+		return s
+	}
+	return ""
 }
 
 func asBool(m map[string]any, key string) bool {
-	b, _ := m[key].(bool)
-	return b
+	b, ok := m[key].(bool)
+	return ok && b
 }
 
 func asMap(m map[string]any, key string) map[string]any {
-	sub, _ := m[key].(map[string]any)
-	return sub
+	if sub, ok := m[key].(map[string]any); ok {
+		return sub
+	}
+	return nil
 }

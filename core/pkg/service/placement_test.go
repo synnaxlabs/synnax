@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,7 +47,7 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		l = MustOpen(svctestutil.OpenLayer(ctx, node))
+		l = MustOpenContext(layer.Open(ctx, node))
 		proj = project.Project{Name: "Exported"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
@@ -102,7 +102,7 @@ var _ = Describe("Visualization exports", Ordered, func() {
 	It("Should leave the placement out of every member of a project bundle", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(l.Bundle.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, nil))
 		Expect(files).To(HaveLen(6))
 		for path, data := range files {
 			By(path)

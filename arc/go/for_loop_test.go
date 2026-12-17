@@ -22,14 +22,20 @@ import (
 // and assert on the computed output, catching miscompiles that wouldn't show
 // up in compiler unit tests.
 var _ = Describe("For loops", func() {
-	lastI64 := func(fr telem.Frame[uint32], key uint32) int64 {
-		GinkgoHelper()
-		ch := fr.Get(key)
-		Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
-		s := ch.Series[len(ch.Series)-1]
-		vals := s.Unmarshal[int64]()
-		Expect(vals).ToNot(BeEmpty())
-		return vals[len(vals)-1]
+	// expectSum runs source once and expects it to write expected to sum_out.
+	expectSum := func(ctx SpecContext, source string, expected int64) {
+		resolver := channelSymbols(map[string]channelDef{
+			"trig":    {types.U8(), 100},
+			"sum_out": {types.I64(), 101},
+		})
+		h := newRuntimeHarness(ctx, source, resolver,
+			channels.Digest{Key: 100, DataType: telem.Uint8T},
+			channels.Digest{Key: 101, DataType: telem.Int64T},
+		)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV[uint8](1))
+		out, _ := h.Flush()
+		Expect(lastI64(out, 101)).To(Equal(expected))
 	}
 
 	// Series iteration pulls length from a host function that returns i64,
@@ -40,24 +46,7 @@ var _ = Describe("For loops", func() {
 	// read → WASM trap → sum_out never written). The paired empty/non-empty
 	// entries pin both the zero-iteration boundary and the general path.
 	DescribeTable("Iterates over local series literals",
-		func(ctx SpecContext, source string, expected int64) {
-			resolver := channelSymbols(map[string]channelDef{
-				"trig":    {types.U8(), 100},
-				"sum_out": {types.I64(), 101},
-			})
-			h := newRuntimeHarness(ctx, source, resolver,
-				channels.Digest{Key: 100, DataType: telem.Uint8T},
-				channels.Digest{Key: 101, DataType: telem.Int64T},
-			)
-			defer h.Close(ctx)
-
-			h.Ingest(100, telem.NewSeriesV[uint8](1))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
-
-			out, _ := h.Flush()
-			Expect(lastI64(out, 101)).To(Equal(expected))
-		},
+		expectSum,
 		Entry("empty series yields zero iterations", `
 			func compute() {t u8} i64 {
 			    data series i64 := []
@@ -91,24 +80,7 @@ var _ = Describe("For loops", func() {
 	//   - a single iteration where the step overshoots end by a lot
 	//     (tests that the exit check uses i vs end, not |i-start| vs step).
 	DescribeTable("Handles descending range with negative step",
-		func(ctx SpecContext, source string, expected int64) {
-			resolver := channelSymbols(map[string]channelDef{
-				"trig":    {types.U8(), 100},
-				"sum_out": {types.I64(), 101},
-			})
-			h := newRuntimeHarness(ctx, source, resolver,
-				channels.Digest{Key: 100, DataType: telem.Uint8T},
-				channels.Digest{Key: 101, DataType: telem.Int64T},
-			)
-			defer h.Close(ctx)
-
-			h.Ingest(100, telem.NewSeriesV[uint8](1))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
-
-			out, _ := h.Flush()
-			Expect(lastI64(out, 101)).To(Equal(expected))
-		},
+		expectSum,
 		Entry("range(10, 0, -2) yields 10,8,6,4,2", `
 			func compute() {t u8} i64 {
 			    total i64 := 0

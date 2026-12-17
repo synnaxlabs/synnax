@@ -333,6 +333,13 @@ describe("stringifyNumber", () => {
     expect(notation.stringifyNumber(-(10n ** 309n), 2, "engineering")).toBe("-∞");
   });
 
+  it("should write a subnormal number with its own digits", () => {
+    expect(notation.stringifyNumber(5e-324, 3, "scientific")).toBe("4.941ᴇ-324");
+    expect(notation.stringifyNumber(5e-324, 3, "engineering")).toBe("4.941ᴇ-324");
+    expect(notation.stringifyNumber(1.5e-320, 3, "engineering")).toBe("15.000ᴇ-321");
+    expect(notation.stringifyNumber(-1e-310, 2, "scientific")).toBe("-1.00ᴇ-310");
+  });
+
   describe("undefined precision", () => {
     const CASES: Array<[number | bigint, notation.Notation, string]> = [
       [1234.5, "standard", "1234.5"],

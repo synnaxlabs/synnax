@@ -15,11 +15,14 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Parse parses s as host:port, a bare host, or a bracketed or bare IPv6 host. It strips
-// the brackets from an IPv6 host. It returns an error if the port is not a number from
-// 0 to 65535. It does not check the host; call Validate for that.
+// the brackets from an IPv6 host. It returns an error wrapping validate.ErrValidation
+// if
+// s does not split into a host and a port, or if the port is not a number from 0 to
+// 65535. It does not check the host; call Validate for that.
 func Parse(s string) (Address, error) {
 	if stdnet.ParseIP(s) != nil {
 		return Address{Host: s}, nil
@@ -34,11 +37,16 @@ func Parse(s string) (Address, error) {
 	}
 	host, portStr, err := stdnet.SplitHostPort(s)
 	if err != nil {
-		return Address{}, err
+		return Address{}, errors.Wrapf(validate.ErrValidation, "%s", err)
 	}
 	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil {
-		return Address{}, errors.Newf("invalid port %q in address %q", portStr, s)
+		return Address{}, errors.Wrapf(
+			validate.ErrValidation,
+			"invalid port %q in address %q",
+			portStr,
+			s,
+		)
 	}
 	return Address{Host: host, Port: new(uint16(port))}, nil
 }

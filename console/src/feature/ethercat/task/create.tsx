@@ -10,7 +10,6 @@
 import type { ethercat } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import type { Device } from "@/feature/ethercat/device";
 import { createSlaveChannels } from "@/feature/ethercat/task/configure";
 import {
   createEntryReadChannel,
@@ -31,15 +30,15 @@ import { Task } from "@/platform/task";
 
 /** @returns a channel on the entry, calibrated when the Driver calibrates the entry. */
 export const createSlaveReadChannel = (
-  { key, properties }: Device.SlaveDevice,
+  slave: ethercat.slave.Slave,
   entry: ethercat.PDOEntry,
 ): EntryReadChannel => ({
-  ...createEntryReadChannel(key, entry),
-  calibrated: isCalibrated(properties, entry),
+  ...createEntryReadChannel(slave.key, entry),
+  calibrated: isCalibrated(slave, entry),
 });
 
 export const createSlaveWriteChannel = (
-  { key }: Device.SlaveDevice,
+  { key }: ethercat.slave.Slave,
   entry: ethercat.PDOEntry,
 ) => createEntryWriteChannel(key, entry);
 

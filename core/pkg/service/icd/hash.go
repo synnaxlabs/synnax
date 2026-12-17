@@ -12,15 +12,21 @@ package icd
 import (
 	"encoding/json/v2"
 
-	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/content"
 )
 
-// HashMessage writes to h the payload of the message of ic with key, so an edit to its
-// format changes the hash. When ic lacks the message, it writes only that the message
-// is absent.
-func HashMessage(h *content.Hash, ic ICD, key MessageKey) error {
-	m, ok := lo.Find(ic.Messages, func(m Message) bool { return m.Key == key })
+// HashMessage writes to h the payload of the message of ic with key, and the value of
+// the entry of each word of its fields from enumerations, so an edit to its format or
+// to a value changes the hash. When ic lacks the message, it writes only that the
+// message is absent. It returns the error of WordValues.
+func HashMessage(
+	h *content.Hash,
+	ic ICD,
+	key MessageKey,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) error {
+	m, ok := ic.Message(key)
 	h.Bool(ok)
 	if !ok {
 		return nil
@@ -30,8 +36,29 @@ func HashMessage(h *content.Hash, ic ICD, key MessageKey) error {
 		return err
 	}
 	h.Bytes(b)
+	jp, ok := m.Payload.Variant.(JSONPayload)
+	if !ok {
+		return nil
+	}
+	for _, f := range jp.Fields {
+		st := StatesOf(f)
+		if st == nil {
+			continue
+		}
+		values, err := WordValues(*st, enumerations)
+		if err != nil {
+			return err
+		}
+		for _, v := range values {
+			h.Float(v)
+		}
+	}
 	return nil
 }
+
+// HashedTables returns the tables of the records that the hash of an ICD message
+// depends on: ICDs, and the enumerations that their fields link.
+func HashedTables() []string { return []string{tableName, "enumeration"} }
 
 // HashFraming writes to h the framing of ic, so an edit to how ic splits a byte stream
 // changes the hash.

@@ -16,6 +16,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = string
+
 // Kind is the kind of value a payload field holds.
 type Kind string
 
@@ -206,7 +210,7 @@ type TimestampRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TimestampRead) Validate() error {
-	v := validate.New("TimestampRead")
+	v := validate.New()
 	v.Ternaryf("time_format", !t.TimeFormat.IsValid(), "invalid time_format: %v", t.TimeFormat)
 	return v.Error()
 }

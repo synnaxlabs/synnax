@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource lets clients of the Core API search for and retrieve resources of
+// any type.
 package resource
 
 import (
@@ -15,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,7 +40,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.resource")
+	v := validate.New()
 	v.NotNil("resource", c.Resource)
 	return v.Error()
 }
@@ -61,18 +64,18 @@ type (
 	SearchRequest struct {
 		// SearchTerm is the text that a resource must match. An empty term lists
 		// resources in order of type.
-		SearchTerm string `json:"search_term" msgpack:"search_term"`
+		SearchTerm string `json:"search_term"`
 		// Types limits the search to resources of these types. Empty searches every
 		// type.
-		Types []resource.Type `json:"types" msgpack:"types"`
+		Types []resource.Type `json:"types"`
 		// Limit is the maximum number of resources to return, at most 1000. Zero
 		// returns at most 100.
-		Limit int `json:"limit" msgpack:"limit"`
+		Limit int `json:"limit"`
 	}
 	// SearchResponse holds the resources that match a SearchRequest, closest match
 	// first.
 	SearchResponse struct {
-		Resources []resource.Resource `json:"resources" msgpack:"resources"`
+		Resources []resource.Resource `json:"resources"`
 	}
 )
 
@@ -98,12 +101,12 @@ func (s *Service) Search(
 type (
 	// RetrieveRequest names the resources that Retrieve returns.
 	RetrieveRequest struct {
-		IDs []resource.ID `json:"ids" msgpack:"ids"`
+		IDs []resource.ID `json:"ids"`
 	}
 	// RetrieveResponse holds the resources that a RetrieveRequest names, in the order
 	// of its IDs. It leaves out each ID that names no resource.
 	RetrieveResponse struct {
-		Resources []resource.Resource `json:"resources" msgpack:"resources"`
+		Resources []resource.Resource `json:"resources"`
 	}
 )
 
@@ -112,13 +115,22 @@ var _ bind.Named = RetrieveRequest{}
 // Named implements bind.Named.
 func (r RetrieveRequest) Named() []resource.ID { return r.IDs }
 
-// Retrieve returns the resources that req names.
+// Retrieve returns the resources that req names. When the subject cannot read a
+// resource that req names, Retrieve returns an error wrapping access.ErrDenied. The
+// error names no other resource that the read needs and that the subject cannot
+// retrieve, such as a channel of a calculation.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	resources, err := s.internal.Retrieve(ctx, snap, req.IDs...)
+	resources, err := s.internal.Retrieve(ctx, snap, snap.Allowed, req.IDs...)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		err = snap.Enforce(denied.Refused)
+		if denied.Refused != denied.ID {
+			err = bind.Redact(err, snap.Allowed)
+		}
+	}
 	if err != nil {
 		return RetrieveResponse{}, err
 	}

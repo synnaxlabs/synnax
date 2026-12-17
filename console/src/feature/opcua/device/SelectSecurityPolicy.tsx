@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { record } from "@synnaxlabs/x";
 
@@ -43,3 +44,21 @@ export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
     ))}
   </Select.Simple>
 );
+
+const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
+  BASIC256_SECURITY_POLICY,
+  BASIC128_RSA15_SECURITY_POLICY,
+]);
+
+export interface SecurityPolicyWarningProps {
+  policy: SecurityPolicy;
+}
+
+/** Warns under the policy field when the policy is deprecated. */
+export const SecurityPolicyWarning = ({ policy }: SecurityPolicyWarningProps) =>
+  DEPRECATED_SECURITY_POLICIES.has(policy) ? (
+    <Input.HelpText variant="warning">
+      This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server
+      supports one.
+    </Input.HelpText>
+  ) : null;

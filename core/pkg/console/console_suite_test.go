@@ -11,28 +11,25 @@ package console_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestConsole(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Console Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// serve runs req through app. The default 1s app.Test timeout is too short for a race
-// build on a loaded CI runner.
-func serve(app *fiber.App, req *http.Request) *http.Response {
-	GinkgoHelper()
-	return MustSucceed(app.Test(req, fiber.TestConfig{
-		Timeout:       10 * time.Second,
-		FailOnTimeout: true,
-	}))
+func serve(h http.Handler, req *http.Request) *http.Response {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result()
 }

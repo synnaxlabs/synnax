@@ -16,7 +16,7 @@ import { Viewport as BaseViewport } from "@/viewport";
 import { useContext } from "@/vis/diagram/Context";
 
 export const SelectViewportMode = (): ReactElement => {
-  const { viewportMode, onViewportModeChange, triggers } = useContext();
+  const { viewportMode, onViewportModeChange, gestures } = useContext();
   return (
     <Select.Buttons
       variant="outlined"
@@ -26,7 +26,7 @@ export const SelectViewportMode = (): ReactElement => {
       <Select.Item
         itemKey="pan"
         size="small"
-        tooltip={<BaseViewport.TooltipText mode="pan" triggers={triggers.modes.pan} />}
+        tooltip={<BaseViewport.TooltipText mode="pan" gestures={gestures.pan} />}
         tooltipLocation={location.BOTTOM_LEFT}
       >
         <Icon.Pan />
@@ -34,9 +34,7 @@ export const SelectViewportMode = (): ReactElement => {
       <Select.Item
         itemKey="select"
         size="small"
-        tooltip={
-          <BaseViewport.TooltipText mode="select" triggers={triggers.modes.select} />
-        }
+        tooltip={<BaseViewport.TooltipText mode="select" gestures={gestures.select} />}
         tooltipLocation={location.BOTTOM_LEFT}
       >
         <Icon.Selection />

@@ -79,12 +79,6 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 	ginkgo.GinkgoHelper()
 	args := []any{
 		snapshot,
-		// fasthttp lazily starts a single process-global goroutine (guarded by
-		// serverDateOnce) the first time any server writes a response; it refreshes the
-		// cached HTTP Date header every second and loops forever with no way to stop
-		// it. Upstream closed the request to add a shutdown mechanism as not-planned:
-		// https://github.com/valyala/fasthttp/issues/2257
-		gleak.IgnoringCreator("github.com/valyala/fasthttp.updateServerDate"),
 		// Pebble gives every WAL file a flushLoop goroutine that lives until that WAL
 		// is closed. The commit that fills a memtable rotates the WAL, replacing the
 		// goroutine 1:1 with one for the new WAL file — a swap, not a leak. Against a
@@ -94,6 +88,26 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		// whichever spec was running. An unclosed DB is still caught through its other
 		// long-lived goroutines (e.g. pebble's cleanupManager.mainLoop).
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/record.NewLogWriter"),
+		// A large commit to a shared DB starts flushes, compactions, and table stats
+		// jobs that can outlast the spec. Each job ends by itself, and closing the DB
+		// waits for it.
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).maybeScheduleFlush",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).runPickedCompaction",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).tryScheduleDeleteOnlyCompaction",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).maybeCollectTableStatsLocked",
+		),
+		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2.(*Iterator).Close"),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2/sstable.newColumnarWriter",
+		),
+		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/sstable.newWriteQueue"),
 	}
 	gomega.Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(args...))
 }

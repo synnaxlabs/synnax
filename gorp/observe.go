@@ -27,8 +27,8 @@ type EntryChange[K Key, E Entry[K]] struct {
 	Value E
 	// Kind is what the commit did to the entry.
 	Kind ChangeKind
-	// Derived is true when Gorp made every write to the entry by a cascade, a detach,
-	// or a Retarget.
+	// Derived is true when every write to the entry was a cascade, a detach, or a
+	// Retarget that Gorp made, or a write inside Derive.
 	Derived bool
 }
 
@@ -90,5 +90,5 @@ func (t *Table[K, E]) decode(ch Change) (EntryChange[K, E], error) {
 	if ch.Kind == ChangeDelete {
 		return op, nil
 	}
-	return op, t.db.Decode(ch.Value, &op.Value)
+	return op, decode(t.db, ch.Value, &op.Value)
 }

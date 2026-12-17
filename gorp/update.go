@@ -20,8 +20,8 @@ import (
 type Update[K Key, E Entry[K]] struct {
 	// retrieve is the underlying scan used to resolve entries to update.
 	retrieve Retrieve[K, E]
-	// changes is the chain of transformations applied to each matched
-	// entry before it is written back.
+	// changes is the chain of transformations applied to each matched entry before it
+	// is written back.
 	changes changes[K, E]
 	// table is the Table the query writes through. Nil for a query that no Table
 	// built.
@@ -33,8 +33,8 @@ func NewUpdate[K Key, E Entry[K]]() Update[K, E] {
 	return Update[K, E]{retrieve: NewRetrieve[K, E]()}
 }
 
-// Where adds the provided filter to the query. To update by primary key,
-// compose MatchKeys into the filter (e.g. u.Where(MatchKeys(1, 2, 3))).
+// Where adds the provided filter to the query. To update by primary key, compose
+// MatchKeys into the filter (e.g. u.Where(MatchKeys(1, 2, 3))).
 func (u Update[K, E]) Where(filter Filter[K, E]) Update[K, E] {
 	u.retrieve = u.retrieve.Where(filter)
 	return u
@@ -56,7 +56,9 @@ func (u Update[K, E]) Exec(ctx context.Context, tx Tx) error {
 
 func (u Update[K, E]) exec(ctx context.Context, tx Tx) (err error) {
 	var entries []E
-	if err = u.retrieve.Entries(&entries).Exec(ctx, tx); err != nil {
+	r := u.retrieve.Entries(&entries)
+	r.owned = true
+	if err = r.Exec(ctx, tx); err != nil {
 		return err
 	}
 	if len(u.changes) == 0 {

@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
+import { invite } from "@/auth/oidc/invite";
 import { type Link, type LinkKey, linkKeyZ, linkZ } from "@/auth/oidc/types.gen";
 import { type OIDCCredentials, oidcCredentialsZ } from "@/auth/types.gen";
 import { resource } from "@/resource";
@@ -26,18 +27,21 @@ const RETRIEVE_ENDPOINT = "/auth/oidc/retrieve";
 const UNLINK_ENDPOINT = "/auth/oidc/unlink";
 
 export class Client {
+  readonly invites: invite.Client;
   private readonly client: UnaryClient;
 
   constructor(client: UnaryClient) {
     this.client = client;
+    this.invites = new invite.Client(client);
   }
 
   /**
    * Links the OpenID Connect provider account that the credentials prove to the
    * caller, so the account can log in as the caller.
    * @throws {InvalidCredentialsError} when the provider rejects the credentials.
-   * @throws {ValidationError} when the account or the caller already has a link for
-   * the provider.
+   * @throws {ProviderLinkedError} when the caller already has an account of the
+   * provider linked.
+   * @throws {AccountLinkedError} when the account is linked to another user.
    */
   async link(credentials: OIDCCredentials): Promise<Link> {
     const res = await this.client.send(

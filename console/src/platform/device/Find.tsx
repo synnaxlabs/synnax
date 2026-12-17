@@ -9,13 +9,7 @@
 
 import "@/platform/device/Find.css";
 
-import {
-  type device,
-  DisconnectedError,
-  type rack,
-  task,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -26,13 +20,13 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Rack as PRack, Synnax, Task } from "@synnaxlabs/pluto";
+import { Rack as PRack, Status as PStatus, Synnax, Task } from "@synnaxlabs/pluto";
 import { compare, strings } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, startTransition, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
-import type { Hardware } from "@/platform/device/integration";
+import type { Found, Hardware } from "@/platform/device/integration";
 import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import type { Session } from "@/session";
@@ -65,9 +59,9 @@ const State = ({ variant, message, description, action }: StateProps): ReactElem
         {message}
       </Text.Text>
       {description != null && description.length > 0 && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
     {action}
@@ -138,11 +132,11 @@ const ScannerState = ({
   return null;
 };
 
-const byConfigured = (a: device.Device, b: device.Device): number =>
+const byConfigured = (a: Found, b: Found): number =>
   Number(a.configured) - Number(b.configured);
 
 // A slot is a bus position, so the devices list in the order of the bus.
-const bySlot = compare.by((d: device.Device) => d.location, compare.natural);
+const bySlot = compare.by((d: Found) => d.location, compare.natural);
 
 const isScanning = (r: rack.Rack, scanner: task.Task | undefined): boolean =>
   Rack.isReady(r) &&
@@ -156,13 +150,13 @@ const connectedText = (count: number, name: string): string => {
 };
 
 interface ScanResultProps {
-  devices: device.Device[];
+  devices: Found[];
   name: string;
 }
 
 /** Says how many of the devices are connected after a scan. */
 const ScanResult = ({ devices, name }: ScanResultProps): ReactElement => {
-  const count = devices.filter((d) => d.status?.details.connected === true).length;
+  const count = devices.filter((d) => d.connected).length;
   return (
     <State
       variant={count > 0 ? "success" : "warning"}
@@ -172,18 +166,17 @@ const ScanResult = ({ devices, name }: ScanResultProps): ReactElement => {
   );
 };
 
-interface DeviceItemProps extends Pick<Hardware, "formatLocation" | "modelNames"> {
-  device: device.Device;
-  onConfigure: (key: device.Key) => void;
+interface DeviceItemProps extends Pick<Hardware, "modelNames"> {
+  device: Found;
+  onConfigure: (key: string) => void;
 }
 
 const DeviceItem = ({
   device: d,
-  formatLocation,
   modelNames,
   onConfigure,
 }: DeviceItemProps): ReactElement => {
-  const location = formatLocation?.(d) ?? d.location;
+  const { location } = d;
   return (
     <Pane.Item>
       <Flex.Box y gap="tiny" grow>
@@ -211,7 +204,7 @@ const DeviceItem = ({
           Configure
         </Button.Button>
       )}
-      <PDevice.StatusIndicator status={d.status} tooltipLocation="left" />
+      <PStatus.Indicator status={d.status} tooltipLocation="left" />
     </Pane.Item>
   );
 };
@@ -220,14 +213,14 @@ interface RackCardProps {
   hardware: Hardware;
   rack: rack.Rack;
   scanner: task.Task | undefined;
-  devices: device.Device[];
+  devices: Found[];
   /** Whether a Scan now of this rack finished. */
   scanned: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const RackCard = ({
-  hardware: { name, formatLocation, modelNames, ScanAction },
+  hardware: { name, modelNames, ScanAction },
   rack: r,
   scanner,
   devices,
@@ -255,7 +248,6 @@ const RackCard = ({
       <DeviceItem
         key={d.key}
         device={d}
-        formatLocation={formatLocation}
         modelNames={modelNames}
         onConfigure={onConfigure}
       />
@@ -291,26 +283,25 @@ export interface FindProps {
   hardware: Hardware;
   /** Lists only this rack. */
   rack?: rack.Key;
-  /** Lists only the devices it accepts. */
-  filter?: (device: device.Device) => boolean;
   /** Returns to the view that opened this one. Adds a "Back" action. */
   onBack?: () => void;
   /** Runs when the user picks a found device to configure. */
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
 }
 
-/**
- * Lists what each Driver with the integration found, with the state of its scanner, an
- * action to scan now, and what to check when the hardware is missing.
- */
-export const Find = ({
+interface ViewProps extends FindProps {
+  /** The devices of the integration, or undefined until they load. */
+  devices: Found[] | undefined;
+}
+
+const View = ({
   hardware,
   rack: rackKey,
-  filter,
+  devices,
   onBack,
   onConfigure,
-}: FindProps): ReactElement => {
-  const { key, name, title, icon, make, scanType, checks, location } = hardware;
+}: ViewProps): ReactElement => {
+  const { key, name, title, icon, scanType, checks, location } = hardware;
   const allRacks = PRack.useResultMultiple({}).data;
   const scope = allRacks?.find((r) => r.key === rackKey);
   const running = allRacks?.some(Rack.isReady) === true;
@@ -318,12 +309,8 @@ export const Find = ({
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
   const scanners = Task.useResultMultiple({ where: { type: { eq: scanType } } }).data;
-  const found = (
-    PDevice.useResultMultiple({ where: { make: { eq: make } } }).data ?? []
-  )
-    .filter(
-      (d) => racks?.some((r) => r.key === d.rack) === true && (filter?.(d) ?? true),
-    )
+  const found = (devices ?? [])
+    .filter((d) => racks?.some((r) => r.key === d.rack) === true)
     .toSorted(location.shape === "slot" ? bySlot : byConfigured);
   const handleError = Status.useErrorHandler();
   const [scanning, setScanning] = useState(false);
@@ -417,16 +404,33 @@ export const Find = ({
   );
 };
 
-export interface FindModalParams extends Pick<FindProps, "hardware" | "filter"> {}
+/**
+ * Lists what each Driver with the integration found, with the state of its scanner, an
+ * action to scan now, and what to check when the hardware is missing.
+ */
+export const Find = (props: FindProps): ReactElement => {
+  const { ListFound, name } = props.hardware;
+  if (ListFound == null) throw new Error(`${name} hardware has no ListFound`);
+  return <ListFound>{(devices) => <View {...props} devices={devices} />}</ListFound>;
+};
+
+export interface FindModalParams extends Pick<FindProps, "hardware" | "rack"> {}
 
 const FindModal = ({
   hardware,
-  filter,
+  rack,
   close,
-}: Session.Modals.ContentProps<FindModalParams, device.Key>): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+}: Session.Modals.ContentProps<FindModalParams, string>): ReactElement => {
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
-    return <Find hardware={hardware} filter={filter} onConfigure={setConfiguring} />;
+    return (
+      <Find
+        hardware={hardware}
+        rack={rack}
+        // A form that suspends would hide the list and so close its native dialog.
+        onConfigure={(key) => startTransition(() => setConfiguring(key))}
+      />
+    );
   const { Configure } = hardware;
   return (
     <Configure
@@ -441,4 +445,4 @@ const FindModal = ({
  * Opens {@link Find} in a modal. Resolves with the device the user configures, or null
  * when the user closes the modal first.
  */
-export const useFindModal = Modals.createPrompt<device.Key, FindModalParams>(FindModal);
+export const useFindModal = Modals.createPrompt<string, FindModalParams>(FindModal);

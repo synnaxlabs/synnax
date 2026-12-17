@@ -87,8 +87,8 @@ bool set_default(Field &field, const Value &value) {
     )
         field.default_ = icd::ConstantTimestampDefault{.value = value.value};
     else if constexpr (
-        std::is_same_v<Field, icd::UuidJSONField> &&
-        std::is_same_v<Value, icd::UuidWriteValue>
+        std::is_same_v<Field, icd::UUIDJSONField> &&
+        std::is_same_v<Value, icd::UUIDWriteValue>
     )
         field.default_ = icd::ConstantUUIDDefault{.value = value.value};
     else if constexpr (requires { field.default_ = value.value; }) {
@@ -114,7 +114,12 @@ std::optional<std::string> set_value(icd::JSONField &f, const icd::WriteValue &v
                 std::is_same_v<F, icd::UnsignedJSONField>
             ) {
                 const auto raw = static_cast<double>(field.default_.value().value);
-                if (const auto err = codec::check_raw_limits(field, raw))
+                // The value of a field with words is an entry value, which takes no
+                // scale.
+                const bool worded = field.states.has_value() &&
+                                    !field.states->words.empty();
+                if (const auto err = worded ? codec::check_limits(field, raw)
+                                            : codec::check_raw_limits(field, raw))
                     return ": " + err.data();
             }
             return std::nullopt;
@@ -148,9 +153,25 @@ set_values(std::vector<Field> &fields, const icd::WriteMessage &wm) {
     return std::nullopt;
 }
 
-/// @brief replaces the sample of last with sample i of s, a series of the data type of
-/// last.
+/// @brief returns why a write of msg that puts no field on a channel sends nothing: msg
+/// has no fields, has only its identifier field, or has fields on no channel.
+std::string unsent(const icd::Message &msg) {
+    if (std::visit([](const auto &p) { return p.fields.empty(); }, msg.payload))
+        return "has no fields";
+    if (const auto *b = std::get_if<icd::BinaryPayload>(&msg.payload);
+        b != nullptr && b->fields.size() == 1 && b->identifier.has_value())
+        if (const auto *id = std::get_if<icd::FieldIdentifier>(&*b->identifier);
+            id != nullptr && icd::base(b->fields.front()).key == id->field)
+            return "has only its identifier field";
+    return "has no field on a channel";
+}
+
+/// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
+    if (last.data_type() != s.data_type()) {
+        last = s.sample(static_cast<int>(i));
+        return;
+    }
     last.clear();
     if (s.data_type().is_variable()) {
         last.write(s.at<std::string>(static_cast<int>(i)));
@@ -164,7 +185,8 @@ void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size
 std::pair<Writer, x::errors::Error> Writer::create(
     const icd::WriteMessage &wm,
     const icd::ICD &ic,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations
 ) {
     const auto msg = std::ranges::find(ic.messages, wm.message, &icd::Message::key);
     if (msg == ic.messages.end())
@@ -172,8 +194,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
             Writer{},
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "message " + wm.message.to_string() + " does not exist in ICD " +
-                    ic.name
+                "the ICD " + ic.name + " does not have the message"
             ),
         };
     const auto refuse = [&msg](const std::string &message) {
@@ -188,7 +209,13 @@ std::pair<Writer, x::errors::Error> Writer::create(
     if (std::ranges::none_of(wm.bindings, [](const icd::WriteBinding &b) {
             return std::holds_alternative<icd::ChannelWriteBinding>(b);
         }))
-        return refuse("binds no channels");
+        return {
+            Writer{},
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message \"" + msg->name + "\" " + unsent(*msg)
+            ),
+        };
     Writer w;
     std::vector<codec::Binding> bindings;
     for (const auto &b: wm.bindings) {
@@ -234,6 +261,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
                         .name = msg->name,
                         .payload = payload,
                         .bindings = std::move(bindings),
+                        .enumerations = enumerations,
                     },
                     codec::JSONEncoder::create
                 );
@@ -305,6 +333,11 @@ x::errors::Error Writer::keep(const x::telem::Frame &fr) {
     for (std::size_t row = 0; row < rows; row++)
         this->apply(row, refused);
     return refused;
+}
+
+void Writer::reset() {
+    for (auto &l: this->last)
+        l.clear();
 }
 
 x::errors::Error Writer::encode(const Send &send) {

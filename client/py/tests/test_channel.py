@@ -9,13 +9,19 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import numpy as np
 import pydantic
 import pytest
 
 import synnax as sy
-from x import control, filter
+from freighter.mock import MockUnaryClient
+from synnax import schematic
+from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
+from tests.conftest import HOST, PORT
+from tests.user import create_user
+from x import control, filter, net, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -51,7 +57,7 @@ class TestChannel:
             )
 
     def test_create_index_no_data_type_provided(self, client: sy.Synnax) -> None:
-        """Should infer the data type as TimeStamp when creating an index channel
+        """Should infer the data type as Timestamp when creating an index channel
         without a data type
         """
         ch = client.channels.create(name=channel_name(), is_index=True)
@@ -103,7 +109,7 @@ class TestChannel:
         idx = client.channels.create(
             name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="needs a data type"):
             client.channels.create(name=channel_name(), index=idx.key)
 
     def test_create_from_list(self, client: sy.Synnax) -> None:
@@ -219,61 +225,39 @@ class TestChannel:
         res = client.channels.retrieve(channel.key)
         assert res.virtual is True
 
-    def test_create_calculation_from_class(self, client: sy.Synnax) -> None:
-        """Should create a calculation channel from the class"""
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
-            virtual=True,
+    def test_retrieve_calculated(self, client: sy.Synnax) -> None:
+        """Should read a channel that a calculation writes as calculated, and a plain
+        virtual channel as not calculated."""
+        calculated = client.channels.retrieve(
+            client.calculations.create(
+                name=channel_name(), expression="return 1 + 1"
+            ).output
         )
-        channel = client.channels.create(channel)
-        res = client.channels.retrieve(channel.key)
-        assert res.expression == "return 1 + 1"
+        plain = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        assert client.channels.retrieve(calculated.key).calculated is True
+        assert calculated.virtual is True
+        assert client.channels.retrieve(plain.key).calculated is False
+        assert calculated.to_payload().calculated is True
 
-    def test_create_calculation_from_kwargs(self, client: sy.Synnax) -> None:
-        """Should create a calculated channel from kwargs and auto-set virtual to
-        True
-        """
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+    def test_retrieve_calculated_without_calculation_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve a calculated channel whose response holds the key of its
+        calculation, and keep the key off the channel."""
+        created = client.calculations.create(
+            name=channel_name(), expression="return 1 + 1"
         )
-        client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-        channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
-        )
-        res = client.channels.retrieve(channel.key)
-        assert res.expression == "return 1 + 1"
+        channel = client.channels.retrieve(created.output)
+        assert channel.calculated is True
+        assert not hasattr(channel, "calculation")
 
-    def test_set_expression(self, client: sy.Synnax) -> None:
-        """Should set the expression of a calculated channel and infer its new data
-        type."""
-        ch = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.INT64,
-            expression="return 1 + 1",
-        )
-        client.channels.set_expression(ch.key, "return 1.5 * 2.0")
-        res = client.channels.retrieve(ch.key)
-        assert res.expression == "return 1.5 * 2.0"
-        assert res.data_type == sy.DataType.FLOAT64
-
-    def test_set_expression_not_calculated(self, client: sy.Synnax) -> None:
-        """Should refuse an expression for a channel that is not calculated."""
-        ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        with pytest.raises(
-            sy.ValidationError, match="only a calculated channel can change"
-        ):
-            client.channels.set_expression(ch.key, "return 1")
-        assert client.channels.retrieve(ch.key).expression == ""
+    def test_create_index_without_data_type(self, client: sy.Synnax) -> None:
+        """Should default an index channel created without a data type to a
+        timestamp."""
+        channel = client.channels.create(name=channel_name(), is_index=True)
+        assert channel.data_type == sy.DataType.TIMESTAMP
 
     @pytest.mark.multi_node
     def test_create_with_leaseholder(self, client: sy.Synnax) -> None:
@@ -372,7 +356,7 @@ class TestChannel:
                 sy.Channel(name=f"{prefix}_b", virtual=True, data_type="float32"),
             ]
         )
-        res = client.channels.retrieve([a.name, f"{prefix}_.*"])
+        res = client.channels.retrieve([a.name, f"{prefix}_[ab]"])
         assert [ch.key for ch in res] == [a.key]
 
     def test_retrieve_where(self, client: sy.Synnax) -> None:
@@ -474,14 +458,13 @@ class TestChannel:
     ) -> None:
         """Should refuse deleting a channel that a task config names"""
         rack = client.racks.create(name=channel_name())
-        device = client.devices.create(
-            sy.Device(
-                key=channel_name(),
-                name="plc",
+        device = client.modbus.servers.create(
+            sy.modbus.server.Server(
                 rack=rack.key,
-                location="127.0.0.1:502",
-                make="modbus",
-                model="modbus",
+                name="plc",
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host="127.0.0.1")
+                ),
             )
         )
         task = client.tasks.create(
@@ -489,7 +472,7 @@ class TestChannel:
             type="modbus_read",
             rack=rack.key,
             config={
-                "device": device.key,
+                "device": str(device.key),
                 "channels": [
                     {"type": "coil", "key": "coil", "channel": virtual_channel.key}
                 ],
@@ -553,6 +536,34 @@ class TestChannel:
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(name)
 
+    def test_rename_retrieved_channel(self, client: sy.Synnax) -> None:
+        """Should give a retrieved channel its new name when it renames itself"""
+        name = channel_name()
+        client.channels.create(
+            sy.Channel(name=name, virtual=True, data_type=sy.DataType.FLOAT64)
+        )
+        channel = client.channels.retrieve(name)
+        new_name = channel_name()
+        channel.rename(new_name)
+        assert channel.name == new_name
+        assert client.channels.retrieve(new_name).key == channel.key
+
+    def test_rename_refused_keeps_name(self, client: sy.Synnax) -> None:
+        """Should keep a channel's name when the Core refuses its rename"""
+        name = channel_name()
+        channel = client.channels.create(
+            sy.Channel(name=name, virtual=True, data_type=sy.DataType.FLOAT64)
+        )
+        client.channels.delete(channel.key)
+        with pytest.raises(
+            sy.NotFoundError,
+            match=re.escape(
+                f"requests.0: Channels with keys [{channel.key}] not found"
+            ),
+        ):
+            channel.rename(channel_name())
+        assert channel.name == name
+
     def test_multiple_rename(self, client: sy.Synnax) -> None:
         """Should rename multiple channels"""
         channels = client.channels.create(
@@ -611,7 +622,6 @@ class TestChannel:
                 name=f"sensor_{i + 1}_{channel_name()}",
                 virtual=True,
                 data_type=sy.DataType.FLOAT64,
-                internal=True,
             )
             for i in range(100)
         ]
@@ -644,135 +654,6 @@ class TestChannel:
     def test_retrieve_zero_key_multiple(self, client: sy.Synnax) -> None:
         """Should retrieve no channels for keys of zero"""
         assert client.channels.retrieve([0, 0, 0]) == []
-
-    def test_create_channel_with_avg_operation_duration(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should create a calculated channel with an avg operation over a duration"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="avg", duration=sy.TimeSpan.SECOND * 10)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.virtual is True
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "avg"
-        assert created.operations[0].duration == sy.TimeSpan.SECOND * 10
-        # reset_channel defaults to 0 when not set
-        assert created.operations[0].reset_channel == 0
-
-    def test_create_channel_with_min_operation_reset_channel(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should create a calculated channel with a min operation triggered by a reset
-        channel
-        """
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-        reset_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.UINT8,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="min", reset_channel=reset_channel.key)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.virtual is True
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "min"
-        assert created.operations[0].reset_channel == reset_channel.key
-        assert created.operations[0].duration == 0
-
-    def test_create_channel_with_max_operation(self, client: sy.Synnax) -> None:
-        """Should create a calculated channel with a max operation"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(
-            type="max",
-            duration=sy.TimeSpan.SECOND * 5,
-        )
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "max"
-        assert created.operations[0].duration == sy.TimeSpan.SECOND * 5
-
-    def test_retrieve_channel_with_operations(self, client: sy.Synnax) -> None:
-        """Should retrieve a channel and preserve its operations"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="avg", duration=sy.TimeSpan.SECOND * 15)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        # Retrieve and verify operations are preserved
-        retrieved = client.channels.retrieve(created.key)
-        assert retrieved.name == channel.name
-        assert retrieved.operations is not None
-        assert len(retrieved.operations) == 1
-        assert retrieved.operations[0].type == "avg"
-        assert retrieved.operations[0].duration == sy.TimeSpan.SECOND * 15
 
 
 @pytest.mark.channel
@@ -868,6 +749,25 @@ class TestChannelRetrieveFilters:
             create_channels[1].key,
         }
 
+    def test_calculated(self, client: sy.Synnax) -> None:
+        """Should keep only the channels that calculations write or only the others"""
+        prefix = random_name()
+        plain = client.channels.create(
+            name=f"{prefix}_plain", data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        calc = client.calculations.create(name=f"{prefix}_out", expression="return 2")
+        keys = [plain.key, calc.output]
+        assert self.keys(client.channels.retrieve(keys, calculated=True)) == {
+            calc.output
+        }
+        assert self.keys(client.channels.retrieve(keys, calculated=False)) == {
+            plain.key
+        }
+        either = client.channels.retrieve(
+            keys, or_=[{"virtual": False}, {"calculated": True}]
+        )
+        assert self.keys(either) == {calc.output}
+
     def test_is_index(
         self,
         client: sy.Synnax,
@@ -883,15 +783,15 @@ class TestChannelRetrieveFilters:
             create_channels[2].key,
         }
 
-    def test_internal(
+    def test_builtin(
         self,
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
-        """Should keep only internal or only non-internal channels"""
+        """Should keep only built-in or only other channels"""
         names = self.names(create_channels)
-        assert client.channels.retrieve(names, internal=True) == []
-        assert len(client.channels.retrieve(names, internal=False)) == 3
+        assert client.channels.retrieve(names, builtin=True) == []
+        assert len(client.channels.retrieve(names, builtin=False)) == 3
 
     def test_node_key(
         self,
@@ -991,68 +891,117 @@ class TestChannelRetrieveFilters:
         """Should retrieve a list of channels when no key or name is given"""
         assert len(client.channels.retrieve(limit=1)) == 1
 
-    def test_include_status(
-        self,
-        client: sy.Synnax,
-        create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
-    ) -> None:
-        """Should attach the status of a channel that has one"""
-        virt = create_channels[2]
-        client.statuses.set(
-            sy.Status(
-                name=virt.name,
-                variant=sy.status.VARIANT_SUCCESS,
-                message="ok",
-                owner=virt.resource_id,
-            )
-        )
-        res = client.channels.retrieve(virt.key, include_status=True)
-        assert res.status is not None
-        assert res.status.message == "ok"
-        assert res.status.details == {}
-        assert client.channels.retrieve(virt.key).status is None
-
-    def test_include_status_none(
-        self,
-        client: sy.Synnax,
-        create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
-    ) -> None:
-        """Should leave the status empty for a channel that has none"""
-        idx = create_channels[0]
-        res = client.channels.retrieve([idx.key], include_status=True)
-        assert len(res) == 1
-        assert res[0].status is None
-
 
 class TestChannelRetriever:
     """Tests methods internal to the channel retriever that are not publicly availble
     through the ChannelClient.
     """
 
-    def test_retrieve_one(self, client: sy.Synnax) -> None:
-        ch = client.channels.create(
-            data_type=sy.DataType.FLOAT32,
-            name=channel_name(),
-            virtual=True,
+    def test_look_up(self, client: sy.Synnax) -> None:
+        """Should look up each key and path in order, a repeat included."""
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
-        retrieved = client.channels._retriever.retrieve_one(ch.key)
-        assert retrieved.key == ch.key
+        b = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        found = client.channels._retriever.look_up([a.key, b.name, a.name, str(b.key)])
+        assert [ch.key for ch in found] == [a.key, b.key, a.key, b.key]
 
-    def test_retrieve_one_not_found(self, client: sy.Synnax) -> None:
-        with pytest.raises(sy.NotFoundError):
-            client.channels._retriever.retrieve_one(1234)
+    def test_look_up_not_found(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError naming each key that finds no channel when the
+        lookups hold only keys.
+        """
+        with pytest.raises(
+            sy.NotFoundError, match=re.escape("channels not found matching [1234]")
+        ):
+            client.channels._retriever.look_up(1234)
 
-    def test_retrieve_one_pattern(self, client: sy.Synnax) -> None:
+    def test_look_up_not_found_beside_a_path(self, client: sy.Synnax) -> None:
+        """Should raise the Core's NotFoundError when lookups that hold a path find no
+        channel at a key.
+        """
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
+            client.channels._retriever.look_up([1234, a.name])
+
+    def test_look_up_keys_alone(self) -> None:
+        """Should look up keys alone with one retrieve that is not strict, and return
+        one channel for each key in order, a repeat included.
+        """
+        a = sy.channel.Payload(key=12, name="a", data_type=sy.DataType.FLOAT32)
+        b = sy.channel.Payload(key=13, name="b", data_type=sy.DataType.FLOAT32)
+        transport = MockUnaryClient(responses=[RetrieveResponse(channels=[a, b])])
+        found = sy.channel.Retriever(client=transport).look_up([13, 12, 13])
+        assert [ch.key for ch in found] == [13, 12, 13]
+        assert len(transport.requests) == 1
+        req = transport.requests[0]
+        assert isinstance(req, RetrieveRequest)
+        assert not req.strict
+
+    def test_look_up_pattern(self, client: sy.Synnax) -> None:
         """Should read a pattern as an exact name and find no channel."""
         prefix = channel_name()
         for suffix in ("a", "b"):
             client.channels.create(
                 data_type=sy.DataType.FLOAT32, name=f"{prefix}_{suffix}", virtual=True
             )
+        with pytest.raises(sy.NotFoundError, match=rf"{prefix}_\[ab\] does not exist"):
+            client.channels._retriever.look_up(f"{prefix}_[ab]")
+
+    def test_look_up_found(self, client: sy.Synnax) -> None:
+        """Should leave out a lookup that finds no channel."""
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        missing = channel_name()
+        found = client.channels._retriever.look_up_found([a.name, missing])
+        assert {k: ch.key for k, ch in found.items()} == {a.name: a.key}
+
+
+@pytest.mark.channel
+@pytest.mark.access
+class TestChannelRetrieveAccess:
+    @staticmethod
+    def retrieving_client(client: sy.Synnax, ch: sy.Channel) -> sy.Synnax:
+        """Returns the client of a new user that can retrieve only ch."""
+        role = client.access.roles.create(sy.Role(name=f"retrieve_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="retrieve",
+                objects=[ch.resource_id],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        username = str(uuid4())
+        create_user(client, username, "retrieve", role.key)
+        return sy.Synnax(
+            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
+        )
+
+    @pytest.mark.parametrize("hidden_by", ["key", "path"])
+    def test_retrieve_keys_and_paths_denies_a_hidden_channel(
+        self, client: sy.Synnax, hidden_by: str
+    ) -> None:
+        """Should deny a list of keys and paths that names a channel the caller cannot
+        retrieve, as a list of keys or of paths alone does"""
+        shown, hidden = (
+            client.channels.create(
+                name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+            )
+            for _ in range(2)
+        )
+        user_client = self.retrieving_client(client, shown)
+        channels: list[int | str] = (
+            [hidden.key, shown.name] if hidden_by == "key" else [shown.key, hidden.name]
+        )
         with pytest.raises(
-            sy.NotFoundError, match=f'Found no channel where name = "{prefix}_'
+            sy.AccessDenied, match=f"cannot retrieve channel:{hidden.key}:"
         ):
-            client.channels._retriever.retrieve_one(f"{prefix}_.*")
+            user_client.channels.retrieve(channels)
 
 
 @pytest.mark.framer
@@ -1093,6 +1042,27 @@ class TestChannelGroup:
         assert ch.group == g.key
         assert [c.key for c in client.channels.retrieve(groups=[g.key])] == [ch.key]
 
+    def test_retrieve_within(self, client: sy.Synnax) -> None:
+        """Should retrieve the channels in a group and in the groups under it, and
+        leave out the channels beside it."""
+        top = client.groups.create(channel_name(), scope="channel")
+        child = client.groups.create(
+            channel_name(), parent=sy.group.resource_id(top.key)
+        )
+        beside = client.groups.create(channel_name(), scope="channel")
+        direct, nested, _ = (
+            client.channels.create(
+                name=channel_name(),
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                group=g.key,
+            )
+            for g in (top, child, beside)
+        )
+        got = client.channels.retrieve(within=top.key)
+        assert sorted(c.key for c in got) == sorted([direct.key, nested.key])
+        assert [c.key for c in client.channels.retrieve(groups=top.key)] == [direct.key]
+
     def test_set_group(self, client: sy.Synnax) -> None:
         """Should move a channel into a group and back out of it."""
         g = client.groups.create(channel_name(), scope="channel")
@@ -1104,6 +1074,159 @@ class TestChannelGroup:
         assert client.channels.retrieve(ch.key).group == g.key
         client.channels.set_group(ch.key)
         assert client.channels.retrieve(ch.key).group is None
+
+    def test_retrieve_by_path(self, client: sy.Synnax) -> None:
+        """Should retrieve a channel by a path as a value, a list, or a where line."""
+        g = client.groups.create(channel_name(), scope="channel")
+        ch = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            group=g.key,
+        )
+        path = f"{g.name}.{ch.name}"
+        for got in (
+            client.channels.retrieve(path=path),
+            client.channels.retrieve(path=[path]),
+            client.channels.retrieve(and_=[{"path": path}]),
+        ):
+            assert [c.key for c in got] == [ch.key]
+
+    def in_folder(self, client: sy.Synnax) -> tuple[sy.Channel, str]:
+        g = client.groups.create(channel_name(), scope="channel")
+        ch = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            group=g.key,
+        )
+        return ch, f"{g.name}.{ch.name}"
+
+    def test_retrieve_one_by_path(self, client: sy.Synnax) -> None:
+        """Should look up one channel in a folder by its path."""
+        ch, path = self.in_folder(client)
+        assert client.channels.retrieve(path).key == ch.key
+
+    def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
+        """Should refuse the bare name of a channel in a folder, naming its path."""
+        ch, path = self.in_folder(client)
+        with pytest.raises(
+            sy.NotFoundError, match=rf"{ch.name} does not exist. Did you mean {path}\?"
+        ):
+            client.channels.retrieve(ch.name)
+
+    def test_retrieve_keys_and_paths(self, client: sy.Synnax) -> None:
+        """Should retrieve a list of keys and paths, leaving out a miss and a bare name
+        in a folder.
+        """
+        ch, path = self.in_folder(client)
+        top = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        refs: list[sy.channel.Lookup] = [path, top.key, ch.name, channel_name()]
+        got = client.channels.retrieve(refs)
+        assert sorted(c.key for c in got) == sorted([ch.key, top.key])
+
+    def test_read_digits_in_a_list_as_a_key(self, client: sy.Synnax) -> None:
+        """Should read a list member that holds only digits as a key."""
+        top = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        got = client.channels.retrieve([str(top.key), channel_name()])
+        assert [c.key for c in got] == [top.key]
+
+    def test_delete_by_path(self, client: sy.Synnax) -> None:
+        """Should delete a channel in a folder by its path."""
+        ch, path = self.in_folder(client)
+        client.channels.delete(path)
+        with pytest.raises(sy.NotFoundError):
+            client.channels.retrieve(ch.key)
+
+    def test_write_and_read_by_path(self, client: sy.Synnax) -> None:
+        """Should write a frame keyed by a path that the writer opened with, and key the
+        frames that a read by that path returns by it.
+        """
+        g = client.groups.create(channel_name(), scope="channel")
+        idx = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+            group=g.key,
+        )
+        data = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT64,
+            index=idx.key,
+            group=g.key,
+        )
+        idx_path, data_path = f"{g.name}.{idx.name}", f"{g.name}.{data.name}"
+        start = sy.Timestamp.now()
+        with client.open_writer(start=start, channels=[idx_path, data_path]) as w:
+            w.write({idx_path: [start], data_path: [1.5]})
+        frame = client.read(
+            sy.TimeRange(start, start + sy.TimeSpan.SECOND), [idx_path, data_path]
+        )
+        assert frame[data_path].to_numpy().tolist() == [1.5]
+
+
+@pytest.mark.channel
+class TestChannelUses:
+    def test_include_uses(self, client: sy.Synnax) -> None:
+        """Should list a schematic that reads the channel."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        project = client.projects.create(name=f"uses-{channel_name()}")
+        diagram = client.schematics.create(
+            sy.Schematic(
+                project=project.key,
+                name="Uses",
+                nodes=[
+                    schematic.Node(
+                        key="value",
+                        position=spatial.XY(x=0, y=0),
+                        config=schematic.ValueNodeConfig(channel=ch.key),
+                    )
+                ],
+            )
+        )
+        res = client.channels.retrieve(ch.key, include_uses=True)
+        assert res.uses is not None
+        assert [(u.id.type, u.id.key, u.direction) for u in res.uses] == [
+            ("schematic", str(diagram.key), "read")
+        ]
+
+    def test_uses_empty(self, client: sy.Synnax) -> None:
+        """Should return empty uses for a channel that nothing uses."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key, include_uses=True).uses == []
+
+    def test_uses_not_asked(self, client: sy.Synnax) -> None:
+        """Should leave uses out when the retrieve does not ask for them."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key).uses is None
+
+    def test_retrieved_channel_reads_builtin(self, client: sy.Synnax) -> None:
+        """Should read the built-in flag on each channel that a retrieve returns."""
+        assert client.channels.retrieve("sy_task_cmd").builtin is True
+        made = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(made.key).builtin is False
+
+    def test_retrieve_builtin(self, client: sy.Synnax) -> None:
+        """Should retrieve the built-in channels through the built-in filter."""
+        cmd = client.channels.retrieve("sy_task_cmd")
+        plain = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        keys = [ch.key for ch in client.channels.retrieve(builtin=True)]
+        assert cmd.key in keys
+        assert plain.key not in keys
 
 
 class TestChannelPayload:

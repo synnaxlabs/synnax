@@ -12,10 +12,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { useSyncedRef } from "@/hooks";
 import { useConfig } from "@/tooltip/Config";
-import { Triggers } from "@/triggers";
 
 const CLOSE_DURATION = TimeSpan.milliseconds(150);
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 export interface UseVisibilityProps {
   /** Never opens while another tooltip is open. */
@@ -27,7 +25,10 @@ export interface UseVisibilityReturn {
   anchor: HTMLElement | null;
   /** True while the tooltip plays its exit. */
   closing: boolean;
-  /** Opens beside the anchor after the hover delay, or at once while warm. */
+  /**
+   * Opens beside the anchor after the hover delay, or at once while warm or while a
+   * yielding tooltip is open.
+   */
   hover: (anchor: HTMLElement) => void;
   /** Opens beside the anchor at once. */
   open: (anchor: HTMLElement) => void;
@@ -42,7 +43,7 @@ export interface UseVisibilityReturn {
 export const useVisibility = ({
   yielding = false,
 }: UseVisibilityProps = {}): UseVisibilityReturn => {
-  const { delay, isWarm, isOpen, markClosed, acquire } = useConfig();
+  const { delay, isWarm, isOpen, isYielding, markClosed, acquire } = useConfig();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [closing, setClosing] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
@@ -93,7 +94,7 @@ export const useVisibility = ({
     if (yielding && isOpen()) return close(true);
     clearCloseTimeout();
     setClosing(false);
-    releaseRef.current = acquire(closeNow);
+    releaseRef.current = acquire(closeNow, yielding);
     visibleRef.current = true;
     setAnchor(anchorRef.current);
   };
@@ -107,7 +108,7 @@ export const useVisibility = ({
   const hover = (next: HTMLElement): void => {
     clearOpenTimeout();
     anchorRef.current = next;
-    if (visibleRef.current || isWarm()) return show();
+    if (visibleRef.current || isYielding() || isWarm()) return show();
     openTimeoutRef.current = setTimeout(
       show,
       new TimeSpan(delayRef.current).milliseconds,
@@ -127,10 +128,17 @@ export const useVisibility = ({
     return () => window.removeEventListener("scroll", handleScroll, { capture: true });
   }, [anchor, close]);
 
-  const handleEscape = ({ stage }: Triggers.UseEvent): void => {
-    if (stage === "start" && visibleRef.current) close(true);
-  };
-  Triggers.use({ triggers: ESCAPE_TRIGGERS, callback: handleEscape, priority: 200 });
+  // Escape closes the tooltip without taking the key, so it also closes a dialog. The
+  // capture phase sees the key before a command stops it.
+  useEffect(() => {
+    if (anchor == null) return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape" && !e.repeat) close(true);
+    };
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+  }, [anchor, close]);
 
   useEffect(
     () => () => {

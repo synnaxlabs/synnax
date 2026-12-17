@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from synnax.secret.types_gen import Secret
-from x import patch
+from x import patch, telem
 
 
 class CreatePayload(BaseModel):
@@ -25,6 +25,28 @@ class CreatePayload(BaseModel):
     """
 
     secret: Secret
+
+
+class ReplaceValuePayload(BaseModel):
+    """Replaces the value of a stored secret. The Core encrypts the value and broadcasts
+    value_changed in place of this action, so no client receives it.
+
+    Attributes:
+        value: Is the new plain-text value.
+    """
+
+    value: str
+
+
+class ValueChangedPayload(BaseModel):
+    """Reports that the value of a secret changed. Emitted by the Core in place of
+    replace_value; clients never dispatch it.
+
+    Attributes:
+        updated: Is when the value changed.
+    """
+
+    updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -49,6 +71,16 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
+class ReplaceValueAction(BaseModel):
+    type: Literal["replace_value"] = "replace_value"
+    replace_value: ReplaceValuePayload
+
+
+class ValueChangedAction(BaseModel):
+    type: Literal["value_changed"] = "value_changed"
+    value_changed: ValueChangedPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -71,13 +103,27 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Secret mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | ReplaceValueAction
+    | ValueChangedAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
+
+
+def replace_value(payload: ReplaceValuePayload) -> ReplaceValueAction:
+    return ReplaceValueAction(replace_value=payload)
+
+
+def value_changed(payload: ValueChangedPayload) -> ValueChangedAction:
+    return ValueChangedAction(value_changed=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -17,10 +17,19 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { ValidationError } from "@/errors";
+import { InternalError, ValidationError } from "@/errors";
+import { isOffline } from "@/query/offline";
 import { hash, type Trigger } from "@/query/query";
+import { Retries } from "@/query/retry";
 import { space } from "@/query/space";
-import { isChange, type Keyed, type Table, type TableEvent } from "@/query/table";
+import {
+  type Answer,
+  answerOf,
+  isChange,
+  type Keyed,
+  type Table,
+  type TableEvent,
+} from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
 /** The most records a search returns. */
@@ -70,10 +79,15 @@ export interface List<D extends Data, C> {
    */
   getCached: () => Window<D, C> | undefined;
   /**
+   * Returns whether the query matches the cached record of key, with no network. Null
+   * when the cache holds no record of key, or only the Core can match the query.
+   */
+  matches: (key: record.Key) => boolean | null;
+  /**
    * Subscribes to changes in the window. The window is maintained while a subscriber
    * exists, and for a grace window after the last one leaves. A window that stops short
    * of the list's limit does not reach the handler. Returns a destructor that
-   * unsubscribes.
+   * unsubscribes. After the lists close, it subscribes nothing.
    */
   onChange: (handler: WindowHandler<D, C>) => destructor.Destructor;
 }
@@ -107,7 +121,7 @@ export interface Config<
    * Fetches the records that match the query from the Core: in its order, past its
    * cursor, and up to its limit.
    */
-  fetch: (query: Q, options?: FetchOptions) => Promise<V[]>;
+  fetch: (query: Q, options?: FetchOptions) => Promise<V[] | Answer<V>>;
   /** Assembles a record of the window at read time. */
   compose: (record: V, query: Q) => D;
   /**
@@ -123,7 +137,7 @@ export interface Config<
    * table knows every key.
    */
   keysOf?: (query: Q) => K[] | null;
-  /** Returns the position of a record in the order, or in key order when absent. */
+  /** Returns the position of a record in the order, or in storage order when absent. */
   cursor: (record: V, order?: O) => C;
   /** Orders two positions as the Core walks them. */
   compare: (a: C, b: C, order?: O) => number;
@@ -173,6 +187,10 @@ interface Entry<Q, K extends record.Key, D extends Data, V, C> {
   /** The table versions and epoch when the window stopped seeing changes. */
   seen?: Seen;
   refetchTimer?: ReturnType<typeof setTimeout>;
+  /** Set while the refetch timer runs a retry, not a change. */
+  retrying?: boolean;
+  /** Counts the background refetches that failed since a fetch last succeeded. */
+  retries: Retries;
   composed?: {
     records: V[];
     keys: K[];
@@ -212,6 +230,7 @@ export class Lists<
   private readonly grace: TimeSpan;
   private readonly clock: () => TimeStamp;
   private sweepTimer?: ReturnType<typeof setTimeout>;
+  private closed = false;
 
   constructor(config: Config<Q, D, K, V, C, O>, hooks: space.Hooks = {}) {
     this.config = config;
@@ -221,7 +240,7 @@ export class Lists<
     this.release = config.table.hold({
       held: () => this.held(),
       drop: (keys) => this.drop(keys),
-      written: (key) => this.written(key),
+      written: (keys) => this.written(keys),
     });
     const refetchAll = (): void =>
       this.entries.forEach((entry) => {
@@ -256,6 +275,11 @@ export class Lists<
           ? window
           : undefined;
       },
+      matches: (key) => {
+        const record = this.config.table.get(key as K);
+        if (record == null || entry.ranked) return null;
+        return this.config.matches?.(record, entry.query) ?? null;
+      },
       onChange: (handler) => this.subscribe(entry, limit, handler),
     }));
   }
@@ -269,6 +293,7 @@ export class Lists<
     this.entries.forEach((entry) => {
       this.clearRefetch(entry);
       entry.generation++;
+      entry.retries.reset();
       entry.keys = [];
       entry.end = null;
       entry.fetched = false;
@@ -292,14 +317,15 @@ export class Lists<
 
   /** Detaches every subscription. Windows and handlers are dropped. */
   close(): void {
+    this.closed = true;
     this.detachEpoch?.();
     this.detachMissed?.();
     this.release();
     if (this.sweepTimer != null) clearTimeout(this.sweepTimer);
     this.sweepTimer = undefined;
     this.entries.forEach((entry) => {
-      entry.teardown?.();
-      this.clearRefetch(entry);
+      this.teardown(entry);
+      entry.handlers.clear();
     });
     this.entries.clear();
   }
@@ -324,13 +350,13 @@ export class Lists<
   }
 
   /**
-   * Places a written key in each maintained window again. A fetch that the Core answers
-   * before it commits the write misses the key, and the commit can leave the record as
-   * it was, so no change reaches the window.
+   * Places the written keys in each maintained window again. A fetch that the Core
+   * answers before it commits a write misses the key, and the commit can leave the
+   * record as it was, so no change reaches the window.
    */
-  private written(key: K): void {
+  private written(keys: readonly K[]): void {
     this.entries.forEach((entry) => {
-      if (entry.teardown != null) this.changed(entry, [key]);
+      if (entry.teardown != null) this.changed(entry, keys);
     });
   }
 
@@ -355,6 +381,7 @@ export class Lists<
         generation: 0,
         ingesting: false,
         stale: false,
+        retries: new Retries(),
       };
     });
   }
@@ -432,9 +459,11 @@ export class Lists<
   ): Promise<void> {
     this.clearRefetch(entry);
     const { ranked } = entry;
-    // A refetch keeps the records that more added.
+    // A refetch keeps the records that more added. A page that fills its size shows no
+    // end, so a window that holds every match asks for one more to stay whole.
+    const whole = !ranked && entry.fetched && entry.end == null;
     const size = finite(
-      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length),
+      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length + (whole ? 1 : 0)),
     );
     // A change during the fetch marks the window stale again, so the next read re-asks.
     entry.stale = false;
@@ -447,6 +476,7 @@ export class Lists<
     }
     // A reset discarded the window, so the read goes to the new cluster.
     if (page == null) return await this.replace(entry, options);
+    entry.retries.reset();
     entry.fetched = true;
     entry.end = this.endOf(entry, page.records, size);
     entry.covered = page.records.length;
@@ -494,10 +524,12 @@ export class Lists<
     entry.rechecks = rechecks;
     // A change that lands during the fetch reaches no unmaintained window.
     const before = this.seen();
+    const maintenance = entry.teardown;
     return await table.track(async (since) => {
       let records: V[];
+      let seq: number | undefined;
       try {
-        records = await fetch(query, options);
+        ({ records, seq } = answerOf(await fetch(query, options)));
       } finally {
         if (entry.rechecks === rechecks) entry.rechecks = undefined;
       }
@@ -505,11 +537,13 @@ export class Lists<
       const missed = !unchanged(before, this.seen());
       entry.ingesting = true;
       try {
-        table.ingest(records, { since });
+        table.ingest(records, { since, seq });
       } finally {
         entry.ingesting = false;
       }
       if (entry.teardown == null) entry.seen = missed ? before : this.seen();
+      // Maintenance that began during the fetch saw no change from before it began.
+      else if (entry.teardown !== maintenance && missed) this.scheduleRefetch(entry);
       return { records, rechecks };
     });
   }
@@ -609,7 +643,7 @@ export class Lists<
       );
   }
 
-  private changed(entry: Entry<Q, K, D, V, C>, keys: K[]): void {
+  private changed(entry: Entry<Q, K, D, V, C>, keys: readonly K[]): void {
     if (entry.rechecks != null) keys.forEach((key) => entry.rechecks?.add(key));
     if (!entry.fetched) return;
     if (!entry.ranked) {
@@ -628,6 +662,7 @@ export class Lists<
     limit: number | undefined,
     handler: WindowHandler<D, C>,
   ): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void space.startStreaming(this.hooks, (exc) => this.report(exc));
     // A refetch sizes the window to the largest limit a reader asked for.
     entry.limit = Math.max(entry.limit, limit ?? Infinity);
@@ -637,8 +672,8 @@ export class Lists<
     // A change in the grace window found no subscriber to refetch for.
     else if (entry.stale && entry.fetched) this.scheduleRefetch(entry);
     return () => {
-      entry.handlers.delete(handler);
-      if (entry.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!entry.handlers.delete(handler) || entry.handlers.size > 0) return;
       // The window stays stale, so a subscriber in the grace window refetches it.
       this.clearRefetch(entry);
       if (this.grace.isZero) return this.teardown(entry);
@@ -762,31 +797,67 @@ export class Lists<
   }
 
   /** Refetches a maintained window after a debounce. An idle window refetches on its
-   *  next read instead. */
-  private scheduleRefetch(entry: Entry<Q, K, D, V, C>): void {
+   *  next read instead. A failed refetch is retried with growing delay. */
+  private scheduleRefetch(entry: Entry<Q, K, D, V, C>, retryWait?: TimeSpan): void {
     entry.stale = true;
-    if (entry.handlers.size === 0 || entry.refetchTimer != null) return;
-    entry.refetchTimer = setTimeout(() => {
-      entry.refetchTimer = undefined;
-      // A failed refetch leaves the window in place, and the next read fetches it.
-      this.enqueue(entry, async () => await this.replace(entry)).catch(
-        (exc: unknown) => {
-          if (
-            space.reportsFailedRefetch(this.hooks, {
-              subscribed: entry.handlers.size > 0,
-              covered: this.triggersCover(entry),
-            })
-          )
-            this.report(exc);
-        },
-      );
-    }, space.DEFAULT_DEBOUNCE.milliseconds);
+    if (entry.handlers.size === 0) return;
+    if (entry.refetchTimer != null) {
+      // A change refetches after the debounce, not after the wait of a retry.
+      if (retryWait != null || entry.retrying !== true) return;
+      this.clearRefetch(entry);
+    }
+    entry.retrying = retryWait != null;
+    entry.refetchTimer = setTimeout(
+      () => {
+        entry.refetchTimer = undefined;
+        entry.retrying = false;
+        this.refetchNow(entry);
+      },
+      (retryWait ?? space.DEFAULT_DEBOUNCE).milliseconds,
+    );
+  }
+
+  private refetchNow(entry: Entry<Q, K, D, V, C>): void {
+    const { generation } = entry;
+    // A failed refetch leaves the window in place, and the next read fetches it.
+    this.enqueue(entry, async () => await this.replace(entry)).catch((exc: unknown) => {
+      const wait = this.retryWait(entry, exc, generation);
+      if (wait != null) return this.scheduleRefetch(entry, wait);
+      if (
+        space.reportsFailedRefetch(this.hooks, {
+          subscribed: entry.handlers.size > 0,
+          covered: this.triggersCover(entry),
+        })
+      )
+        this.report(exc);
+    });
+  }
+
+  /**
+   * Counts a failed background refetch and returns the wait before its retry, or
+   * undefined when it is not retried. A change during the retries keeps the count, so
+   * a failure that lasts is reported.
+   */
+  private retryWait(
+    entry: Entry<Q, K, D, V, C>,
+    exc: unknown,
+    generation: number,
+  ): TimeSpan | undefined {
+    if (
+      this.closed ||
+      entry.teardown == null ||
+      entry.generation !== generation ||
+      isOffline(exc)
+    )
+      return undefined;
+    return entry.retries.fail();
   }
 
   private clearRefetch(entry: Entry<Q, K, D, V, C>): void {
     if (entry.refetchTimer == null) return;
     clearTimeout(entry.refetchTimer);
     entry.refetchTimer = undefined;
+    entry.retrying = false;
   }
 
   private cachedOf(entry: Entry<Q, K, D, V, C>): Window<D, C> | undefined {
@@ -860,7 +931,7 @@ export class Lists<
       try {
         handler(window);
       } catch (exc) {
-        this.report(exc, `failed to notify ${this.config.name} list subscriber`);
+        this.report(exc, "notify");
       }
     });
   }
@@ -875,11 +946,10 @@ export class Lists<
     return Math.max(entry.covered, entry.keys.length) >= limit;
   }
 
-  private report(
-    exc: unknown,
-    message = `failed to maintain ${this.config.name} lists`,
-  ): void {
-    this.hooks.onError(new Error(message, { cause: exc }));
+  private report(exc: unknown, kind: "viewRefresh" | "notify" = "viewRefresh"): void {
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 }
 

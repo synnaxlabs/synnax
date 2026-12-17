@@ -7,6 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/schematic/edge/common/segmented/connector";
+export { connector } from "@/schematic/edge/common/segmented/connector";
 export * from "@/schematic/edge/common/segmented/Form";
 export * from "@/schematic/edge/common/segmented/Segmented";

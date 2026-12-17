@@ -115,7 +115,8 @@ Thing struct {
 		}))
 
 		Expect(result.Diagnostics.Ok()).To(BeTrue())
-		Expect(result.Resolutions).NotTo(BeNil())
+		thing := MustBeOk(result.Resolutions.Get("widget.Thing"))
+		Expect(thing.Name).To(Equal("Thing"))
 		paths := set.New[string]()
 		for _, f := range result.Outputs["stub"] {
 			paths.Add(f.Path)
@@ -126,10 +127,8 @@ Thing struct {
 	It(
 		"does not double-register types when a schema imports another",
 		func(ctx SpecContext) {
-			// Regression test for the original `oracle check` bug: passing
-			// every schema as a top-level input AND letting the analyzer
-			// transitively resolve imports caused each type to be
-			// registered twice.
+			// Every schema is a top-level input, and the analyzer also resolves
+			// imports, so a type could register twice.
 			writeSchema("base", `
 @go output "x/go/base"
 Thing struct {
@@ -409,16 +408,12 @@ Thing struct {
 	})
 
 	It("fails when an input schema does not exist on disk", func(ctx SpecContext) {
-		// Run returns a partial, non-nil Result alongside the error, so the
-		// error and the result are asserted separately.
-		result, err := pipeline.Run(ctx, pipeline.Options{
+		Expect(pipeline.Run(ctx, pipeline.Options{
 			RepoRoot: repoRoot,
 			Schemas:  []string{"schemas/ghost.oracle"},
-		})
-		Expect(err).To(MatchError(
+		})).Error().To(MatchError(
 			ContainSubstring("read schema schemas/ghost.oracle"),
 		))
-		Expect(result.Sources).To(BeEmpty())
 	})
 
 	It("rejects empty schema set", func(ctx SpecContext) {

@@ -41,7 +41,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       },
     ]);
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     const project = (
       await client.projects.retrieve({ searchTerm: capture.PROJECT })
     ).find((p) => p.name === capture.PROJECT);

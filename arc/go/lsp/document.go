@@ -11,11 +11,16 @@ package lsp
 
 import (
 	"context"
+	"net/url"
+	"sort"
 	"strings"
+	"sync"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/x/debounce"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
@@ -25,13 +30,18 @@ import (
 type documentMetadata struct {
 	isFunctionBlock bool
 	isModule        bool
+	// stored is true when the document is the live text of a stored record, which the
+	// host edits when it renames a channel. A URI marks it with a stored query.
+	stored bool
 }
 
 func extractMetadataFromURI(docURI uri.URI) *documentMetadata {
 	uriStr := string(docURI)
+	u, err := url.Parse(uriStr)
 	return &documentMetadata{
 		isFunctionBlock: strings.HasPrefix(uriStr, "arc://block/"),
 		isModule:        strings.HasPrefix(uriStr, "arc://module/"),
+		stored:          err == nil && u.Query().Has("stored"),
 	}
 }
 
@@ -44,12 +54,91 @@ type document struct {
 	// analyzed is the content that IR and Diagnostics come from.
 	analyzed  string
 	Version   int32
-	debouncer *debounce.Debouncer
 	wordChars lsp.WordChars
+	// tokens is shared by every snapshot of the document.
+	tokens *tokenCache
+}
+
+// contentTokens are the tokens of one content and of the placeholders of its format
+// strings, and the dotted names of each.
+type contentTokens struct {
+	tokens []antlr.Token
+	paths  []pathToken
+	// placeholders holds the tokens of each placeholder, placed in the content.
+	placeholders     [][]antlr.Token
+	placeholderPaths []pathToken
+}
+
+// tokenCache holds the tokens of one content until the content changes. The semantic
+// tokens, a rename, and each lookup by position share them.
+type tokenCache struct {
+	// cfg is the lexer configuration of the content.
+	cfg     parser.Config
+	mu      sync.Mutex
+	content string
+	lexed   bool
+	contentTokens
+}
+
+// of returns the tokens of content. Callers must not change them.
+func (c *tokenCache) of(content string) contentTokens {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.lexed || c.content != content {
+		tokens := tokenizeContent(content, c.cfg)
+		placeholders := text.Placeholders(tokens, c.cfg)
+		placeholderPaths := make([]pathToken, 0, len(placeholders))
+		for _, inner := range placeholders {
+			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		}
+		c.content, c.lexed = content, true
+		c.contentTokens = contentTokens{
+			tokens:           tokens,
+			paths:            linePaths(tokens),
+			placeholders:     placeholders,
+			placeholderPaths: placeholderPaths,
+		}
+	}
+	return c.contentTokens
+}
+
+// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
+// format string.
+func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
+	lexed := d.tokens.of(d.displayContent())
+	if p, ok := pathTokenAt(lexed.paths, pos); ok {
+		return p, true
+	}
+	return pathTokenAt(lexed.placeholderPaths, pos)
+}
+
+// pathTokenAt returns the path of ps that holds pos. ps must be in order and must not
+// overlap.
+func pathTokenAt(ps []pathToken, pos protocol.Position) (pathToken, bool) {
+	// Only the first path that ends after pos can hold it.
+	i := sort.Search(len(ps), func(i int) bool {
+		end := ps[i].rng.End
+		return end.Line > pos.Line ||
+			(end.Line == pos.Line && end.Character > pos.Character)
+	})
+	if i < len(ps) && holds(ps[i].rng, pos) {
+		return ps[i], true
+	}
+	return pathToken{}, false
+}
+
+// importsModule reports whether name is an import alias in scope.
+func importsModule(ctx context.Context, scope *symbol.Symbol, name string) bool {
+	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	return err == nil && sym.Kind == symbol.KindModuleAlias
 }
 
 func (d *document) isBlock() bool {
 	return d.metadata != nil && d.metadata.isFunctionBlock
+}
+
+func (d *document) stored() bool {
+	return d.metadata != nil && d.metadata.stored
 }
 
 func (d *document) displayContent() string {
@@ -60,37 +149,7 @@ func (d *document) toDocPosition(pos protocol.Position) protocol.Position {
 	if !d.isBlock() {
 		return pos
 	}
-	return unwrapPosition(pos)
-}
-
-// unwrapPosition moves a position in a parsed block to its place in the document.
-func unwrapPosition(pos protocol.Position) protocol.Position {
-	if pos.Line == 0 && pos.Character > 0 {
-		pos.Character--
-	}
-	return pos
-}
-
-func unwrapPositions(r protocol.Range) protocol.Range {
-	return protocol.Range{Start: unwrapPosition(r.Start), End: unwrapPosition(r.End)}
-}
-
-// unwrapDiagnostics moves the positions of diags, from analysis of a parsed block, to
-// their places in the document. It modifies diags in place.
-func unwrapDiagnostics(diags diagnostics.Diagnostics) diagnostics.Diagnostics {
-	for i := range diags {
-		d := &diags[i]
-		d.Range = unwrapPositions(d.Range)
-		for j := range d.Notes {
-			d.Notes[j].Location.Range = unwrapPositions(d.Notes[j].Location.Range)
-		}
-		for _, fix := range d.Fixes {
-			for k := range fix.Edits {
-				fix.Edits[k].Range = unwrapPositions(fix.Edits[k].Range)
-			}
-		}
-	}
-	return diags
+	return parser.UnwrapPosition(pos, d.Content)
 }
 
 func (d *document) toDocRange(r protocol.Range) protocol.Range {
@@ -149,7 +208,8 @@ func findScopeAt(
 	if isBlock && pos.Line == 0 {
 		astPos.Character++
 	}
-	return findScopeAtInternalPosition(symbols, fromProtocol(astPos))
+	at := fromProtocol(astPos)
+	return symbol.ScopeAt(symbols, at.Line, at.Col)
 }
 
 // symbolAt returns the symbol at pos, or nil when no symbol resolves there.
@@ -165,13 +225,82 @@ func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	word := d.getWordAtPosition(pos)
-	if word == "" {
-		return nil, nil
-	}
 	scope := d.findScopeAtPosition(pos)
 	if scope == nil {
 		return nil, nil
 	}
-	return scope.Resolve(ctx, word, symbol.WithoutUsageTracking)
+	// A dotted name that names a channel is one symbol, whichever segment holds pos.
+	if p, ok := d.pathAt(pos); ok {
+		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		if err == nil && sym.Kind == symbol.KindChannel {
+			return sym, nil
+		}
+		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+			// The declaration of a member of a module is in the text of the module.
+			if member.Root() != d.IR.Symbols {
+				return nil, nil
+			}
+			return member, nil
+		}
+	}
+	word := d.getWordAtPosition(pos)
+	if word == "" {
+		return nil, nil
+	}
+	return scope.ResolveName(
+		ctx,
+		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		symbol.WithoutUsageTracking,
+	)
+}
+
+// channelReads returns the range of each token of lexed, in code and in the
+// placeholders of format strings, that reads a channel by the bare name. analysis is
+// the analysis of the content of lexed, a block when block is true.
+func channelReads(
+	ctx context.Context,
+	lexed contentTokens,
+	analysis ir.IR,
+	block bool,
+	name string,
+) []protocol.Range {
+	var ranges []protocol.Range
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
+				paths.Contains(i) {
+				continue
+			}
+			start := diagnostics.TokenStart(t)
+			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
+				ctx,
+				parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+			if err == nil && sym.Kind == symbol.KindChannel {
+				ranges = append(
+					ranges,
+					protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
+				)
+			}
+		}
+	}
+	return ranges
+}
+
+// calleeAt reports whether a call follows the name of code that holds pos.
+func (d *document) calleeAt(pos protocol.Position) bool {
+	tokens := d.tokens.of(d.displayContent()).tokens
+	for i, t := range tokens {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+			continue
+		}
+		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+		if start.Line == pos.Line && start.Character <= pos.Character &&
+			pos.Character <= end.Character {
+			return text.CalleeAt(tokens, i)
+		}
+	}
+	return false
 }

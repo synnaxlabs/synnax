@@ -35,7 +35,7 @@ concurrency:
 jobs:
   auto-merge:
     name: Set auto-merge
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Create an App token

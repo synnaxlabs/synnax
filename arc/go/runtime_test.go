@@ -68,6 +68,23 @@ func newRuntimeHarness(
 	return newModuleRuntimeHarness(ctx, source, nil, channelSyms, channelDigests...)
 }
 
+// newFlowHarness opens a runtime harness for source with an input channel x of data
+// type in at key 100 and an output channel out of data type out at key 200.
+func newFlowHarness(
+	ctx context.Context,
+	source string,
+	in, out telem.DataType,
+) *runtimeHarness {
+	GinkgoHelper()
+	return newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
+		"x":   {types.FromTelem(in), 100},
+		"out": {types.FromTelem(out), 200},
+	}),
+		channels.Digest{Key: 100, DataType: in},
+		channels.Digest{Key: 200, DataType: out},
+	)
+}
+
 // compileWithModules compiles source with the STL, channelSyms, and the user modules in
 // modules, keyed by import path.
 func compileWithModules(
@@ -129,7 +146,7 @@ func newModuleRuntimeHarness(
 ) *runtimeHarness {
 	GinkgoHelper()
 	prog := compileWithModules(ctx, source, modules, channelSyms)
-	nodeState := node.New(prog.IR)
+	nodeState := MustSucceed(node.New(prog.IR))
 	channelState := channels.NewProgramState(channelDigests)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
@@ -171,7 +188,9 @@ func newModuleRuntimeHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Channels:      channelState,
 			NodeKeySetter: statefulMod,
+			BatchCapacity: wasm.DefaultBatchCapacity,
 		})
 	}
 
@@ -222,6 +241,14 @@ func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {
 	h.channelState.Ingest(fr)
 }
 
+// Step ingests data on the channel with key, runs one tick of a millisecond, and clears
+// the channel reads.
+func (h *runtimeHarness) Step(ctx context.Context, key uint32, data telem.Series) {
+	h.Ingest(key, data)
+	h.Tick(ctx, telem.Millisecond)
+	h.channelState.ClearReads()
+}
+
 func (h *runtimeHarness) IngestIndexed(
 	indexKey uint32,
 	timestamps telem.Series,
@@ -263,6 +290,27 @@ type channelDef struct {
 	id int
 }
 
+// readAll returns every sample of type T that fr holds for the channel with key.
+func readAll[T telem.Sample](fr telem.Frame[uint32], key uint32) []T {
+	series := fr.Get(key)
+	out := make([]T, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[T]()...)
+	}
+	return out
+}
+
+// lastI64 returns the last int64 that fr holds for the channel with key.
+func lastI64(fr telem.Frame[uint32], key uint32) int64 {
+	GinkgoHelper()
+	ch := fr.Get(key)
+	Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
+	s := ch.Series[len(ch.Series)-1]
+	vals := s.Unmarshal[int64]()
+	Expect(vals).ToNot(BeEmpty())
+	return vals[len(vals)-1]
+}
+
 // channelSymbols builds a flat list of channel symbols from a map of
 // (name → typed-id) entries. Used by runtime tests to attach a fixed set
 // of channels to a test root's ambient prelude.
@@ -278,3 +326,23 @@ func channelSymbols(channels map[string]channelDef) []symbol.Symbol {
 	}
 	return r
 }
+
+var _ = Describe("Runtime harness", func() {
+	It("Should run a WASM node with no error", func(ctx SpecContext) {
+		h := newFlowHarness(ctx, `
+		func double() {v f32} f32 {
+			return v * 2
+		}
+		x -> double() -> out`, telem.Float32T, telem.Float32T)
+		defer h.Close(ctx)
+		var errs []error
+		h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(
+			func(_ context.Context, _ string, err error) { errs = append(errs, err) },
+		))
+		h.Ingest(100, telem.NewSeriesV[float32](3))
+		h.Tick(ctx, telem.Millisecond)
+		Expect(errs).To(BeEmpty())
+		out, _ := h.Flush()
+		Expect(out.Get(200).Series).To(HaveLen(1))
+	})
+})

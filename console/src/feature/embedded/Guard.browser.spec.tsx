@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth } from "@synnaxlabs/client";
+import { auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 import { testClientParams } from "@synnaxlabs/client/testutil";
-import { scheduler } from "@synnaxlabs/x";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { scheduler, sleep, type timer } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Embedded } from "@/feature/embedded";
 import {
@@ -25,20 +26,51 @@ import {
   retrieveKeyIDs,
 } from "@/feature/embedded/testutil";
 import { Session } from "@/session";
+import { CaptureStatuses } from "@/testutil";
 
 const { port } = testClientParams();
 
 const { client, live } = await createDesktopUser();
 
-const renderGuard = async (): ReturnType<typeof createDesktopWrapper> => {
+const renderGuard = async (
+  props: Omit<Embedded.GuardProps, "children"> = {},
+): ReturnType<typeof createDesktopWrapper> => {
   const result = await createDesktopWrapper();
   render(
-    <Embedded.Guard>
+    <Embedded.Guard {...props}>
       <span>workspace</span>
     </Embedded.Guard>,
     { wrapper: result.wrapper },
   );
   return result;
+};
+
+interface ManualTimer {
+  span: TimeSpan;
+  /** Expires the timer, unless it was cancelled. */
+  expire: () => void;
+}
+
+/** Starts timers that expire only when a spec expires them. */
+const createManualTimer = (): { start: timer.Start; timers: ManualTimer[] } => {
+  const timers: ManualTimer[] = [];
+  const start: timer.Start = (span) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let cancelled = false;
+    timers.push({
+      span: new TimeSpan(span),
+      expire: () => {
+        if (!cancelled) resolve();
+      },
+    });
+    return {
+      expired: promise,
+      cancel: () => {
+        cancelled = true;
+      },
+    };
+  };
+  return { start, timers };
 };
 
 describe("Embedded.Guard", () => {
@@ -211,6 +243,132 @@ describe("Embedded.Guard API key for scripts", () => {
       return file.apiKey;
     });
     await createScriptClient(apiKey).auth.sessions.retrieve();
+  });
+
+  it("should replace and delete a saved key that has expired", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { token, key } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.milliseconds(500) },
+    });
+    await sleep.sleep(TimeSpan.seconds(1));
+    const { file, handlers } = createDiscoveryFile(token);
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    const apiKey = await waitFor(() => {
+      if (file.apiKey == null || file.apiKey === token)
+        throw new Error("saved key not replaced");
+      return file.apiKey;
+    });
+    await expect.poll(async () => await retrieveKeyIDs(client)).not.toContain(key.key);
+    await createScriptClient(apiKey).auth.sessions.retrieve();
+  });
+
+  it("should save a key that lives as long as the Core allows", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { file, handlers } = createDiscoveryFile();
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    const apiKey = await waitFor(() => {
+      if (file.apiKey == null) throw new Error("no key saved");
+      return file.apiKey;
+    });
+    const saved = (await client.auth.apiKeys.retrieve()).find(
+      (k) => k.key === auth.apiKey.keyOf(apiKey),
+    );
+    expect(saved?.expires.equals(TimeStamp.MAX)).toBe(true);
+  });
+
+  it("should save a new key before the saved one expires and keep the old one", async () => {
+    await deleteKeysCreatedByTest(client);
+    // The renewal comes halfway, 5 s in, so the first key still works after it.
+    const { token: first } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.seconds(10) },
+    });
+    const { file, handlers } = createDiscoveryFile(first);
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    await waitFor(
+      () => {
+        if (file.apiKey === first) throw new Error("key not renewed");
+      },
+      { timeout: 15_000 },
+    );
+    await createScriptClient(file.apiKey ?? "").auth.sessions.retrieve();
+    await createScriptClient(first).auth.sessions.retrieve();
+  });
+
+  it("should save a new key when the window wakes past the renewal", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { token: first } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.hours(1) },
+    });
+    // The Guard saves the key again once it checks it, before the clock jumps.
+    let checked = false;
+    const { file, handlers } = createDiscoveryFile(first, () => {
+      checked = true;
+    });
+    mockSupervisor(() => live, handlers);
+    let slept = TimeSpan.ZERO;
+    await renderGuard({ clock: () => TimeStamp.now().add(slept) });
+    await waitFor(() => expect(checked).toBe(true));
+    // A computer that slept past the renewal: the timer has not fired.
+    slept = TimeSpan.minutes(55);
+    fireEvent.focus(window);
+    await waitFor(() => {
+      if (file.apiKey === first) throw new Error("key not renewed on wake");
+    });
+  });
+
+  it("should delete the expired keys for scripts", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { key } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.milliseconds(500) },
+    });
+    await sleep.sleep(TimeSpan.seconds(1));
+    const { handlers } = createDiscoveryFile();
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    await expect.poll(async () => await retrieveKeyIDs(client)).not.toContain(key.key);
+  });
+
+  it("should report a failed key save once and retry with backoff", async () => {
+    await deleteKeysCreatedByTest(client);
+    const retrieve = vi.spyOn(auth.apiKey.Client.prototype, "retrieve");
+    onTestFinished(() => retrieve.mockRestore());
+    retrieve
+      .mockRejectedValueOnce(new Error("Core restarted"))
+      .mockRejectedValueOnce(new Error("Core restarted"));
+    const { file, handlers } = createDiscoveryFile();
+    mockSupervisor(() => live, handlers);
+    const { start, timers } = createManualTimer();
+    let statuses: Status.NotificationSpec[] = [];
+    const { wrapper } = await createDesktopWrapper();
+    render(
+      <>
+        <Embedded.Guard timer={start}>
+          <span>workspace</span>
+        </Embedded.Guard>
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    const failures = (): number =>
+      statuses.filter((s) => s.message === "Failed to save API key for scripts").length;
+    await waitFor(() => expect(failures()).toBe(1));
+    expect(retrieve).toHaveBeenCalledTimes(1);
+    expect(timers.map((t) => t.span.seconds)).toEqual([10]);
+    act(() => timers[0].expire());
+    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
+    // The second retry waits twice as long as the first.
+    await waitFor(() => expect(timers.map((t) => t.span.seconds)).toEqual([10, 20]));
+    expect(failures()).toBe(1);
+    act(() => timers[1].expire());
+    await waitFor(() => expect(file.apiKey).not.toBeNull());
+    expect(failures()).toBe(1);
   });
 
   it("should revoke a Desktop 1.1 key and save a new one in its place", async () => {

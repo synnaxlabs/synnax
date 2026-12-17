@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, TooLargeError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -25,6 +26,18 @@ describe("Project", () => {
       });
       expect(proj.name).toEqual("Schematic");
       expect(proj.key).not.toEqual(uuid.ZERO);
+    });
+    test("rename sent right after the create goes after it", async () => {
+      const key = uuid.create();
+      const created = client.projects.create(
+        { key, name: "Schematic" },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.projects.rename(key, "Right after");
+      await created;
+      await renamed;
+      const res = await client.projects.retrieve(key);
+      expect(res.name).toEqual("Right after");
     });
   });
   describe("rename", () => {
@@ -123,7 +136,7 @@ describe("Project", () => {
       expect(archive).toContain("Propulsion/Pressure.json");
     });
 
-    test("suffixes the second of two members taking one file name", async () => {
+    test("suffixes the second of two members taking one filename", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
       await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.logs.create({ project: proj.key, name: "pressure" });
@@ -133,6 +146,31 @@ describe("Project", () => {
     });
   });
   describe("import", () => {
+    test("should report both byte counts for an oversized bundle", async () => {
+      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const result = client.projects.import(file, { filename: "Project.zip" });
+      await expect(result).rejects.toBeInstanceOf(TooLargeError);
+      await expect(result).rejects.toMatchObject({
+        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        cause: expect.any(RequestTooLarge),
+      });
+    });
+
+    test.runIf(runtime.RUNTIME === "node")(
+      "should report a 413 without guessing the limit for a streamed bundle",
+      async () => {
+        const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+        const result = client.projects.import(file.stream(), {
+          filename: "Project.zip",
+        });
+        await expect(result).rejects.toBeInstanceOf(TooLargeError);
+        await expect(result).rejects.toMatchObject({
+          message: "the Core or a proxy on the way refused the file as too large",
+          cause: expect.any(RequestTooLarge),
+        });
+      },
+    );
+
     test("imports an exported bundle back as a fresh project", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
       const l = await client.logs.create({ project: src.key, name: "Metrics" });
@@ -154,7 +192,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       expect(imported.key).not.toEqual(src.key);
       expect(imported.name).toEqual(src.name);
@@ -164,6 +202,15 @@ describe("Project", () => {
         "Controls",
         "Metrics",
       ]);
+    });
+
+    test("accepts the deprecated fileName option", async () => {
+      const src = await client.projects.create({ name: `import-${id.create()}` });
+      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
+      const legacy = { fileName: `${src.name}.zip` };
+      const imported = await client.projects.import(bundle, legacy);
+      expect(imported.name).toEqual(src.name);
     });
 
     test("recreates group directories as groups", async () => {
@@ -177,7 +224,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       const groups = await client.groups.retrieve({
         parents: [project.resourceID(imported.key)],
@@ -192,8 +239,22 @@ describe("Project", () => {
       const emptyArchive = new Uint8Array(22);
       emptyArchive.set([0x50, 0x4b, 0x05, 0x06]);
       await expect(
-        client.projects.import(emptyArchive, { fileName: "Empty.zip" }),
+        client.projects.import(emptyArchive, { filename: "Empty.zip" }),
       ).rejects.toThrow("bundle holds no manifest.json");
+    });
+  });
+
+  describe("cache", () => {
+    test("should report a project that another client deletes", async () => {
+      const created = await client.projects.create({ name: `deleted-${id.create()}` });
+      const other = createTestClient();
+      await other.projects.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.projects.onDelete((key) => deleted.push(key));
+      await client.projects.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

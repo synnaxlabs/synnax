@@ -35,7 +35,8 @@ type Set struct {
 type Remove struct {
 	// Path is the path to the list or object.
 	Path []string `json:"path" msgpack:"path"`
-	// Key is the key of the list entry or the name of the object field.
+	// Key is the key of the list entry or the name of the object field. The key of a
+	// string entry is the string.
 	Key string `json:"key" msgpack:"key"`
 	// Guards are the variant guards for the path.
 	Guards []Guard `json:"guards" msgpack:"guards"`
@@ -46,7 +47,8 @@ type Remove struct {
 type Insert struct {
 	// Path is the path to the list.
 	Path []string `json:"path" msgpack:"path"`
-	// Value is the new entry. It is an object with a string key.
+	// Value is the new entry: an object with a string key, or a string that is its own
+	// key.
 	Value any `json:"value" msgpack:"value"`
 	// After is the key of the entry that the new entry goes after. The entry goes first
 	// when absent, and last when no entry has the key.

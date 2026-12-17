@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package breaker spaces out the retries of a caller with an exponential backoff. It
+// stops the retries after a maximum count or when the context is canceled.
 package breaker
 
 import (
@@ -64,7 +66,7 @@ func (c Config) Override(o Config) Config {
 
 // Validate returns an error if c contains invalid values.
 func (c Config) Validate() error {
-	v := validate.New("breaker")
+	v := validate.New()
 	v.GreaterThanEq("base_interval", c.BaseInterval, 0)
 	v.GreaterThanEq("max_retries", c.MaxRetries, InfiniteRetries)
 	v.GreaterThanEq("scale", c.Scale, 1)

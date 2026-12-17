@@ -1,0 +1,21 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/label/v2"
+import "schemas/synnax/versions/sift_environment/v0"
+import "schemas/synnax/versions/task/v4"
+
+ScanConfig = v0.ScanConfig
+
+StreamConfig struct extends v0.StreamConfig {
+    device sift_environment.Key? {
+        @doc value "is the key of the Sift environment the task sends to, if any."
+    }
+}

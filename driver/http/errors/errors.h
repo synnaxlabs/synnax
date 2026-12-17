@@ -15,17 +15,17 @@
 
 namespace driver::http::errors {
 /// @brief base critical error for the HTTP integration.
-const x::errors::Error CRITICAL_ERROR = driver::errors::CRITICAL_HARDWARE_ERROR.sub(
-    "http"
-);
+inline const x::errors::Error CRITICAL_ERROR = driver::errors::CRITICAL_HARDWARE_ERROR
+                                                   .sub("http");
 /// @brief base temporary error for the HTTP integration.
-const x::errors::Error TEMPORARY_ERROR = driver::errors::TEMPORARY_HARDWARE_ERROR.sub(
-    "http"
-);
+inline const x::errors::Error TEMPORARY_ERROR = driver::errors::TEMPORARY_HARDWARE_ERROR
+                                                    .sub("http");
 /// @brief HTTP server unreachable (connection refused, DNS failure, or timeout).
-const x::errors::Error UNREACHABLE_ERROR = TEMPORARY_ERROR.sub("unreachable");
+inline const x::errors::Error UNREACHABLE_ERROR = TEMPORARY_ERROR.sub("unreachable");
 /// @brief request dropped after an earlier request to the same device was unreachable.
-const x::errors::Error SKIPPED_ERROR = UNREACHABLE_ERROR.sub("skipped");
+inline const x::errors::Error SKIPPED_ERROR = UNREACHABLE_ERROR.sub("skipped");
+/// @brief response body larger than the max_response_size of its request.
+inline const x::errors::Error TOO_LARGE_ERROR = CRITICAL_ERROR.sub("too_large");
 
 /// @brief classifies an HTTP status code into an error.
 /// @param status_code the HTTP response status code.

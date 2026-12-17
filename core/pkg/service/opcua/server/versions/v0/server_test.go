@@ -32,8 +32,10 @@ var _ = Describe("Server", func() {
 			Rack:       1,
 			Name:       "PLC",
 			Connection: c,
-			Reads:      []v0.Read{{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2}},
-			Writes:     []v0.Write{{Node: "nsu=urn:plc;s=Valve", Channel: 3}},
+			Reads: []v0.Read{
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+			},
+			Writes: []v0.Write{{Key: "3", Node: "nsu=urn:plc;s=Valve", Channel: 3}},
 		}
 	}
 	secured := func() v0.SecuredChannel {
@@ -54,7 +56,7 @@ var _ = Describe("Server", func() {
 		s := server()
 		Expect(s.GorpKey()).To(Equal(s.Key))
 		Expect(s.ResourceID()).To(Equal(resource.ID{
-			Type: resource.TypeOpcuaServer,
+			Type: resource.TypeOPCUAServer,
 			Key:  s.Key.String(),
 		}))
 	})
@@ -67,7 +69,7 @@ var _ = Describe("Server", func() {
 	})
 
 	It("Should default a secured connection to trust on first use", func() {
-		Expect(secured().ServerTrust.Type()).To(Equal(v0.FirstUseServerTrustType))
+		Expect(secured().ServerTrust.Type()).To(Equal(v0.FirstUseTrustType))
 	})
 
 	DescribeTable("Should accept a valid server",
@@ -86,9 +88,13 @@ var _ = Describe("Server", func() {
 		Entry("with a user name login", func(s *v0.Server) {
 			s.Connection.Auth = v0.Auth{Variant: v0.UsernameAuth{Username: "op"}}
 		}),
+		Entry("with the highest port", func(s *v0.Server) {
+			s.Connection.Endpoint = "opc.tcp://plc:65535"
+		}),
 	)
 
-	DescribeTable("Should reject an invalid server",
+	DescribeTable(
+		"Should reject an invalid server",
 		func(change func(*v0.Server), message string) {
 			s := server()
 			change(&s)
@@ -129,6 +135,11 @@ var _ = Describe("Server", func() {
 			"session_timeout",
 		),
 		Entry(
+			"a read node timeout of zero",
+			func(s *v0.Server) { s.Connection.ReadNodeTimeout = new(telem.TimeSpan(0)) },
+			"read_node_timeout",
+		),
+		Entry(
 			"a user name login without a user name",
 			func(s *v0.Server) { s.Connection.Auth = v0.Auth{Variant: v0.UsernameAuth{}} },
 			"username",
@@ -149,7 +160,7 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) {
 				s.Reads = append(
 					s.Reads,
-					v0.Read{Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
+					v0.Read{Key: "2", Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
 				)
 			},
 			"reads.1.channel: must be unique",
@@ -159,7 +170,7 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) {
 				s.Writes = append(
 					s.Writes,
-					v0.Write{Node: "nsu=urn:plc;s=Pump", Channel: 3},
+					v0.Write{Key: "3", Node: "nsu=urn:plc;s=Pump", Channel: 3},
 				)
 			},
 			"writes.1.channel: must be unique",
@@ -175,6 +186,52 @@ var _ = Describe("Server", func() {
 				s.Connection.SecureChannelLifetime = telem.Second + telem.Microsecond
 			},
 			"secure_channel_lifetime: must be a multiple of 1ms",
+		),
+		Entry(
+			"a name of only spaces",
+			func(s *v0.Server) { s.Name = "  " },
+			"Name must",
+		),
+		Entry("no rack", func(s *v0.Server) { s.Rack = 0 }, "rack"),
+		Entry(
+			"port 0",
+			func(s *v0.Server) { s.Connection.Endpoint = "opc.tcp://plc:0" },
+			"65535",
+		),
+		Entry(
+			"a port above 65535",
+			func(s *v0.Server) { s.Connection.Endpoint = "opc.tcp://plc:65536" },
+			"65535",
+		),
+		Entry(
+			"a request timeout as long as the session timeout",
+			func(s *v0.Server) { s.Connection.ClientTimeout = s.Connection.SessionTimeout },
+			"session timeout",
+		),
+		Entry(
+			"a user name of only spaces",
+			func(s *v0.Server) {
+				s.Connection.Auth = v0.Auth{Variant: v0.UsernameAuth{Username: " "}}
+			},
+			"User name must",
+		),
+		Entry(
+			"a certificate login without a certificate",
+			func(s *v0.Server) {
+				s.Connection.Auth = v0.Auth{Variant: v0.CertificateAuth{}}
+			},
+			"certificate",
+		),
+		Entry(
+			"a pinned trust without a certificate",
+			func(s *v0.Server) {
+				c := secured()
+				c.ServerTrust = v0.Trust{Variant: v0.PinnedTrust{}}
+				s.Connection.Security = v0.Security{
+					Variant: v0.SignSecurity{SecuredChannel: c},
+				}
+			},
+			"certificate",
 		),
 		Entry(
 			"a read without a node",

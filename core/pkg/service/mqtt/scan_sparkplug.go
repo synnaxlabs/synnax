@@ -19,7 +19,7 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// browseSparkplugCommand lists the edge nodes of a broker device, or the tags of
-	// one edge node.
+	// browseSparkplugCommand lists the edge nodes of a broker, or the tags of one edge
+	// node.
 	browseSparkplugCommand = "browse_sparkplug"
 	// birthQuiet is the silence after a node birth that ends a browse of its tags. The
 	// births of the devices follow the birth of their edge node at once.
@@ -38,8 +38,8 @@ const (
 )
 
 type browseSparkplugArgs struct {
-	// Device is the key of the broker device to browse.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to browse.
+	Broker broker.Key `json:"broker"`
 	// Group limits a browse for edge nodes to one group ID.
 	Group string `json:"group"`
 	// EdgeNode selects a browse for the tags of this edge node of Group. Empty selects
@@ -90,7 +90,7 @@ func (s *scanner) browseSparkplug(
 			validate.ErrValidation, "invalid arguments: %s", err.Error(),
 		)
 	}
-	props, cfg, err := s.browseConfig(ctx, args.Device)
+	b, cfg, err := s.browseConfig(ctx, args.Broker)
 	if err != nil {
 		return browseSparkplugResult{}, err
 	}
@@ -105,7 +105,8 @@ func (s *scanner) browseSparkplug(
 			ctx,
 			s.ins,
 			cfg,
-			nodeFilters(props, args.Group),
+			s.operationTimeout,
+			nodeFilters(b, args.Group),
 			duration,
 		); err != nil {
 			return browseSparkplugResult{}, err
@@ -116,19 +117,21 @@ func (s *scanner) browseSparkplug(
 	if err = node.Validate(); err != nil {
 		return browseSparkplugResult{}, err
 	}
-	if res.Tags, err = browseTags(ctx, s.ins, cfg, node, duration); err != nil {
+	if res.Tags, err = browseTags(
+		ctx, s.ins, cfg, s.operationTimeout, node, duration,
+	); err != nil {
 		return browseSparkplugResult{}, err
 	}
 	return res, nil
 }
 
 // nodeFilters returns the topic filters of a browse for edge nodes: the group that
-// the user gave, else the groups in the broker properties, else every group.
-func nodeFilters(props properties, group string) []string {
+// the user gave, else the groups of the broker, else every group.
+func nodeFilters(b broker.Broker, group string) []string {
 	if group != "" {
 		return sparkplug.GroupFilters([]string{group})
 	}
-	return sparkplug.GroupFilters(props.Sparkplug.Groups)
+	return sparkplug.GroupFilters(b.Sparkplug.Groups)
 }
 
 // browseNodes lists the edge nodes and devices that publish during duration. An edge
@@ -137,6 +140,7 @@ func browseNodes(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	cfg clientConfig,
+	operationTimeout time.Duration,
 	filters []string,
 	duration time.Duration,
 ) ([]browsedNode, error) {
@@ -144,7 +148,7 @@ func browseNodes(
 		mu    sync.Mutex
 		nodes = make(map[sparkplug.NodeID]set.Set[string])
 	)
-	opts := newClientOptions(cfg)
+	opts := newClientOptions(cfg, operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || topic.Type == sparkplug.State {
@@ -159,7 +163,7 @@ func browseNodes(
 			nodes[topic.Node].Add(topic.Device)
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts)
+	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +172,8 @@ func browseNodes(
 	for _, f := range filters {
 		subs[f] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(duration)
@@ -211,6 +216,7 @@ func browseTags(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	cfg clientConfig,
+	operationTimeout time.Duration,
 	node sparkplug.NodeID,
 	duration time.Duration,
 ) ([]browsedTag, error) {
@@ -218,7 +224,7 @@ func browseTags(
 		host   = sparkplug.NewHost(sparkplug.DefaultRebirthInterval)
 		births = make(chan sparkplug.Event, 16)
 	)
-	opts := newClientOptions(cfg).SetOrderMatters(true)
+	opts := newClientOptions(cfg, operationTimeout).SetOrderMatters(true)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || !topic.Type.InSession() {
@@ -238,7 +244,7 @@ func browseTags(
 		default:
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts)
+	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +253,8 @@ func browseTags(
 	for _, filter := range node.Filters() {
 		filters[filter] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(filters, nil)); err != nil {
+	token := client.SubscribeMultiple(filters, nil)
+	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
@@ -256,7 +263,7 @@ func browseTags(
 	}
 	if err = wait(ctx, client.Publish(
 		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
-	)); err != nil {
+	), operationTimeout); err != nil {
 		return nil, err
 	}
 	tags, born, err := collectBirths(ctx, births, node, duration)

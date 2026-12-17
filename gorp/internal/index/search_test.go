@@ -28,11 +28,11 @@ func keys(s *index.Search[*scope, int], scope *scope, term string) []int {
 var _ = Describe("Search", func() {
 	var s *index.Search[*scope, int]
 	BeforeEach(func() {
-		s = index.NewSearch[*scope, int]()
+		s = index.NewSearch[*scope, int](index.DefaultRetained)
 		insert, finish := s.Populate()
-		insert(1, []string{"pressure"})
-		insert(2, []string{"pressure feed"})
-		insert(3, []string{"valve"})
+		insert(1, search.Text{Primary: []string{"pressure"}})
+		insert(2, search.Text{Primary: []string{"pressure feed"}})
+		insert(3, search.Text{Primary: []string{"valve"}})
 		finish(nil)
 	})
 
@@ -44,9 +44,9 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should block reads until the load finishes", func() {
-			loading := index.NewSearch[*scope, int]()
+			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			insert, finish := loading.Populate()
-			insert(1, []string{"valve"})
+			insert(1, search.Text{Primary: []string{"valve"}})
 			read := make(chan []int)
 			go func() { read <- keys(loading, nil, "valve") }()
 			Consistently(read).ShouldNot(Receive())
@@ -55,7 +55,7 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should return ctx.Err from Wait when ctx ends first", func() {
-			loading := index.NewSearch[*scope, int]()
+			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			_, finish := loading.Populate()
 			defer finish(nil)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -64,9 +64,9 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should return the load error from every read", func(ctx SpecContext) {
-			failed := index.NewSearch[*scope, int]()
+			failed := index.NewSearch[*scope, int](index.DefaultRetained)
 			insert, finish := failed.Populate()
-			insert(1, []string{"valve"})
+			insert(1, search.Text{Primary: []string{"valve"}})
 			finish(errLoad)
 			Expect(failed.Wait(ctx)).To(MatchError(errLoad))
 			Expect(
@@ -78,7 +78,7 @@ var _ = Describe("Search", func() {
 
 	Describe("Committed writes", func() {
 		It("Should replace the text of a key", func() {
-			s.Stage(nil, 3, []string{"pressure valve"})
+			s.Stage(nil, 3, search.Text{Primary: []string{"pressure valve"}})
 			Expect(keys(s, nil, "valve")).To(Equal([]int{3}))
 			Expect(keys(s, nil, "pressure")).To(Equal([]int{1, 2, 3}))
 		})
@@ -98,12 +98,53 @@ var _ = Describe("Search", func() {
 		})
 	})
 
+	Describe("Secondary text", func() {
+		It("Should rank staged secondary text below primary text, and keep it on "+
+			"commit", func() {
+			txn := &scope{}
+			s.Stage(txn, 4, search.Text{
+				Primary:   []string{"tank"},
+				Secondary: []string{"valve"},
+			})
+			Expect(keys(s, txn, "valve")).To(Equal([]int{3, 4}))
+			txn.end(true)
+			Expect(keys(s, nil, "valve")).To(Equal([]int{3, 4}))
+		})
+
+		It("Should keep a committed full secondary match beside a staged full name "+
+			"match", func() {
+			committed := &scope{}
+			s.Stage(committed, 4, search.Text{
+				Primary:   []string{"tank"},
+				Secondary: []string{"feed valve"},
+			})
+			committed.end(true)
+			txn := &scope{}
+			s.Stage(txn, 5, search.Text{Primary: []string{"valve feed"}})
+			// One index holding both would keep the two entries that match both words.
+			Expect(keys(s, txn, "valve feed")).To(Equal([]int{5, 4}))
+			Expect(keys(s, nil, "valve feed")).To(Equal([]int{3, 2, 4}))
+		})
+
+		It("Should drop the secondary text of a key staged again without it", func() {
+			txn := &scope{}
+			s.Stage(txn, 4, search.Text{
+				Primary:   []string{"tank"},
+				Secondary: []string{"valve"},
+			})
+			s.Stage(txn, 4, search.Text{Primary: []string{"tank"}})
+			Expect(keys(s, txn, "valve")).To(Equal([]int{3}))
+			txn.end(true)
+			Expect(keys(s, nil, "valve")).To(Equal([]int{3}))
+		})
+	})
+
 	Describe("Staged writes", func() {
 		var txn *scope
 		BeforeEach(func() { txn = &scope{} })
 
 		It("Should show staged changes only to their scope", func() {
-			s.Stage(txn, 4, []string{"pressure"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"pressure"}})
 			s.StageDelete(txn, 1)
 			Expect(keys(s, txn, "pressure")).To(Equal([]int{4, 2}))
 			Expect(keys(s, &scope{}, "pressure")).To(Equal([]int{1, 2}))
@@ -111,27 +152,27 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should hide the committed text of a key the scope changed", func() {
-			s.Stage(txn, 1, []string{"valve"})
+			s.Stage(txn, 1, search.Text{Primary: []string{"valve"}})
 			Expect(keys(s, txn, "pressure")).To(Equal([]int{2}))
 			Expect(keys(s, txn, "valve")).To(Equal([]int{3, 1}))
 		})
 
 		It("Should match any word when only changed keys matched every word", func() {
-			s.Stage(txn, 2, []string{"valve"})
+			s.Stage(txn, 2, search.Text{Primary: []string{"valve"}})
 			Expect(keys(s, nil, "pressure feed")).To(Equal([]int{2}))
 			Expect(keys(s, txn, "pressure feed")).To(Equal([]int{1}))
 		})
 
 		It("Should rank staged and committed keys together", func() {
-			s.Stage(txn, 4, []string{"pressure inlet feed"})
-			s.Stage(txn, 5, []string{"pressures"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"pressure inlet feed"}})
+			s.Stage(txn, 5, search.Text{Primary: []string{"pressures"}})
 			Expect(keys(s, txn, "pressure")).To(Equal([]int{1, 2, 4, 5}))
 		})
 
 		DescribeTable("Should keep the closest staged and committed keys",
 			func(limit int, expected []int) {
-				s.Stage(txn, 4, []string{"pressure inlet feed"})
-				s.Stage(txn, 5, []string{"pressures"})
+				s.Stage(txn, 4, search.Text{Primary: []string{"pressure inlet feed"}})
+				s.Stage(txn, 5, search.Text{Primary: []string{"pressures"}})
 				Expect(
 					MustSucceed(
 						s.Get(txn, search.Query[int]{Term: "pressure", Limit: limit}),
@@ -147,10 +188,10 @@ var _ = Describe("Search", func() {
 		It("Should order equal staged matches by when they were first staged", func() {
 			expected := []int{3}
 			for key := 20; key > 10; key-- {
-				s.Stage(txn, key, []string{"valve"})
+				s.Stage(txn, key, search.Text{Primary: []string{"valve"}})
 				expected = append(expected, key)
 			}
-			s.Stage(txn, 15, []string{"valve"})
+			s.Stage(txn, 15, search.Text{Primary: []string{"valve"}})
 			for range 5 {
 				Expect(keys(s, txn, "valve")).To(Equal(expected))
 			}
@@ -159,29 +200,29 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should keep the last staged change of a key", func() {
-			s.Stage(txn, 4, []string{"valve"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"valve"}})
 			s.StageDelete(txn, 4)
 			Expect(keys(s, txn, "valve")).To(Equal([]int{3}))
-			s.Stage(txn, 4, []string{"valve"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"valve"}})
 			Expect(keys(s, txn, "valve")).To(Equal([]int{3, 4}))
 		})
 
 		It("Should stage a key with no text as matching nothing", func() {
-			s.Stage(txn, 1, nil)
+			s.Stage(txn, 1, search.Text{})
 			Expect(keys(s, txn, "pressure")).To(Equal([]int{2}))
 			txn.end(true)
 			Expect(keys(s, nil, "pressure")).To(Equal([]int{2}))
 		})
 
 		It("Should apply staged changes when the scope commits", func() {
-			s.Stage(txn, 4, []string{"valve"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"valve"}})
 			s.StageDelete(txn, 3)
 			txn.end(true)
 			Expect(keys(s, nil, "valve")).To(Equal([]int{4}))
 		})
 
 		It("Should drop staged changes when the scope does not commit", func() {
-			s.Stage(txn, 4, []string{"valve"})
+			s.Stage(txn, 4, search.Text{Primary: []string{"valve"}})
 			s.StageDelete(txn, 3)
 			txn.end(false)
 			Expect(keys(s, nil, "valve")).To(Equal([]int{3}))
@@ -189,9 +230,46 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should apply changes against the zero scope at once", func() {
-			s.Stage(nil, 4, []string{"valve"})
+			s.Stage(nil, 4, search.Text{Primary: []string{"valve"}})
 			s.StageDelete(nil, 3)
 			Expect(keys(s, nil, "valve")).To(Equal([]int{4}))
+		})
+	})
+
+	Describe("Tiers", func() {
+		It("Should hold the full matches and the partial matches apart", func() {
+			t := MustSucceed(s.Tiers(nil, "pressure feed"))
+			Expect(t.Gate(0, nil)).To(Equal([]int{2}))
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 2, nil })).
+				To(Equal([]int{1}))
+		})
+
+		It("Should apply the staged changes of the scope", func() {
+			txn := &scope{}
+			s.Stage(txn, 2, search.Text{Primary: []string{"valve"}})
+			s.Stage(txn, 4, search.Text{Primary: []string{"pressure feed line"}})
+			t := MustSucceed(s.Tiers(txn, "pressure feed"))
+			Expect(t.Gate(0, nil)).To(Equal([]int{4}))
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 4, nil })).
+				To(Equal([]int{1}))
+			Expect(MustSucceed(s.Tiers(nil, "pressure feed")).Gate(0, nil)).
+				To(Equal([]int{2}))
+		})
+
+		It("Should hold the staged changes of the scope as Tiers read them", func() {
+			txn := &scope{}
+			s.Stage(txn, 4, search.Text{Primary: []string{"valve"}})
+			t := MustSucceed(s.Tiers(txn, "pressure feed"))
+			s.Stage(txn, 1, search.Text{Primary: []string{"pressure feed"}})
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 2, nil })).
+				To(Equal([]int{1}))
+		})
+
+		It("Should return the load error", func() {
+			failed := index.NewSearch[*scope, int](index.DefaultRetained)
+			_, finish := failed.Populate()
+			finish(errLoad)
+			Expect(failed.Tiers(nil, "valve")).Error().To(MatchError(errLoad))
 		})
 	})
 })

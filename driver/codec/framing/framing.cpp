@@ -627,16 +627,8 @@ Result fail(const std::string &text) {
     return {nullptr, x::errors::Error(CONFIG_ERROR, text)};
 }
 
-/// @brief returns true when order is big-endian.
-std::pair<bool, x::errors::Error> big_endian_of(const std::string &order) {
-    if (order == synnax::icd::BYTE_ORDER_BIG_ENDIAN) return {true, x::errors::NIL};
-    if (order == synnax::icd::BYTE_ORDER_LITTLE_ENDIAN) return {false, x::errors::NIL};
-    return {false, x::errors::Error(CONFIG_ERROR, "unknown byte order " + order)};
-}
-
 std::pair<Crc, x::errors::Error> crc_of(const synnax::icd::Checksum &c) {
-    auto [big, err] = big_endian_of(c.byte_order);
-    if (err) return {Crc{}, err};
+    const bool big = c.byte_order == synnax::icd::BYTE_ORDER_BIG_ENDIAN;
     if (c.algorithm == synnax::icd::CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE)
         return {
             Crc{.sum = crc16_ccitt_false, .width = 2, .big_endian = big},
@@ -665,8 +657,7 @@ std::pair<std::size_t, x::errors::Error> length_bytes(const std::string &size) {
 Result sync(const synnax::icd::SyncFraming &s) {
     auto [size, size_err] = length_bytes(s.length_size);
     if (size_err) return {nullptr, size_err};
-    auto [big, order_err] = big_endian_of(s.byte_order);
-    if (order_err) return {nullptr, order_err};
+    const bool big = s.byte_order == synnax::icd::BYTE_ORDER_BIG_ENDIAN;
     std::optional<Crc> crc;
     if (s.checksum.has_value()) {
         auto [c, err] = crc_of(*s.checksum);

@@ -7,8 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  type RenderResult,
+  screen,
+} from "@testing-library/react";
+import {
+  type CSSProperties,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Component } from "@/component";
@@ -19,9 +30,15 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
+import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
+
+// Shortcut closes the dialog and menu on Escape.
+const Providers = ({ children }: PropsWithChildren): ReactElement => (
+  <Shortcut.Provider>{children}</Shortcut.Provider>
+);
 
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -101,7 +118,7 @@ describe("Select.Single", () => {
 
   it("should close the selection dialog on one Escape from the search field", () => {
     const { SelectSingle } = createSelectSingle();
-    const c = render(<SelectSingle />, { wrapper: Triggers.Provider });
+    const c = render(<SelectSingle />, { wrapper: Providers });
     fireEvent.click(c.getByText("Test Item"));
     fireEvent.keyDown(c.getByRole("textbox"), { key: "Escape", code: "Escape" });
     expect(c.queryByRole("option", { name: "First Item Option" })).toBeNull();
@@ -265,6 +282,22 @@ describe("Select.Single", () => {
     expect(c.getByRole("option", { name: "First Item Option" }).classList).toContain(
       "lyra-btn--prevent-click",
     );
+  });
+
+  it("should call onReselect and not onChange when the user picks the selected item", () => {
+    const onReselect = vi.fn();
+    const { SelectSingle, onChange } = createSelectSingle("1");
+    const c = render(
+      <SelectSingle
+        allowNone={false}
+        closeDialogOnSelect={false}
+        onReselect={onReselect}
+      />,
+    );
+    fireEvent.click(c.getByText("First Item"));
+    fireEvent.click(c.getByText("First Item Option"));
+    expect(onReselect).toHaveBeenCalledExactlyOnceWith("1");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("should keep the selected item clickable when a re-select closes", () => {
@@ -435,6 +468,38 @@ describe("Select.Single", () => {
       expect(end.nextElementSibling?.classList).toContain("lyra-caret-animated");
     });
 
+    it("should keep end content at its own width at the trailing edge by default", () => {
+      const { SelectSingle } = createSelectSingle();
+      const c = render(<SelectSingle triggerProps={{ renderEndContent }} />);
+      select(c);
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
+      expect([end.flexGrow, end.flexShrink, end.contain]).toEqual(["0", "0", "none"]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("1");
+    });
+
+    it("should give end content all the room that the name leaves through the end and label properties", () => {
+      const { SelectSingle } = createSelectSingle();
+      const style = {
+        "--pluto-select-label-grow": "0",
+        "--pluto-select-end-flex": "1 1 0",
+        "--pluto-select-end-contain": "inline-size",
+      } as CSSProperties;
+      const c = render(<SelectSingle triggerProps={{ renderEndContent, style }} />);
+      select(c);
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
+      expect([end.flexGrow, end.flexShrink, end.flexBasis, end.contain]).toEqual([
+        "1",
+        "1",
+        "0px",
+        "inline-size",
+      ]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("0");
+    });
+
     it("should render no end content without a selection", () => {
       const { SelectSingle } = createSelectSingle();
       const c = render(<SelectSingle triggerProps={{ renderEndContent }} />);
@@ -580,6 +645,7 @@ describe("Select.Single", () => {
       { type: "foreign", key: "1" },
       { type: HAUL_TYPE, key: "3" },
     ];
+    const refuseThird = ({ key }: Haul.Item): boolean => key !== "3";
 
     const MixedSource = () => {
       const { startDrag } = Haul.useDrag({ type: "foreign", key: "mixed" });
@@ -591,8 +657,9 @@ describe("Select.Single", () => {
       );
     };
 
-    const renderPair = (
+    const renderPair = async (
       singleProps: Partial<Select.SingleProps<string, TestEntry>> = {},
+      multipleProps: Partial<Select.MultipleProps<string, TestEntry>> = {},
     ) => {
       const onSingleChange = vi.fn();
       const onMultipleChange = vi.fn();
@@ -620,6 +687,7 @@ describe("Select.Single", () => {
               onChange={onMultipleChange}
               resourceName="Target"
               haulType={HAUL_TYPE}
+              {...multipleProps}
             >
               {listItemRenderProp}
             </Select.Multiple>
@@ -627,15 +695,15 @@ describe("Select.Single", () => {
           </Haul.Provider>
         );
       };
-      const c = render(<Pair />);
-      const source = c.getByRole("button", { name: /^Source/ });
-      const target = c.getByRole("button", { name: "Targets" });
-      const mixed = c.getByRole("button", { name: "Mixed drag" });
+      await renderThemed(<Pair />);
+      const source = screen.getByRole("button", { name: /^Source/ });
+      const target = screen.getByRole("button", { name: "Targets" });
+      const mixed = screen.getByRole("button", { name: "Mixed drag" });
       return { source, target, mixed, onSingleChange, onMultipleChange };
     };
 
-    it("should copy the selection into a select it is dropped on", () => {
-      const { source, target, onSingleChange, onMultipleChange } = renderPair();
+    it("should copy the selection into a select it is dropped on", async () => {
+      const { source, target, onSingleChange, onMultipleChange } = await renderPair();
       expect(source.draggable).toBe(true);
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
@@ -643,15 +711,65 @@ describe("Select.Single", () => {
       expect(onSingleChange).not.toHaveBeenCalled();
     });
 
-    it("should drop only the entries of its own type on a single select", () => {
-      const { source, mixed, onSingleChange } = renderPair();
+    it("should drop only the entries of its own type on a single select", async () => {
+      const { source, mixed, onSingleChange } = await renderPair();
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
       fireEvent.drop(source, { dataTransfer: new DataTransfer() });
       expect(onSingleChange).toHaveBeenCalledExactlyOnceWith("3", expect.anything());
     });
 
-    it("should drop only the entries of its own type on a multiple select", () => {
-      const { target, mixed, onMultipleChange } = renderPair();
+    it("should select a dropped entry that is not already selected", async () => {
+      const Source = () => {
+        const { startDrag } = Haul.useDrag({ type: HAUL_TYPE, key: "pair" });
+        return (
+          <button
+            aria-label="Pair drag"
+            onDragStart={(event) =>
+              startDrag({
+                event,
+                items: [
+                  { type: HAUL_TYPE, key: "2" },
+                  { type: HAUL_TYPE, key: "3" },
+                ],
+                preview: null,
+              })
+            }
+          />
+        );
+      };
+      const onChange = vi.fn();
+      const Pair = () => {
+        const { data, getItem } = List.useStaticData<string, TestEntry>({
+          data: testData,
+        });
+        return (
+          <Haul.Provider>
+            <Select.Single<string, TestEntry>
+              getItem={getItem}
+              data={data}
+              value="2"
+              onChange={onChange}
+              resourceName="Source"
+              haulType={HAUL_TYPE}
+            >
+              {listItemRenderProp}
+            </Select.Single>
+            <Source />
+          </Haul.Provider>
+        );
+      };
+      await renderThemed(<Pair />);
+      const single = screen.getByRole("button", { name: /^Source/ });
+      fireEvent.dragStart(screen.getByRole("button", { name: "Pair drag" }), {
+        dataTransfer: new DataTransfer(),
+      });
+      expect(dropHighlight(single)).toBe("light");
+      fireEvent.drop(single, { dataTransfer: new DataTransfer() });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("3", expect.anything());
+    });
+
+    it("should drop only the entries of its own type on a multiple select", async () => {
+      const { target, mixed, onMultipleChange } = await renderPair();
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
       expect(onMultipleChange).toHaveBeenCalledExactlyOnceWith(
@@ -660,20 +778,89 @@ describe("Select.Single", () => {
       );
     });
 
-    it("should not be draggable while disabled", () => {
-      const { source } = renderPair({ disabled: true });
+    it("should refuse a drag whose entries a single select's canDropItem refuses", async () => {
+      const { source, target, mixed, onSingleChange } = await renderPair({
+        triggerProps: { canDropItem: refuseThird },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("light");
+      expect(dropHighlight(source)).toBe("none");
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a drag whose entries a multiple select's canDropItem refuses", async () => {
+      const { source, target, mixed, onMultipleChange } = await renderPair(
+        {},
+        { triggerProps: { canDropItem: refuseThird } },
+      );
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("light");
+      expect(dropHighlight(target)).toBe("none");
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
+    });
+
+    it("should highlight a tag group that can take the drag, strongly under it", async () => {
+      const { source, target } = await renderPair();
+      expect(dropHighlight(target)).toBe("none");
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("light");
+      fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("strong");
+    });
+
+    it("should highlight a select trigger that can take the drag, strongly under it", async () => {
+      const { source, mixed } = await renderPair();
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("light");
+      fireEvent.dragEnter(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("strong");
+    });
+
+    it("should not highlight a select trigger for a drag of its own selection", async () => {
+      const { source } = await renderPair();
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      fireEvent.dragEnter(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("none");
+    });
+
+    it("should take only the drags that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed } = await renderPair({
+        triggerProps: { canDrop: () => false, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("none");
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    it("should pass a drop to its trigger's onDrop", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed, onSingleChange } = await renderPair({
+        triggerProps: { canDrop: () => true, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).toHaveBeenCalledOnce();
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
+    it("should not be draggable while disabled", async () => {
+      const { source } = await renderPair({ disabled: true });
       expect(source.draggable).toBe(false);
     });
 
-    it("should picture the selection by its name", () => {
-      const { source } = renderPair();
+    it("should picture the selection by its name", async () => {
+      const { source } = await renderPair();
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       const layer = document.querySelector(".lyra-haul__layer");
       expect(layer?.textContent).toBe("Second Item");
     });
 
-    it("should picture the selection with the preview that its trigger renders", () => {
-      const { source } = renderPair({
+    it("should picture the selection with the preview that its trigger renders", async () => {
+      const { source } = await renderPair({
         triggerProps: {
           renderHaulPreview: (entry) => `Custom ${(entry as TestEntry).name}`,
         },
@@ -683,8 +870,8 @@ describe("Select.Single", () => {
       expect(layer?.textContent).toBe("Custom Second Item");
     });
 
-    it("should not drag a selected key with no entry", () => {
-      const { source, target, onMultipleChange } = renderPair({ value: "0" });
+    it("should not drag a selected key with no entry", async () => {
+      const { source, target, onMultipleChange } = await renderPair({ value: "0" });
       expect(source.draggable).toBe(false);
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
@@ -702,7 +889,7 @@ describe("Select.Single", () => {
     const openDialog = (props: Partial<Select.SingleProps<string, TestEntry>> = {}) => {
       const { SelectSingle, onChange } = createSelectSingle();
       const c = render(<SelectSingle virtual={false} {...props} />, {
-        wrapper: Triggers.Provider,
+        wrapper: Providers,
       });
       fireEvent.click(c.getByText("Test Item"));
       return { c, onChange };

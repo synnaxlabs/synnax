@@ -116,7 +116,7 @@ describe("AutomateVisualizer", () => {
       const { container } = render(<AutomateVisualizer codeHtmls={CODE} />);
       fireEvent.click(screen.getByText("Alarm monitoring"));
       const active = [...container.querySelectorAll('.line[data-active="true"]')];
-      expect(active.map((l) => l.textContent)).toEqual(["ex1-l1", "ex1-l2", "ex1-l3"]);
+      expect(active.map((l) => l.textContent)).toEqual(["ex1-l4", "ex1-l5", "ex1-l6"]);
     });
   });
 });

@@ -128,6 +128,8 @@ struct Verifier {
     bool disabled = false;
     x::telem::NowFunc now;
     std::string client_thumbprint;
+    /// @brief why a server may refuse the client key for the policy, or empty.
+    std::string key_size_warning;
     std::optional<x::x509::Certificate> received;
     x::errors::Error rejection = x::errors::NIL;
 };
@@ -155,7 +157,7 @@ x::errors::Error untrusted_error(
 
 x::errors::Error time_invalid_error(
     const x::x509::Certificate &received,
-    const x::telem::TimeStamp now
+    const x::telem::Timestamp now
 ) {
     return {
         errors::SERVER_CERTIFICATE_TIME_INVALID,
@@ -202,6 +204,21 @@ Verifier *verifier(UA_Client *client) {
     const auto &cg = UA_Client_getConfig(client)->certificateVerification;
     if (cg.verifyCertificate != verify_certificate) return nullptr;
     return static_cast<Verifier *>(cg.context);
+}
+
+/// @brief the largest RSA key in bits that the OPC UA specification allows for the
+/// SHA-1 policies. Servers that check it refuse a larger client key.
+constexpr size_t SHA1_POLICY_MAX_KEY_BITS = 2048;
+
+std::string key_size_warning(const std::string &policy, const size_t key_bits) {
+    if ((policy != "Basic128Rsa15" && policy != "Basic256") ||
+        key_bits <= SHA1_POLICY_MAX_KEY_BITS)
+        return "";
+    return " The OPC UA specification allows " + policy +
+           " RSA keys of at most 2048 bits, and the client certificate has " +
+           std::to_string(key_bits) +
+           ". If the server enforces this limit, select Basic256Sha256 or a newer "
+           "policy, or a client certificate with a 2048-bit key.";
 }
 
 x::errors::Error
@@ -252,6 +269,10 @@ configure_encryption(const Config &cfg, const Security &sec, UA_ClientConfig *co
         .disabled = cfg.certificate_validation_disabled,
         .now = sec.now,
         .client_thumbprint = id.certificate.thumbprint(),
+        .key_size_warning = key_size_warning(
+            cfg.security_policy,
+            id.certificate.key_bits()
+        ),
     };
     cg.verifyCertificate = verify_certificate;
     cg.clear = clear_verifier;
@@ -288,7 +309,8 @@ x::errors::Error connect_client(UA_Client *client, const std::string &endpoint) 
                 std::string(UA_StatusCode_name(status)) +
                 "). Most often, the server does not trust the client certificate " +
                 v->client_thumbprint +
-                ". Approve it in the server's trusted certificates, then connect again."
+                ". Approve it in the server's trusted certificates, then connect again." +
+                v->key_size_warning
         };
     return errors::parse_connect(status);
 }
@@ -327,6 +349,17 @@ x::errors::Error read_certificates(
         auto [cert, parse_err] = x::x509::Certificate::parse(pem);
         if (parse_err) return parse_err;
         cfg.server_certificate = std::move(cert);
+    }
+    if (!cfg.login_certificate_item.is_nil()) {
+        auto [login, err] = reader.read_certificate(cfg.login_certificate_item, grant);
+        if (err) return err;
+        auto [id, id_err] = certificate::Identity::parse(login.pem, login.private_key);
+        if (id_err)
+            return x::errors::Error(
+                errors::LOGIN_CERTIFICATE_INVALID,
+                "The login certificate is invalid: " + id_err.data()
+            );
+        cfg.login_identity = std::move(id);
     }
     if (!cfg.uses_client_certificate()) return x::errors::NIL;
     auto [client, err] = reader.read_certificate(cfg.client_certificate_item, grant);
@@ -383,6 +416,14 @@ connect(const Config &cfg, const Security &sec, std::string log_prefix) {
                 config,
                 cfg.username.c_str(),
                 cfg.password.c_str()
+            )))
+            return {nullptr, err};
+    }
+    if (cfg.login_identity.has_value()) {
+        if (const auto err = errors::parse(UA_ClientConfig_setAuthenticationCert(
+                config,
+                byte_string(cfg.login_identity->certificate.der()),
+                byte_string(cfg.login_identity->private_key)
             )))
             return {nullptr, err};
     }

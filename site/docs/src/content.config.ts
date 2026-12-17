@@ -10,10 +10,9 @@
 import { semver } from "@synnaxlabs/x";
 import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
-import { z } from "zod";
+import * as z from "zod";
 
-import { Client } from "@/components/client";
-import { Platform } from "@/components/platform";
+import { choice as platformChoice } from "@/components/platform/choice";
 
 // A draft is a .md file, so the collection skips it.
 const releases = defineCollection({
@@ -51,8 +50,7 @@ const pageZ = z.object({
 const reference = defineCollection({
   loader: pages("reference"),
   schema: pageZ.extend({
-    clients: z.array(z.enum(Client.CLIENTS)).optional(),
-    platforms: z.array(z.enum(Platform.PLATFORMS)).optional(),
+    platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),
   }),
@@ -65,6 +63,23 @@ const blog = defineCollection({
     author: z.string().optional(),
     authorImage: z.url().optional(),
     authorLink: z.url().optional(),
+    /** The Open Graph image. Defaults to the Synnax card. */
+    image: z.url().optional(),
+    /** A full-width cover that holds the title, the description, and the byline. */
+    cover: z
+      .object({
+        /** The CDN id of the photo, as the docs `Image` component takes it. */
+        image: z.string(),
+        extension: z.enum(["png", "jpg", "jpeg", "webp"]).default("jpg"),
+        alt: z.string(),
+        /** The credit line under the photo. */
+        credit: z.string(),
+        /** A short line above the title. */
+        kicker: z.string().optional(),
+        /** The title as the cover sets it, one entry per line. */
+        lines: z.array(z.string()).min(1),
+      })
+      .optional(),
   }),
 });
 

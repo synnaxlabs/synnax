@@ -10,6 +10,8 @@
 package versions_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions"
@@ -90,7 +92,7 @@ var _ = Describe("ReadConfigLadder", func() {
 					}},
 				},
 			))
-			Expect(cfg.NanFillEnabled).To(BeFalse())
+			Expect(cfg.NaNFillEnabled).To(BeFalse())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Path).To(Equal("/values"))
 			Expect(cfg.Endpoints[0].ICD).To(BeNil())
@@ -105,12 +107,17 @@ var _ = Describe("ReadConfigLadder", func() {
 	)
 
 	It("Should decode a v5 body with no inline fields", func(ctx SpecContext) {
+		srv := uuid.New()
 		cfg := MustSucceed(versions.ReadConfigLadder.Decode(
 			ctx,
 			v5.Version,
-			msgpack.EncodedJSON{"device": "dev", "rate": 2, "endpoints": []any{}},
+			msgpack.EncodedJSON{
+				"device":    srv.String(),
+				"rate":      2,
+				"endpoints": []any{},
+			},
 		))
-		Expect(cfg.Device).To(BeEquivalentTo("dev"))
+		Expect(cfg.Device).To(HaveValue(Equal(srv)))
 		Expect(cfg.Inline).To(BeNil())
 	})
 })

@@ -9,6 +9,8 @@
 
 export * from "@/actions/actions";
 export {
+  cacheHooks,
+  type CommitOptions,
   Controller,
   type ControllerParams,
   type Domain,
@@ -21,3 +23,4 @@ export {
   type StackEntry,
   type Transaction,
 } from "@/actions/controller";
+export { Retriever } from "@/actions/retriever";

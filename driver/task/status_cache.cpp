@@ -7,8 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "absl/log/log.h"
+
+#include "client/cpp/errors/errors.h"
+#include "client/cpp/serial/port/port.h"
+#include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/tcp/server/server.h"
+#include "client/cpp/tcp/server/types.gen.h"
+#include "client/cpp/websocket/server/server.h"
+#include "client/cpp/websocket/server/types.gen.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/task/status_cache.h"
 
@@ -43,7 +60,31 @@ x::errors::Error StatusCache::set(synnax::task::Status &status) {
     if (entry->dropped) return x::errors::NIL;
     entry->status = status;
     entry->status.details.cmd.clear();
-    return this->write(status);
+    const auto err = this->write(status);
+    if (!err)
+        entry->cut.clear();
+    else if (err.matches(x::errors::CANCELLED))
+        entry->cut.push_back(status);
+    return err;
+}
+
+void StatusCache::send_cut(const synnax::status::Client &client) {
+    std::vector<std::shared_ptr<Entry>> entries;
+    {
+        std::lock_guard lock{this->mu};
+        for (const auto &[_, entry]: this->entries)
+            entries.push_back(entry);
+    }
+    for (const auto &entry: entries) {
+        std::lock_guard lock{entry->mu};
+        if (entry->dropped) continue;
+        for (auto &status: std::exchange(entry->cut, {})) {
+            const auto err = client.set<synnax::task::StatusDetails>(status);
+            if (!err) continue;
+            LOG(WARNING) << "failed to write the last status of a task: " << err;
+            if (synnax::errors::classify(err) != synnax::errors::Kind::REJECTED) return;
+        }
+    }
 }
 
 x::errors::Error StatusCache::resend() {
@@ -62,8 +103,10 @@ x::errors::Error StatusCache::resend() {
         // drop can run between the copy and the lock.
         if (entry->dropped) continue;
         auto status = entry->status;
-        status.time = x::telem::TimeStamp::now();
-        if (const auto err = this->write(status); err && !first_err) first_err = err;
+        status.time = x::telem::Timestamp::now();
+        const auto err = this->write(status);
+        if (!err) entry->cut.clear();
+        if (err && !first_err) first_err = err;
     }
     return first_err;
 }
@@ -102,5 +145,192 @@ void StatusCache::drop(const synnax::task::Key &key) {
 void StatusCache::claim(const synnax::task::Key &key) {
     std::lock_guard lock{this->mu};
     this->released.erase(synnax::task::resource_id(key));
+}
+
+namespace {
+/// @returns the lookup of the name and rack of the serial ports that ports reads. A key
+/// that is not a UUID names no port.
+StatusOwnerLookup
+serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
+    return [ports = std::move(ports)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::serial::port::Key> port_keys;
+        for (const auto &key: keys)
+            if (auto [port_key, err] = x::uuid::UUID::parse(key); !err)
+                port_keys.push_back(port_key);
+        if (port_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_ports, err] = ports->retrieve(
+            synnax::serial::port::Where{.key = port_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &port: found_ports)
+            found[port.key.to_string()] = StatusOwner{
+                .name = port.name,
+                .rack = port.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
+
+/// @returns the lookup of the name and rack of the TCP servers that servers reads. A
+/// key that is not a UUID names no server.
+StatusOwnerLookup
+tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
+    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::tcp::server::Key> server_keys;
+        for (const auto &key: keys)
+            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
+                server_keys.push_back(server_key);
+        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_servers, err] = servers->retrieve(
+            synnax::tcp::server::Where{.key = server_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &server: found_servers)
+            found[server.key.to_string()] = StatusOwner{
+                .name = server.name,
+                .rack = server.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
+
+/// @returns the lookup of the name and rack of the WebSocket servers that servers
+/// reads. A key that is not a UUID names no server.
+StatusOwnerLookup
+websocket_servers(std::shared_ptr<const synnax::websocket::server::Client> servers) {
+    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::websocket::server::Key> server_keys;
+        for (const auto &key: keys)
+            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
+                server_keys.push_back(server_key);
+        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_servers, err] = servers->retrieve(
+            synnax::websocket::server::Where{.key = server_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &server: found_servers)
+            found[server.key.to_string()] = StatusOwner{
+                .name = server.name,
+                .rack = server.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
+}
+
+DeviceStatusCache::DeviceStatusCache(
+    synnax::status::Client statuses,
+    std::unordered_map<std::string, StatusOwnerLookup> owners,
+    const synnax::rack::Key rack
+):
+    statuses(std::move(statuses)), owners(std::move(owners)), rack(rack) {}
+
+DeviceStatusCache::DeviceStatusCache(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+):
+    DeviceStatusCache(
+        client->statuses,
+        {
+            {synnax::serial::port::TYPE_RESOURCE_ID.type,
+             serial_ports(
+                 std::shared_ptr<const synnax::serial::port::Client>(
+                     client,
+                     &client->serial.ports
+                 )
+             )},
+            {synnax::tcp::server::TYPE_RESOURCE_ID.type,
+             tcp_servers(
+                 std::shared_ptr<const synnax::tcp::server::Client>(
+                     client,
+                     &client->tcp.servers
+                 )
+             )},
+            {synnax::websocket::server::TYPE_RESOURCE_ID.type,
+             websocket_servers(
+                 std::shared_ptr<const synnax::websocket::server::Client>(
+                     client,
+                     &client->websocket.servers
+                 )
+             )},
+        },
+        rack
+    ) {}
+
+void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
+    auto owner = status.owner.value();
+    if (!this->owners.contains(owner.type))
+        throw std::invalid_argument(
+            "the device status cache has no lookup for owners of type " + owner.type
+        );
+    if (!status.details.is_null() && !status.details.is_object())
+        throw std::invalid_argument("the details of a device status must be an object");
+    std::lock_guard lock{this->mu};
+    this->entries[std::move(owner)] = Entry{
+        .status = std::move(status),
+        .version = ++this->versions,
+    };
+}
+
+x::errors::Error DeviceStatusCache::flush() {
+    std::lock_guard flushing{this->flush_mu};
+    using Pending = std::tuple<
+        synnax::resource::ID,
+        std::uint64_t,
+        synnax::status::Status<x::json::json>>;
+    std::unordered_map<std::string, std::vector<Pending>> by_type;
+    {
+        std::lock_guard lock{this->mu};
+        for (const auto &[owner, entry]: this->entries)
+            if (entry.pending)
+                by_type[owner.type].emplace_back(owner, entry.version, entry.status);
+    }
+    x::errors::Error first_err = x::errors::NIL;
+    for (auto &[type, pending]: by_type) {
+        std::vector<std::string> keys;
+        keys.reserve(pending.size());
+        for (const auto &entry: pending)
+            keys.push_back(std::get<0>(entry).key);
+        auto [found, retrieve_err] = this->owners.at(type)(keys);
+        if (retrieve_err) {
+            if (!first_err) first_err = retrieve_err;
+            continue;
+        }
+        for (auto &[owner, version, status]: pending) {
+            const auto dev = found.find(owner.key);
+            const bool here = dev != found.end() && dev->second.rack == this->rack;
+            x::errors::Error err = x::errors::NIL;
+            if (here) {
+                status.name = dev->second.name;
+                status.details["rack"] = this->rack;
+                err = this->statuses.set(status);
+                if (err && !first_err) first_err = err;
+            }
+            std::lock_guard lock{this->mu};
+            const auto it = this->entries.find(owner);
+            if (it == this->entries.end() || it->second.version != version) continue;
+            if (!here)
+                this->entries.erase(it);
+            else if (!err)
+                it->second.pending = false;
+        }
+    }
+    return first_err;
+}
+
+x::errors::Error DeviceStatusCache::resend() {
+    {
+        std::lock_guard lock{this->mu};
+        const auto now = x::telem::Timestamp::now();
+        for (auto &[_, entry]: this->entries) {
+            entry.status.time = now;
+            entry.pending = true;
+            entry.version = ++this->versions;
+        }
+    }
+    return this->flush();
 }
 }

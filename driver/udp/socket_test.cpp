@@ -107,19 +107,19 @@ std::unique_ptr<Socket> open_to(const Peer &peer) {
 TEST(Socket, SendAndReceive) {
     Peer peer;
     auto s = open_to(peer);
-    ASSERT_NIL(s->write(bytes("ping"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("ping"), transport::FrameKind::BINARY, TIMEOUT));
     EXPECT_EQ(peer.receive(), "ping");
     peer.send("pong", peer.from);
     const auto chunk = ASSERT_NIL_P(s->read(TIMEOUT));
     EXPECT_EQ(text(chunk), "pong");
-    EXPECT_GT(chunk.time, x::telem::TimeStamp(0));
+    EXPECT_GT(chunk.time, x::telem::Timestamp(0));
 }
 
 /// @brief it should give each datagram in its own read.
 TEST(Socket, ReadOneDatagramAtATime) {
     Peer peer;
     auto s = open_to(peer);
-    ASSERT_NIL(s->write(bytes("hello"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("hello"), transport::FrameKind::BINARY, TIMEOUT));
     peer.receive();
     peer.send("a", peer.from);
     peer.send("bc", peer.from);
@@ -139,7 +139,7 @@ TEST(Socket, ReceiveFromAnyPortOfRemoteHost) {
     Peer peer;
     Peer moved;
     auto s = open_to(peer);
-    ASSERT_NIL(s->write(bytes("hello"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("hello"), transport::FrameKind::BINARY, TIMEOUT));
     peer.receive();
     moved.send("moved", peer.from);
     EXPECT_EQ(text(ASSERT_NIL_P(s->read(TIMEOUT))), "moved");
@@ -170,7 +170,7 @@ TEST(Socket, IgnoreOtherHosts) {
     Peer other;
     other.send("intruder", loopback(port));
     EXPECT_TRUE(ASSERT_NIL_P(s->read(SHORT)).data.empty());
-    ASSERT_NIL(s->write(bytes("hello"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("hello"), transport::FrameKind::BINARY, TIMEOUT));
     peer.receive();
     peer.send("reply", peer.from);
     EXPECT_EQ(text(ASSERT_NIL_P(s->read(TIMEOUT))), "reply");
@@ -186,8 +186,8 @@ TEST(Socket, ReceiveFromAnySender) {
     Peer peer;
     peer.send("anyone", loopback(port));
     EXPECT_EQ(text(ASSERT_NIL_P(s->read(TIMEOUT))), "anyone");
-    const auto err = s->write(bytes("x"), TIMEOUT);
-    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    const auto err = s->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(err.data(), "no remote host is set to send to");
 }
 
@@ -201,9 +201,9 @@ TEST(Socket, IgnorePortUnreachable) {
             TIMEOUT
         )
     );
-    ASSERT_NIL(s->write(bytes("x"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT));
     EXPECT_TRUE(ASSERT_NIL_P(s->read(SHORT)).data.empty());
-    ASSERT_NIL(s->write(bytes("y"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("y"), transport::FrameKind::BINARY, TIMEOUT));
     EXPECT_TRUE(ASSERT_NIL_P(s->read(SHORT)).data.empty());
 }
 
@@ -211,7 +211,7 @@ TEST(Socket, IgnorePortUnreachable) {
 TEST(Socket, SkipEmptyDatagrams) {
     Peer peer;
     auto s = open_to(peer);
-    ASSERT_NIL(s->write(bytes("hello"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("hello"), transport::FrameKind::BINARY, TIMEOUT));
     peer.receive();
     peer.send("", peer.from);
     peer.send("x", peer.from);
@@ -223,7 +223,7 @@ TEST(Socket, ReturnAtTimeoutUnderFlood) {
     Peer peer;
     Peer source;
     auto s = open_to(peer);
-    ASSERT_NIL(s->write(bytes("hello"), TIMEOUT));
+    ASSERT_NIL(s->write(bytes("hello"), transport::FrameKind::BINARY, TIMEOUT));
     peer.receive();
     const auto to = peer.from;
     std::atomic done = false;
@@ -249,13 +249,24 @@ TEST(Socket, RefuseOversizedDatagram) {
     Peer peer;
     auto s = open_to(peer);
     const std::vector<std::uint8_t> big(70000);
-    const auto err = s->write(big, TIMEOUT);
-    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    const auto err = s->write(big, transport::FrameKind::BINARY, TIMEOUT);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
         err.data(),
         "failed to send to 127.0.0.1:" + std::to_string(peer.port()) +
             ": 70000 bytes exceed the 65507 bytes of a datagram"
     );
+}
+
+/// @brief it should refuse a datagram over the limit of the operating system as it
+/// refuses one over the limit of UDP. macOS refuses one this size by default, and Linux
+/// sends it.
+TEST(Socket, RefuseDatagramOverSystemLimitAsValidation) {
+    Peer peer;
+    auto s = open_to(peer);
+    const std::vector<std::uint8_t> big(20000);
+    if (const auto err = s->write(big, transport::FrameKind::BINARY, TIMEOUT))
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
 }
 
 /// @brief it should fail when no interface holds the local address.

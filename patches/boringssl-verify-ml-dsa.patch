@@ -1,0 +1,16 @@
+diff --git a/ssl/extensions.cc b/ssl/extensions.cc
+index ab32bb9..0097cfc 100644
+--- a/ssl/extensions.cc
++++ b/ssl/extensions.cc
+@@ -299,6 +299,11 @@ static const uint16_t kVerifySignatureAlgorithms[] = {
+ 
+     // For now, SHA-1 is still accepted but least preferable.
+     SSL_SIGN_RSA_PKCS1_SHA1,
++
++    // ML-DSA is only used with TLS 1.3.
++    SSL_SIGN_ML_DSA_44,
++    SSL_SIGN_ML_DSA_65,
++    SSL_SIGN_ML_DSA_87,
+ };
+ 
+ // kSignSignatureAlgorithms is the default list of supported signature

@@ -7,16 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { caseconv, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
-  awaitStatusDescription,
   createHardware,
   createNIDevice,
   renderNITaskForm,
@@ -37,7 +36,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 type CreateChannelOverrides = Partial<NI.Task.CIChannel>;
 
@@ -50,7 +49,6 @@ const createChannel = (
     ...NI.Task.createCIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.CIChannel;
 
@@ -227,19 +225,20 @@ describe("CounterRead", () => {
     expect(c0.channel).not.toBe(0);
     expect(c1.channel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
     expect(defaultNamed.name).toBe(`${identifier}_ctr_0`);
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.counterInput.channels["0"]).toBe(c0.channel);
-    expect(updated.properties.counterInput.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.counterInput.index);
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "counterInput",
+    );
+    expect(updated.channels.channels["0"]).toBe(c0.channel);
+    expect(updated.channels.channels["1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_ctr_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -278,22 +277,6 @@ describe("CounterRead", () => {
     ).toBeTruthy();
   });
 
-  it("should surface an error when channels span devices on different racks", async () => {
-    const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
-    const { statuses, container } = await renderCounterRead(
-      createConfig([
-        createChannel("ci_frequency", 0, { device: devA.key }),
-        createChannel("ci_frequency", 1, { device: devB.key }),
-      ]),
-    );
-    await clickDeploy(container);
-    await awaitStatusDescription(
-      statuses,
-      /Cannot create task with channels from multiple racks/,
-    );
-  });
-
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -313,7 +296,8 @@ describe("CounterRead", () => {
   });
 
   it("should create the task with a channel on each of the given devices", async () => {
-    const devices = [await createNIDevice(client), await createNIDevice(client)];
+    const first = await createNIDevice(client);
+    const devices = [first, await createNIDevice(client, { rack: first.rack })];
     const keys = devices.map((d) => d.key);
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -329,7 +313,7 @@ describe("CounterRead", () => {
 describe("CounterRead ports", () => {
   it("should list the PFI terminals of the device", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderCounterRead(
       createConfig([createChannel("ci_frequency", 0, { device: dev.key })]),
@@ -342,7 +326,7 @@ describe("CounterRead ports", () => {
   it("should deploy a channel on a counter that does not report its types", async () => {
     const hardware = createHardware();
     hardware.counterInputs[0] = { ...hardware.counterInputs[0], types: [] };
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     const rendered = await renderCounterRead(
       createConfig([createChannel("ci_frequency", 0, { device: dev.key })]),
     );
@@ -351,7 +335,7 @@ describe("CounterRead ports", () => {
 
   it("should mark a counter the device does not have", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderCounterRead(
       createConfig([createChannel("ci_frequency", 4, { device: dev.key })]),
@@ -361,9 +345,9 @@ describe("CounterRead ports", () => {
 
   it("should add a channel on the lowest free counter of the selected channel's device", async () => {
     const devA = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
-    const devB = await createNIDevice(client);
+    const devB = await createNIDevice(client, { rack: devA.rack });
     const { container, draft } = await renderCounterRead(
       createConfig([
         createChannel("ci_frequency", 0, { device: devA.key }),
@@ -389,7 +373,7 @@ describe("CounterRead ports", () => {
 
   it("should mark a counter two channels share", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderCounterRead(
       createConfig([
@@ -402,10 +386,11 @@ describe("CounterRead ports", () => {
 
   it("should not mark one counter that channels on two devices use", async () => {
     const devA = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const devB = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      rack: devA.rack,
+      hardware: createHardware(),
     });
     await renderCounterRead(
       createConfig([
@@ -433,8 +418,41 @@ describe("CounterRead channel names", () => {
     await renderCounterRead(
       createConfig([createChannel("ci_frequency", 1, { device: dev.key })]),
     );
-    const item = await findChannelListItem(`${dev.properties.identifier}_ctr_1`);
+    const item = await findChannelListItem(`${dev.identifier}_ctr_1`);
     expect(within(item).queryByText("No channel")).toBeNull();
+  });
+
+  it("should rename the channels in the list when the device's identifier changes", async () => {
+    const dev = await createNIDevice(client);
+    await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 1, { device: dev.key })]),
+    );
+    await findChannelListItem(`${dev.identifier}_ctr_1`);
+    const identifier = id.create();
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["identifier"], value: identifier }),
+    );
+    expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
+  });
+});
+
+describe("CounterRead hardware", () => {
+  it("should check the channels against hardware the device reports after the form opens", async () => {
+    const dev = await createNIDevice(client);
+    await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 4, { device: dev.key })]),
+    );
+    await findChannelListItem(`${dev.identifier}_ctr_4`);
+    expect(screen.queryByText("The device has no counter ctr4")).toBeNull();
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["hardware"],
+        value: caseconv.camelToSnake(createHardware()),
+      }),
+    );
+    expect(await screen.findByText("The device has no counter ctr4")).toBeTruthy();
   });
 });
 

@@ -9,10 +9,10 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import type { Platform } from "@/components/platform/choice";
+import type { choice } from "@/components/platform/choice";
 
 export interface Info {
-  key: Platform;
+  key: choice.Platform;
   name: string;
   icon: Icon.ReactElement;
 }

@@ -14,10 +14,13 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/labjack.h"
+#include "driver/labjack/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::labjack {
 /// @brief the description of a configure or scan that fails because LJM does not load.
@@ -46,17 +49,12 @@ protected:
     void SetUp() override {
         this->cancel.start();
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->ctx = std::make_shared<task::MockContext>(this->client);
+        this->ctx = std::make_shared<task::MockContext>(
+            this->client,
+            ::driver::outbox::testutil::open(this->client->statuses)
+        );
         const auto rack = ASSERT_NIL_P(this->client->racks.create("labjack_factory"));
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("labjack_factory_device"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "labjack",
-            .model = "T7",
-            .name = "my_device",
-        };
-        ASSERT_NIL(this->client->devices.create(dev));
+        const auto dev = create_task_device(*this->client, rack.key);
         const auto ch = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("labjack_factory"),
             x::telem::FLOAT64_T,
@@ -67,7 +65,7 @@ protected:
             .name = "my_task",
             .type = READ_TASK_TYPE,
             .config = {
-                {"device", dev.key},
+                {"device", dev.key.to_string()},
                 {"sample_rate", 10},
                 {"stream_rate", 5},
                 {"data_saving_disabled", true},
@@ -151,6 +149,7 @@ TEST_F(FactoryTest, ScannerWarnsUntilLJMLoads) {
     );
     ASSERT_TRUE(handled);
     ASSERT_NE(scan_task, nullptr);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->ctx->snapshot().size(),
         4,

@@ -104,7 +104,7 @@ var _ = Describe("HttpRedirect", func() {
 			loopback = 0
 			named    = 1
 		)
-		redirect := func(listener int, host string) string {
+		respond := func(listener int, host string) *http.Response {
 			GinkgoHelper()
 			// These Listeners bind all interfaces, so loopback reaches them.
 			addr := b.Addresses()[listener]
@@ -115,8 +115,17 @@ var _ = Describe("HttpRedirect", func() {
 			res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
 			Expect(res.Body.Close()).To(Succeed())
 			Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))
-			return res.Header.Get("Location")
+			return res
 		}
+		redirect := func(listener int, host string) string {
+			GinkgoHelper()
+			return respond(listener, host).Header.Get("Location")
+		}
+		It("Should let a page from any origin read the redirect", func() {
+			Expect(respond(loopback, "localhost").Header.Get(
+				"Access-Control-Allow-Origin",
+			)).To(Equal("*"))
+		})
 		target := func(listener int, host string) string {
 			return "https://" + host + ":" + port(b.Addresses()[listener]) + "/a/b?c=d"
 		}
@@ -145,6 +154,9 @@ var _ = Describe("HttpRedirect", func() {
 				To(Equal(target(loopback, "192.168.1.5")))
 			Expect(redirect(loopback, "192.168.1.5:9090")).
 				To(Equal("https://192.168.1.5:9090/a/b?c=d"))
+		})
+		It("Should keep an IPv6 request host that has no port", func() {
+			Expect(redirect(loopback, "[::1]")).To(Equal(target(loopback, "[::1]")))
 		})
 		It("Should redirect an absolute-form request to its path and query", func() {
 			addr := onLoopback(b.Addresses()[named])
