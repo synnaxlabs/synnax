@@ -628,7 +628,7 @@ func validateNonNilRules(table *resolution.Table, diag *diagnostics.Files) {
 		return resolution.PrimitiveBase(ref, table) == "uuid"
 	}
 	const notUUID = "%s has a non_nil rule, but its type is not a UUID"
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if validation.Parse(t.Domains["validate"]).NonNil {
