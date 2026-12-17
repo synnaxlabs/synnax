@@ -10,7 +10,7 @@
 from collections.abc import Callable
 
 from synnax import user
-from synnax.access import policy
+from synnax.access import policy, role
 from synnax.access.action import Action
 from synnax.exceptions import AccessDenied
 from synnax.resource import ID
@@ -52,10 +52,10 @@ class Granted:
     """Answers permission questions from the policies of a user's role."""
 
     _policies: policy.Client
-    _caller: Callable[[], user.User | None]
+    _caller: Callable[[], ID | None]
 
     def __init__(
-        self, policies: policy.Client, caller: Callable[[], user.User | None]
+        self, policies: policy.Client, caller: Callable[[], ID | None]
     ) -> None:
         self._policies = policies
         self._caller = caller
@@ -69,22 +69,26 @@ class Granted:
         :param grantee: The user that the question asks about.
         :param objects: The objects of the question.
         :param action: The action of the question.
-        :raises AccessDenied: if the grantee is not the logged-in user and the
-            logged-in user cannot retrieve every policy, because the Core then leaves
-            out the policies it cannot see.
+        :raises AccessDenied: if the logged-in subject cannot retrieve every policy of
+            the grantee's role, because the Core then leaves out the policies it cannot
+            see.
         """
         # The retrieve logs in first when needed, so the caller is known after it.
         policies = self._policies.retrieve(roles=grantee.role)
+        subject = user.resource_id(grantee.key)
         caller = self._caller()
-        if caller is None or caller.key != grantee.key:
-            self._check_can_retrieve_policies(caller)
-        return allow_request(user.resource_id(grantee.key), objects, action, policies)
+        if caller != subject:
+            self._check_can_retrieve_policies(caller, grantee.role)
+        return allow_request(subject, objects, action, policies)
 
-    def _check_can_retrieve_policies(self, caller: user.User | None) -> None:
+    def _check_can_retrieve_policies(
+        self, caller: ID | None, grantee_role: role.Key
+    ) -> None:
         if caller is not None:
-            own = self._policies.retrieve(roles=caller.role)
-            subject = user.resource_id(caller.key)
-            if allow_request(subject, _POLICIES, "retrieve", own):
+            own = self._policies.retrieve(subjects=caller)
+            if any(p.role == grantee_role for p in own) or allow_request(
+                caller, _POLICIES, "retrieve", own
+            ):
                 return
         raise AccessDenied(
             "cannot answer for another user without permission to retrieve every policy"

@@ -508,3 +508,33 @@ class TestGranted:
         with pytest.raises(sy.AccessDenied):
             user_client.access.granted.retrieve(other, _RANGES, "retrieve")
         user_client.close()
+
+    def test_retrieve_other_user_same_role(
+        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should answer for another user that holds the caller's role, since a caller
+        can retrieve the policies of its own role.
+        """
+        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
+        client.access.policies.create(
+            sy.Policy(
+                name=str(uuid.uuid4()),
+                objects=[_RANGES],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        username = str(uuid.uuid4())
+        create_user(client, username, "seldon", role.key)
+        coworker = client.users.create(name=str(uuid.uuid4()), role=role.key)
+        host, port, _, _ = login_info
+        user_client = sy.Synnax(
+            host=host,
+            port=port,
+            username=username,
+            password="seldon",
+            insecure=True,
+        )
+        assert user_client.access.granted.retrieve(coworker, _RANGES, "retrieve")
+        assert not user_client.access.granted.retrieve(coworker, _RANGES, "delete")
+        user_client.close()
