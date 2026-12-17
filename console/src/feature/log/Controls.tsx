@@ -32,24 +32,27 @@ export const Controls = (): ReactElement => {
   };
   return (
     <Vis.Controls>
-      <Button.Toggle
-        value={hold}
-        onChange={handleHoldChange}
-        size="small"
-        aria-label="Pause scrolling"
+      <div
         className={CSS.cls(
           CSS.BE("log-controls", "hold"),
           hold && Vis.CONTROLS_PINNED_CLASS,
         )}
-        tooltipLocation={location.BOTTOM_LEFT}
-        tooltip={
-          <Text.Text level="small" color={11}>
-            {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
-          </Text.Text>
-        }
       >
-        {hold ? <Icon.Play /> : <Icon.Pause />}
+        <Button.Toggle
+          value={hold}
+          onChange={handleHoldChange}
+          size="small"
+          aria-label="Pause scrolling"
+          tooltipLocation={location.BOTTOM_LEFT}
+          tooltip={
+            <Text.Text level="small" color={11}>
+              {`${hold ? "Resume" : "Pause"} scrolling`}
+              <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+            </Text.Text>
+          }
+        >
+          {hold ? <Icon.Play /> : <Icon.Pause />}
+        </Button.Toggle>
         {hold && unseen && (
           <Status.Indicator
             variant="success"
@@ -57,7 +60,7 @@ export const Controls = (): ReactElement => {
             className={CSS.BE("log-controls", "unseen")}
           />
         )}
-      </Button.Toggle>
+      </div>
     </Vis.Controls>
   );
 };

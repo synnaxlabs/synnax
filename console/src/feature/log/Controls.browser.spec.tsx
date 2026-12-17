@@ -84,4 +84,19 @@ describe("log/Controls", () => {
     });
     expect(screen.queryByLabelText(DOT)).toBeNull();
   });
+
+  it("should keep the button the same width when paused with the dot", async () => {
+    const { key, store } = await renderControls(true);
+    const rect = (): DOMRect =>
+      screen.getByLabelText("Pause scrolling").getBoundingClientRect();
+    await screen.findByLabelText("Pause scrolling");
+    const playing = rect();
+    act(() => {
+      store.dispatch(Session.Log.setHold({ key, hold: true }));
+    });
+    await screen.findByLabelText(DOT);
+    const paused = rect();
+    expect(paused.width).toBe(playing.width);
+    expect(paused.height).toBe(playing.height);
+  });
 });

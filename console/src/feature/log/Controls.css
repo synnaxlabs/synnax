@@ -11,6 +11,7 @@
 
 .console-log-controls__hold {
     position: relative;
+    display: flex;
 }
 
 .console-log-controls__unseen {
